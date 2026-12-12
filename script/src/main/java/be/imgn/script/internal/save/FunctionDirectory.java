@@ -11,8 +11,9 @@ import org.jspecify.annotations.Nullable;
 
 /// Finds what a save's schema says of each function a value refers to, by its identity, in the function table
 /// of its module's state schema (milestone 7 design 7.3): the installed module's, or for an unavailable value
-/// of a failed installation, the failed installation's. A function taken through a global path has no table:
-/// its type is its holder's. Each table is indexed the first time one of its functions is looked up.
+/// of a failed installation, the failed installation's, or else the description a restore kept (B5). A
+/// function taken through a global path has no table: its type is its holder's. Each table is indexed the first
+/// time one of its functions is looked up.
 final class FunctionDirectory {
 
     private final VmStateView view;
@@ -41,6 +42,9 @@ final class FunctionDirectory {
         }
         var schema = retired ? retiredOrInstalled(identity.module()) : installed.get(identity.module());
         var function = schema == null ? null : tableOf(schema).get(identity);
+        if (function == null && retired) {
+            function = view.restoredUnavailable(identity);
+        }
         if (function == null) {
             throw new IllegalStateException("cannot save: no installed module defines the function '"
                     + identity.displayText() + "' of module '" + identity.module() + "'");

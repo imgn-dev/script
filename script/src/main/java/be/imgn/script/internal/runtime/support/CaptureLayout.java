@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime.support;
 
+import java.util.Arrays;
 import java.util.List;
 
 /// The captures of the values of one function slot (milestone 6 design 2.1): the names of its `int`, `float`
@@ -60,6 +61,15 @@ public final class CaptureLayout {
     /// Returns whether the layout has no capture at all.
     public boolean isEmpty() {
         return intNames.isEmpty() && floatNames.isEmpty() && referenceNames.isEmpty();
+    }
+
+    /// Returns whether `other` lays captures out exactly as this layout does: the same names in each kind's array
+    /// and the same counted reference captures. For the runtime.
+    public boolean sameAs(CaptureLayout other) {
+        return intNames.equals(other.intNames)
+                && floatNames.equals(other.floatNames)
+                && referenceNames.equals(other.referenceNames)
+                && Arrays.equals(countedReferences, other.countedReferences);
     }
 
     /// Returns whether the values of this layout are counted, mortal ones: whether a reference capture is

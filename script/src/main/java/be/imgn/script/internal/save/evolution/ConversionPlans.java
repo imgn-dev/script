@@ -47,6 +47,9 @@ final class ConversionPlans {
     /// Each plan of a pair, by the saved type's index and the current type's name. Looked up only.
     private final Map<String, ConversionPlan> plans = new HashMap<>();
 
+    /// The number of struct and sum-type plans built.
+    private int built;
+
     /// The plans whose contents are still to build, each with its saved type's index, in the order they were
     /// made.
     private final ArrayDeque<Pending> pending = new ArrayDeque<>();
@@ -131,6 +134,12 @@ final class ConversionPlans {
         };
     }
 
+    /// Returns the number of struct and sum-type plans built, one per pair of a saved and a current type; for
+    /// tests.
+    int built() {
+        return built;
+    }
+
     private ConversionPlan memoised(int saved, Type current, boolean variants) {
         var key = saved + ":" + TypeMatcher.currentName(current);
         var known = plans.get(key);
@@ -145,6 +154,7 @@ final class ConversionPlans {
                         ((SavedType.Struct) types.schema().type(saved)).fields().size(),
                         ((StructType) current).symbol().fields().size());
         plans.put(key, plan);
+        built++;
         pending.add(new Pending(saved, plan));
         return plan;
     }

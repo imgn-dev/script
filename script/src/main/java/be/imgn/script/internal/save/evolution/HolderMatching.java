@@ -45,8 +45,12 @@ final class HolderMatching {
         var taken = new HashSet<String>();
         for (var root = 0; root < skeleton.roots().size(); root++) {
             var savedRoot = skeleton.roots().get(root);
+            if (savedRoot.kind() != SaveSkeleton.Root.MODULE_VARIABLE) {
+                continue;
+            }
+            // A host variable's owner is no module.
             var currentModule = decisions.moduleNames()[savedRoot.owner()];
-            if (savedRoot.kind() != SaveSkeleton.Root.MODULE_VARIABLE || currentModule == null) {
+            if (currentModule == null) {
                 continue;
             }
             var module = skeleton.modules().get(savedRoot.owner());

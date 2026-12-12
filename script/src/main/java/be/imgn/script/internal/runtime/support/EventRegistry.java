@@ -111,6 +111,19 @@ public final class EventRegistry {
         return new Subscription(this, handler, owner, installation, true, sequence);
     }
 
+    /// Lists `entry`, a subscription [#loadedSubscription] made, at its place in dispatch order: what a restore
+    /// does once the owner's new variables are initialised (milestone 7 design 10.1 phase 3). Its handler is held
+    /// as it is. For the runtime.
+    public void attach(Subscription entry) {
+        entries = withEntry(entry);
+    }
+
+    /// Makes the subscriptions made from now on come after `entry`, a subscription a restore attaches (milestone
+    /// 7 design 10.2). For the runtime.
+    public void continueAfter(Subscription entry) {
+        subscriptions = Math.max(subscriptions, entry.sequence() + 1);
+    }
+
     /// Subscribes `handler`, borrowed, for the module `owner` in its installation `installation` (design 9.3,
     /// F9): the new entry comes after the installation's declared handlers and earlier subscriptions. The entry
     /// and the new array are allocated first, then the handler is retained (R1, a heap copy of a scoped value),

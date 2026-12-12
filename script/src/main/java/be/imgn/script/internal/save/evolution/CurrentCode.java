@@ -37,8 +37,13 @@ final class CurrentCode {
     private final Map<String, String> publishers;
 
     /// Creates the code of the modules `schemas`, in list order, of which `publishers` names the one that
-    /// publishes a function at each global path.
-    CurrentCode(List<ModuleStateSchema> schemas, Map<String, String> publishers, SlotProvider provider) {
+    /// publishes a function at each global path; `hostTypes` are the types of the VM's host variables at the
+    /// saved paths, whose named types count as the code's too.
+    CurrentCode(
+            List<ModuleStateSchema> schemas,
+            List<Type> hostTypes,
+            Map<String, String> publishers,
+            SlotProvider provider) {
         this.provider = provider;
         this.publishers = Map.copyOf(publishers);
         var pending = new ArrayDeque<Type>();
@@ -53,6 +58,7 @@ final class CurrentCode {
             }
             schema.handlers().forEach(handler -> pending.push(handler.type()));
         }
+        hostTypes.forEach(pending::push);
         collectNamedTypes(pending);
     }
 

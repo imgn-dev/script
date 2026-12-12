@@ -3,6 +3,8 @@ package be.imgn.script.internal.save;
 import be.imgn.script.internal.layout.Limits;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /// Reads and checks the `SCHEMA` section of a save (milestone 7 design 4.4, V2 to V5): its types, function
 /// identities, events, codec names and enum classes, each table a count and its entries. Every index is checked
@@ -40,12 +42,17 @@ final class SchemaReader {
         this.context = input.context();
     }
 
-    /// Reads the section's content from `input` and returns the schema with its type table's lookups.
+    /// Reads the section's content from `input` and returns the schema with its type table's lookups. A struct
+    /// without fields must have a name `fieldlessStructs` accepts, if it is not `null` (V4's engine-struct rule,
+    /// which only a restoring engine can check).
     ///
     /// @throws be.imgn.script.InvalidSaveException if the section is malformed
-    static CheckedSchema read(SaveInput input) {
+    static CheckedSchema read(SaveInput input, @Nullable Predicate<String> fieldlessStructs) {
         var reader = new SchemaReader(input);
         var table = reader.readTypes();
+        if (fieldlessStructs != null) {
+            reader.checkFieldlessStructs(fieldlessStructs);
+        }
         context(input).nameTypesWith(index -> SavedTypeNames.nameOf(reader.types, index));
         var functions = reader.readFunctions();
         var events = reader.readEvents();
@@ -71,6 +78,22 @@ final class SchemaReader {
         }
         context.clearPart();
         return TypeTable.check(types, typeOffsets, input);
+    }
+
+    /// Checks that each struct without fields has a name `fieldlessStructs` accepts: a value of one costs a byte
+    /// in the save, and would cost the width of a struct of the restoring code with fields (R2-S1).
+    private void checkFieldlessStructs(Predicate<String> fieldlessStructs) {
+        for (var index = 0; index < types.size(); index++) {
+            if (types.get(index) instanceof SavedType.Struct struct
+                    && struct.fields().isEmpty()
+                    && !fieldlessStructs.test(struct.name())) {
+                context.setPart("type", null, index);
+                throw input.failure(
+                        typeOffsets[index],
+                        "the struct '" + struct.name()
+                                + "' has no fields, and the engine declares no struct of that name without fields");
+            }
+        }
     }
 
     private SavedType readType() {

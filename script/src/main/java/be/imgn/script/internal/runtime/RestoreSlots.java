@@ -2,13 +2,12 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
-import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
-import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.save.CodecTable;
+import be.imgn.script.internal.save.SavedFunction;
 import be.imgn.script.internal.save.SlotProvider;
 import be.imgn.script.internal.semantics.CaptureShape;
 import be.imgn.script.internal.semantics.FunctionType;
@@ -16,8 +15,7 @@ import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.OpaqueType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -25,19 +23,21 @@ import org.jspecify.annotations.Nullable;
 /// What the decoding of a save binds through in a VM being restored (milestone 7 plan refinement 3, design 10.1
 /// phase 1): one [ModuleLinks] per restoring module, whose immortal values the installation then uses; the slots
 /// of the lambdas whose values the save holds, the path values and the unavailable slots, all created unlinked;
-/// the empty constants; and the VM's events, host variables, codecs, classes and host arrays. It changes nothing
-/// in the VM: the installation of phase 2 links and attaches what it made. Every map is looked up only.
+/// the VM-wide empty constants; and the VM's events, host variables, codecs, classes and host arrays. It changes
+/// nothing in the VM but the empty constants it creates on demand: the installation of phase 2 links and attaches
+/// what it made.
 public final class RestoreSlots implements SlotProvider {
 
     private final VmRuntime runtime;
-    private final Map<String, ModuleLinks> links = new HashMap<>();
-    private final Map<FunctionIdentity, FunctionSlot> lambdaSlots = new HashMap<>();
-    private final Map<String, FunctionValue> pathValues = new HashMap<>();
-    private final Map<String, ColumnShape> shapes = new HashMap<>();
-    private final Map<String, Storage> emptyStorages = new HashMap<>();
 
-    /// The unavailable slots made, in the order they were made, each with its function type.
-    private final List<UnavailableSlot> unavailableSlots = new ArrayList<>();
+    /// The links of each restoring module asked for, by name, in the order they were first asked for.
+    private final Map<String, ModuleLinks> links = new LinkedHashMap<>();
+
+    /// The value of each global path asked for, by path, in the order they were first asked for.
+    private final Map<String, FunctionValue> pathValues = new LinkedHashMap<>();
+
+    /// The unavailable slots made, by description, in the order they were made.
+    private final Map<SavedFunction, UnavailableSlot> unavailableSlots = new LinkedHashMap<>();
 
     RestoreSlots(VmRuntime runtime) {
         this.runtime = runtime;
@@ -48,9 +48,19 @@ public final class RestoreSlots implements SlotProvider {
         return links.computeIfAbsent(moduleName, ModuleLinks::new);
     }
 
+    /// Returns the links made for the restoring modules, by name.
+    Map<String, ModuleLinks> moduleLinks() {
+        return links;
+    }
+
+    /// Returns the values of the global paths made, by path, not linked.
+    Map<String, FunctionValue> pathValues() {
+        return pathValues;
+    }
+
     /// Returns the unavailable slots made, in the order they were made.
     public List<UnavailableSlot> unavailableSlots() {
-        return List.copyOf(unavailableSlots);
+        return List.copyOf(unavailableSlots.values());
     }
 
     @Override
@@ -60,8 +70,7 @@ public final class RestoreSlots implements SlotProvider {
 
     @Override
     public FunctionSlot lambdaSlot(FunctionIdentity identity, CaptureShape shape) {
-        return lambdaSlots.computeIfAbsent(
-                identity, _ -> FunctionSlot.unlinked(identity, FunctionConstants.layoutOf(shape)));
+        return links(identity.module()).lambdaSlot(identity, FunctionConstants.layoutOf(shape));
     }
 
     @Override
@@ -88,23 +97,34 @@ public final class RestoreSlots implements SlotProvider {
     }
 
     @Override
-    public FunctionValue unavailableValue(FunctionIdentity identity, FunctionType type) {
-        var slot = FunctionSlot.unlinked(identity, CaptureLayout.none());
-        unavailableSlots.add(new UnavailableSlot(slot, type));
-        return slot.immortalValue();
+    public FunctionValue unavailableValue(List<SavedFunction> chain) {
+        var description = chain.getFirst();
+        var slot = unavailableSlots.get(description);
+        if (slot == null) {
+            slot = new UnavailableSlot(FunctionSlot.unlinked(description.identity(), CaptureLayout.none()), chain);
+            unavailableSlots.put(description, slot);
+        }
+        return slot.slot().immortalValue();
     }
 
     @Override
     public ColumnShape shape(String descriptor) {
-        return shapes.computeIfAbsent(descriptor, ColumnShape::new);
+        return runtime.loadedShape(descriptor);
     }
 
     @Override
     public Storage emptyStorage(String descriptor) {
-        return emptyStorages.computeIfAbsent(descriptor, _ -> {
-            var shape = shape(descriptor);
-            return shape.isMap() ? MapStorage.createEmpty(shape) : ColumnStorage.createEmpty(shape);
-        });
+        return runtime.loadedEmptyStorage(descriptor);
+    }
+
+    @Override
+    public boolean isFieldlessEngineStruct(String name) {
+        for (var struct : runtime.engineState().javaClasses().structRecords().engineStructs()) {
+            if (struct.name().equals(name)) {
+                return struct.fields().isEmpty();
+            }
+        }
+        return false;
     }
 
     @Override
@@ -178,6 +198,17 @@ public final class RestoreSlots implements SlotProvider {
     /// An unavailable slot (design B5), which the installation links to a target that traps.
     ///
     /// @param slot the slot
-    /// @param type the function type of its values
-    public record UnavailableSlot(FunctionSlot slot, FunctionType type) {}
+    /// @param chain the function it is a slot of, then its enclosing functions, innermost first, as a later save
+    ///     describes them
+    public record UnavailableSlot(FunctionSlot slot, List<SavedFunction> chain) {
+
+        public UnavailableSlot {
+            chain = List.copyOf(chain);
+        }
+
+        /// Returns the function type of its values.
+        public FunctionType type() {
+            return chain.getFirst().type();
+        }
+    }
 }

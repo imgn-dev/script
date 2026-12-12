@@ -274,21 +274,91 @@ public final class GlobalState {
     ///     order, that changed, or the first type a publication it uses reaches whose layout changed
     public void validate(List<Dependency> dependencies, String unit) {
         for (var dependency : dependencies) {
-            var publication = dependency.publication();
-            if (publication != null) {
-                throwIfChanged(PublicationUses.differenceFrom(publication, table, unit));
-                continue;
+            throwIfChanged(differenceOf(dependency, table, unit));
+        }
+    }
+
+    /// Returns how `dependency` of a unit (`module` or `snippet`) differs from its definition in `scope`, or
+    /// `null` if it is current.
+    private static DefinitionFingerprint.@Nullable Difference differenceOf(
+            Dependency dependency, GlobalScope scope, String unit) {
+        var publication = dependency.publication();
+        if (publication != null) {
+            return PublicationUses.differenceFrom(publication, scope, unit);
+        }
+        var current = scope.lookup(dependency.path());
+        if (current != null && current.signature().equals(dependency.signature())) {
+            return null;
+        }
+        var was = "'" + dependency.signature().describe() + "'";
+        var message = current == null
+                ? "global '" + dependency.path() + "' (" + was + " when the " + unit + " was compiled) is not defined"
+                : "global '" + dependency.path() + "' changed from " + was + " to '"
+                        + current.signature().describe() + "' since the " + unit + " was compiled";
+        return new DefinitionFingerprint.Difference(dependency.path(), message);
+    }
+
+    /// Returns every difference between the definitions the modules `modules` were compiled against and those of
+    /// this VM, each module checked as its installation would check it once the modules before it in the list
+    /// are installed (milestone 7 design 10.1 phase 1, R2-m9): the modules it imports are before it, the
+    /// definitions it uses of them and of the VM are current, and its paths are free or still permitted to it.
+    /// Changes nothing.
+    public List<DefinitionFingerprint.Difference> batchDifferences(List<BatchModule> modules) {
+        var differences = new ArrayList<DefinitionFingerprint.Difference>();
+        var overlay = new BatchOverlay(table);
+        for (var module : modules) {
+            for (var linked : module.linkedModules()) {
+                if (overlay.moduleInterface(linked) == null) {
+                    differences.add(new DefinitionFingerprint.Difference(
+                            linked,
+                            "module '" + module.name() + "' imports module '" + linked
+                                    + "', which is neither installed nor before it in the list"));
+                }
             }
-            var current = table.lookup(dependency.path());
-            if (current == null || !current.signature().equals(dependency.signature())) {
-                var was = "'" + dependency.signature().describe() + "'";
-                var message = current == null
-                        ? "global '" + dependency.path() + "' (" + was + " when the " + unit
-                                + " was compiled) is not defined"
-                        : "global '" + dependency.path() + "' changed from " + was + " to '"
-                                + current.signature().describe() + "' since the " + unit + " was compiled";
-                throw ApiAccess.factory().newDefinitionsChangedException(dependency.path(), message);
+            for (var use : module.interfaceUses()) {
+                addIfChanged(differences, interfaceDifference(use, overlay));
             }
+            for (var dependency : module.dependencies()) {
+                addIfChanged(differences, differenceOf(dependency, overlay, "module"));
+            }
+            for (var publication : module.publications()) {
+                addIfChanged(differences, publicationDifference(module.name(), publication, overlay));
+            }
+            for (var use : module.publicationUses()) {
+                addIfChanged(differences, PublicationUses.differenceFrom(use, overlay, "module"));
+            }
+            overlay.add(module.moduleInterface());
+        }
+        return differences;
+    }
+
+    private static DefinitionFingerprint.@Nullable Difference interfaceDifference(
+            DefinitionFingerprint use, GlobalScope scope) {
+        var installedModule = scope.moduleInterface(use.module());
+        var installed = installedModule == null ? null : installedModule.fingerprint(use.key());
+        if (installed == null) {
+            return new DefinitionFingerprint.Difference(
+                    use.name(), "'" + use.name() + "' is no longer exported by module '" + use.module() + "'");
+        }
+        return use.differenceFrom(installed, "module");
+    }
+
+    private DefinitionFingerprint.@Nullable Difference publicationDifference(
+            String moduleName, Publication publication, BatchOverlay overlay) {
+        var path = publication.path();
+        var publisher = overlay.publisherOf(path);
+        if (publisher != null) {
+            return new DefinitionFingerprint.Difference(
+                    path, "'" + path + "' is also published by module '" + publisher + "', before it in the list");
+        }
+        var problem = globalPublications.problemOf(moduleName, publication);
+        return problem == null ? null : new DefinitionFingerprint.Difference(path, problem);
+    }
+
+    private static void addIfChanged(
+            List<DefinitionFingerprint.Difference> differences, DefinitionFingerprint.@Nullable Difference difference) {
+        if (difference != null) {
+            differences.add(difference);
         }
     }
 

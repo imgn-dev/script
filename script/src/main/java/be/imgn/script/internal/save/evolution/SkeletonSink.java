@@ -274,10 +274,13 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
             }
             case SavedType.Function _ -> {
                 var function = reference >>> SaveFormat.REFERENCE_FLAG_BITS;
-                var kind = (reference & FUNCTION_FLAGS) == SaveFormat.REFERENCE_OBJECT
-                        ? References.OBJECT
-                        : References.FUNCTION;
-                current.add(kind, function, entry, step);
+                switch (reference & FUNCTION_FLAGS) {
+                    case SaveFormat.REFERENCE_OBJECT -> current.add(References.OBJECT, function, entry, step);
+                    case SaveFormat.REFERENCE_CONSTANT -> current.add(References.FUNCTION, function, entry, step);
+                    default -> {
+                        // An unavailable value stays unavailable whatever the code (B5): its function is not bound.
+                    }
+                }
             }
             default -> {
                 if (reference > 0) {

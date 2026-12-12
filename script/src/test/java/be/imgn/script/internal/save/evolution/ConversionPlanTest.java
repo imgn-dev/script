@@ -19,24 +19,36 @@ class ConversionPlanTest {
     /// The number of nested sum types: each has two variants that both hold the next, so a plan per leaf would
     /// need 2^31 of them.
     private static final int DEPTH = 31;
-    private static final int ELEMENTS = 1_000_000;
+
+    /// Enough values to show a plan running on each of them; the count of plans, not their number, shows that
+    /// plans are built per type pair.
+    private static final int ELEMENTS = 1_000;
+
+    /// The depth of the nesting the count of plans is checked on: one plan per nested sum type, where a plan per
+    /// leaf would build 2^12 - 1 of them.
+    private static final int COUNTED_DEPTH = 12;
 
     private final Engine engine = Evolution.engine();
 
     /// Returns the sum types `S0` to `S30`, each variant of `S30` having the fields `fields`.
     private static String nestedSums(String fields) {
+        return nestedSums(DEPTH, fields);
+    }
+
+    /// Returns the sum types `S0` to `S<depth - 1>`, each variant of the last having the fields `fields`.
+    private static String nestedSums(int depth, String fields) {
         var text = new StringBuilder();
-        for (var depth = 0; depth < DEPTH - 1; depth++) {
+        for (var level = 0; level < depth - 1; level++) {
             text.append("enum S")
-                    .append(depth)
+                    .append(level)
                     .append(" { A(S")
-                    .append(depth + 1)
+                    .append(level + 1)
                     .append("), B(S")
-                    .append(depth + 1)
+                    .append(level + 1)
                     .append(") }\n");
         }
         return text.append("enum S")
-                .append(DEPTH - 1)
+                .append(depth - 1)
                 .append(" { A { ")
                 .append(fields)
                 .append(" }, B { ")
@@ -47,13 +59,18 @@ class ConversionPlanTest {
 
     /// Returns a value of `S0` whose variants at each depth are `A` where `pattern` has a 0 bit, else `B`.
     private static String valueOf(int pattern, String leaf) {
+        return valueOf(DEPTH, pattern, leaf);
+    }
+
+    /// Returns a value of `S0`, of sum types nested `depth` deep, as [#valueOf(int, String)] does.
+    private static String valueOf(int depth, int pattern, String leaf) {
         var text = new StringBuilder();
-        for (var depth = 0; depth < DEPTH; depth++) {
-            text.append('S').append(depth);
-            var variant = ((pattern >>> depth) & 1) == 0 ? ".A" : ".B";
-            text.append(depth < DEPTH - 1 ? variant + "(" : variant + " { " + leaf + " }");
+        for (var level = 0; level < depth; level++) {
+            text.append('S').append(level);
+            var variant = ((pattern >>> level) & 1) == 0 ? ".A" : ".B";
+            text.append(level < depth - 1 ? variant + "(" : variant + " { " + leaf + " }");
         }
-        text.append(")".repeat(DEPTH - 1));
+        text.append(")".repeat(depth - 1));
         return text.toString();
     }
 
@@ -81,6 +98,21 @@ class ConversionPlanTest {
         assertThat(xs.intColumn(DEPTH)[ELEMENTS - 1]).isEqualTo(ELEMENTS - 1);
         assertThat(xs.intColumn(DEPTH)[ELEMENTS - 2]).isEqualTo(ELEMENTS - 2);
         assertThat(state.report()).isEmpty();
+    }
+
+    /// One plan per pair of types, whatever holds its values: [#COUNTED_DEPTH] nested sum types, held by two
+    /// variables and a list, give as many plans, where plans per holder or per leaf would give more.
+    @Test
+    void eachPairOfTypesBuildsOnePlan() {
+        var first = valueOf(COUNTED_DEPTH, 0, "v: 1");
+        var second = valueOf(COUNTED_DEPTH, -1, "v: 2");
+        var saved = "m:\n" + nestedSums(COUNTED_DEPTH, "v: i32") + "var a = " + first + ";\nvar b = " + second
+                + ";\nvar xs = [" + first + ", " + second + "];\n";
+        var current = "m:\n" + nestedSums(COUNTED_DEPTH, "w: i32, v: i32") + "var a = "
+                + valueOf(COUNTED_DEPTH, 0, "w: 0, v: 0") + ";\nvar b = a;\nvar xs: List<S0> = [];\n";
+
+        assertThat(Evolution.plansBuilt(engine, Evolution.save(engine, saved), _ -> Resolution.fail(), current))
+                .isEqualTo(COUNTED_DEPTH);
     }
 
     @Test

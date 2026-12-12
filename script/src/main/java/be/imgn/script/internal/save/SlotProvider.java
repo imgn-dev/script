@@ -38,9 +38,15 @@ public interface SlotProvider {
     /// restoring module publishes or the VM defines; the same value at every call.
     FunctionValue pathValue(String path);
 
-    /// Returns a value of the unavailable slot of `identity` (milestone 7 design B5), whose calls trap with
-    /// `function unavailable` naming its module; the same slot at every call.
-    FunctionValue unavailableValue(FunctionIdentity identity, FunctionType type);
+    /// Returns a value of the unavailable slot of the identity and type of `chain`'s first function (milestone 7
+    /// design B5), whose calls trap with `function unavailable` naming its module; the same slot at every call.
+    /// The VM keeps the descriptions of `chain`, the function then its enclosing functions, innermost first,
+    /// which a later save writes again for the slot's values.
+    FunctionValue unavailableValue(List<SavedFunction> chain);
+
+    /// Returns whether the engine declares an engine struct named `name` whose record has no components: the
+    /// only struct a save may hold without fields (V4, R2-S1).
+    boolean isFieldlessEngineStruct(String name);
 
     /// Returns the VM-wide shape of the storages whose shape descriptor is `descriptor`.
     ColumnShape shape(String descriptor);

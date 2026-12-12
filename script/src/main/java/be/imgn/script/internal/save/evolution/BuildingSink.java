@@ -213,11 +213,13 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
 
     @Override
     public void beginSubscription(int index, boolean active, int event, int owner) {
+        if (!active) {
+            // A cancelled subscription has no event and no handler to read.
+            handlerBox = null;
+            return;
+        }
         var handlerType = context.decisions().handlerTypes()[event];
-        if (!walk.reaches(index)
-                || !active
-                || handlerType == null
-                || !context.decisions().keepsModule(owner)) {
+        if (!walk.reaches(index) || handlerType == null || !context.decisions().keepsModule(owner)) {
             handlerBox = null;
             pendingTops.add(discard(index));
             return;
@@ -309,7 +311,8 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
     private Subscription subscription(int index, SaveSkeleton.SavedObject object) {
         var decisions = context.decisions();
         var box = handlerBox;
-        var path = decisions.eventPaths()[object.event()];
+        // A cancelled subscription has no event, and no box.
+        var path = box == null ? null : decisions.eventPaths()[object.event()];
         var handler = box == null ? null : box.scalars()[0];
         if (path == null || !(handler instanceof FunctionValue value) || !decisions.keepsModule(object.owner())) {
             return Subscription.cancelledMarker();

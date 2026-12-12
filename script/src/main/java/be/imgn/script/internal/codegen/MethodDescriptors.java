@@ -34,6 +34,11 @@ final class MethodDescriptors {
                 resultOf(function.returnType()), scalarClassesOf(List.of(), function.parameterTypes()));
     }
 
+    /// Returns the type of a static method of the function type `type`: `(P...)R`, scalarised.
+    MethodTypeDesc of(FunctionType type) {
+        return MethodTypeDesc.of(resultOf(type.resultType()), scalarClassesOf(List.of(), type.parameterTypes()));
+    }
+
     /// Returns the type of `MethodHandle.invokeExact` in a call through a value of `type`, the type of the
     /// target of its slot: `(FunctionValue, P...)R`.
     MethodTypeDesc ofValueCall(FunctionType type) {

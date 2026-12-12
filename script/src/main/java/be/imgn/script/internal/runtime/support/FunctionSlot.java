@@ -198,6 +198,24 @@ public final class FunctionSlot {
         retired = true;
     }
 
+    /// Links an [unlinked][#unlinked] slot as a retired one (milestone 7 design B5): a restored unavailable value's,
+    /// whose target, of type `type`, `(FunctionValue, P...)R`, throws the `function unavailable` trap naming the
+    /// module `moduleName`. For the runtime.
+    ///
+    /// @throws IllegalStateException if the slot is linked already
+    public void linkUnavailable(MethodType type, String moduleName) {
+        if (this.target != null) {
+            throw new IllegalStateException("the slot is linked already: ".concat(displayText()));
+        }
+        target = createUnavailableTarget(type, moduleName);
+        retired = true;
+    }
+
+    /// Returns whether the slot is linked to a target. For the runtime.
+    public boolean isLinked() {
+        return target != null;
+    }
+
     /// Returns whether this is the poison slot of a popped scoped value.
     public boolean isPoisoned() {
         return poppedAt != null;

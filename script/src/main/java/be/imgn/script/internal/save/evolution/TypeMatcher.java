@@ -227,6 +227,68 @@ final class TypeMatcher {
         return targets[type];
     }
 
+    /// Returns the current type the saved type `saved` names, without asking: a named type its target, or else the
+    /// current type of its name; `null` if a named type in it has none. For what no value needs, such as the
+    /// captures of an unavailable value's lambda (B5), which a later save describes again. The schema's types
+    /// nest without a structural cycle (amendment 12), so that the recursion ends.
+    @Nullable
+    Type currentOf(int saved) {
+        var type = schema.types().get(saved);
+        return switch (type) {
+            case SavedType.Simple(var kind) -> simpleTypeOf(kind);
+            case SavedType.JavaClass javaClass -> {
+                var target = namedTarget(saved, type);
+                yield target == null || !javaClass.nullable() ? target : new NullableType(target);
+            }
+            case SavedType.Struct _, SavedType.Sum _ -> namedTarget(saved, type);
+            default -> structuralOf(type);
+        };
+    }
+
+    private @Nullable Type structuralOf(SavedType type) {
+        var components = new ArrayList<Type>();
+        for (var component : structuralComponentsOf(type)) {
+            var current = currentOf(component);
+            if (current == null) {
+                return null;
+            }
+            components.add(current);
+        }
+        return switch (type) {
+            case SavedType.Option _ -> new OptionType(components.getFirst());
+            case SavedType.Result _ -> new ResultType(components.getFirst(), components.getLast());
+            case SavedType.Sequence(var kind, var _) ->
+                kind == SaveFormat.TYPE_ARRAY
+                        ? new ArrayType(components.getFirst())
+                        : new ListType(components.getFirst());
+            case SavedType.MapOf _ -> new MapType(components.getFirst(), components.getLast());
+            default -> functionTypeOf((SavedType.Function) type, components);
+        };
+    }
+
+    private static FunctionType functionTypeOf(SavedType.Function function, List<Type> components) {
+        if (function.result() == SavedType.Function.NO_RESULT) {
+            return new FunctionType(components, BuiltinType.UNIT);
+        }
+        return new FunctionType(components.subList(0, components.size() - 1), components.getLast());
+    }
+
+    private @Nullable Type namedTarget(int saved, SavedType type) {
+        var target = targets[saved];
+        return target != null ? target : lookUp(type, currentNameOf(type));
+    }
+
+    private static Type simpleTypeOf(int kind) {
+        return switch (kind) {
+            case SaveFormat.TYPE_I32 -> BuiltinType.I32;
+            case SaveFormat.TYPE_F32 -> BuiltinType.F32;
+            case SaveFormat.TYPE_BOOL -> BuiltinType.BOOL;
+            case SaveFormat.TYPE_STRING -> BuiltinType.STRING;
+            case SaveFormat.TYPE_NULLABLE_STRING -> new NullableType(BuiltinType.STRING);
+            default -> SubscriptionType.SUBSCRIPTION;
+        };
+    }
+
     /// Returns how the values of the saved type `saved` fit the current type `current`.
     Fit fit(int saved, Type current) {
         var type = schema.type(saved);

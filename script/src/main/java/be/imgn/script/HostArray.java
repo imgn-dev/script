@@ -89,7 +89,7 @@ public final class HostArray {
     /// @throws IllegalStateException if a script loop iterates the host array or a script has borrowed it
     /// @since 0.1.0
     public void bind(int length, Object... columns) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         requireNonNull(columns, "columns");
         binding.bind(length, columns.clone());
     }
@@ -102,7 +102,7 @@ public final class HostArray {
     /// @throws IllegalStateException if a script loop iterates the host array or a script has borrowed it
     /// @since 0.1.0
     public void setLength(int length) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         binding.setLength(length);
     }
 }

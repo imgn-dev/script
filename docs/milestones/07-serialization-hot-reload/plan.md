@@ -616,9 +616,10 @@ SP1–SP3 (restore), 16.1, 16.3 (non-function cases), 16.5 (oracle), R2-m1, R2-m
 
 - `Vm.restore` (both forms). `internal.runtime.StateRestorer` *(proposal)*: phase 1 (install checks collecting every
   difference, R2-m9; the engine-dependent file checks of refinement 4; match and build into detached state; slots
-  unlinked), phase 2 (install without initialisers, write cells, saved host variables, host arrays, generator), phase 3
-  (per module in list order: new initialisers through a host entry, then declared handlers and restored subscriptions
-  at saved positions, registries built from the lists alone), phase 4 (recount, commit). Positions renumbered; the
+  unlinked), phase 2 (install without initialisers, link the state's slots, write cells, saved host variables, host
+  arrays, generator, then recount: amendment 25), phase 3 (per module in list order: new initialisers through a host
+  entry, then declared handlers and restored subscriptions at saved positions, registries built from the lists alone),
+  phase 4 (commit, the module table in installation order: amendment 26). Positions renumbered; the
   `installations` counter set to the highest (R2-m2); subscription counters continue after the saved ones.
 - `VmRuntime.install` (the installation sequence; `ModuleInstaller` only defines units): a mode without initialisers,
   and per-variable initialisers by name.
@@ -1387,3 +1388,77 @@ amendment carried into the documents; the build time against the budget, reporte
     report sorted instead of in the matcher's order were each caught. Of the capture checks, a capture named otherwise
     was caught by no test and got `aSavedValueWhoseCaptureIsNamedOtherwiseIsAFunctionMissing`; weakening the count
     check alone changes nothing, since the name check then refuses the same values.
+
+### Step 5
+
+24. **Cut point taken.** This commit holds `Vm.restore` (both forms), the four phases, `SaveRoundTripTest`,
+    `RestoreTest` and `FunctionBindingTest`; `SchemaEvolutionTest`, the hostile extension of refinement 11 (with the
+    function-type slot and maximum-length host array cases carried over from step 3, and the step-4 gaps: converted
+    values of a variant rename) are left to a second commit of this step.
+25. **The recount ends phase 2** (design 10.1 updated), not phase 4: the initialisers and handlers of phase 3 must
+    run on exact counts. The restored subscriptions phase 3 has not listed yet count as roots until they are listed
+    (`restored events.<path> (module <owner>)`). Phase 4 recounts only if phase 3 left the counts dirty.
+26. **Restore as built.** `StateRestorer` (phases), `RestoredLinks` (slots linked after the installs: the values of
+    the global paths the state holds, unavailable slots to a trapping target typed by `valueCallTypeOf`, and a check
+    that the linkage linked every lambda slot, which `ModuleLinks.lambdaSlot` now shares between `RestoreSlots` and
+    `FunctionConstants`), `VariableInitializers` (`$init$name` called through `HostEntry.wrap` and a `Supplier`
+    proxy, its compound scalars read from the return registers), `RestoredCells`. Phase 1 checks the modules as a
+    batch against an overlay of the definitions (`GlobalState.batchDifferences`, `BatchOverlay`, `BatchModule`):
+    imports, interface uses, dependencies, publications and their uses, every difference in one
+    `DefinitionsChangedException` whose messages are joined by lines. V4 is a predicate of the decoder
+    (`SlotProvider.isFieldlessEngineStruct`), so its `InvalidSaveException` has an offset. A variable without a
+    restored value and without an initialiser that completes is refused in phase 1 (`IllegalStateException`).
+    Modules attach in list order (an importer links its imports' cells); at commit the module table is sorted by
+    installation number, so that a later save writes the restored order as the saved order. The installation number
+    is a component of `InstalledModule`. Empty storages of restored state are VM-wide, one per descriptor
+    (`VmRuntime.loadedEmptyStorage`), not per `RestoreSlots` (amendment 19). Each registry counter continues after
+    the highest restored sequence (`EventRegistry.continueAfter`), not the restored count.
+27. **SP3 and the unusable flag as built.** `HostEntryState` holds both flags: `setDefinitionsLocked` during phases 2
+    to 4 (checked by `Vm.load`, `loadAll`, `install`, the `define*` methods, `permitReplacement`, `HostArray.bind`
+    and `setLength`), and `markFailed` when phases 2 to 4 throw; `requireUsable` checks it first, so every handle
+    refuses with `this VM's restore failed; create a new VM`. The used-VM check reads the `installations` counter: a
+    VM in which an installation ever began, failed ones included, is refused.
+28. **Unavailable values in restores** (design B5 updated): the matcher binds no function that only unavailable
+    references name, and asks nothing for it (it asked a `FunctionMissing`, so a VM with a failed installation could
+    not be restored). `SlotProvider.unavailableValue` takes the saved descriptions of the function and its enclosing
+    functions (captures whose types the code still has, `TypeMatcher.currentOf`), one slot per description; the VM
+    keeps them (`VmStateView.restoredUnavailable`), and `FunctionDirectory` falls back on them, so that the restored
+    VM saves the same bytes. A failed installation of the same module name afterwards keeps its own retired schema
+    first.
+29. **Bugs of earlier steps fixed**, each with a test that failed first: a cancelled subscription made
+    `BuildingSink` index the event table with `-1` and announce a handler that is not in the file, which shifted every
+    later value (`SaveRoundTripTest.aCancelledSubscriptionBeforeOtherValues`); `HolderMatching` indexed the module
+    table with a host variable's owner (`hostVariablesTakeTheirSavedValues`, with more host variables than modules);
+    the current code knew only the named types its modules mention, so a host variable of an engine struct no
+    module names was a `TypeMissing` (`CurrentCode` now also takes the types of the VM's host variables at the saved
+    paths).
+30. **`ConversionPlanTest` shrunk** (build time): the nested case has 1,000 elements instead of a million (0.05 s
+    instead of 3.7 s), and `eachPairOfTypesBuildsOnePlan` asserts the exact number of struct and sum-type plans built
+    (`StateMatcher.plansBuilt`, for tests) over 12 nested sums held by two variables and a list: 12. With
+    memoisation off (`memoised` never returning the known plan) it fails with 12,285, where the nested case runs out
+    of heap.
+31. **Deliberate breaks as run** (`RestoreTest`, `SaveRoundTripTest`, `FunctionBindingTest`, `HostileSaveTest`,
+    `StateMatcherTest`, `VmInvariantsTest`): the recount skipped (`collections`, by `VmInvariants`); the restored
+    subscriptions not listed (`subscriptions`, `positionsAndDispatchOrderFollowTheSavedModules`,
+    `namedFunctionsAndLambdasBindToTheCurrentCode`); the subscription counter not continued (caught by nothing:
+    `aNewSubscriptionComesAfterTheRestoredOnes` added); the unusable flag not set
+    (`aTrapInAnInitialiserLeavesTheVmUnusable`); phase 1 not exclusive (`aCodecReadingTheSaveCannotUseTheVm`); the
+    definitions not locked (`anInitialiserCannotChangeTheVmsDefinitions`); the installations counter or the table
+    order not set (`positionsAndDispatchOrderFollowTheSavedModules`); the used-VM check off
+    (`aVmInWhichAModuleWasEverInstalledIsRefused`); new initialisers skipped (four `RestoreTest` cases); module cells
+    not written (fifteen cases); host variables not written (caught by nothing: `hostVariablesTakeTheirSavedValues`
+    added); host arrays not written (`hostArraysOptedInAndNot`); the generator not restored
+    (`theGeneratorContinues`); unavailable slots not linked or their descriptions not kept
+    (`anUnavailableValueOfAFailedInstallation`); leftover path values not linked (caught by nothing:
+    `valuesOfGlobalPaths` added); lambda slots not shared with the linkage (`functionValues`,
+    `scalarsAndStringsInEveryHolder`, `namedFunctionsAndLambdasBindToTheCurrentCode`); V4 off
+    (`aFieldlessStructTheEngineDoesNotDeclareIsInvalid`).
+32. **`VmInvariants` as built.** Each registry entry is active, listed once, of its registry's event, carries its
+    owner's installation number and comes in installation order; each active subscription a module variable, a
+    storage or a capture holds is in a registry; the VM-wide empty storages of restored state are checked as the
+    units' are. Subscription sequences within one installation are not checked (`Subscription.sequence` is not
+    visible to the test's package).
+33. **`FunctionBindingTest` as built.** Under the interim rules a lambda is known by its fingerprint, so a capture
+    whose type changed is a `FieldTypeChanged` only behind a copied fingerprint, which `CaptureCheckTest` covers; the
+    restore tests check binding to the current code, a removed function (only `fail` resolves it), B4's captures,
+    and a lambda whose body changed.

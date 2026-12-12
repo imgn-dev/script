@@ -4,6 +4,7 @@ import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.InstalledModule.State;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.save.CodecTable;
+import be.imgn.script.internal.save.SavedFunction;
 import be.imgn.script.internal.save.VmStateView;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.NullableType;
@@ -53,6 +54,11 @@ final class VmSaveView implements VmStateView {
     @Override
     public @Nullable ModuleStateSchema retiredSchema(String moduleName) {
         return retiredSchemas.get(moduleName);
+    }
+
+    @Override
+    public @Nullable SavedFunction restoredUnavailable(FunctionIdentity identity) {
+        return runtime.restoredUnavailable(identity);
     }
 
     @Override

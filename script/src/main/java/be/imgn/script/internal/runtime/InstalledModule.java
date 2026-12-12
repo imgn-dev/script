@@ -17,6 +17,9 @@ import java.util.Map;
 /// @param links what its units and the modules that import it link of it: its cells, the immortal values of its
 ///     functions and the script call sites of its exported functions (milestone 6 design 6.6)
 /// @param schema its state schema (milestone 7 design 7.3), which the compiled module carries
+/// @param installation the number of its installation, which orders its handlers among the others (milestone 6
+///     design 9.5): the order in which installations began, or its position after a restore (milestone 7 design
+///     10.2)
 /// @param state whether its initialiser has returned
 record InstalledModule(
         String name,
@@ -25,6 +28,7 @@ record InstalledModule(
         List<VmRuntime.RootCell> rootCells,
         ModuleLinks links,
         ModuleStateSchema schema,
+        long installation,
         State state) {
 
     InstalledModule {
@@ -34,7 +38,7 @@ record InstalledModule(
 
     /// Returns this module in the state `newState`.
     InstalledModule withState(State newState) {
-        return new InstalledModule(name, loader, exportedFunctions, rootCells, links, schema, newState);
+        return new InstalledModule(name, loader, exportedFunctions, rootCells, links, schema, installation, newState);
     }
 
     /// The installation state of a module.

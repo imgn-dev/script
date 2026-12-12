@@ -1,6 +1,7 @@
 package be.imgn.script.internal.save;
 
 import be.imgn.script.HostColumn;
+import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Subscription;
@@ -23,6 +24,11 @@ public interface VmStateView {
     /// `null` if none failed.
     @Nullable
     ModuleStateSchema retiredSchema(String moduleName);
+
+    /// Returns the function `identity` as a restore described it for its unavailable slot (design B5, 10.1), whose
+    /// module the VM may not know; `null` if no restore made one.
+    @Nullable
+    SavedFunction restoredUnavailable(FunctionIdentity identity);
 
     /// Returns the writable host variables the host defined, sorted by path in UTF-16 order (design 4.4, D1).
     List<HostVariableState> hostVariables();

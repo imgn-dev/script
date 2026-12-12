@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.runtime.HostCalls;
 import be.imgn.script.internal.runtime.HostTypes;
@@ -10,6 +11,7 @@ import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +59,17 @@ import org.jspecify.annotations.Nullable;
 /// another thread, such as an executor or a UI toolkit, must be given a function that hands the work back to the
 /// VM's thread through the host's own means.
 ///
+/// **Saves and restores.** [#save()] writes the VM's state; [#restore(SavedVm, List, Migration)] puts it into a
+/// new VM with the modules the host compiled for it. `let` and `var` module variables are state: a restore keeps
+/// their saved values and does not run their initialisers again, while `const` declarations are code, and show
+/// the restoring code's values. Effects that must happen on every load belong in an exported function the host
+/// calls after the restore. Host variables of Java types are never restored: the host binds them. While a save
+/// runs, and while a restore matches the save to the code, every method of the VM and of its handles throws an
+/// [IllegalStateException]; while a restore runs the new initialisers, the methods that change the VM's modules or
+/// definitions do. A restore that fails once it began changing the VM leaves it unusable: every later call of a
+/// method of the VM or of its handles, those obtained before the restore included, throws an
+/// [IllegalStateException].
+///
 /// @since 0.1.0
 public final class Vm {
 
@@ -91,7 +104,7 @@ public final class Vm {
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
     public CompiledModule load(Source source) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         requireNonNull(source, "source");
         var moduleName = Engine.moduleNameOf(source);
         runtime.requireNameIsFree(moduleName);
@@ -122,7 +135,7 @@ public final class Vm {
     /// @throws ScriptTrap if the top-level statements of a module trap; the modules before it stay installed
     /// @since 0.1.0
     public List<CompiledModule> loadAll(List<Source> sources) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         var modules = engine.compileAll(sources, definitions());
         for (var module : modules) {
             runtime.install(module.compilationResult());
@@ -162,7 +175,7 @@ public final class Vm {
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
     public void install(CompiledModule module) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         requireNonNull(module, "module");
         if (module.engine() != engine) {
             throw new IllegalArgumentException(
@@ -194,7 +207,7 @@ public final class Vm {
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineVariable(String name, ScriptType type, @Nullable Object initialValue) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         return define(name, type, initialValue, false);
     }
 
@@ -222,7 +235,7 @@ public final class Vm {
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, @Nullable Object initialValue) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         return define(name, type, initialValue, true);
     }
 
@@ -245,7 +258,7 @@ public final class Vm {
     ///     module uses it
     /// @since 0.1.0
     public void defineConstant(String name, ScriptType type, Object value) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         DefinitionChecks.checkConstant(name, type, value);
         runtime.globals().defineConstant(name, HostTypes.toType(type), value);
     }
@@ -286,7 +299,7 @@ public final class Vm {
     ///     while an installed module uses it
     /// @since 0.1.0
     public void defineFunction(String name, MethodHandle implementation) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         var signature = DefinitionChecks.functionSignature(
                 name, implementation, engine.state().javaClasses());
         runtime.defineFunction(name, signature, implementation);
@@ -319,7 +332,7 @@ public final class Vm {
     ///     while an installed module uses it
     /// @since 0.1.0
     public <F> void defineFunction(String name, Class<F> functionalInterface, F implementation) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         defineFunction(name, DefinitionChecks.boundImplementation(name, functionalInterface, implementation));
     }
 
@@ -348,7 +361,7 @@ public final class Vm {
     ///     function; or if `moduleName` is not a valid module name
     /// @since 0.1.0
     public void permitReplacement(String path, String moduleName) {
-        runtime.requireUsable();
+        runtime.requireDefinitionsUnlocked();
         requireNonNull(path, "path");
         requireNonNull(moduleName, "moduleName");
         GlobalPaths.validate(path);
@@ -727,6 +740,83 @@ public final class Vm {
     /// @since 0.1.0
     public byte[] save() {
         return runtime.save();
+    }
+
+    /// Restores `save` into this VM with `modules`, resolving every mismatch between the save and the modules with
+    /// [Migration#DEFAULT]: the same as `restore(save, modules, Migration.DEFAULT)`.
+    ///
+    /// @param save the save, parsed
+    /// @param modules the modules to install, in a dependency order, as [Engine#compileAll(List, VmDefinitions)]
+    ///     returns them for this VM's definitions
+    /// @return every mismatch resolved otherwise than by `fail`, in the order the matcher met them
+    /// @throws NullPointerException if an argument or a module is `null`
+    /// @throws IllegalArgumentException if a module was compiled by another engine, or two have one name
+    /// @throws InvalidSaveException if the save holds what this VM's engine refuses: a struct without fields
+    ///     whose name is no engine struct without fields
+    /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
+    /// @throws DefinitionsChangedException if a module does not match this VM's definitions, the VM unchanged
+    /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
+    ///     being saved or restored, or a restore failed in it; if the restore fails once it began changing the
+    ///     VM, which is then unusable
+    /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
+    /// @see #restore(SavedVm, List, Migration)
+    /// @since 0.1.0
+    public List<Mismatch> restore(SavedVm save, List<CompiledModule> modules) {
+        return restore(save, modules, Migration.DEFAULT);
+    }
+
+    /// Restores `save` into this VM, a VM in which no module was ever installed, with `modules`, which the host
+    /// compiled for it: binds the saved state to the modules, asking `migration` how to resolve each mismatch
+    /// between them, and continues exactly where the saved VM stopped.
+    ///
+    /// The host first declares on this VM everything that is not script state, as it did on the saved VM: host
+    /// functions, constants, read-only variables, host variables of Java types, replacement permissions and the
+    /// arrays of host arrays. The modules are installed in list order without running their top-level statements:
+    /// each module variable takes its saved value; a variable new to the code, or one a resolution resets, runs its
+    /// initialiser, in declaration order, module by module; a module new to the save runs its top-level
+    /// statements. Saved modules keep their order among each other, which orders event handlers; new modules come
+    /// after them. The saved writable host variables of script-value types, the host arrays the engine saves and
+    /// the random generator take their saved values; event subscriptions are listed again in their saved order.
+    ///
+    /// Every mismatch is collected first, and the migration asked about each (see [Mismatch]); while the save is
+    /// matched, codecs and the migration run, and every method of this VM throws an [IllegalStateException]. If a
+    /// mismatch is left unresolved, or a module does not match this VM's definitions, the restore throws before it
+    /// changes anything, and this VM can be used as before. Once it began changing the VM, there is no going back:
+    /// if an initialiser traps, or anything else fails, this VM is unusable, and every later call of a method of
+    /// it or of its handles throws an [IllegalStateException]; the host discards it. While the initialisers run,
+    /// the methods that change the VM's modules or definitions throw an [IllegalStateException].
+    ///
+    /// @param save the save, parsed; it may be restored into several VMs
+    /// @param modules the modules to install, in a dependency order, as [Engine#compileAll(List, VmDefinitions)]
+    ///     returns them for this VM's definitions
+    /// @param migration how to resolve each mismatch
+    /// @return every mismatch resolved otherwise than by `fail`, in the order the matcher met them
+    /// @throws NullPointerException if an argument or a module is `null`
+    /// @throws IllegalArgumentException if a module was compiled by another engine, or two have one name
+    /// @throws InvalidSaveException if the save holds what this VM's engine refuses: a struct without fields
+    ///     whose name is no engine struct without fields
+    /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
+    /// @throws DefinitionsChangedException if a module does not match this VM's definitions, every difference
+    ///     listed, the VM unchanged
+    /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
+    ///     being saved or restored, or a restore failed in it; if the restore fails once it began changing the
+    ///     VM, which is then unusable
+    /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
+    /// @since 0.1.0
+    public List<Mismatch> restore(SavedVm save, List<CompiledModule> modules, Migration migration) {
+        requireNonNull(save, "save");
+        requireNonNull(modules, "modules");
+        requireNonNull(migration, "migration");
+        var results = new ArrayList<CompilationResult>();
+        for (var module : modules) {
+            requireNonNull(module, "a module");
+            if (module.engine() != engine) {
+                throw new IllegalArgumentException(
+                        "module '" + module.moduleName() + "' was compiled by another engine than this VM's");
+            }
+            results.add(module.compilationResult());
+        }
+        return runtime.restore(save.bytes(), results, migration);
     }
 
     /// Returns this VM's random generator: the one scripts draw from with `random`, so that host functions, such as

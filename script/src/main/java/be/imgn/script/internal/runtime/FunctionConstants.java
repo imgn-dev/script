@@ -52,8 +52,7 @@ final class FunctionConstants {
         return switch (request) {
             case LinkageRequest.FunctionConstant _, LinkageRequest.LambdaConstant _, LinkageRequest.DeclaredHandler _ ->
                 links.ownValue(ModuleLinks.identityOf(request));
-            case LinkageRequest.FunctionSlotEntry slot ->
-                FunctionSlot.unlinked(slot.identity(), layoutOf(slot.captures()));
+            case LinkageRequest.FunctionSlotEntry slot -> links.lambdaSlot(slot.identity(), layoutOf(slot.captures()));
             default -> throw new IllegalArgumentException("not the request of a function slot: " + request);
         };
     }

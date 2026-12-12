@@ -4,7 +4,9 @@ import be.imgn.script.internal.runtime.support.ProbeBudget;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.zip.CRC32C;
+import org.jspecify.annotations.Nullable;
 
 /// The one decoder of saves (milestone 7 design 6): reads untrusted bytes section by section, checks every rule
 /// that needs the file alone (V1 to V3, V4 but the engine-struct rule, V5, V7 and V9 to V12; plan refinement 4),
@@ -43,15 +45,20 @@ public final class SaveDecoder {
     private final DecodeContext context = new DecodeContext();
     private final SaveInput input;
     private final ProbeBudget budget;
+
+    /// What accepts the name of a struct without fields, `null` to accept any (plan refinement 4).
+    private final @Nullable Predicate<String> fieldlessStructs;
+
     private SavedSchema schema = new SavedSchema(List.of(), List.of(), List.of(), List.of(), List.of());
     private TypeTable table;
     private List<SavedModule> modules = List.of();
     private List<SavedHostVariable> hostVariables = List.of();
     private ObjectTable objects;
 
-    private SaveDecoder(byte[] bytes, SaveSink sink) {
+    private SaveDecoder(byte[] bytes, SaveSink sink, @Nullable Predicate<String> fieldlessStructs) {
         this.bytes = bytes;
         this.sink = sink;
+        this.fieldlessStructs = fieldlessStructs;
         this.input = new SaveInput(bytes, bytes.length, context);
         this.budget = ProbeBudget.forInput(bytes.length);
         this.objects = new ObjectTable(input, schema, 0);
@@ -71,7 +78,17 @@ public final class SaveDecoder {
     ///
     /// @throws be.imgn.script.InvalidSaveException if the bytes are not a well-formed save
     public static int decode(byte[] bytes, SaveSink sink) {
-        var decoder = new SaveDecoder(bytes, sink);
+        return decode(bytes, sink, null);
+    }
+
+    /// Decodes `bytes` into `sink` and returns their format version, as [#decode(byte[], SaveSink)] does, and
+    /// also checks V4's engine-struct rule, which needs the restoring engine: the name of each struct without
+    /// fields must be one `fieldlessStructs` accepts, if it is not `null`.
+    ///
+    /// @throws be.imgn.script.InvalidSaveException if the bytes are not a well-formed save, or a struct without
+    ///     fields has a name `fieldlessStructs` refuses
+    public static int decode(byte[] bytes, SaveSink sink, @Nullable Predicate<String> fieldlessStructs) {
+        var decoder = new SaveDecoder(bytes, sink, fieldlessStructs);
         var version = decoder.readFrame();
         decoder.readSections();
         return version;
@@ -163,7 +180,7 @@ public final class SaveDecoder {
     }
 
     private void readSchema() {
-        var checked = SchemaReader.read(input);
+        var checked = SchemaReader.read(input, fieldlessStructs);
         schema = checked.schema();
         table = checked.table();
         sink.schema(schema);

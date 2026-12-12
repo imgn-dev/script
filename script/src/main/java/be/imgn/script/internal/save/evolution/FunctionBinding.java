@@ -4,8 +4,10 @@ import be.imgn.script.Mismatch;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.save.SaveFormat;
+import be.imgn.script.internal.save.SavedFunction;
 import be.imgn.script.internal.save.SavedFunctionEntry;
 import be.imgn.script.internal.save.SavedSchema;
+import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.ModuleStateSchema;
@@ -205,9 +207,35 @@ final class FunctionBinding {
                 : code.provider().constantValue(bound.identity());
     }
 
-    /// Returns an unavailable value of the saved function `function` (B5), of the current type `type`.
+    /// Returns an unavailable value of the saved function `function` (B5), of the current type `type`, with the
+    /// descriptions a later save writes again: its own, then its enclosing functions', innermost first.
     FunctionValue unavailableValue(int function, Type type) {
-        return code.provider().unavailableValue(savedIdentity(function), (FunctionType) type);
+        var chain = new ArrayList<SavedFunction>();
+        chain.add(describe(function, (FunctionType) type));
+        var entry = schema.functions().get(function);
+        while (entry.kind() == SaveFormat.FUNCTION_LAMBDA) {
+            var enclosing = entry.enclosing();
+            entry = schema.functions().get(enclosing);
+            // An enclosing function whose type the code no longer has is described without parameters.
+            var current = types.currentOf(entry.type()) instanceof FunctionType functionType
+                    ? functionType
+                    : new FunctionType(List.of(), BuiltinType.UNIT);
+            chain.add(describe(enclosing, current));
+        }
+        return code.provider().unavailableValue(chain);
+    }
+
+    private SavedFunction describe(int function, FunctionType type) {
+        var entry = schema.functions().get(function);
+        var captures = new ArrayList<ModuleStateSchema.Capture>();
+        for (var capture : entry.captures()) {
+            // A capture whose type the code no longer has is left out: no value holds it (B5).
+            var current = types.currentOf(capture.type());
+            if (current != null) {
+                captures.add(new ModuleStateSchema.Capture(capture.name(), current));
+            }
+        }
+        return new SavedFunction(savedIdentity(function), type, captures, entry.bodyFingerprint());
     }
 
     /// Returns the identity of the saved function `function`, its module renamed.

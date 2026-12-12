@@ -5,11 +5,15 @@ import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.PinStack;
+import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.Storage;
+import be.imgn.script.internal.runtime.support.Subscription;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,7 +30,10 @@ import java.util.function.Supplier;
 ///   array's storage, its permanent pin) and `lends` 0, no reachable function value is scoped or popped, the
 ///   pin stack and the arena are empty, each installation's empty storage is immortal, empty and an empty
 ///   constant, the value behind each proxy an installation constant caches reaches immortal objects only, and
-///   no counted object reaches itself. When the counts are dirty (an `Error` or a trap left them too high,
+///   no counted object reaches itself; each registry entry is active, in its event's registry once, owned by a
+///   module whose installation number it carries, in installation order, and each active subscription a module
+///   variable, a storage or a capture holds is in its event's registry (milestone 7 design 10.2). When the
+///   counts are dirty (an `Error` or a trap left them too high,
 ///   until the next host entry recounts), `holders` need only be at least the references found.
 /// - [#checkMidCall(Vm)], between statements of a running script: each counted object's `holders` is at least
 ///   its references from the roots plus the pin stack's counting protections of it (counted locals are
@@ -44,7 +51,88 @@ public final class VmInvariants {
     ///
     /// @throws AssertionError if an invariant does not hold
     public static void check(Vm vm) {
-        checkState(stateOf(ApiAccess.factory().runtimeOf(vm)));
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        checkState(stateOf(runtime));
+        checkRegistries(runtime);
+    }
+
+    /// Checks the event registries of `runtime` against its modules and the subscriptions its state holds.
+    private static void checkRegistries(VmRuntime runtime) {
+        var violations = new ArrayList<String>();
+        var installations = new HashMap<String, Long>();
+        for (var module : runtime.modules()) {
+            installations.put(module.name(), module.installation());
+        }
+        var listed = Collections.newSetFromMap(new IdentityHashMap<Subscription, Boolean>());
+        for (var registry : runtime.events().registries()) {
+            var previous = 0L;
+            for (var entry : registry.snapshot()) {
+                var where = "events." + registry.path() + " (module " + entry.owner() + ")";
+                if (entry.isCancelled()) {
+                    violations.add(where + " lists a cancelled entry");
+                }
+                if (!listed.add(entry)) {
+                    violations.add(where + " lists an entry twice");
+                }
+                if (!entry.eventPath().equals(registry.path())) {
+                    violations.add(where + " lists an entry of events." + entry.eventPath());
+                }
+                var installation = installations.getOrDefault(entry.owner(), -1L);
+                if (installation != entry.installation()) {
+                    violations.add(
+                            where + " carries installation " + entry.installation() + ", its module " + installation);
+                }
+                if (entry.installation() < previous) {
+                    violations.add(where + " comes after an entry of a later installation");
+                }
+                previous = entry.installation();
+            }
+        }
+        for (var held : heldSubscriptions(runtime)) {
+            if (!held.isCancelled() && !listed.contains(held)) {
+                violations.add("an active subscription to events." + held.eventPath() + " of module " + held.owner()
+                        + " is in no registry");
+            }
+        }
+        failOn(violations);
+    }
+
+    /// Returns the subscriptions the module variables of `runtime` hold, directly, in a storage or in a capture.
+    private static List<Subscription> heldSubscriptions(VmRuntime runtime) {
+        var held = new ArrayList<Subscription>();
+        for (var module : runtime.modules()) {
+            for (var variable : module.schema().variables()) {
+                for (var cellName : variable.cellNames()) {
+                    if (module.links().cell(cellName) instanceof ReferenceCell cell
+                            && cell.get() instanceof Subscription subscription) {
+                        held.add(subscription);
+                    }
+                }
+            }
+        }
+        for (var found : VmCounts.count(runtime.countRoots())) {
+            collectSubscriptions(found.object(), held);
+        }
+        return held;
+    }
+
+    private static void collectSubscriptions(Counted object, List<Subscription> held) {
+        if (object instanceof Storage storage) {
+            for (var index = 0; index < storage.shape().referenceColumns(); index++) {
+                var column = storage.referenceColumn(index);
+                for (var entry = 0; entry < storage.entryCount(); entry++) {
+                    if (storage.isLive(entry) && column[entry] instanceof Subscription subscription) {
+                        held.add(subscription);
+                    }
+                }
+            }
+        } else if (object instanceof FunctionValue value && !value.isScoped() && !value.isPopped()) {
+            for (var index = 0; index < value.slot().layout().referenceCount(); index++) {
+                if (value.referenceCapture(index) instanceof Subscription subscription) {
+                    held.add(subscription);
+                }
+            }
+        }
     }
 
     /// Checks `vm` from inside a call, as the class comment says.
@@ -329,6 +417,7 @@ public final class VmInvariants {
                 }
             }
         }
+        emptyStorages.addAll(runtime.loadedEmptyStorages());
         var entryState = runtime.entryState();
         return new State(
                 runtime.countRoots(), entryState.pinStack(), entryState.countsDirty(), emptyStorages, proxiedValues);

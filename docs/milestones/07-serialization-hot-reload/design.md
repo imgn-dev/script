@@ -487,7 +487,9 @@ A saved or live function value is **bound** to a slot of the current code by its
   `FunctionMissing` with reason `captures differ`. A capture whose type differs converts by 9.1, asked as a
   `FieldTypeChanged` whose type is the lambda's identity and whose field is the capture.
 - **B5. Unavailable values** stay unavailable: they bind to an **unavailable slot** of their identity and type, whose
-  target traps with `function unavailable` naming their module (M6 2.5).
+  target traps with `function unavailable` naming their module (M6 2.5). The matcher binds none of them and asks
+  nothing for them; the VM keeps the saved description of each (its identity, type, captures whose types it still has,
+  and its enclosing functions), which a later save writes again for the slot's values.
 - **B6. Resolutions** of `FunctionMissing` (9.5): `rename(name)` for a named function, method or operator, which the
   lambdas inside it follow (R2-S5); `rebind(module, function)` to a named function of the same type (captures dropped);
   `unavailable()` (B5); `cancel()` (subscriptions whose handler it is are cancelled; other holders get B5); or `fail()`,
@@ -746,13 +748,15 @@ between calls (SP1). It runs in four phases:
    `DefinitionsChangedException`, and the VM is unchanged and usable.
 2. **Switch**: install the modules in list order **without running their initialisers**: define units, link, create
    cells, register dependants, reserve and publish paths, retarget replaced paths; write the restored values into the
-   cells, the saved host variables and the host arrays; restore the generator. No script or host code runs, and no
-   registry entry is added yet.
+   cells, the saved host variables and the host arrays; restore the generator; then recount (V8), the restored
+   subscriptions that phase 3 lists counted as roots, so that every script of phase 3 runs on exact counts. No script
+   or host code runs, and no registry entry is added yet.
 3. **Initialise**, module by module in list order (a dependency order, S9): run the module's new variables'
    initialisers in declaration order, or a new module's whole initialiser, through a host entry; then add the module's
    declared handlers and its restored subscriptions to the registries at their saved positions (10.2). So a handler
    never runs before its own module's new variables are initialised, as at a fresh installation (design 5.11 step 5).
-4. **Commit**: recount (V8); the modules count as installed, their interfaces join the definitions.
+4. **Commit**: the modules count as installed, their interfaces join the definitions, and the VM's module table lists
+   them in installation order, the saved order of a later save.
 
 ### 10.2 Positions and order
 

@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.HostColumn;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.save.evolution.DetachedState;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.reflect.Array;
 import java.util.List;
@@ -111,6 +112,29 @@ public final class HostArrayBinding {
         checkLength(newLength, arrays);
         requireNotHeld();
         storage.setHostLength(newLength);
+    }
+
+    /// Writes the saved contents of the host array into the arrays the host bound, `newLength` elements of each of
+    /// `columns`, and sets the length (milestone 7 design K8, 10.1 phase 2): a column the save lacks keeps the
+    /// host's contents. A restore matched the columns and checked the length against the arrays.
+    ///
+    /// @throws IllegalArgumentException if the length is larger than an array's
+    void restoreContents(int newLength, List<DetachedState.HostColumnValues> columns) {
+        checkLength(newLength, arrays);
+        for (var column : columns) {
+            var index = columnIndex(column.name());
+            System.arraycopy(column.values(), 0, arrays[index], 0, newLength);
+        }
+        storage.setHostLength(newLength);
+    }
+
+    private int columnIndex(String name) {
+        for (var index = 0; index < columns.size(); index++) {
+            if (columns.get(index).name().equals(name)) {
+                return index;
+            }
+        }
+        throw new IllegalStateException("host array '" + name() + "' has no column '" + name + "'");
     }
 
     /// Checks the array of column `index` among `newArrays`: present, of exactly the column's class, given once, and

@@ -53,7 +53,7 @@ public final class StateMatcher {
     private StateMatcher(byte[] bytes, List<CompilationResult> modules, SlotProvider provider, Migration migration) {
         this.bytes = bytes;
         var sink = new SkeletonSink();
-        SaveDecoder.decode(bytes, sink);
+        SaveDecoder.decode(bytes, sink, provider::isFieldlessEngineStruct);
         this.skeleton = sink.skeleton();
         var schemas = new ArrayList<ModuleStateSchema>();
         // Looked up only: the module that publishes each global path.
@@ -66,7 +66,15 @@ public final class StateMatcher {
                 }
             }
         }
-        this.code = new CurrentCode(schemas, publishers, provider);
+        // The types of the VM's host variables at the saved paths, which no module may mention.
+        var hostTypes = new ArrayList<Type>();
+        for (var hostVariable : skeleton.hostVariables()) {
+            var type = provider.hostVariable(hostVariable.path()).type();
+            if (type != null) {
+                hostTypes.add(type);
+            }
+        }
+        this.code = new CurrentCode(schemas, hostTypes, publishers, provider);
         this.log = new MigrationLog(migration);
         this.decisions = new Decisions(skeleton);
         this.types = new TypeMatcher(skeleton.schema(), code, moduleRenames, log);
@@ -79,10 +87,20 @@ public final class StateMatcher {
     /// restoring modules in list order, binding functions through `provider` and asking `migration` for every
     /// mismatch.
     ///
+    /// @throws be.imgn.script.InvalidSaveException if the save holds a struct without fields whose name is no
+    ///     engine struct without fields (V4)
     /// @throws be.imgn.script.StateMismatchException if a mismatch is left unresolved
     public static DetachedState decode(
             byte[] bytes, List<CompilationResult> modules, SlotProvider provider, Migration migration) {
         return new StateMatcher(bytes, modules, provider, migration).run();
+    }
+
+    /// Decodes as [#decode(byte[], List, SlotProvider, Migration)] does, and returns the number of struct and
+    /// sum-type conversion plans it built; for tests.
+    static int plansBuilt(byte[] bytes, List<CompilationResult> modules, SlotProvider provider, Migration migration) {
+        var matcher = new StateMatcher(bytes, modules, provider, migration);
+        matcher.run();
+        return matcher.plans.built();
     }
 
     private DetachedState run() {

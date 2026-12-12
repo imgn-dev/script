@@ -50,6 +50,13 @@ public final class ModuleClassEmitter {
         return new MethodDescriptors(new Layouts()).of(function);
     }
 
+    /// Returns the type of a static method of the function type `type`, `(P...)R`, its parameters as their
+    /// scalars, a compound result as its first scalar: a published function's, or, for a type without
+    /// parameters, the initialiser method `$init$name` of a module variable of the result type.
+    public static MethodTypeDesc methodTypeOf(FunctionType type) {
+        return new MethodDescriptors(new Layouts()).of(type);
+    }
+
     /// Returns the type of the method of a lambda of type `type` that has a value form (milestone 6 design
     /// 2.1): `(FunctionValue, P...)R`, its parameters as their scalars, a compound result as its first scalar.
     public static MethodTypeDesc valueCallTypeOf(FunctionType type) {

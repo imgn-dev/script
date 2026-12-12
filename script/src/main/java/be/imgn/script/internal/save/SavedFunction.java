@@ -12,10 +12,10 @@ import java.util.List;
 /// @param type its function type
 /// @param captures a lambda's logical captures in capture order; empty for any other kind
 /// @param bodyFingerprint a declared handler's body fingerprint (design 7.3); 0 for any other kind
-record SavedFunction(
+public record SavedFunction(
         FunctionIdentity identity, FunctionType type, List<ModuleStateSchema.Capture> captures, long bodyFingerprint) {
 
-    SavedFunction {
+    public SavedFunction {
         captures = List.copyOf(captures);
     }
 }

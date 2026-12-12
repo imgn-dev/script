@@ -1,6 +1,9 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.Migration;
+import be.imgn.script.Mismatch;
 import be.imgn.script.PrintSink;
+import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.InstalledModule.State;
@@ -16,25 +19,35 @@ import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
+import be.imgn.script.internal.runtime.support.Storage;
+import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.save.SaveWriter;
+import be.imgn.script.internal.save.SavedFunction;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.vm.Cells;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.ModuleStateSchema;
+import be.imgn.script.internal.vm.Signature.CallableSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// The internal state of one VM: its engine's shared state, its services, its random generator, the state its host
@@ -85,6 +98,26 @@ public final class VmRuntime {
     /// (milestone 6 design 2.5), whose values VM state may still hold as unavailable values, which a save names
     /// by their functions (milestone 7 design 4.2). Looked up only, never iterated.
     private final Map<String, ModuleStateSchema> retiredSchemas = new HashMap<>();
+
+    /// The function of each unavailable slot a restore made, by identity, as a later save describes it (B5).
+    /// Looked up only, never iterated.
+    private final Map<FunctionIdentity, SavedFunction> restoredUnavailable = new HashMap<>();
+
+    /// The VM-wide shape of each storage shape descriptor a restore asked for, by descriptor (milestone 7 design
+    /// 4.2). Looked up only, never iterated.
+    private final Map<String, ColumnShape> loadedShapes = new HashMap<>();
+
+    /// The VM-wide immortal empty storage of each shape descriptor a restore asked for, an empty constant, by
+    /// descriptor, in the order they were created (milestone 7 design 4.2, R2-m6).
+    private final Map<String, Storage> loadedEmptyStorages = new LinkedHashMap<>();
+
+    /// Whether a restore is past its first phase: its modules, installing, link each other (milestone 7 design
+    /// 10.1).
+    private boolean restoring;
+
+    /// The restored subscriptions a restore has not listed in their registries yet, in saved order: roots of the
+    /// recount until it does (milestone 7 design 10.1 phases 2 and 3).
+    private final Set<Subscription> pendingSubscriptions = new LinkedHashSet<>();
 
     public VmRuntime(EngineState engineState, PrintSink printSink) {
         this(
@@ -208,6 +241,7 @@ public final class VmRuntime {
     ///     definition of another module it uses changed its interface fingerprint (milestone 6 design 6.5)
     /// @throws be.imgn.script.ScriptTrap if the initialiser traps
     public void install(CompilationResult compiled) {
+        entryState.requireDefinitionsUnlocked();
         if (compiled.hasErrors()) {
             throw new IllegalArgumentException("cannot install a module that has errors: " + compiled.moduleName());
         }
@@ -238,6 +272,7 @@ public final class VmRuntime {
                 rootCellsOf(compiled.linkage(), linkageTable),
                 links,
                 schema,
+                installation,
                 State.INSTALLING);
         // Reserving the name and registering as a dependant before the initialiser runs keep code it calls from
         // installing a module of that name, and from redefining a global the module uses incompatibly. They run inside
@@ -310,6 +345,151 @@ public final class VmRuntime {
             }
             cell.set(null);
         }
+    }
+
+    /// Restores `bytes`, a save [be.imgn.script.SavedVm#parse(byte[])] accepted, into this VM with `modules`, the
+    /// restoring modules in list order, asking `migration` for every mismatch (milestone 7 design 10), and returns
+    /// the mismatches resolved otherwise than by `fail` (9.6).
+    ///
+    /// @throws IllegalStateException if the VM's modules and definitions cannot change now, a host entry runs, or
+    ///     a module was ever installed in the VM; if a mismatch is left unresolved
+    ///     ([be.imgn.script.StateMismatchException]) or a definition the modules use differs
+    ///     ([be.imgn.script.DefinitionsChangedException]), the VM unchanged; if phases 2 to 4 fail, the VM then
+    ///     unusable
+    /// @throws be.imgn.script.InvalidSaveException if the save holds what this engine refuses (plan refinement 4)
+    /// @throws be.imgn.script.ScriptTrap if a new initialiser traps, the VM then unusable
+    public List<Mismatch> restore(byte[] bytes, List<CompilationResult> modules, Migration migration) {
+        entryState.requireDefinitionsUnlocked();
+        entryState.requireBetweenCalls("a VM can be restored or reloaded only between calls into it");
+        if (installations != 0) {
+            throw new IllegalStateException("restore needs a VM in which no module was ever installed");
+        }
+        return new StateRestorer(this, entryState, bytes, modules, migration).restore();
+    }
+
+    /// Checks that the VM's modules and definitions may change: that it is usable and no restore is past its first
+    /// phase (milestone 7 design 3.2, SP3).
+    ///
+    /// @throws IllegalStateException if they may not
+    public void requireDefinitionsUnlocked() {
+        entryState.requireDefinitionsUnlocked();
+    }
+
+    /// Returns the VM-wide shape of the storages whose shape descriptor is `descriptor`, created the first time
+    /// (milestone 7 design 4.2).
+    ColumnShape loadedShape(String descriptor) {
+        return loadedShapes.computeIfAbsent(descriptor, ColumnShape::new);
+    }
+
+    /// Returns the VM-wide immortal empty storage of the shape descriptor `descriptor`, an empty constant, created
+    /// the first time (milestone 7 design 4.2, R2-m6): a map's if the descriptor is a map's, a list's otherwise.
+    Storage loadedEmptyStorage(String descriptor) {
+        var empty = loadedEmptyStorages.get(descriptor);
+        if (empty == null) {
+            var shape = loadedShape(descriptor);
+            empty = shape.isMap() ? MapStorage.createEmpty(shape) : ColumnStorage.createEmpty(shape);
+            loadedEmptyStorages.put(descriptor, empty);
+        }
+        return empty;
+    }
+
+    /// Returns the VM-wide empty storages a restore created, in the order it created them; for the checks of
+    /// tests.
+    List<Storage> loadedEmptyStorages() {
+        return List.copyOf(loadedEmptyStorages.values());
+    }
+
+    /// Begins the second phase of a restore (milestone 7 design 10.1): the modules installing link each other, and
+    /// the VM's value of each path in `restoredPathValues`, which the restore made unlinked, is the one units
+    /// that take the path as a value get.
+    void beginRestore(Map<String, FunctionValue> restoredPathValues) {
+        restoring = true;
+        pathValues.putAll(restoredPathValues);
+    }
+
+    /// Installs `compiled` as the installation `installation`, its links `links`, without running its
+    /// initialiser (milestone 7 design 10.1 phase 2): defines its unit, links it, creates its cells, registers it
+    /// as a dependant, and reserves and publishes its paths. It stays installing until the restore initialises
+    /// it.
+    RestoredModule attachRestored(CompilationResult compiled, ModuleLinks links, long installation) {
+        var moduleName = compiled.moduleName();
+        var linkageTable = resolveLinkage(compiled.linkage(), links, installation);
+        var loader = defineAndLink(compiled, linkageTable, links);
+        var module = new InstalledModule(
+                moduleName,
+                loader,
+                HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
+                rootCellsOf(compiled.linkage(), linkageTable),
+                links,
+                Objects.requireNonNull(compiled.stateSchema(), "stateSchema"),
+                installation,
+                State.INSTALLING);
+        modulesByName.put(moduleName, module);
+        dependantRegistrar.register(globals, moduleName, compiled.dependencies());
+        var publications = compiled.publications();
+        globals.reservePublications(moduleName, publications);
+        var moduleInterface = Objects.requireNonNull(compiled.moduleInterface(), "moduleInterface");
+        globals.publish(moduleInterface, publications, new InstalledPublications(module));
+        return new RestoredModule(compiled, module, linkageTable);
+    }
+
+    /// Links `value`, the VM's value of the path `path` that a restore made and no unit asked for, whose
+    /// function has the type `type`, to the path's call site.
+    void linkRestoredPathValue(String path, FunctionValue value, FunctionType type) {
+        if (value.slot().isLinked()) {
+            return;
+        }
+        var record = Objects.requireNonNull(globals.scope().lookup(path), "the definition of a restored path");
+        var signature = (CallableSignature) record.signature();
+        linkPathValue(value, globals.callSiteOf(path, signature), ModuleClassEmitter.methodTypeOf(type));
+    }
+
+    /// Registers the declared handlers of `restored`, of its installation (milestone 7 design 10.1 phase 3).
+    void registerRestoredHandlers(RestoredModule restored) {
+        var module = restored.module();
+        registerHandlers(
+                module.name(), module.installation(), restored.compiled().linkage(), restored.linkageTable());
+    }
+
+    /// Makes the restored module `moduleName` count as installed, its new variables initialised and its handlers
+    /// registered (milestone 7 design 10.1 phase 3): the host may call its functions.
+    void markRestoredInstalled(String moduleName) {
+        var module = Objects.requireNonNull(modulesByName.get(moduleName), "a restored module");
+        modulesByName.put(moduleName, module.withState(State.INSTALLED));
+    }
+
+    /// Returns the restored subscriptions not listed in their registries yet, roots of the recount until they
+    /// are (milestone 7 design 10.1).
+    Set<Subscription> pendingSubscriptions() {
+        return pendingSubscriptions;
+    }
+
+    /// Ends a restore whose modules are `restored`, in list order (milestone 7 design 10.1 phase 4): their
+    /// interfaces join the definitions, and the next installation takes the number after `highestInstallation`
+    /// (R2-m2).
+    void commitRestore(List<RestoredModule> restored, long highestInstallation) {
+        for (var module : restored) {
+            globals.addModuleInterface(Objects.requireNonNull(module.compiled().moduleInterface(), "moduleInterface"));
+        }
+        // The table lists the modules in installation order, which a later save writes as the saved order (10.2).
+        var ordered = new ArrayList<>(modulesByName.values());
+        ordered.sort(Comparator.comparingLong(InstalledModule::installation));
+        modulesByName.clear();
+        ordered.forEach(module -> modulesByName.put(module.name(), module));
+        installations = highestInstallation;
+        restoring = false;
+    }
+
+    /// Keeps `description`, the function of an unavailable slot a restore made, for later saves; the first kept
+    /// of an identity stays.
+    void keepRestoredUnavailable(SavedFunction description) {
+        restoredUnavailable.putIfAbsent(description.identity(), description);
+    }
+
+    /// Returns the function of an unavailable slot a restore made, of identity `identity`, or `null`.
+    @Nullable
+    SavedFunction restoredUnavailable(FunctionIdentity identity) {
+        return restoredUnavailable.get(identity);
     }
 
     /// Returns the save of the VM's state (milestone 7 design 3 to 5), which it takes between calls only (SP1):
@@ -482,14 +662,22 @@ public final class VmRuntime {
         var path = request.path();
         var value = pathValues.get(path);
         if (value == null) {
-            var callSite = globals.callSiteOf(path, request.signature());
-            HostCallShapes.ensureScriptCallLinked(request.descriptor());
-            var slot = FunctionSlot.unlinked(FunctionIdentity.globalPath(path), CaptureLayout.none());
-            slot.link(MethodHandles.dropArguments(callSite.dynamicInvoker(), 0, FunctionValue.class));
-            value = slot.immortalValue();
+            value = FunctionSlot.unlinked(FunctionIdentity.globalPath(path), CaptureLayout.none())
+                    .immortalValue();
             pathValues.put(path, value);
         }
+        // A restore may have made the value before any unit asked for it.
+        if (!value.slot().isLinked()) {
+            linkPathValue(value, globals.callSiteOf(path, request.signature()), request.descriptor());
+        }
         return value;
+    }
+
+    /// Links `value`, the VM's value of a path, to the dynamic invoker of the path's call site `callSite`, whose
+    /// method type is `descriptor`, `(P...)R` scalarised.
+    private static void linkPathValue(FunctionValue value, CallSite callSite, MethodTypeDesc descriptor) {
+        HostCallShapes.ensureScriptCallLinked(descriptor);
+        value.slot().link(MethodHandles.dropArguments(callSite.dynamicInvoker(), 0, FunctionValue.class));
     }
 
     /// Returns a new cell for the module variable `variable`, recorded in `links`.
@@ -513,7 +701,7 @@ public final class VmRuntime {
     /// the installed module's links (milestone 6 design 6.5).
     private ModuleLinks installedLinks(String moduleName) {
         var module = modulesByName.get(moduleName);
-        if (module == null || module.state() != State.INSTALLED) {
+        if (module == null || (module.state() != State.INSTALLED && !restoring)) {
             throw new IllegalStateException("module '" + moduleName + "' is not installed");
         }
         return module.links();
@@ -589,6 +777,10 @@ public final class VmRuntime {
             }
         }
         roots.addAll(events.roots());
+        for (var subscription : pendingSubscriptions) {
+            var name = "restored events." + subscription.eventPath() + " (module " + subscription.owner() + ")";
+            roots.add(new VmCounts.Root(name, subscription.value()));
+        }
         return roots;
     }
 
@@ -625,6 +817,11 @@ public final class VmRuntime {
         return modulesByName.get(moduleName);
     }
 
+    /// Returns the modules installed or being installed, in the order their installations began; for tests.
+    List<InstalledModule> modules() {
+        return List.copyOf(modulesByName.values());
+    }
+
     /// Returns the class loaders of the installed units; for tests.
     List<ScriptClassLoader> unitLoaders() {
         return modulesByName.values().stream().map(InstalledModule::loader).toList();
@@ -646,5 +843,17 @@ public final class VmRuntime {
     @FunctionalInterface
     interface DependantRegistrar {
         void register(GlobalState globals, String moduleName, List<Dependency> dependencies);
+    }
+
+    /// A module installed by a restore, with the resolved entries of its linkage.
+    ///
+    /// @param compiled the compiled module
+    /// @param module the module in the VM's table
+    /// @param linkageTable the resolved entries of its linkage, in order
+    record RestoredModule(CompilationResult compiled, InstalledModule module, List<Object> linkageTable) {
+
+        RestoredModule {
+            linkageTable = List.copyOf(linkageTable);
+        }
     }
 }

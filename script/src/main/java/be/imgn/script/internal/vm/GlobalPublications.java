@@ -83,13 +83,20 @@ final class GlobalPublications {
     ///     reserved since, or whose permission or signature changed
     void validate(String moduleName, List<Publication> publications) {
         for (var publication : publications) {
-            var path = publication.path();
-            var replaced = publication.replaced();
-            var problem = replaced == null ? freePathProblem(path) : replacementProblem(path, replaced, moduleName);
+            var problem = problemOf(moduleName, publication);
             if (problem != null) {
-                throw changed(path, problem);
+                throw changed(publication.path(), problem);
             }
         }
+    }
+
+    /// Returns why the module `moduleName` may not make `publication` now: its new path is no longer free, or
+    /// its replacement is no longer permitted; `null` if it may.
+    @Nullable
+    String problemOf(String moduleName, Publication publication) {
+        var path = publication.path();
+        var replaced = publication.replaced();
+        return replaced == null ? freePathProblem(path) : replacementProblem(path, replaced, moduleName);
     }
 
     /// Reserves the paths of `publications` for the module `moduleName`, whose initialiser is about to run.

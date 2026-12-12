@@ -117,6 +117,12 @@ public final class Subscription {
         return installation;
     }
 
+    /// Returns the entry's position among its installation's declared handlers, or among the subscriptions made
+    /// to its event if it is a subscription.
+    long sequence() {
+        return sequence;
+    }
+
     /// Returns whether the entry is a subscription, rather than a declared handler.
     public boolean isSubscribed() {
         return subscribed;

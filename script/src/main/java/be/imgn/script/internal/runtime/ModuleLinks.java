@@ -9,6 +9,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MutableCallSite;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -17,17 +18,20 @@ import org.jspecify.annotations.Nullable;
 /// lambdas that capture nothing, one per function per installation, by identity; and the **script call site**
 /// of each exported function, method and operator another module calls or takes as a value, by method name, a
 /// [MutableCallSite] of the method's type whose target is the method itself, never wrapped, so that it writes
-/// the return registers as a direct call does.
+/// the return registers as a direct call does; and the slots of its lambdas that capture, by identity.
 ///
 /// The cells and the values of the module's own linkage are recorded as the module's unit is linked; those that
-/// another module asks for, once the module is installed, are created then, and linked at once. Every map is
-/// looked up only, never iterated.
+/// another module asks for, once the module is installed, are created then, and linked at once. A restore asks
+/// for values and lambda slots before the unit is linked (milestone 7 design 10.1), which its linkage then
+/// shares. Every map is looked up only, never iterated, but the lambda slots, which a restore checks in the order
+/// it made them.
 final class ModuleLinks {
 
     private final String moduleName;
     private final Map<String, Object> cells = new HashMap<>();
     private final Map<FunctionIdentity, FunctionValue> values = new HashMap<>();
     private final Map<String, MutableCallSite> callSites = new HashMap<>();
+    private final Map<FunctionIdentity, FunctionSlot> lambdaSlots = new LinkedHashMap<>();
 
     /// The class loader of the module's unit, set once the unit is defined.
     private @Nullable ScriptClassLoader loader;
@@ -77,6 +81,25 @@ final class ModuleLinks {
         return values.computeIfAbsent(
                 identity,
                 _ -> FunctionSlot.unlinked(identity, CaptureLayout.none()).immortalValue());
+    }
+
+    /// Returns the slot of the lambda `identity` of the module, whose values have captures laid out as `layout`,
+    /// creating it, not linked, the first time: a restore asks for it before the module's linkage does
+    /// (milestone 7 design 10.1), so that the values it built and those the code makes share one slot.
+    ///
+    /// @throws IllegalStateException if the slot exists with another layout, which a restore that matched the
+    ///     lambda's captures never causes
+    FunctionSlot lambdaSlot(FunctionIdentity identity, CaptureLayout layout) {
+        var slot = lambdaSlots.computeIfAbsent(identity, _ -> FunctionSlot.unlinked(identity, layout));
+        if (!slot.layout().sameAs(layout)) {
+            throw new IllegalStateException("the slot of " + identity.displayText() + " has another capture layout");
+        }
+        return slot;
+    }
+
+    /// Returns the slots of the module's lambdas made so far, by identity; looked up only.
+    Map<FunctionIdentity, FunctionSlot> lambdaSlots() {
+        return lambdaSlots;
     }
 
     /// Records `unitLoader`, the class loader of the module's unit once it is defined, through whose module

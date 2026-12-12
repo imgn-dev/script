@@ -48,6 +48,22 @@ final class Evolution {
     }
 
     /// Decodes `bytes` against `modules`, compiled for a new VM of `engine` that `setUp` prepared.
+    /// Decodes as [#decode(Engine, byte[], Migration, String...)] does, and returns the number of struct and
+    /// sum-type conversion plans built.
+    static int plansBuilt(Engine engine, byte[] bytes, Migration migration, String... modules) {
+        var vm = engine.newVm(_ -> {});
+        var sources = new ArrayList<Source>();
+        for (var module : modules) {
+            sources.add(sourceOf(module));
+        }
+        var factory = ApiAccess.factory();
+        var results = new ArrayList<CompilationResult>();
+        for (var compiled : engine.compileAll(sources, vm.definitions())) {
+            results.add(factory.compilationResultOf(compiled));
+        }
+        return StateMatcher.plansBuilt(bytes, results, factory.runtimeOf(vm).restoreSlots(), migration);
+    }
+
     static DetachedState decode(
             Engine engine, Consumer<Vm> setUp, byte[] bytes, Migration migration, String... modules) {
         var vm = engine.newVm(_ -> {});
