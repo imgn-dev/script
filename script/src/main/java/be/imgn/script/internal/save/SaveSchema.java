@@ -24,6 +24,7 @@ import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -49,6 +50,10 @@ final class SaveSchema {
     /// Each type's index, by the type itself: a cache in front of [#typeIndices]. Looked up only.
     private final Map<Type, Integer> knownTypes = new HashMap<>();
 
+    /// Each type's index, by the type object: a cache in front of [#knownTypes], whose keys are costly to hash
+    /// (a function type hashes its parameter types), for the type objects met again and again. Looked up only.
+    private final IdentityHashMap<Type, Integer> typeObjects = new IdentityHashMap<>();
+
     private final List<SavedFunction> functionEntries = new ArrayList<>();
 
     /// The index of each function entry's enclosing entry, by entry index; -1 for none.
@@ -58,6 +63,11 @@ final class SaveSchema {
     /// that two slots of one identity described otherwise (a retired one and a live one) get two entries. Looked
     /// up only, never iterated.
     private final Map<List<SavedFunction>, Integer> functionIndices = new HashMap<>();
+
+    /// Each slot's function index, by the slot: a cache in front of [#functionIndices], whose keys are costly to
+    /// build and hash, for the slots whose chain does not depend on their holder's type (every slot but a global
+    /// path's). Looked up only, never iterated.
+    private final IdentityHashMap<FunctionSlot, Integer> slotIndices = new IdentityHashMap<>();
 
     private final List<VmStateView.RegistryState> events = new ArrayList<>();
 
@@ -83,8 +93,13 @@ final class SaveSchema {
 
     /// Returns the index of `type`, numbering it and the types it is made of first if it is new.
     int typeIndex(Type type) {
+        var met = typeObjects.get(type);
+        if (met != null) {
+            return met;
+        }
         var known = knownTypes.get(type);
         if (known != null) {
+            typeObjects.put(type, known);
             return known;
         }
         var pending = new ArrayDeque<Type>();
@@ -150,8 +165,13 @@ final class SaveSchema {
     ///
     /// @throws IllegalStateException if the VM knows no description of it, or its type is not `holderType`
     int functionIndex(FunctionSlot slot, FunctionType holderType) {
-        var chain = functions.chainOf(slot, holderType);
-        var known = indexOfChain(chain);
+        var known = slotIndices.get(slot);
+        if (known == null) {
+            known = indexOfChain(functions.chainOf(slot, holderType));
+            if (slot.identity().kind() != FunctionIdentity.Kind.GLOBAL_PATH) {
+                slotIndices.put(slot, known);
+            }
+        }
         if (typeIndex(functionEntries.get(known).type()) != typeIndex(holderType)) {
             throw new IllegalStateException("cannot save: the function '" + slot.displayText() + "' is of type "
                     + functionEntries.get(known).type().displayName() + ", but its holder is of type "

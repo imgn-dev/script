@@ -121,42 +121,53 @@ public final class SaveWriter {
 
     private byte[] encode() {
         var file = new SaveOutput();
+        var sections = encodeSections(file);
         var magic = SaveFormat.magic();
+        // The sections are encoded first, in file order, and copied once into a file of their total size.
+        file.reserve(magic.length + Integer.BYTES + SaveOutput.sizeOfSections(sections) + Integer.BYTES);
         file.writeBytes(magic, 0, magic.length);
         file.writeInt(SaveFormat.VERSION);
+        for (var section : sections) {
+            file.writeSection(section);
+        }
+        var crc = new CRC32C();
+        file.updateChecksum(crc);
+        file.writeInt((int) crc.getValue());
+        return file.toByteArray();
+    }
+
+    /// Encodes the sections of `file`, in file order, which numbers the strings in that order.
+    private List<SaveOutput.Section> encodeSections(SaveOutput file) {
+        var sections = new ArrayList<SaveOutput.Section>();
         var section = file.section();
         schema.write(section);
         schema.seal();
-        file.writeSection(SaveFormat.SECTION_SCHEMA, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_SCHEMA, section));
         section = file.section();
         writeModules(section);
-        file.writeSection(SaveFormat.SECTION_MODULES, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_MODULES, section));
         section = file.section();
         writeHostVariables(section);
-        file.writeSection(SaveFormat.SECTION_HOST, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_HOST, section));
         section = file.section();
         javaTable.write(section);
-        file.writeSection(SaveFormat.SECTION_JAVA, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_JAVA, section));
         section = file.section();
         writeObjects(section);
-        file.writeSection(SaveFormat.SECTION_OBJECTS, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_OBJECTS, section));
         section = file.section();
         writeRoots(section);
-        file.writeSection(SaveFormat.SECTION_ROOTS, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_ROOTS, section));
         section = file.section();
         section.writeLong(view.generatorState());
-        file.writeSection(SaveFormat.SECTION_GENERATOR, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_GENERATOR, section));
         section = file.section();
         writeHostArrays(section);
-        file.writeSection(SaveFormat.SECTION_HOST_ARRAYS, section);
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_HOST_ARRAYS, section));
         section = file.section();
         section.writeCount(0);
-        file.writeSection(SaveFormat.SECTION_COROUTINES, section);
-        var bytes = file.toByteArray();
-        var crc = new CRC32C();
-        crc.update(bytes, 0, bytes.length);
-        file.writeInt((int) crc.getValue());
-        return file.toByteArray();
+        sections.add(new SaveOutput.Section(SaveFormat.SECTION_COROUTINES, section));
+        return sections;
     }
 
     private void writeModules(SaveOutput output) {

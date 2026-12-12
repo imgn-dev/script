@@ -1182,13 +1182,17 @@ length checks. Measured under M6's noise rule (three forks, 5 + 5 iterations, `-
 | Benchmark                          | Measures                                           | Threshold                                     |
 |------------------------------------|----------------------------------------------------|-----------------------------------------------|
 | `SaveBenchmark.save`               | `vm.save()` of the state                           | ≤ 2.0 × the Java writer                       |
-| `SaveBenchmark.restoreState`       | the state part of `parse` + `restore`: decode, validate, build, recount, into a VM whose modules a test hook pre-installs (S15) | ≤ 3.0 × the Java reader |
+| `SaveBenchmark.restoreState`       | the state part of `parse` + `restore`: decode, validate, build, recount: `restore` minus `restoreInstall`, as plan refinement 8 computes it (S15) | ≤ 3.0 × the Java reader |
 | `SaveBenchmark.restoreInstall`     | installing the ten modules without initialisers    | reported, with the fixed cost per module      |
-| `SaveBenchmark.bytesPerElement`    | bytes of the entity list per element               | ≤ 1.02 × its scalars' bytes                   |
+| `SaveBenchmark.bytesPerElement`    | bytes of the entity list per element, logged by `SaveSizes` (plan amendment 109) | ≤ 1.02 × its scalars' bytes                   |
 | `SaveBenchmark` allocation         | save; restore                                      | save ≤ 1.5 × the output's size + 64 B per object; restore reported against the state's size |
 | `ReloadBenchmark.reload`           | `installReload` of one edited module with three importers, the realistic state in the VM (compilation excluded) | reported, time and allocation, no threshold: about a save plus a restore of the state (11.4), the numbers M9's code-only path is judged against (R2-m10) |
 | `ReloadBenchmark.endToEnd`         | `vm.reload` including compilation                  | reported                                      |
-| earlier benchmarks                 | rerun                                              | unchanged within the noise (M7 changes no generated code or hot runtime path) |
+| earlier benchmarks                 | rerun                                              | unchanged within the noise (M7 changes no generated code; the host entry gains the checks of 10.3 and R2-m1, plan amendment 113) |
+
+As built (plan amendment 109), the state is `RealisticState` and its Java baseline `JavaState`; `ReloadBenchmark` also
+reports `reloadEmpty` (the same reload with an empty state) and `setupOnly` (the allocation of its setup), and
+`InstallBenchmark`, which uses only milestone 6's API, measures `vm.install` of the ten modules on both milestones.
 
 ## 18. Alternatives considered
 

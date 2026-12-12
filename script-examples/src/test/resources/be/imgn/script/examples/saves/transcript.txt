@@ -1,0 +1,66 @@
+== A game of 6 turns, without interruption ==
+[turn 1] A goblin scout attacks.
+  Aria rolls 21 and slays the goblin scout, who drops arrows.
+  The guild notes the goblin scout.
+[turn 2] A grey wolf attacks.
+  Aria rolls 17 and slays the grey wolf, who drops arrows.
+  The guild notes the grey wolf.
+  Quest done: the wolf hunt pays 50 gold.
+[turn 3] A goblin archer attacks.
+  Aria rolls 5 and misses; the goblin archer hits back.
+[turn 4] A cave troll attacks.
+  Brom rolls 16 and slays the cave troll, who drops arrows.
+  The guild notes the cave troll.
+[turn 5] A goblin scout attacks.
+  Brom rolls 14 and slays the goblin scout, who drops potion.
+  The guild notes the goblin scout.
+[turn 6] A grey wolf attacks.
+  Aria rolls 8 and misses; the grey wolf hits back.
+  Aria: level 3, 11 hp
+  Brom: level 3, 26 hp
+  Inventory: ["arrows": 3, "potion": 1]; 4 trophies
+  Quests: 50 gold earned, still to hunt ["goblin": 1, "wolf": 0, "troll": 1]
+== The same game, saved after turn 3 and restored into a new VM ==
+[turn 1] A goblin scout attacks.
+  Aria rolls 21 and slays the goblin scout, who drops arrows.
+  The guild notes the goblin scout.
+[turn 2] A grey wolf attacks.
+  Aria rolls 17 and slays the grey wolf, who drops arrows.
+  The guild notes the grey wolf.
+  Quest done: the wolf hunt pays 50 gold.
+[turn 3] A goblin archer attacks.
+  Aria rolls 5 and misses; the goblin archer hits back.
+Saved after turn 3: 454 bytes.
+[turn 4] A cave troll attacks.
+  Brom rolls 16 and slays the cave troll, who drops arrows.
+  The guild notes the cave troll.
+[turn 5] A goblin scout attacks.
+  Brom rolls 14 and slays the goblin scout, who drops potion.
+  The guild notes the goblin scout.
+[turn 6] A grey wolf attacks.
+  Aria rolls 8 and misses; the grey wolf hits back.
+  Aria: level 3, 11 hp
+  Brom: level 3, 26 hp
+  Inventory: ["arrows": 3, "potion": 1]; 4 trophies
+  Quests: 50 gold earned, still to hunt ["goblin": 1, "wolf": 0, "troll": 1]
+Both games save to the same 469 bytes: true.
+== The save of turn 6, restored with a patched module ==
+Migration: module 'party': variable 'inventory' of type 'Map<string, i32>' is not in the current code: renamed to backpack.
+[turn 7] A goblin archer attacks.
+  Brom rolls 10 and slays the goblin archer, who drops gem.
+  The guild notes the goblin archer.
+  Quest done: the goblin hunt pays 30 gold.
+  Aria: level 3, 0 xp, 11 hp
+  Brom: level 4, 40 xp, 26 hp
+  Backpack: ["arrows": 3, "potion": 1, "gem": 1]; 5 trophies
+  Quests: 80 gold earned, still to hunt ["goblin": 0, "wolf": 0, "troll": 1]
+== A hot reload of the quests ==
+Reloaded the quests, keeping their state and their subscriptions.
+[turn 8] A cave troll attacks.
+  Aria rolls 14 and slays the cave troll, who drops arrows.
+  The guild pays 5 gold for the cave troll.
+  Quest done: the troll hunt pays 100 gold.
+  Aria: level 4, 80 xp, 11 hp
+  Brom: level 4, 40 xp, 26 hp
+  Backpack: ["arrows": 4, "potion": 1, "gem": 1]; 6 trophies
+  Quests: 185 gold earned, still to hunt ["goblin": 0, "wolf": 0, "troll": 0]

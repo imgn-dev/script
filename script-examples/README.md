@@ -202,6 +202,46 @@ order, so `loot` reacts to a death before `achievements`, whose declared handler
 `EventsExampleTest` runs the example and compares the story with
 [`transcript.txt`](src/test/resources/be/imgn/script/examples/events/transcript.txt).
 
+## The saves example
+
+A party of two heroes fights a monster each turn, loots what it slays, and follows hunts for the guild. The host
+saves the scripts' state between turns and restores it into a new VM, as a game saves and loads; then it restores
+the save into the next version of the game, and changes a module while the game runs.
+
+- [`SavesExample`](src/main/java/be/imgn/script/examples/saves/SavesExample.java) is the host. Its engine declares
+  the class [`Monster`](src/main/java/be/imgn/script/examples/saves/Monster.java) with a **codec**
+  (`Engine.Builder.declareCodec`): [`MonsterCodec`](src/main/java/be/imgn/script/examples/saves/MonsterCodec.java)
+  writes a monster by its id, after a version byte of its own, and finds it again in the host's bestiary. The engine
+  also declares the event `monsterSlain(Monster)`, and each VM defines the host function `dice.roll`, which draws
+  from the VM's random generator. The host plays the same game four ways:
+  1. six turns without interruption;
+  2. three turns, then **`vm.save()`**; a new VM, on which the host defines `dice.roll` again, since host functions
+     are not state, **restores** the save with `vm.restore(SavedVm.parse(bytes), modules)` and plays the three other
+     turns. The dice roll as they would have, since the save keeps the generator's state, and both games end in the
+     same state: they save to the same bytes;
+  3. the save of the sixth turn restored with a **patched module**,
+     [`party-patched.script`](src/main/resources/saves/party-patched.script): its struct `Hero` has a new field
+     `xp`, which takes its default, and its variable `inventory` is now `backpack`. The restore asks a **`Migration`**
+     about each mismatch: it answers the `Mismatch.VariableMissing` of `inventory` with `Resolution.rename("backpack")`,
+     and the host prints the mismatches the restore resolved. The default migration would refuse the save;
+  4. a **hot reload** of the quests with `vm.reload`: the new version,
+     [`quests-reloaded.script`](src/main/resources/saves/quests-reloaded.script), pays a bounty in its declared
+     handler. The module's variables keep their values and its subscriptions stay, so the next kill runs the new
+     handler and completes a hunt subscribed before the reload.
+- [`party.script`](src/main/resources/saves/party.script) keeps the heroes in a `List<Hero>`, the inventory in a
+  `Map<string, i32>` and the slain monsters, Java objects, in a `List<Monster>`; `fight` raises `monsterSlain`.
+- [`quests.script`](src/main/resources/saves/quests.script) keeps each hunt as a `Subscription` to `monsterSlain`
+  whose handler captures the kind of monster it hunts and its reward, and notes every kill in a declared handler.
+
+A restore installs the modules without running their top-level statements: each variable takes its saved value, and
+the subscriptions come back from the save, not from the initialiser that made them.
+
+`SavesExampleTest` runs the example and compares the story with
+[`transcript.txt`](src/test/resources/be/imgn/script/examples/saves/transcript.txt). It also saves the game after each
+turn, restores it and plays on, and checks that every such game prints and saves exactly what the uninterrupted game
+does; that the patched module takes the saved inventory under its new name, which the default migration refuses; and
+that the reload keeps the state and runs the new handler.
+
 ## Running an example
 
 From the repository's root:
@@ -214,8 +254,8 @@ java -cp script/target/classes:script-examples/target/classes be.imgn.script.exa
 The argument is the seed of the VM's random generator (42 without one): with the seed 1, Brom fails the persuasion
 check and the elder pays no bonus.
 
-The guards, turrets, particles and events examples need JSpecify at run time (see the guards example), here from the
-local Maven repository:
+The guards, turrets, particles, events and saves examples need JSpecify at run time (see the guards example), here
+from the local Maven repository:
 
 ```
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
@@ -226,4 +266,6 @@ java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/reposito
     be.imgn.script.examples.particles.ParticlesExample
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
     be.imgn.script.examples.events.EventsExample
+java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
+    be.imgn.script.examples.saves.SavesExample
 ```

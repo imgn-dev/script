@@ -1,0 +1,39 @@
+// The party: its heroes, its inventory and the monsters it slew. All of it is state, which a save keeps.
+
+export struct Hero { name: string, hp: i32, level: i32 }
+
+var heroes: List<Hero> = [
+    Hero { name: "Aria", hp: 20, level: 1 },
+    Hero { name: "Brom", hp: 26, level: 1 }
+];
+var inventory: Map<string, i32> = [:];
+var trophies: List<Monster> = [];
+let loot = ["potion", "arrows", "gem"];
+
+// A hero chosen by the dice fights `monster`: the host's dice draw from the VM's generator, which a save keeps too.
+export fn fight(monster: Monster) {
+    let index = dice.roll(heroes.length) - 1;
+    let attack = dice.roll(20) + heroes[index].level;
+    if attack >= monster.defense() {
+        heroes[index].level += 1;
+        trophies.add(monster);
+        let item = loot[dice.roll(loot.length) - 1];
+        if inventory.contains(item) {
+            inventory[item] += 1;
+        } else {
+            inventory[item] = 1;
+        }
+        print("  ${heroes[index].name} rolls ${attack} and slays the ${monster.name()}, who drops ${item}.");
+        events.monsterSlain.raise(monster);
+    } else {
+        heroes[index].hp -= monster.strength();
+        print("  ${heroes[index].name} rolls ${attack} and misses; the ${monster.name()} hits back.");
+    }
+}
+
+export fn report() {
+    for hero in heroes {
+        print("  ${hero.name}: level ${hero.level}, ${hero.hp} hp");
+    }
+    print("  Inventory: ${inventory}; ${trophies.length} trophies");
+}

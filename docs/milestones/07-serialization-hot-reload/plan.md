@@ -950,11 +950,14 @@ runs.
 `ModuleBenchmark`, `Scripts`); `script-examples/src/main/java/be/imgn/script/examples/` (one existing example, e.g.
 `events`) and `script-examples/README.md`.
 
-**Classes.** `SaveBenchmark` (`save`, `restoreState` as refinement 8 computes it, `restoreInstall`,
-`bytesPerElement`, allocation) with its Java baselines; `ReloadBenchmark` (`reload` time and allocation, `endToEnd`);
-reruns of the earlier benchmarks; `docs/milestones/07-serialization-hot-reload/benchmarks.md` with the numbers, the
-thresholds of design 17 and any miss recorded for the implementation review (never tuned to pass). The example
-`be.imgn.script.examples.saves` of design 16.7 with its test, and its row in `script-examples/README.md`.
+**Classes.** `SaveBenchmark` (`save`, `restore` and `restoreInstall`, whose difference is `restoreState` as
+refinement 8 computes it, allocation) with its Java baselines (`javaWrite`, `javaRead` over `JavaState`), the state in
+`RealisticState`; `SaveSizes`, which logs the sizes of the saves and `bytesPerElement`; `ReloadBenchmark` (`reload`
+time and allocation, `endToEnd`, and `reloadEmpty` and `setupOnly` reported); `InstallBenchmark`, run on the jars of
+`main` too; reruns of the earlier benchmarks; `docs/milestones/07-serialization-hot-reload/benchmarks.md` with the
+numbers, the thresholds of design 17 and any miss recorded for the implementation review (never tuned to pass). The
+example `be.imgn.script.examples.saves` of design 16.7 with its test, and its row in `script-examples/README.md`
+(amendments 109 to 113).
 
 **Tests.** The example's test (uninterrupted run equals the saved, restored and continued run; the patched module;
 the reload); the benchmarks' smoke tests if the module has them.
@@ -2156,3 +2159,56 @@ amendment carried into the documents; the build time against the budget, reporte
      so the classes this step changes (the suite and its runner's tests, `SchemaEvolutionTest`, `HostileSaveTest`,
      `HostileRestoreTest`, `SaveDeterminismTest`) were also timed alone, alternately on both trees: 27.5 s and 25.4 s
      for step 10's commit, 24.0 s and 23.3 s here; `SchemaEvolutionTest` 3.7 s and 3.2 s against 2.7 s and 2.8 s.
+
+### Step 12
+
+109. **Benchmarks as built** (design 17 updated). The realistic state is `RealisticState` (ten modules of twenty
+     variables; three importers of `rules`; collections filled by exported functions, so that the same modules
+     installed hold an empty state) and its Java baseline `JavaState`. `SaveBenchmark` measures `save`, `restore`
+     and `restoreInstall` (`parse` and `restore` of the realistic save and of the empty one into a new VM made in
+     `@Setup(Level.Invocation)`, modules compiled once against a new VM's definitions, since `compileAll` refuses a
+     VM where they are installed) and the baselines `javaWrite` and `javaRead`; `restoreState` is the difference of
+     `restore` and `restoreInstall`, as refinement 8 says. `bytesPerElement` is no JMH score, which cannot carry a
+     size, and the benchmarks module has no tests: `SaveSizes` logs it with `System.Logger`, beside the sizes of the
+     saves and the numbers of objects and Java objects, read from the counts that begin the `OBJECTS` and `JAVA`
+     sections. `ReloadBenchmark` adds to `reload` and `endToEnd` `reloadEmpty` (the state-independent part) and
+     `setupOnly` (the allocation of the shared setup, which `-prof gc` counts with the invocation). `InstallBenchmark`
+     uses only milestone 6's API, so that it ran on `main`'s jars too (exported with `git archive`, built with
+     `-Pfast`, nothing installed), with the other classes whose paths milestone 7 touches. No smoke tests were
+     added, as the module has none.
+110. **The writer, made faster from a profile** (a performance change, no bug: the bytes are unchanged, which
+     `GoldenSaveTest` and `SaveDeterminismTest` pin). JFR put 24% of `save` in hashing function descriptions (a
+     `List<SavedFunction>` looked up four times per function value) and 11% in copying byte arrays. `SaveSchema`
+     caches each slot's function index (every slot but a global path's, whose chain depends on its holder's type)
+     and each type object's index, both by identity in front of the maps by value; `SaveWriter` encodes the sections
+     first and copies them once into a file of their total size (`SaveOutput.Section`, `sizeOfSections`, `reserve`),
+     and computes the checksum from the buffer (`updateChecksum`) instead of a copy. `save` went from 660.7 ± 38.8 to
+     420.0 ± 16.9 µs and from 2,403,717 to 1,703,035 B per save (ratio to the Java writer 3.66, then 2.15; 2.37 in
+     the final `-f 5` run).
+111. **Thresholds missed, reported and not fixed** (`benchmarks.md`): `save` 2.37 against ≤ 2.0; `restoreState` 8.73
+     against ≤ 3.0; save allocation 1,705,480 B against 326,086 B. Their causes, from profiles, are the design's
+     passes (two walks per save; three decodes per restore: `parse`, the matcher's skeleton and its build) and the
+     per-object walk state; changing them changes design 5 and 6.3, left to the implementation review. Of the earlier
+     paths, the host entry (+0.19 ns, +5.4%) and a cached snippet handle (+0.65 ns, +13.9%) are slower than on
+     `main`, the checks of refinement 7 and R2-m1 on their paths; a cold snippet in a warm VM was 15 to 24 µs
+     slower in two pairs of runs and 3 µs in a third, not attributed. All other reruns are unchanged within the
+     noise.
+112. **The example as built** (design 16.7). `be.imgn.script.examples.saves`: a party (`party.script`: a
+     `List<Hero>`, a `Map<string, i32>` inventory, a `List<Monster>` of slain monsters) and quests (`quests.script`:
+     hunts as subscriptions whose handlers capture, a declared handler). The design's "random loot through a host dice
+     function" is the host function `dice.roll` drawing from `vm.random()`; `Monster` is a declared class with a
+     codec by id that versions its bytes. The host plays six turns uninterrupted; three, saves, restores into a new
+     VM and plays three more, printing that both games save to the same bytes; restores the sixth turn's save with
+     `party-patched.script` (`Hero` gains `xp: i32 = 0`, `inventory` renamed `backpack` by a `Migration` answering the
+     `VariableMissing`); then reloads the quests with a declared handler that pays a bounty, and the next kill runs
+     it and completes a hunt subscribed before. `SavesExampleTest` (4 tests) checks the transcript, a save after
+     every turn restored and continued against the uninterrupted game (printed output and save bytes equal), the
+     patched module (refused by `Migration.DEFAULT`, the inventory under its new name) and the reload (state equal
+     before and after, the new handler run, the old hunt completed). The patch renames no event and the reload
+     batch holds one module, so neither gap of amendments 60 and 88 is met. The field `xp` needs no `Migration`: an
+     added field takes its default (design 9.1, X4), so the only mismatch the patch raises is the renamed variable.
+113. **Times, and a design line corrected** (design 17 updated). Full build 92.0 s (8,378 tests, 3 skipped as before,
+     and 17 example tests; 1,831 suite files), load average 1.56 when it started, nothing else running: within the
+     100 s ceiling. Design 17 expected the earlier benchmarks unchanged because "M7 changes no generated code or hot
+     runtime path"; the host entry is such a path, and the checks of refinement 7 and R2-m1 on it are measurable
+     (amendment 111). The design's line now says so.

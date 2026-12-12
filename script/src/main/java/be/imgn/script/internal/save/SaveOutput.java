@@ -2,7 +2,9 @@ package be.imgn.script.internal.save;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.zip.Checksum;
 import org.jspecify.annotations.Nullable;
 
 /// A growing buffer of the save format's primitive encodings (milestone 7 design 4.2): little-endian
@@ -173,11 +175,44 @@ public final class SaveOutput {
         size += length;
     }
 
-    /// Writes the bytes of `section`, a buffer of this file, preceded by their number as a varint.
-    public void writeSection(int kind, SaveOutput section) {
-        writeByte(kind);
-        writeCount(section.size);
-        writeBytes(section.bytes, 0, section.size);
+    /// Writes `section`, whose buffer is a buffer of this file: its kind, then the number of its bytes as a
+    /// varint, then its bytes.
+    public void writeSection(Section section) {
+        writeByte(section.kind());
+        writeCount(section.output().size);
+        writeBytes(section.output().bytes, 0, section.output().size);
+    }
+
+    /// Returns the number of bytes [#writeSection(Section)] writes for `sections`.
+    public static int sizeOfSections(List<Section> sections) {
+        var total = 0L;
+        for (var section : sections) {
+            total += 1 + varintSize(section.output().size) + section.output().size;
+        }
+        if (total > Integer.MAX_VALUE - Byte.SIZE) {
+            throw new IllegalStateException("cannot save: the save would be larger than an array can hold");
+        }
+        return (int) total;
+    }
+
+    private static int varintSize(int value) {
+        var size = 1;
+        for (var remaining = value & UNSIGNED_INT_MASK;
+                remaining > VARINT_PAYLOAD_MASK;
+                remaining >>>= VARINT_PAYLOAD_BITS) {
+            size++;
+        }
+        return size;
+    }
+
+    /// Makes room for `extra` more bytes at once, so that writing them copies nothing.
+    public void reserve(int extra) {
+        ensureCapacity(extra);
+    }
+
+    /// Updates `checksum` with the bytes written.
+    public void updateChecksum(Checksum checksum) {
+        checksum.update(bytes, 0, size);
     }
 
     private void ensureCapacity(int extra) {
@@ -190,6 +225,12 @@ public final class SaveOutput {
             bytes = Arrays.copyOf(bytes, (int) grown);
         }
     }
+
+    /// A section of a file: its kind and the buffer holding its bytes.
+    ///
+    /// @param kind its kind
+    /// @param output its buffer, a buffer of the file
+    public record Section(int kind, SaveOutput output) {}
 
     /// The strings of one file, each numbered when first written. Looked up only, never iterated.
     private static final class Strings {
