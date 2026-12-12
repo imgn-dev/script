@@ -9,7 +9,8 @@ live VM through the decoder and matcher a restore uses (11); **golden files and 
 It cites milestone 6's design as "M6 *n*", milestone 5's as "M5 *n*", the language reference as "language *n*" and
 the design as "design *n*". Design 5.13, the milestone-0 draft of this topic, is refined here; section 20 lists where
 this design departs from it and from the promises earlier milestones made to milestone 7. Review findings are cited
-by their ids in `reviews.md` (B1 to B5, S6 to S16, m17 to m29).
+by their ids in `reviews.md`: B1 to B5, S6 to S16 and m17 to m29 from round 1; R2-S1 to R2-S9 and R2-m1 to R2-m12
+from round 2.
 
 **Scope.** Not in M7: suspended coroutines (M10; the format reserves their room, 4.11); allocation budgets, the VM
 size cap and transactional calls (M8); inspection, change notifications and a faster reload path (M9). **The riskiest
@@ -54,9 +55,8 @@ the saved state against them. M7 chooses the second, as design 5.13 drafted:
   host variables of Java types (3.1), replacement permissions, the event trap listener, the print sink and the host
   arrays' bindings.
 
-Why: a game is **patched** after saves exist, and the patched code must run on the old state, which is the schema
-evolution the brief asks for; saved sources would resurrect the old code. A save carrying code would also let a shared
-save file inject script code into the game, which widens what a file can do (section 14). And a save stays small.
+Why: a game is **patched** after saves exist, and the patched code must run on the old state (schema evolution);
+saved sources would resurrect old code and let a shared save inject code into the game (section 14).
 
 ### 2.2 Consequences
 
@@ -99,9 +99,8 @@ save file inject script code into the game, which widens what a file can do (sec
 
 - **SP1.** `vm.save()` runs only **between calls**: when no host entry of the VM is running (`HostEntryState`'s
   nesting is 0) and no restore or reload is in progress. Otherwise it throws `IllegalStateException` (`a VM can be
-  saved only between calls into it`). So it is refused from a host function a script calls, from a Java callback,
-  from an event trap listener and from a codec. A host that wants to save when a script asks records the request and
-  saves after the call returns.
+  saved only between calls into it`), so from a host function, a Java callback, a trap listener or a codec. A host
+  that wants to save when a script asks records the request and saves after the call returns.
 - **SP2.** Between calls the pin stack and the arena are empty (M5 3.2, M6 F11), no loan exists, and the reference
   registers hold nothing reachable; save asserts the first two and fails with `IllegalStateException` naming the
   broken invariant, which only a runtime bug causes. If the counts are dirty (M5 R8), save recounts first, as the next
@@ -159,7 +158,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | `string?`, nullable Java value | the same with `H = 0` for `null`; `0` is rejected in a non-null position     |
 | Java value            | a varint: the index + 1 in the Java table (0 for `null` where nullable)               |
 | collection            | a varint: 0 for the empty constant of the type (m19), `n` for object `n - 1`          |
-| function value        | a varint `(n << 2) | f`: `f` = 0 object `n`; 1 the installation constant of function `n` of the schema; 2 an unavailable value of function `n` (m23) |
+| function value        | a varint `(n << 2) | f`: `f` = 0 object `n`; 1 the installation constant of function `n`, only for a function that has one; 2 an unavailable value of function `n` (m23); 3 malformed |
 | `Subscription`        | a varint: object `n`                                                                  |
 
 Strings are written exactly, unpaired surrogates included, in the JDK's compact-string choice: Latin-1 when every unit
@@ -168,8 +167,9 @@ order; later ones are back-references. Compression is the host's choice; the for
 
 - **Empty constants** (m19). Every installation's immortal empty storage carries a flag (`Storage.isEmptyConstant`),
   so the writer recognises the constant of any installation, an older one included, and writes 0. The loader uses one
-  **VM-wide** immortal empty storage per shape descriptor, created on demand: like an installation's, it is immortal and
-  empty, so every change detaches it, and nothing can tell them apart.
+  **VM-wide** immortal empty storage per shape descriptor, created on demand and carrying the same flag, so a restored
+  VM writes it as 0 again (D3): like an installation's, it is immortal and empty, every change detaches it, and nothing
+  can tell them apart.
 - **Unavailable values** (m23) are not objects: their captures can never be read, so they are written as a reference to
   their function alone, and load as a value of an unavailable slot (B5) without captures.
 
@@ -179,7 +179,8 @@ order; later ones are back-references. Compression is the host's choice; the for
 
 - a scalar type (`i32`, `f32`, `bool`, `string`, a Java value, a collection, a function value, a `Subscription`): `n`
   entries of 4.2, contiguous;
-- a struct: for each field in field order, the sequence of the `n` values' fields;
+- a struct: for each field in field order, the sequence of the `n` values' fields; a struct **without fields** (an
+  engine struct of a record without components) writes one `0` byte per value, so every value costs a byte (V2);
 - a sum type, `Option` or `Result`: the **tag column** of `n` bytes, then for each variant in variant order **that at
   least one of the `n` values selects**, the sequence of the `m` values that select it (in their order), as a struct
   of that variant's fields; a variant no value selects writes nothing.
@@ -210,11 +211,12 @@ index.
   structural type once per kind and component indices. So two indices are equal exactly when the types are, and the
   reference checks of 4.6 compare indices.
 - **Order** (S13). The writer numbers types in **pre-order**: a type gets its index when first needed, before its
-  components, which follow in field, variant and parameter order. Functions, events, codecs and enum classes are
-  numbered when the walk (5.1) first needs them.
+  components, which follow in field, variant and parameter order. Functions, codecs and enum classes are numbered when
+  the walk (5.1) first needs them; events in the engine's declaration order.
 - **Functions**: each identity the data refers to (M6 1.6): kind, module, name, enclosing identity's index, ordinal,
-  fingerprint, function type, and, for a lambda, its **logical captures** (name and type in capture order); for a
-  declared handler, its body fingerprint (7.3).
+  fingerprint, function type, and, for a lambda only, its **logical captures** (name and type in capture order); for a
+  declared handler, its body fingerprint (7.3). Every enclosing identity is itself an entry, so the binding of 7.2 sees
+  the whole chain from a lambda to its named function.
 - **Events** each subscription refers to (path and parameter types); **codec names** and **enum classes** (script
   names) the Java table uses.
 
@@ -232,7 +234,7 @@ not definition order: D1), each with its type and a flag: value saved (script-va
 | 1    | map             | type index, immortal flag, entry count, keys as a sequence, values as a sequence, in insertion order |
 | 2    | function value  | function index, captures as one value of their logical layout                       |
 | 3    | subscription    | active flag; if active: event index, owner module index, the handler (a function value leaf); a cancelled one has nothing more (m22) |
-| 4    | reserved        | a coroutine frame (M10); rejected in version 1                                      |
+| 4    | reserved        | rejected in version 1; M10 decides its use (4.11)                                    |
 
 A function value's immortality is not in the file (m18): it is **derived** from the current capture layout, mortal
 when it has a counted capture and immortal otherwise (M6 F3). A value that VM state holds immortal although it has
@@ -257,10 +259,9 @@ are immutable and never detached, so the flag changes nothing a script observes 
   the code that uses them. Immortal run-time values and frozen copies VM state holds are objects (M6 17).
 - **Subscriptions** are objects so that every handle shares one: an active one is referenced by its registry list
   (4.7) and by any handle; a **cancelled** one exists only if a handle refers to it (M6 17's cancelled marker; the
-  loader makes it with a cancelled-marker factory, since `Subscription`'s constructor needs a registry and a value), so
-  `cancel` through any handle stays a no-op after a load. A handler's captures may hold handles to earlier
-  subscriptions; captures are values taken when the lambda is created, so the graph, handles included, is acyclic in
-  every VM, and the post-order applies to it as is.
+  loader makes it with a cancelled-marker factory), so `cancel` through any handle stays a no-op after a load. A
+  handler's captures may hold handles to earlier subscriptions only (captures are taken when the lambda is created),
+  so the graph, handles included, is acyclic.
 - **Maps** save their live entries in insertion order. Removed entries and capacities are not saved (D4).
 
 ### 4.7 Roots
@@ -290,10 +291,10 @@ in (K8), **sorted by name** (S13): its name, its length, then each column by nam
 
 - **D1. Same state, same bytes.** The writer's order is fixed by the VM's state and by the file's own content: modules
   by position, variables by declaration, host variables and host arrays by name, registry lists by event schema index,
-  subscriptions by dispatch order, elements by index, map entries by insertion order, objects, Java objects, strings,
-  functions and events by the walk's first meeting, types in pre-order (4.4). Identity hash maps serve only to
-  recognise an object already met; nothing iterates a hash structure. No identity hash code, capacity, installation
-  number or sequence number is written.
+  subscriptions by dispatch order, elements by index, map entries by insertion order, objects, Java objects, strings
+  and functions by the walk's first meeting, events by engine declaration order, types in pre-order (4.4). Identity
+  hash maps serve only to recognise an object already met; nothing iterates a hash structure. No identity hash code,
+  capacity, installation number or sequence number is written.
 - **The reader validates, it does not police canonicity** (S16c). It checks everything safety needs (section 6), and
   accepts a file whose order or encodings differ from the writer's (a longer varint, a repeated string). Byte stability
   is a property of the writer, tested on its output and on the golden files (16.3, 16.5).
@@ -309,8 +310,10 @@ in (K8), **sorted by name** (S13): its name, its length, then each column by nam
   compatibility event, handled like a version change (a reader keeps computing old fingerprints for old files, or the
   change is recorded as a departure that old saves bind by substitution only).
 - **Coroutines (M10).** The `COROUTINES` section and object kind 4 are reserved: version 1 writes the section with a
-  count of 0 and rejects anything else. M10 writes coroutine frames as objects of kind 4 and the suspended coroutines in
-  that section, as **version 2**, whose reader reads version 1 files unchanged.
+  count of 0 and rejects anything else. Frames can be cyclic (a coroutine's locals may hold its own handle through a
+  module variable), so they cannot be post-order objects: M10 writes them as entries of `COROUTINES`, referenced by
+  index as registry lists reference subscriptions, in **version 2**, whose reader reads version 1 files unchanged
+  (R2-m12).
 
 ## 5. Writing
 
@@ -354,12 +357,16 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
   (FMT5). So every array, string and collection the loader allocates is bounded by the input that remains, and the
   total memory a load allocates is **linear in the file's size, with a factor set by the current code's widest type**
   (m25): a sum-typed element costs one tag byte and allocates every pool column of its current layout. Since
-  capacities are not saved (D4), nothing is allocated beyond the data written.
+  capacities are not saved (D4), nothing is allocated beyond the data written. Varints are decoded as unsigned 32-bit
+  values into a `long`, and `n × width` is computed in `long`; a length above `ColumnStorage.maximumLength()` or an
+  entry count above `MapStorage.maximumEntries()` is malformed before any allocation (R2-m3).
 - **V3. Every index in range.** Type, function, event, codec, module, object, string and Java-table indices refer to
   existing entries; tags to saved variants.
 - **V4. Types are well formed.** Each type appears once (FMT6); a component's index refers to a type of a kind that
   position allows; variant and field names are unique within their type; a map's key type is a key type (language
-  9.1); nullable forms only where the language has them; a function type has at most 253 parameter slots (`Limits`).
+  9.1); nullable forms only where the language has them; a function type has at most 253 parameter slots (`Limits`);
+  a struct without fields only if its name is an engine struct whose record has no components in the restoring engine
+  (R2-S1).
 - **V5. No unbounded recursion on data.** Containment within a type (fields, variants, `Option`, `Result`) is at most
   `Limits.MAX_NESTING` = 32 levels and contains no cycle (a cycle must pass through a collection or function type),
   checked when the schema is read with an explicit work list. Sequences (FMT5), objects (FMT7), conversion plans (9.1)
@@ -373,19 +380,23 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
 - **V8. Counts are derived, never trusted.** No counter is in the file. A restored VM's `holders`, `pins` and `lends`
   come from the recount (`VmCounts.recount`, M5 R8) over its roots once the state is attached; storages keep their
   immortal flag, function values derive it (4.5); host arrays keep their permanent pin.
-- **V9. Duplicates.** Maps rebuild their index from the keys, and a duplicate key is malformed. The rebuild's probes
-  are counted against a **probe budget** of 64 probes per byte of input (S11): keys chosen to collide (the specified
-  `String.hashCode` makes this easy) exhaust it, and the load fails with `InvalidSaveException` (`map with
-  pathological key collisions`) instead of running for minutes. A map a game built from natural keys stays far below
-  it; a save of a map a hostile mod filled with colliding keys does not load, the price of a bounded load.
+- **V9. Duplicates.** Maps rebuild their index from the keys, and a duplicate key is malformed. The rebuild's probes are
+  charged against a **probe budget** of 64 per byte of input (S11), each probe costing 1 plus the key units it compares
+  (string units, or bytes of a struct key), so long keys sharing a prefix pay for their comparisons: keys chosen to
+  collide (the specified `String.hashCode` makes this easy) exhaust it, and the load fails with `InvalidSaveException`
+  (`map with pathological key collisions`) instead of running for minutes. A map a game built from natural keys stays
+  far below it (the rebuilt index has a load factor of at most 0.5, like the live one); a save of a map a hostile mod
+  filled with colliding keys does not load, the price of a bounded load.
 - **V10. Subscriptions and registries (B3).** Every kind-3 object with the active flag is listed exactly once in the
   registry lists, in the list of its own event; every listed object is active; its handler's function type is the
   event's handler type; its owner index names a saved module; each list is in dispatch order (owner positions
   non-decreasing); each event appears at most once, in increasing schema index. Registries are built from these lists
   alone.
-- **V11. References typed (B2).** FMT8's three checks, for every reference leaf, in objects and roots.
+- **V11. References typed (B2).** FMT8's three checks, for every reference leaf, in objects and roots. Only lambdas
+  declare captures; a constant reference (`f = 1`) names only a function that has an installation constant; `f = 3` is
+  malformed (R2-S3). Captures are checked against the binding by B4.
 - **V12.** A tag is below its saved type's variant count; a `bool` byte is 0 or 1; a non-null position holds no
-  `null` (0); a host variable marked binding carries no value.
+  `null` (0); a host variable marked binding carries no value; the byte of a struct without fields is 0.
 
 ### 6.2 Errors
 
@@ -420,34 +431,43 @@ through slots, which the VM owns, so M7 retargets them; old units unload once no
 A saved or live function value is **bound** to a slot of the current code by its identity:
 
 - **B1. Named functions.** By module (after renames, 9.4) and name; the current function's type must equal the saved
-  one (by name, 9.1). Otherwise `FunctionMissing` (9.5).
+  one (by name, 9.1). Otherwise `FunctionMissing` (9.5), asked also for a named function no value refers to when saved
+  lambdas inside it need it as their enclosing function (R2-S5). Renaming a type renames its methods' and operators'
+  identities (`T.m` becomes `U.m`).
 - **B2. Lambdas and handlers, as one assignment per enclosing function (B4).** An ordinal shifts whenever a lambda
   literal is inserted before it, so ordinals never decide alone. For each bound enclosing function `E` (outermost first:
   a named function or the module initialiser binds by B1; lambdas inside lambdas follow their enclosing lambda's
-  binding), the saved lambdas of `E` that values refer to and the current lambdas of `E` with a value form (values,
-  scoped values or constants; inlined and direct lambdas have no slot) are matched together:
+  binding), the saved lambdas of `E` (those values refer to, and every **enclosing identity** the schema lists, whether
+  or not a value refers to it, R2-S4) and **all** current lambda literals of `E` (inlined and direct ones included, as
+  M6 1.6 counts them) are matched together:
   1. **Exact**: a saved lambda and a current one with equal fingerprints and equal whole function types (the
      fingerprint does not include the result type). Several of equal fingerprint pair by rank in source order: the
-     first saved with the first current.
+     first saved with the first current. Ranks count only the saved lambdas the file lists, so they may differ from
+     the saved VM's; equal fingerprints mean identical code, so the pairing is harmless (R2-m11).
   2. **Substitution**: among the current lambdas no saved one matched exactly, those with the same function type and the
-     same logical captures (names and types). A saved lambda with exactly one such candidate is a **unique**
-     substitution; with several, the saved and current lambdas of that signature left unmatched pair by relative source
-     order, an **ambiguous** substitution. Two saved lambdas never bind to one current lambda.
+     same logical captures (names and types). A saved lambda with exactly one such candidate, claimed by no other saved
+     lambda, is a **unique** substitution; otherwise the saved and current lambdas of that signature left unmatched
+     pair by relative source order, an **ambiguous** substitution (R2-m11). Two saved lambdas never bind to one current
+     lambda.
   3. Anything left is `FunctionMissing`.
 
-  Declared handlers of one event in one module, as roots of lambdas inside them, are matched the same way: exact by
-  their body fingerprint (7.3), then by relative order among the unmatched. Every substitution is a `LambdaSubstituted`
-  mismatch (9.5) that `Migration.DEFAULT` accepts when unique and refuses when ambiguous; `restore` and the reload
-  return every accepted one in their report (13.1).
+  A **value** binds only to a matched lambda that has a slot (a value form); an inlined or direct lambda matters only
+  as the enclosing function of the lambdas inside it. Declared handlers of one event in one module, as roots of
+  lambdas inside them, are matched the same way: exact by their body fingerprint (7.3), then by relative order among
+  the unmatched. Every substitution is a `LambdaSubstituted` mismatch (9.5) that `Migration.DEFAULT` accepts when
+  unique and refuses when ambiguous; `restore` and the reload return every accepted one in their report (13.1).
 - **B3. Path values** (identity `global`, path) bind to the VM's path value if a module publishes, or replaced, a
   function at the path with the saved function type; otherwise `FunctionMissing`.
-- **B4. Captures.** A bound value's captures are matched to the slot's logical captures by name; each converts by the
-  type rules of 9.1.
+- **B4. Captures (R2-S3).** Only lambdas have captures (V11). Binding requires the saved and current logical captures to
+  be **equal as sets of names**, whatever the fingerprint says (a file can copy a fingerprint); otherwise
+  `FunctionMissing` with reason `captures differ`. A capture whose type differs converts by 9.1, asked as a
+  `FieldTypeChanged` whose type is the lambda's identity and whose field is the capture.
 - **B5. Unavailable values** stay unavailable: they bind to an **unavailable slot** of their identity and type, whose
   target traps with `function unavailable` naming their module (M6 2.5).
-- **B6. Resolutions** of `FunctionMissing` (9.5): `rebind(module, function)` to a named function of the same type
-  (captures dropped), `unavailable()` (B5), `cancel()` (subscriptions whose handler it is are cancelled; other holders
-  get B5), or `fail()`, the default.
+- **B6. Resolutions** of `FunctionMissing` (9.5): `rename(name)` for a named function, method or operator, which the
+  lambdas inside it follow (R2-S5); `rebind(module, function)` to a named function of the same type (captures dropped);
+  `unavailable()` (B5); `cancel()` (subscriptions whose handler it is are cancelled; other holders get B5); or `fail()`,
+  the default.
 - **B7. No widening.** A value binds only to a function the current code defines, of exactly the holder's type
   (section 14).
 
@@ -460,11 +480,13 @@ the compiled module and of no interface fingerprint):
   and its cells' linkage names (`player$position$x`);
 - the layouts of its types (M4 7.1's `LayoutDescription`), **with each field's default** as a constant value;
 - its **function table**: every named function, method and operator (identity, function type, method name and
-  descriptor) and every lambda with a value form (identity, function type, logical captures, method), and its declared
-  handlers (identity, event, **body fingerprint**, computed as a lambda's is);
+  descriptor); every lambda literal (identity, fingerprint, function type, logical captures, and, with a value form,
+  its method); and its declared handlers (identity, event, **body fingerprint**, computed as a lambda's is);
 - a **deep layout fingerprint** of each function's signature and captures and of each variable's type: the hash of
   its types with the layout of every struct and sum type they reach, through fields, variants, `Option`, `Result`,
-  collections and function types, as M6 6.5's interface fingerprints already compute for exports (B5, 11.2).
+  collections and function types, as M6 6.5's interface fingerprints already compute for exports (B5, 11.2). Its
+  capture part covers the **physical capture layout** (R2-S6): per kind (`int[]`, `float[]`, `Object[]`), the ordered
+  capture names, their types' deep layouts and the counted flags, so a reordering of captures changes it.
 
 A slot for a saved value of a function the current code never takes as a value is created on demand from the table:
 `ModuleLinks` finds the method by name and descriptor (with the `FunctionValue` parameter dropped, as M6 2.1 does), so
@@ -489,7 +511,8 @@ public <T> Builder declareCodec(String name, Class<T> type, ValueCodec<? super T
 - **K2.** `write` receives a non-null object and writes into a `DataOutput`, which is big-endian and specified, with
   canonical NaNs in `writeFloat` and `writeDouble`; `read` reads a `DataInput` bounded by the bytes `write` wrote,
   must consume all of them, and must return a non-null instance of `T`. A codec must be deterministic: the same object
-  in the same host state writes the same bytes (D1 depends on it). Reading past the block throws `EOFException`;
+  in the same host state writes the same bytes (D1 depends on it), and idempotent: `write(read(bytes))` gives `bytes`
+  back (D3 and the golden files depend on it, R2-m5). Reading past the block throws `EOFException`;
   leftover bytes, a `null`, an object of another class or any exception becomes a `ValueRejected` mismatch with the
   value's path (9.5). Codecs run on the VM's thread and may not call the VM (SP3).
 - **K3.** Codecs may write only primitives, strings and bytes: no references to other VM values or table entries.
@@ -555,8 +578,10 @@ restore meets.
 - **X4. Zero values.** An added field takes its declared default (a constant, 7.3); without one, the type's **zero
   value**: `0`, `0.0`, `false`, `""`, `null` for a nullable type, `None`, the empty constant, a struct of its fields'
   defaults or zero values; types without one (a sum type other than `Option`, `Result`, a non-null Java type, a
-  function type, `Subscription`) ask the host (`FieldAdded`). Variant fields have no defaults (language 5.5), so they
-  take zero values.
+  function type, `Subscription`) ask the host (`FieldAdded`), which may `replace` only with a scalar host value (X9): a
+  new field of a sum, function or `Subscription` type accepts only `fail` and needs a default in code, and so does
+  `reset` of a changed field of such a type (R2-m7). Variant fields have no defaults (language 5.5), so they take zero
+  values.
 - **X5. Plans per pair.** The conversion from a saved type to a current type is a **plan** built once per (saved type,
   current type) pair and memoised: a struct plan lists, per current field, the saved field it takes or its default; a
   sum plan maps saved tags to current variants. Plans are built with a work list; their number is bounded by the
@@ -569,12 +594,12 @@ The default outcome of each case, and what the migration hook may choose instead
 | Element                | Added                              | Removed                              | Type changed                          | Renamed                                |
 |------------------------|------------------------------------|--------------------------------------|---------------------------------------|----------------------------------------|
 | module variable        | its initialiser runs (2.2)         | `VariableMissing`: fail; drop, rename | `VariableTypeChanged`: fail; reset (its initialiser runs), convert | removed + added, unless renamed on `VariableMissing` |
-| host variable (saved)  | the host's value stays             | `HostVariableMissing`: fail; drop, rename | `HostVariableTypeChanged`: fail; reset (keep the host's value), convert | as removed, rename |
+| host variable (saved)  | the host's value stays             | `HostVariableMissing` (also when the current one is read-only, a constant or Java-typed: R2-S9): fail; drop, rename | `HostVariableTypeChanged`: fail; reset (keep the host's value), convert | as removed, rename |
 | host variable (binding) | the host's value stays            | `HostVariableMissing`: fail; drop, rename | `HostVariableTypeChanged`: fail; reset | as removed, rename |
 | struct or variant field | default or zero value (X4); else `FieldAdded`: fail; replace | `FieldMissing`: fail; drop, rename | `FieldTypeChanged`: fail; reset (default or zero), convert | as removed, rename |
 | variant                | nothing (no saved value uses it)   | `VariantMissing` if a saved value uses it: fail; rename | its fields, by the field rows | as removed, rename |
 | struct or sum type     | nothing                            | `TypeMissing` if saved data uses it: fail; rename | a kind change (struct to sum) is its holders' type change | as removed, rename |
-| named function, method | nothing                            | `FunctionMissing` per saved identity: fail; rebind, unavailable, cancel | the same (B1) | rebind |
+| named function, method | nothing                            | `FunctionMissing` per saved identity, enclosing ones included: fail; rename, rebind, unavailable, cancel | the same (B1) | rename (R2-S5) |
 | lambda                 | nothing                            | B2: exact, substitution (`LambdaSubstituted`: accept if unique, else fail; unavailable), else `FunctionMissing` | the same | the same |
 | declared handler       | registered from the code           | gone with the code                   | the code's                            | the code's                             |
 | module                 | installed, its initialiser runs    | `ModuleMissing`: fail; drop, rename   | —                                     | rename on `ModuleMissing`              |
@@ -606,7 +631,8 @@ variable: tunables belong in `const` declarations, which are code (13.2).
 Renames are resolutions (9.5): the hook answers `rename("health")` to `VariableMissing(combat, hp)`, then the saved
 `hp` binds to the current `health`, whose own initialiser does not run. A rename that targets something the save also
 has, or two saved elements renamed to one, fails the match. Renaming a type renames it in every type that mentions it
-and in function types, so values flow through. Renaming a module renames its types (`old.Damage` becomes
+and in function types, so values flow through, and its methods' and operators' identities. Renaming a function renames
+the enclosing identity of every lambda inside it (B6). Renaming a module renames its types (`old.Damage` becomes
 `new.Damage`) and its functions' identities.
 
 ### 9.5 The migration hook
@@ -624,7 +650,7 @@ public sealed interface Mismatch {                            // each record doc
     record ModuleMissing(String module) implements Mismatch {}       // "..." below: implements Mismatch
     record VariableMissing(String module, String variable, String type) ... {}
     record VariableTypeChanged(String module, String variable, String savedType, String currentType) ... {}
-    record HostVariableMissing(String path, String type) ... {}
+    record HostVariableMissing(String path, String type, String reason) ... {}   // "not defined", "now read-only"
     record HostVariableTypeChanged(String path, String savedType, String currentType) ... {}
     record TypeMissing(String type) ... {}    record VariantMissing(String type, String variant) ... {}
     record FieldMissing(String type, String field) ... {}              // a variant field: type "combat.Shape.Circle"
@@ -643,7 +669,8 @@ public final class Resolution {             // static factories; instances are i
     accept();                                // LambdaSubstituted
     drop();                                  // a missing module, variable, host variable, field, host array; map entry
     reset();                                 // a changed variable (initialiser), field (default or zero), host variable
-    rename(String currentName);              // a missing module, variable, host variable, type, field, variant, event
+    rename(String currentName);              // a missing module, variable, host variable, type, field, variant, event,
+                                             // named function, method or operator (B6)
     replace(@Nullable Object value);         // FieldAdded, CodecMissing, EnumConstantMissing, ValueRejected
     convert(Function<@Nullable Object, @Nullable Object> converter);  // a changed type
     rebind(String module, String function);  // FunctionMissing
@@ -658,18 +685,19 @@ public final class Resolution {             // static factories; instances are i
   `reset`, or with an exported function it calls after the restore. A converter runs once per value.
 - **X10.** The hook runs on the VM's thread, in phase 1, before anything in the VM changes (10.1, 11.5); it may not
   call the VM (SP3). An answer the mismatch does not accept counts as `fail` and says so in the report. An exception
-  from the hook propagates unchanged and the VM is left as it was.
+  from the hook propagates unchanged and the VM is left as it was; an exception from a `convert` converter is a
+  `ValueRejected` at the value's path, as a codec's is (K2, R2-m9).
 - **X11.** `Mismatch` is sealed so that hosts can switch on it; M10 adds a record for suspended coroutines whose body
   changed (design 5.12: cancel, restart or migrate), which a host's exhaustive switch then has to handle.
 
 ### 9.6 Failure report and success report
 
 When any mismatch resolves to `fail`, the operation throws `StateMismatchException` (an `IllegalStateException`) after
-the whole match, so that the host sees every problem at once, as with compile errors: `unresolved()` lists the
-mismatches in the matcher's order (modules by position, then variables, types, functions, events, Java values), and
-the message lists the first ten descriptions (`module 'combat': variable 'hp' of type 'i32' is not in the current
-code`). On success, `restore`, `installReload` and `reload` return the list of every mismatch resolved otherwise than
-by `fail`, accepted substitutions included, in the same order, so a host using `DEFAULT` sees what was substituted.
+the whole match, so the host sees every problem at once: `unresolved()` lists the mismatches in the matcher's order
+(modules by position, then variables, types, functions, events, Java values), and the message the first ten (`module
+'combat': variable 'hp' of type 'i32' is not in the current code`). On success, `restore`, `installReload` and `reload`
+return the list of every mismatch resolved otherwise than by `fail`, accepted substitutions included, in the same order,
+so a host using `DEFAULT` sees what was substituted.
 
 ## 10. Restore
 
@@ -685,12 +713,12 @@ List<Mismatch> report = vm.restore(save, engine.compileAll(sources, vm.definitio
 
 `restore` requires a VM in which no module was ever installed (`IllegalStateException` otherwise), on its thread,
 between calls (SP1). It runs in four phases:
-
 1. **Prepare** (changes nothing in the VM): run the install checks of each module against the VM (design 5.11),
-   match the save's schema to the modules and the host's definitions (section 9), asking the hook; build every object
-   of the save detached from the VM, through the conversion plans, running codecs and converters; obtain, unlinked, the
-   function slots the values bind to (7.3). Every mismatch is collected and reported together (9.6); failures throw
-   `StateMismatchException` or the install check's `DefinitionsChangedException`, and the VM is unchanged and usable.
+   collecting every difference into one `DefinitionsChangedException` (R2-m9); once they pass, match the save's schema
+   to the modules and the host's definitions (section 9), asking the hook; build every object of the save detached from
+   the VM, through the conversion plans, running codecs and converters; obtain, unlinked, the function slots the values
+   bind to (7.3). Every mismatch is collected and reported together (9.6); failures throw `StateMismatchException` or
+   `DefinitionsChangedException`, and the VM is unchanged and usable.
 2. **Switch**: install the modules in list order **without running their initialisers**: define units, link, create
    cells, register dependants, reserve and publish paths, retarget replaced paths; write the restored values into the
    cells, the saved host variables and the host arrays; restore the generator. No script or host code runs, and no
@@ -704,7 +732,8 @@ between calls (SP1). It runs in four phases:
 ### 10.2 Positions and order
 
 Saved modules take their saved positions, renumbered from 1 in saved order; new modules come after them, in list
-order; installation numbers are these positions, so after a restore they no longer follow installation order (m28).
+order; installation numbers are these positions, so after a restore they no longer follow installation order (m28),
+and the `installations` counter is set to the highest of them, so a later `load` takes the next number (R2-m2).
 Nothing relies on that order: M6's cancellation of a failed installation goes by its number, dependants and attribution
 by module name. Registries order entries by these positions (M6 9.5), so a restored VM raises events to its handlers in
 the order the saved VM did. Subscriptions get sequence numbers in their saved order, and each registry's counter
@@ -713,9 +742,11 @@ continues after them (D3).
 ### 10.3 Failure
 
 Restore has **no rollback** (S16a): it targets a fresh VM, and a host that fails to restore discards it. A throwable
-in phase 2, 3 or 4 (a trap of an initialiser, a JVM error) marks the VM **unusable** and is rethrown: every later call
-of a `Vm` method, of a `GlobalVariable`, `HostArray` or snippet handle of it, and of a Java proxy of its functions
-throws `IllegalStateException` (`this VM's restore failed; create a new VM`). What initialisers did through host
+in phase 2, 3 or 4 (a trap of an initialiser, a JVM error) marks the VM **unusable** and is rethrown. One flag, checked
+in `HostEntryState.enter` (which every Java proxy, `vm.function` handle, `vm.event` raise proxy and snippet handle
+passes) and explicitly in `Vm`, `GlobalVariable`, `HostArray` and `VmRandom`, makes every later call throw
+`IllegalStateException` (`this VM's restore failed; create a new VM`), including handles the host obtained before
+`restore` (R2-m1). What initialisers did through host
 functions, raised events and Java, what codecs did (8.1) and what phase 2 wrote into the host's arrays (K8) stays with
 the host.
 
@@ -756,9 +787,9 @@ whose layout changed changes the scalarised method type or the columns the code 
 | a slot bound by `rebind` or `unavailable`, same deep fingerprint | kept, retargeted to the rebound function or to the unavailable trap, so Java-held values follow without a walk |
 | any other slot (no binding, or a changed fingerprint)   | retired with `function unavailable`: Java-held values trap instead of reading stale columns |
 | declared handlers                                       | the old ones leave the registries; the new code's are added at the module's position in phase 3 |
-| subscriptions it owns                                   | kept, in their order, their handlers rebound (7.2), re-added in phase 3   |
+| subscriptions, in every registry, and their handles     | kept **by identity** through the round trip, as Java objects are (R2-S2): phase 2 sets each one's handler to its rebuilt value; registry entries and handles, Java-held frozen copies included, stay the same objects |
 | a publication, same signature and deep fingerprint      | its definition record, cell or call site kept: snippets stay valid      |
-| a publication changed or removed                        | retired (`GlobalVariable` handles refuse use) and the redefinition switch point invalidated, so snippets relink (design 5.10); importers checked (11.3) |
+| a publication changed or removed                        | retired (`GlobalVariable` handles refuse use) and the redefinition switch point invalidated **in phase 2** (R2-S7), so snippet handles relink (design 5.10); importers checked (11.3) |
 | a replaced host function (`permitReplacement`)          | kept replaced with the same signature; a reload that stops replacing it or changes its signature is refused, since the host's implementation is gone (`DefinitionsChangedException`) |
 | a published struct variable                             | its cells and bridge unit kept if its deep fingerprint is unchanged; otherwise new ones (M4 17) |
 
@@ -766,10 +797,10 @@ whose layout changed changes the scalarised method type or the columns the code 
 
 Before anything changes (phase 1 of 11.5):
 - **HR3.** Every installed module **outside** the batch that imports or links a replaced module, or uses one of its
-  publications, has its recorded interface fingerprints (M6 6.5) compared with the new versions' interfaces; the first
-  difference throws `DefinitionsChangedException` naming the importer and the definition (`module 'ui' uses
-  'combat.Damage', whose layout changed in the reload; reload 'ui' with it`). So no compiled code ever sees a definition
-  change type, as design 5.9 requires.
+  publications, has its recorded interface fingerprints (M6 6.5) compared with the new versions' interfaces; every
+  difference, with HR4's, goes into one `DefinitionsChangedException` (R2-m9), each naming the importer and the
+  definition (`module 'ui' uses 'combat.Damage', whose layout changed in the reload; reload 'ui' with it`). So no
+  compiled code ever sees a definition change type, as design 5.9 requires.
 - **HR4.** The batch's modules pass the install checks of design 5.11 against the VM as it will be (their host
   dependencies current, their publications free, permitted, or their own).
 - **HR5.** The state is matched to the new versions by section 9, through the round trip of 11.4.
@@ -778,23 +809,28 @@ Before anything changes (phase 1 of 11.5):
 
 Every reload carries the VM's script state through the format (S16b): the writer of section 5 encodes every root,
 with Java objects passed **by identity** instead of through codecs, and the decoder of 6.3 builds the new graph against
-the new code through the matcher. Every counted object is rebuilt, sharing preserved (storage identity is not
-observable); counts come from the recount; host variables and host arrays are not touched. The cost, a save and a
-restore of the state on every reload, is reported (17); a **code-only** path is left to M9's performance pass (19).
+the new code through the matcher. Subscriptions pass by identity too (11.2). Every counted object is rebuilt, sharing
+preserved (storage identity is not observable); counts come from the recount; host variables and host arrays are not
+touched. The cost, a save and a restore of the state on every reload, holding the old graph, the bytes and the new
+graph at once (about twice the state's memory), is reported in time and allocation (17, R2-m10); a **code-only** path is
+left to M9's performance pass (19).
 
 ### 11.5 Atomicity
 
 `installReload` runs in four phases:
 
 1. **Prepare** (changes nothing): HR1 to HR5, the round trip into detached objects, the new units defined and their
-   linkage resolved with the kept objects of 11.2 and new ones. Any failure throws (`StateMismatchException`,
+   linkage resolved with the kept objects of 11.2 and new ones; a converter's exception is a `ValueRejected` (X10). Any
+   failure throws (`StateMismatchException`,
    `DefinitionsChangedException`) and the VM is unchanged.
-2. **Switch**, every change recorded in the **journal** below. No script or host code runs.
+2. **Switch**, every change recorded in the **journal** below; the redefinition switch point is invalidated here if any
+   publication changes, so snippet handles made in phase 3 link to the new definitions (R2-S7). No script or host code
+   runs.
 3. **Initialise**, module by module in batch dependency order, replaced and added alike (S9): the module's new
    variables' initialisers in declaration order, or an addition's whole initialiser, through a host entry; then its
-   declared handlers and its subscriptions join the registries at its position.
-4. **Commit**: drop the journal; retire the slots that did not bind, release removed cells, recount, invalidate the
-   switch point if a publication changed; the old units become unreachable.
+   declared handlers join the registries at its position (subscriptions never left them, R2-S2).
+4. **Commit**: drop the journal; retire the slots that did not bind, release removed cells, recount; the old units
+   become unreachable.
 
 **The journal** (S7) records, before phase 2 changes it, every mutable holder the switch touches:
 
@@ -804,6 +840,8 @@ restore of the state on every reload, is reported (17); a **code-only** path is 
 | the identity of each kept slot (S8)                             | the old identity                                       |
 | every root cell of every module (the round trip's new values)   | the old reference or scalar                            |
 | each event registry: its entry array and its subscription counter (S6) | the old array and counter                       |
+| each subscription's handler value (R2-S2)                         | the old value                                          |
+| the redefinition switch point (R2-S7)                              | invalidated again on rollback                          |
 | `modulesByName` and each replaced module's `InstalledModule` record | the old record; additions removed                  |
 | the `installations` counter (additions)                         | the old value                                          |
 | the definitions table: interfaces, publications, retirements, dependant registrations (`DependantRegistrar`) | the old maps (copy-on-write, design 5.11) |
@@ -811,22 +849,21 @@ restore of the state on every reload, is reported (17); a **code-only** path is 
 | struct-global bridge units and `GlobalEntry` cells of published struct variables | the old ones                          |
 | the generator's state, and the writable host variables' values (S7) | the old values                                     |
 
-**Rollback.** A throwable in phase 2 or 3 replays the journal backwards; then it retires the slots the new code
-created, cancels the registry entries of the batch's modules whose sequence is at or above the journaled counter or
-whose handler's slot is a new one (never the subscriptions the module owned before, S6), releases the new cells, and
-rethrows. The VM then runs the old code on the old state, with these **documented exceptions**: effects of the new
-initialisers through host functions, raised events and Java; their in-place changes to storages reachable from kept
-cells are journaled with the cells (the round trip built new storages, which the rollback drops), but their `cancel()`
-of subscriptions that existed before through handles is not undone, nor anything a handler run by their raises did.
-M8's transactional calls could later make phase 3 fully undoable.
+**Rollback.** A throwable in phase 2 or 3 replays the journal backwards, restoring each subscription's handler; then it
+withdraws only the subscriptions created after the journaled counters (never one that existed before, whatever its
+handler's slot, S6, R2-S2), retires the slots the new code created, releases the new cells, invalidates the switch point
+again so that snippet handles made in phase 3 relink to the old definitions (R2-S7), and rethrows. The VM then runs the
+old code on the old state, with these **documented exceptions**: effects of the new initialisers through host functions,
+raised events and Java; their in-place changes to storages reachable from kept cells are journaled with the cells (the
+round trip built new storages, which the rollback drops), but their `cancel()` of subscriptions that existed before
+through handles is not undone, nor anything a handler run by their raises did. M8's transactional calls could later make
+phase 3 fully undoable.
 
 ### 11.6 Relation to redefinition (design 5.9)
 
-Design 5.9 rejects redefining a host definition with another signature while installed modules depend on it, and
-said "replacing a definition together with its dependants ... is hot reload". M7 implements that for module-owned
-definitions (module variables, exported functions, types, publications), which `installReload` replaces with their
-dependants. For **host** definitions, the rule of 5.9 stays: a host that changes the signature of a host definition
-that modules use saves the VM, creates a new VM with the new definition, and restores (20.2).
+Design 5.9 calls "replacing a definition together with its dependants" hot reload. M7 does it for module-owned
+definitions, which `installReload` replaces with their dependants. For **host** definitions 5.9's rule stays: a host
+that changes the signature of one that modules use saves, creates a new VM with the new definition, and restores.
 
 ## 12. Determinism across the boundary
 
@@ -872,13 +909,10 @@ A VM saved, restored with the same code and continued behaves exactly as if it h
 | `Engine.compileReload(List<Source>, VmDefinitions)`                         | compiles replacements and additions (HR1)    |
 | `Vm.save()` → `byte[]`                                                      | saves (sections 3 to 5)                      |
 | `Vm.restore(SavedVm, List<CompiledModule>)`, `restore(..., Migration)` → `List<Mismatch>` | restores into a fresh VM (section 10) |
-| `Vm.installReload(List<CompiledModule>, Migration)` → `List<Mismatch>`      | reloads (section 11)                         |
-| `Vm.reload(List<Source>)`, `reload(List<Source>, Migration)` → `List<Mismatch>` | compiles and reloads                     |
+| `Vm.installReload(List<CompiledModule>, Migration)`, `Vm.reload(List<Source>[, Migration])` → `List<Mismatch>` | reloads; `reload` compiles first (section 11) |
 | `SavedVm` (`parse(byte[])`, `formatVersion()`, `moduleNames()`)             | a validated save; immutable, thread-safe     |
-| `ValueCodec<T>`                                                             | 8.1                                          |
-| `Migration`, `Mismatch` (sealed, 17 records), `Resolution`                  | 9.5                                          |
-| `InvalidSaveException` (an `IllegalArgumentException`)                      | malformed input (V13)                        |
-| `StateMismatchException` (an `IllegalStateException`)                       | unresolved mismatches (9.6)                  |
+| `ValueCodec<T>`; `Migration`, `Mismatch` (sealed, 17 records), `Resolution` | 8.1; 9.5                                     |
+| `InvalidSaveException` (an `IllegalArgumentException`); `StateMismatchException` (an `IllegalStateException`) | malformed input (V13); unresolved mismatches (9.6) |
 
 The returned lists are the success reports of 9.6. `moduleNames()` lets a host see which modules (mods) a save needs
 before it compiles anything. No `ScriptType` is added: the host never handles compound script values (X9).
@@ -914,9 +948,11 @@ belong in an exported function the host calls (language 2), and Java-typed host 
   reaches it.
 - **No widening.** A loaded function value binds only to a function the current code defines, of exactly its holder's
   type (B7); every reference has the type its position expects (V11); a subscription binds only to an event the engine
-  declares, with the event's handler type (V10); a host array only to one the engine declares and opts in; a Java value
-  only to an instance of the position's class built by a codec the host registered, or a constant of a declared enum
-  (K4, K5). No path, module or class named in a file gives access to anything the code could not already reach.
+  declares, with the event's handler type (V10); a saved host variable only to a current writable host variable of a
+  script-value type, never a read-only one or a constant (R2-S9); a host array only to one the engine declares and opts
+  in; a Java value only to an instance of the position's class built by a codec the host registered, or a constant of a
+  declared enum (K4, K5). No path, module or class named in a file gives access to anything the code could not already
+  reach.
 - **No reflection on file content.** Names from the file are looked up in the engine's tables (V6); enum constants come
   from `getEnumConstants()` of a declared class.
 - **Bounded cost.** Allocation linear in the input (V2). Time linear in the input for every pass but the rebuilding of
@@ -964,17 +1000,22 @@ restored VM gives the original save (D3).
 
 `script/src/test/resources/saves/v1/` holds, per case, a script, the committed `.save` produced by running it, and the
 expected output of continuing it. `GoldenSaveTest` checks that running the script saves exactly the golden bytes, that
-restoring the golden and continuing prints the expected output, and that saving right after the restore gives the
-golden bytes again. **Rule:** a golden file is never regenerated. If a change makes the first check fail, the format
-changed: the version increases (FMT9), the new version gets its own golden folder, and the old folder stays, with the
-second check still required. The cases cover every section, object kind and scalar kind, plus a VM with no module.
+restoring the golden and continuing prints the expected output, and that saving right after the restore gives the golden
+bytes again. Golden scripts build their state from literals and integer, string and collection operations only, so their
+state depends on no math or compiler choice (R2-m8). **Rule:** a golden file is never regenerated. If a change makes the
+first check fail, the format changed: the version increases (FMT9), the new version gets its own golden folder, and the
+old folder stays, with the second check still required. The cases cover every section, object kind and scalar kind, plus
+a VM with no module.
 
 `SchemaEvolutionTest`: for each row and column of 9.2, a save made with one version of a module and restored with
-another, with the default migration (the exact `StateMismatchException` message) and with each accepted resolution;
-the same cases through `installReload`, which must give the same outcomes (one mechanism). Renames of every kind, a
-dropped module with subscriptions, lambda binding (B4: a lambda inserted before two of one type, the saved values bind
-by fingerprint; a body edited, unique substitution reported; two edited, ambiguous, refused by `DEFAULT`; an `on`
-handler inserted before another), a rebind, map key collisions, codec failures, host arrays.
+another, with the default migration (the exact `StateMismatchException` message) and with each accepted resolution; the
+same cases through `installReload`, which must give the same outcomes (one mechanism). Renames of every kind, a dropped
+module with subscriptions, lambda binding (B4: a lambda inserted before two of one type, the saved values bind by
+fingerprint; a body edited, unique substitution reported; two edited, ambiguous, refused by `DEFAULT`; an `on` handler
+inserted before another; a curried factory and a value lambda inside an inlined lambda, restored with the same code,
+R2-S4; captures differing in names or types, R2-S3), a function renamed with closures inside it (R2-S5), a saved host
+variable now read-only (R2-S9), a new enum-typed field without default (R2-m7), a rebind, map key collisions, codec
+failures, host arrays.
 
 ### 16.4 Reload
 
@@ -983,13 +1024,17 @@ fingerprints (refused, VM unchanged); a batch with importers; additions only (an
 changed and removed (snippet relinking); a replaced host function kept and dropped (refused); `vm.function` handles of
 kept and removed functions; declared handlers replaced at their position. Type safety (B5): a Java-held callback
 capturing a `List<Damage>` across a `Damage` layout change (it traps with `function unavailable`), a struct-parameter
-function value across a layout change. Identity (S8): reload with a substituted lambda, save, restore with the same
-code under a migration that fails on everything: no mismatch. Order (S9): an initialiser raising an event whose handler,
-in a later module, reads its own new variable. Rollback: for initialisers without effects on existing state, a save
-before and after the failed reload gives the same bytes and the old code runs; a module owning a subscription before a
-reload whose initialiser traps keeps it (S6); one test shows each documented exception of 11.5 (S7); each method SP3
-forbids, called from a host function during phase 3, throws (S10). Old units unload (a weak reference to the old
-loader is cleared after collection).
+function value across a layout change, a Java-held substituted lambda whose two reference captures swapped places
+(R2-S6). Subscriptions (R2-S2): a handler of a module outside the batch cancelled through a handle in VM state, and
+through a Java-held frozen copy, after a reload. Identity (S8): reload with a substituted lambda, save, restore with the
+same code under a migration that fails on everything: no mismatch. Order (S9): an initialiser raising an event whose
+handler, in a later module, reads its own new variable. Rollback: for initialisers without effects on existing state, a
+save before and after the failed reload gives the same bytes and the old code runs; a module owning a subscription
+before a reload whose initialiser traps keeps it (S6), and so does one whose handler was rebound to a new slot (R2-S2);
+a host function evaluates a snippet in phase 3, the reload fails, and the snippet handle works on the old definitions
+(R2-S7); one test shows each documented exception of 11.5 (S7); each method SP3 forbids, called from a host function
+during phase 3, throws (S10); after a failed restore, one call of each kind of handle throws (R2-m1). Old units unload
+(a weak reference to the old loader is cleared after collection).
 
 ### 16.5 Corrupted, truncated and hostile input
 
@@ -1005,13 +1050,17 @@ times the input's size plus a constant, for test modules whose widest type keeps
   saves, inflated varints and length fields, with the CRC recomputed; 20,000 inputs in the build, more under a profile.
 - **Hand-written hostile files**: a length of 2^31; a count beyond the section; a forward and a self reference; an
   unreferenced object; a schema of 31 nested two-variant sums with a `List` of a million elements of the first variant
-  (B1: loads in linear time and memory); a type twice in the schema; a reference whose type differs from its object's,
-  a list object where a map is expected, a function value of another function type (B2); an active subscription
-  missing from the lists, listed twice, under another event, cancelled but listed, with a handler of another type, an
-  owner beyond the modules, lists out of order (B3); a type containing itself without a collection; 33 levels of
-  nesting; a non-canonical NaN; a `bool` of 2; a tag beyond the variants; a duplicate map key; 2^17 colliding string
-  keys (V9, with a time bound); a class name in an opaque type that names `java.lang.Runtime` (never loaded); an
-  unknown codec; a later format version; a coroutine object.
+  (B1: loads in linear time and memory); a type twice in the schema; a reference whose type differs from its object's, a
+  list object where a map is expected, a function value of another function type (B2); an active subscription missing
+  from the lists, listed twice, under another event, cancelled but listed, with a handler of another type, an owner
+  beyond the modules, lists out of order (B3); a type containing itself without a collection; 33 levels of nesting; a
+  non-canonical NaN; a `bool` of 2; a tag beyond the variants; a duplicate map key; 2^17 colliding string keys, short
+  and with a common 1,000-unit prefix (V9, R2-S8, with a time bound); a zero-field `combat.Damage` holding 2^32-1
+  elements, and a fieldless struct byte of 1 (R2-S1); a lambda whose captures omit one, add one or change a type, a
+  named function with captures, `f = 1` for a lambda with captures, `f = 3` (R2-S3); a saved host variable over a
+  read-only one (R2-S9); a length above the maximum length, a map count above the maximum entries (R2-m3); a class name
+  in an opaque type that names `java.lang.Runtime` (never loaded); an unknown codec; a later format version; a coroutine
+  object.
 
 ### 16.6 Script suite
 
@@ -1022,7 +1071,7 @@ New directives (the suite's README documents them):
 | `// setup: save and restore`                | between sections: the runner saves, creates a new VM, performs again the setup directives that declare host bindings **with the same fixture instances** (S14), restores with the modules loaded so far, checks that saving the new VM gives the same bytes and that `VmInvariants` holds, and continues there |
 | `// reload: name`                           | starts a section holding a new version of the installed module `name`, or a new module; consecutive reload sections form one batch, reloaded with `vm.reload` |
 | `// expect reload error: message`           | the reload of the comment's section fails with this message (its first line); the runner checks that a save before and after gives the same bytes |
-| `// setup: migration ANSWER`                | the runner's migration answers a mismatch: `drop variable m.x`, `rename variable m.x to y`, `reset variable m.x`, `rename type m.T to U`, `rename field m.T.f to g`, `rename variant m.T.V to W`, `rebind m.f to g`, `unavailable m.f`, `cancel event e`; every mismatch it sees, and every entry of the success report, is printed as `migration: DESCRIPTION` |
+| `// setup: migration ANSWER`                | the runner's migration answers a mismatch: `drop variable m.x`, `rename variable m.x to y`, `reset variable m.x`, `rename type m.T to U`, `rename field m.T.f to g`, `rename variant m.T.V to W`, `rebind m.f to g`, `rename function m.f to g`, `unavailable m.f`, `cancel event e`; every mismatch it sees, and every entry of the success report, is printed as `migration: DESCRIPTION` |
 | `// setup: no round trip`                   | excludes the file from the round-trip pass, with a comment saying why          |
 
 **Round-trip pass.** The runner runs every file a second time with a save and restore after each module and snippet
@@ -1045,12 +1094,10 @@ with a patched module (a field added, a variable renamed through a migration); t
 
 ## 17. Benchmarks
 
-A **realistic state** (`SaveBenchmark`): 5,000 entities in a `List` of a struct of 10 scalars, three `Map<string,
-i32>` of 1,000 entries, 200 function values with captures, 100 subscriptions, 20 Java objects with a codec, ten modules
-of twenty variables. Java baselines hold the same data in plain Java (primitive arrays for the entities, `HashMap`s,
-records) and serialise it by hand with a `ByteBuffer` (save) and back with validation of lengths (load). Measured under
-the noise rule of M6's benchmarks (three forks, five warm-up and five measured iterations, `-prof gc`, the ratio taken
-in the script's favour).
+A **realistic state** (`SaveBenchmark`): 5,000 entities in a `List` of a 10-scalar struct, three `Map<string, i32>` of
+1,000 entries, 200 capturing function values, 100 subscriptions, 20 codec objects, ten modules of twenty variables.
+Java baselines hold the same data in plain Java and serialise it by hand with a `ByteBuffer`, reading it back with
+length checks. Measured under M6's noise rule (three forks, 5 + 5 iterations, `-prof gc`).
 
 | Benchmark                          | Measures                                           | Threshold                                     |
 |------------------------------------|----------------------------------------------------|-----------------------------------------------|
@@ -1059,7 +1106,7 @@ in the script's favour).
 | `SaveBenchmark.restoreInstall`     | installing the ten modules without initialisers    | reported, with the fixed cost per module      |
 | `SaveBenchmark.bytesPerElement`    | bytes of the entity list per element               | ≤ 1.02 × its scalars' bytes                   |
 | `SaveBenchmark` allocation         | save; restore                                      | save ≤ 1.5 × the output's size + 64 B per object; restore reported against the state's size |
-| `ReloadBenchmark.reload`           | `installReload` of one edited module with three importers, the realistic state in the VM (compilation excluded) | reported, no threshold: about a save plus a restore of the state (11.4), the number M9's code-only path is judged against |
+| `ReloadBenchmark.reload`           | `installReload` of one edited module with three importers, the realistic state in the VM (compilation excluded) | reported, time and allocation, no threshold: about a save plus a restore of the state (11.4), the numbers M9's code-only path is judged against (R2-m10) |
 | `ReloadBenchmark.endToEnd`         | `vm.reload` including compilation                  | reported                                      |
 | earlier benchmarks                 | rerun                                              | unchanged within the noise (M7 changes no generated code or hot runtime path) |
 
@@ -1108,8 +1155,8 @@ in the script's favour).
   7.3. Watches are keyed by path, not cell, since a reload may give a variable new cells. **Module-scope snippets**
   (M9's console) link private cells and functions: a reload must invalidate them, since the switch point covers only
   publications (m29).
-- **M10.** Coroutine frames are counted objects of kind 4 in `OBJECTS` and suspended coroutines go into `COROUTINES`,
-  in format version 2 (4.11); a coroutine whose body fingerprint changed is a new `Mismatch` record with cancel,
+- **M10.** Coroutine frames, which can be cyclic, are entries of `COROUTINES` referenced by index, in format version 2
+  (4.11, R2-m12); a coroutine whose body fingerprint changed is a new `Mismatch` record with cancel,
   restart or migrate (design 5.12); frames are roots of the walk and of the recount.
 - **Non-goals of M7:** unloading a module (`Vm.unload`); making `loadAll` all or nothing (a batch of additions through
   `installReload` is atomic, and `loadAll`'s documented behaviour stays); rollback of a failed restore; saving
@@ -1192,21 +1239,16 @@ README (16.6), `docs/DIAGNOSTICS.md` (E0304), the examples' index.
 | **Hostile input** finds an unchecked count, an untyped reference or an exception other than `InvalidSaveException` | one decoder (6.3); V2, V10, V11; every-offset truncation and mutation; fuzzing with an allocation bound; hand-written cases (16.5) |
 | **Binding surprises developers** (an ambiguous edit)                                  | sibling assignment by fingerprint (B2); ambiguous substitutions refused by default; the success report lists every accepted one |
 | **State schema or deep fingerprints out of step with the runtime layout**             | computed from the same `Layouts` and linkage names as the code; a test walks every installed module and checks each schema variable against its cells |
-| **Reload latency** for large states, since every reload is a round trip              | reported (17); the code-only path is M9's if the numbers call for it      |
-| **Round-trip pass cost** over 1,800 script files                                      | measured in the plan's first step; fall back to the end-of-file round trip |
-| **Codecs that are not deterministic** break D1 silently                               | documented (K2); the round-trip tests of the fixtures' codecs compare bytes |
-| **Golden files** regenerated by mistake                                               | the rule of 16.3 in the test's Javadoc; goldens read-only in review       |
+| **Reload latency** (every reload is a round trip); **round-trip pass cost** over 1,800 script files | reported (17), the code-only path is M9's; measured in the plan's first step, with the end-of-file round trip as fallback |
+| **Codecs** not deterministic or idempotent break D1 and D3; **golden files** regenerated by mistake | documented (K2), fixtures' codecs tested for byte equality; the rule of 16.3 in the test's Javadoc |
 
 ## 24. Questions for the owner
 
 The work goes on with the recommended choice in each case.
 
-1. **Capacities and allocation budgets.** The brief asks both that every allocation of a load be bounded by the input
-   and that a restored VM behave exactly like one never saved. A list emptied after growing keeps its capacity; saving
-   that capacity faithfully lets a tiny hostile file demand a huge allocation. Recommended (kept after review):
-   capacities and removed map entries are not state (D4 argues that nothing a script observes depends on them), and M8
-   charges budgets by observable sizes, departing from M5 16's promise to M8 (20.2).
+1. **Capacities and allocation budgets.** Saving capacities faithfully lets a tiny hostile file demand a huge
+   allocation, against the brief's input bound. Recommended (kept after review): capacities and removed map entries are
+   not state (D4: nothing a script observes depends on them), and M8 charges budgets by observable sizes (20.2).
 2. **"Java functions and bindings cannot be saved."** *Decided, the owner may overrule:* writable host variables of
-   script-value types (`i32`, `f32`, `bool`, `string`, their nullable forms, record-mapped structs without Java-typed
-   fields) are saved by path and type; host variables of declared Java types are bindings, not saved, the host's
-   current value kept and only name and type checked. No per-variable opt-in in this milestone.
+   script-value types are saved by path and type; those of declared Java types are bindings, the host's value kept and
+   only name and type checked (3.1). No per-variable opt-in in this milestone.

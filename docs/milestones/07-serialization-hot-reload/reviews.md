@@ -41,3 +41,49 @@ their rows say.
 | m27 | The lambda fingerprint algorithm was not frozen. | 4.11: frozen with format 1, pinned by golden files; a change is a compatibility event. |
 | m28 | After a restore, installation numbers no longer follow installation order. | 10.2: stated, and M6's cancellation, dependants and attribution checked not to rely on it. |
 | m29 | Module-scope snippets (M9) link private cells a reload replaces. | 19: a reload must invalidate them; the switch point covers only publications. |
+
+## Design review, round 2
+
+Reviewer: one fresh-context agent, given the brief, the design and this file at `cd9d02b`; it compiled the worktree and
+ran one probe (an engine struct of a record without components, 1,000,000 elements in a `List`). Verdict: **0
+blockers**, 9 should fix, 12 minor; the design phase passes once they are addressed. All are addressed in design.md
+and none is rejected; the design cites them as R2-S1 to R2-S9 and R2-m1 to R2-m12. Where the reviewer offered two
+changes the simpler is taken (R2-S8, R2-S9, R2-m8); R2-m11's second case is resolved by a rule of this design's own.
+
+Round-1 blockers:
+
+- **B1** closed; round 2 added the zero-width case: a fieldless struct costs one byte per value (R2-S1).
+- **B2** closed; round 2 added the check of a file's capture lists against the binding (R2-S3).
+- **B3** closed; round 2 defined subscriptions in the reload round trip: passed by identity, handlers journaled (R2-S2).
+- **B4** closed; round 2 added enclosing lambdas without values or slots (R2-S4) and renamed functions (R2-S5).
+- **B5** closed; round 2 made the deep fingerprint cover the physical capture layout (R2-S6).
+
+| #      | Finding | Resolution |
+|--------|---------|------------|
+| R2-S1  | A struct without fields (a legal engine struct, or one a file claims) costs 0 bytes per element, so a tiny file could make the loader allocate `n × current width`. | FMT4: a fieldless struct writes one `0` byte per value; V4: a fieldless struct is malformed unless the restoring engine has an engine struct of that name without components; V12: the byte must be 0. 16.5: a zero-field `combat.Damage` with 2^32-1 elements. |
+| R2-S2  | The fate of `Subscription` objects in the reload round trip was undefined: rebuilt ones made `cancel()` a silent no-op, kept ones had an unjournaled handler, and rollback withdrew pre-existing subscriptions rebound to new slots. | 11.2, 11.4: subscriptions pass by identity in every registry; phase 2 sets each handler to its rebuilt value, journaled (11.5 table); phase 3 adds declared handlers only; rollback restores handlers and withdraws only subscriptions created after the journaled counters. 16.4: cancels through a VM-held handle and a Java-held frozen copy; a failed reload keeps a rebound pre-existing subscription. |
+| R2-S3  | A file's capture lists were never checked against the binding, so a forged fingerprint could bind a value with a missing reference capture and crash generated code. | B4: saved and current captures must be equal as sets of names, else `FunctionMissing` (`captures differ`); a type difference converts by 9.1, asked as `FieldTypeChanged` on the lambda. V11: only lambdas declare captures; `f = 1` only for functions with a constant; `f = 3` malformed. 16.3 and 16.5 cases. |
+| R2-S4  | Lambdas inside a lambda with no saved value, or inside an inlined or direct lambda, never bound, even with identical code. | B2: every enclosing identity the schema lists takes part in its parent's assignment; candidates are all current lambda literals; a value binds only to one with a slot. 4.4 and 7.3 list every lambda literal. 16.3: a curried factory and a value lambda inside an inlined lambda. |
+| R2-S5  | Renaming a function stranded every saved lambda inside it; type renames did not say what happens to methods and operators. | B1: `FunctionMissing` is asked for enclosing named functions saved lambdas need; B6 and 9.5: `rename` accepted for a named function, method or operator, its lambdas following; B1 and 9.4: a type rename renames its methods and operators. 16.3 row. |
+| R2-S6  | The deep fingerprint might not cover capture order, so a substituted lambda with reordered captures kept its slot and read Java-held captures at the wrong positions. | 7.3: the capture part covers the physical layout (per kind, ordered names, deep layouts, counted flags), so a reorder retires the slot. 16.4: a Java-held lambda whose two reference captures swapped. |
+| R2-S7  | The redefinition switch point was invalidated only at commit and not journaled, so snippet handles made in phase 3 survived a rollback linked to released cells. | 11.5: invalidated in phase 2 when a publication changes and again on rollback; journal row; 11.2 row. 16.4: a snippet evaluated in phase 3, the reload fails, the handle works on the old definitions. |
+| R2-S8  | The probe budget counted probes, not comparisons, so colliding long keys with a common prefix ran for hours. | V9: each probe costs 1 plus the key units it compares (bytes for struct keys); the rebuilt index's load factor is at most 0.5, as at run time. 16.5: colliding keys with a 1,000-unit common prefix. |
+| R2-S9  | A file could write a host variable the host now declares read-only, or a constant. | 9.2 and 14: a saved host variable binds only to a current writable one of a script-value type; otherwise `HostVariableMissing` with reason `now read-only` (the record gains `reason`). 16.3 and 16.5 cases. |
+| R2-m1  | "Unusable" after a failed restore missed raise proxies, function handles and `VmRandom`, and named no mechanism. | 10.3: one flag checked in `HostEntryState.enter` and explicitly in `Vm`, `GlobalVariable`, `HostArray`, `VmRandom`, covering handles obtained before `restore`. 16.4: one call of each kind. |
+| R2-m2  | After a restore the `installations` counter was unspecified, so a later `load` could reuse number 1. | 10.2: set to the highest position. |
+| R2-m3  | Counts above the storages' maxima were accepted, and `MapStorage.emptyIndex` loops past 2^30 entries. | V2: lengths above `maximumLength()` and counts above `maximumEntries()` malformed; varints decoded unsigned into `long`, `n × width` in `long`. 16.5 cases. |
+| R2-m4  | The numbering of events met only in registry lists was unstated. | 4.4 and D1: events in engine declaration order. |
+| R2-m5  | D3 and the goldens need codecs to be idempotent, not only deterministic. | K2: `write(read(bytes))` gives `bytes` back, a codec obligation; risk 23. |
+| R2-m6  | The VM-wide empty storages did not carry `isEmptyConstant`, so a restored VM would write them as objects. | 4.2: they carry the flag. |
+| R2-m7  | 9.2 offered `replace` and `reset` for fields of types X9 and X4 cannot serve. | X4: a field of a sum, function or `Subscription` type accepts only `fail` and needs a default in code. 16.3 case. |
+| R2-m8  | The golden rule confused a state change (math, compiler) with a format change. | 16.3: golden scripts build their state from literals and integer, string and collection operations only. |
+| R2-m9  | Install checks and HR3 threw at the first difference, apart from the collected mismatches; a converter's exception was unspecified. | 10.1, HR3: every difference in one `DefinitionsChangedException`, before matching; X10: a converter's exception is `ValueRejected`. |
+| R2-m10 | Reload holds about twice the state, and `ReloadBenchmark` reported time only. | 11.4 states the memory; 17 reports allocation too. |
+| R2-m11 | Ranks over referenced lambdas only can shift; two saved lambdas with the same single candidate were both "unique". | B2: the rank shift is stated as harmless; a candidate claimed by several saved lambdas makes their substitutions ambiguous, paired by source order. |
+| R2-m12 | Coroutine frames can be cyclic, so they cannot be post-order objects of kind 4. | 4.5, 4.11, 19: kind 4 stays reserved; M10 writes frames as `COROUTINES` entries referenced by index. |
+
+Checked and not reported: round 1's S6, S9, S10, S11 and S12 resolutions are sound apart from R2-S2, R2-S7 and R2-S9;
+D4 (capacities and removed map entries are not state) was verified against `ColumnStorage` and `MapStorage` (growth,
+compaction, `collection too large`, iteration order, loans and pins) with no observable difference; the reader-side
+canonicity cut and its oracle are sound apart from R2-m5 and R2-m6; reload preserves Java identity, host arrays, the
+generator and pins; no leftover of a removed concept remains; the milestone fits about 13 large steps.
