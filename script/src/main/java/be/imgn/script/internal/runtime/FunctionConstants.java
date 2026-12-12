@@ -58,7 +58,8 @@ final class FunctionConstants {
         };
     }
 
-    private static CaptureLayout layoutOf(CaptureShape shape) {
+    /// Returns the runtime capture layout of a lambda whose captures lowering laid out as `shape`.
+    static CaptureLayout layoutOf(CaptureShape shape) {
         var counted = new int[shape.countedReferences().size()];
         for (var index = 0; index < counted.length; index++) {
             counted[index] = shape.countedReferences().get(index);

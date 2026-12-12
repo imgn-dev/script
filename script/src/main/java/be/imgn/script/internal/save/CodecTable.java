@@ -10,6 +10,7 @@ import java.lang.invoke.MethodType;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 
 /// The codecs an engine registers (milestone 7 design 8.1), in registration order, and the choice of the codec
@@ -23,6 +24,10 @@ public final class CodecTable {
     /// the exception it threw, so that the writer reports it with the value's path without catching every
     /// exception in Java code.
     private static final MethodHandle GUARDED_WRITE = guardedWrite();
+
+    /// Calls a [Callable] and returns `null`, or the exception it threw: how a save is read with codecs and
+    /// converters (milestone 7 design K2, X10) without catching every exception in Java code.
+    private static final GuardedCall GUARDED_CALL = guardedCall();
 
     private final List<Codec> codecs;
 
@@ -90,6 +95,37 @@ public final class CodecTable {
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("the write method of codecs cannot be found", exception);
         }
+    }
+
+    /// Calls `call` and returns `null`, or the exception it threw; an [Error] propagates. What `call` computes it
+    /// keeps itself: its own result is ignored.
+    public static @Nullable Exception callGuarded(Callable<?> call) {
+        return GUARDED_CALL.call(call);
+    }
+
+    private static GuardedCall guardedCall() {
+        try {
+            var call = MethodHandles.publicLookup()
+                    .findVirtual(Callable.class, "call", MethodType.methodType(Object.class));
+            // (Callable)Exception returning null, whatever the call returned.
+            var returningNull = MethodHandles.filterReturnValue(
+                    call, MethodHandles.dropArguments(MethodHandles.constant(Exception.class, null), 0, Object.class));
+            // (Exception, Callable)Exception: returns the exception caught.
+            var returningCaught =
+                    MethodHandles.dropArguments(MethodHandles.identity(Exception.class), 1, Callable.class);
+            var guarded = MethodHandles.catchException(returningNull, Exception.class, returningCaught);
+            return MethodHandleProxies.asInterfaceInstance(GuardedCall.class, guarded);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("the call method of callables cannot be found", exception);
+        }
+    }
+
+    /// Calls a [Callable] and returns the exception it threw, `null` if none: a proxy of a method handle that
+    /// catches it.
+    @FunctionalInterface
+    public interface GuardedCall {
+        @Nullable
+        Exception call(Callable<?> call);
     }
 
     /// A codec registered on an engine.

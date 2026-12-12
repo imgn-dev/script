@@ -718,10 +718,11 @@ public final class Resolution {             // static factories; instances are i
 
 When any mismatch resolves to `fail`, the operation throws `StateMismatchException` (an `IllegalStateException`) after
 the whole match, so the host sees every problem at once: `unresolved()` lists the mismatches in the matcher's order
-(modules by position, then variables, types, functions, events, Java values), and the message the first ten (`module
-'combat': variable 'hp' of type 'i32' is not in the current code`). On success, `restore`, `installReload` and `reload`
-return the list of every mismatch resolved otherwise than by `fail`, accepted substitutions included, in the same order,
-so a host using `DEFAULT` sees what was substituted.
+(modules by position, then module variables, host variables, named types, holders whose types changed, fields
+and variants, functions, events, host arrays, then values as the decoder meets them: Java values, objects, roots), and
+the message the first ten (`module 'combat': variable 'hp' of type 'i32' is not in the current code`). On success,
+`restore`, `installReload` and `reload` return the list of every mismatch resolved otherwise than by `fail`, accepted
+substitutions included, in the same order, so a host using `DEFAULT` sees what was substituted.
 
 ## 10. Restore
 

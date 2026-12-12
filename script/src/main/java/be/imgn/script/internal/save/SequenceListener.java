@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 ///   [#boolColumn(boolean[])], `string` and `string?` [#stringColumn(String[])], and the references of Java
 ///   values (index + 1, 0 for `null`), collections (object index + 1, 0 for the type's empty constant), function
 ///   values (`(n << 2) | f`, design 4.2) and subscriptions (object index) [#referenceColumn(int[])].
-interface SequenceListener {
+public interface SequenceListener {
 
     void beginSequence(int type, int count);
 

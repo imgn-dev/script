@@ -2,15 +2,22 @@ package be.imgn.script.internal;
 
 import be.imgn.script.ClassDeclaration;
 import be.imgn.script.CompilationException;
+import be.imgn.script.CompiledModule;
 import be.imgn.script.DefinitionsChangedException;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.InvalidSaveException;
+import be.imgn.script.Mismatch;
+import be.imgn.script.Resolution;
+import be.imgn.script.SavedVm;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
+import be.imgn.script.StateMismatchException;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
+import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.runtime.VmRuntime;
+import be.imgn.script.internal.save.evolution.Answer;
 import java.lang.invoke.MethodHandles;
 import java.util.List;
 import java.util.function.Consumer;
@@ -77,6 +84,19 @@ public final class ApiAccess {
         /// Creates the exception of malformed save bytes, found at byte `offset`, its message whole (milestone 7
         /// design V13).
         InvalidSaveException newInvalidSaveException(int offset, String message);
+
+        /// Creates the exception of a save that does not match the current code (milestone 7 design 9.6): the
+        /// mismatches `unresolved`, whose lines in the message are `lines`, one per mismatch.
+        StateMismatchException newStateMismatchException(List<Mismatch> unresolved, List<String> lines);
+
+        /// Returns what `resolution` says, for the matcher (milestone 7 design 9.5).
+        Answer answerOf(Resolution resolution);
+
+        /// Returns the bytes of `save`, which no one may change.
+        byte[] bytesOf(SavedVm save);
+
+        /// Returns the compilation result behind `module`.
+        CompilationResult compilationResultOf(CompiledModule module);
 
         /// Creates the exception for the compile errors of a snippet compiled on the VM's thread, when a handle
         /// relinks or the VM evaluates a snippet; `diagnostics` may be in any order.

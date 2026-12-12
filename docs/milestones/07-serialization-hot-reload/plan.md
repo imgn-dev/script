@@ -573,7 +573,7 @@ classes of steps 1–3 (`ModuleStateSchema`, `SaveDecoder`, `SaveSink`, `Checkin
   checks become `ValueRejected`; `CodecMissing`; `EnumConstantMissing`) and converters (an exception becomes
   `ValueRejected`, R2-m9), and binds functions by the interim rules, B4's capture check included.
 - `DetachedState` *(proposal)*: the result: per module variable and host variable its value, the registry lists, the
-  generator state, host array columns, the slots used, and the report.
+  generator state, host array columns and the report; the slots stay with `RestoreSlots` (amendment 19).
 
 **Tests.**
 
@@ -1312,3 +1312,78 @@ amendment carried into the documents; the build time against the budget, reporte
     charge per scalar of a struct key compared): each got a hand-written case in `HostileSaveTest`, which then caught
     its break. Only removing the shortcut for a variant selected by one entry (`SavedKeys`) changes nothing a test
     sees: it saves comparisons and is no rule.
+
+### Step 4
+
+15. **Two passes over the save** (design 9.3, 10.1 phase 1 as built). `StateMatcher` decodes the save twice: first
+    into `SkeletonSink`, which keeps the directory, the Java table's entries, each object's kind, type, flags and
+    outgoing references, the roots, the registry lists and the variants saved values select (`SaveSkeleton`), but no
+    scalar; then, once every question is answered and every plan built, into `BuildingSink`, which builds the values.
+    Between them it walks the kept state twice from the kept roots (`ValueWalk`): walk A, from every kept root and every
+    subscription of a kept module, decides what is asked (the types, functions and events kept values use); walk B
+    leaves out the subscriptions of events that a `cancel` dropped, and decides what is built. An object, function or
+    Java value no kept root reaches is neither asked about nor built, and its path is the first the writer's walk
+    meets (a map's key texts are built from its saved scalars, cut at 40 characters with `…`).
+16. **The matcher's order** (design 9.6 and the `Migration` Javadoc updated): modules, in saved order; module
+    variables; host variables; the named types kept values use (walk A, through the variants they select), in schema
+    order; the holders whose types changed (roots in saved order, then binding host variables); the fields and
+    variants of the plans, in the order plans are first needed (the work list); the functions values refer to, in walk
+    order; the events active subscriptions of kept modules use, in schema order; the host arrays, in saved order; then
+    value-level mismatches as the second pass meets them: Java values, objects, roots. A `TypeMissing` that fails makes
+    its holders' type changes unasked: the type's mismatch already fails them (`TypeMatcher.mentionsMissing`).
+17. **X3 as built.** Widening applies to a holder's own type: a variable's, a field's, a capture's, through `Option`
+    and `Result` components; a collection's element, key and value types must be the same, else the holder's type
+    changed. A Java type widens to a declared supertype by class (`isAssignableFrom`): K2's class check of each value
+    read is the per-value check.
+18. **Host variables as built** (design 9.2 rows). A saved host variable (one whose value is saved) whose type changed
+    accepts `reset`, which keeps the host's current value (no value in `DetachedState`), and `convert`. A binding one
+    (a Java type, or a struct with Java-typed fields: no value saved) is checked by path and type only: a type change
+    is a `HostVariableTypeChanged` asked after the roots' type changes, whose only answer besides `fail` is `reset`,
+    which keeps the host's value. `HostVariableMissing`'s fourth reason, `is now of a Java type`, applies only to one
+    whose value is saved.
+19. **What step 4 leaves to step 5.** `DetachedState` holds no list of slots: `RestoreSlots` (the `SlotProvider` of
+    a VM's runtime, `VmRuntime.restoreSlots()`) keeps the lambda slots it made, per identity, and the unavailable
+    slots it made (`unavailableSlots()`), all unlinked, as are path values' slots; step 5 links them at installation.
+    The objects built keep the counts of new objects for step 5's recount. Empty storages, one per descriptor, are
+    cached per `RestoreSlots` rather than VM-wide.
+20. **Codec reads and converters** (K2, R2-m9 as built). A codec's `read` and a converter run through
+    `CodecTable.callGuarded`, a method handle that turns any exception into a value, so that main code catches no
+    `Exception`; `SaveSandboxTest` allows its `findVirtual` of `Callable.call` (`CodecTable.guardedCall`), as it
+    allows `guardedWrite`'s. K2's checks run in this order: an exception (an `EOFException` is "read past the end of
+    its bytes"), bytes left unread, `null`, a value not an instance of the codec's class; the first that fails is the
+    `ValueRejected`'s reason. `CodecMissing` and `EnumConstantMissing` are asked once per codec or constant (X6), and
+    the replacement answers every value that needs it. A `replace` that is no scalar host value of the holder's type,
+    and a `convert` between types that are not both scalar (X9), are refused (`not accepted: … is not possible: …`).
+21. **Function binding as built** (interim rules). `rename`, `rebind`, `unavailable` and `cancel` answers to a
+    `FunctionMissing` are refused as `no answer to it`, like any answer a mismatch does not accept. A capture whose
+    type changed is asked as a `FieldTypeChanged` whose type is the lambda's display name (`m.make.<lambda>`), with
+    `reset` (zero value) and `convert`.
+22. **Tests as built.** `Evolution` saves a VM of an engine with modules given as `name: text` and decodes the bytes
+    against other modules compiled for a new VM, through `StateMatcher.decode` and that VM's `RestoreSlots`.
+    `StateMatcherTest` covers each non-function row of 9.2, its default (the exact message), each answer it accepts,
+    answers it refuses (`reset` to a module, a rename to a taken or unknown name, `null`, `replace` of a non-scalar),
+    a hook's exception, the renames, X3, X7, the four `HostVariableMissing` reasons, binding host variables, events,
+    codecs, enum constants (a JDK enum declared under the saved name), host arrays and a named `FunctionMissing`
+    whose `rename` is refused; and the order of five unresolved mismatches of four kinds. `ConversionPlanTest`
+    converts a list of a million values of 31 nested sums, each of whose two variants holds the next (2^31 leaves),
+    whose innermost variants gained a field, under a 30-second preemptive timeout; and the reorder, drop, default
+    and zero value of every element's fields. `CodecReadTest` declares the codec `item` again with reads that fail each
+    of K2's checks (the wrong class through a `Proxy`, as Java's types forbid it otherwise), a replacement, and a
+    codec that is not idempotent, which nothing detects. `CaptureCheckTest` writes the fingerprint of the current
+    lambda over the saved one's (and the checksum again): captures omitted, added or named otherwise fail as `captures
+    differ`; a capture's type change is asked and converted. In the full build the four classes take 5.4 s (3.9 s
+    for `ConversionPlanTest`, most of it saving and converting the million values; 1.5 s for the other three), above
+    the 4.5 s that steps 4 to 11 share: the nested case alone is about 3 s, and the budget needs the orchestrator's
+    decision (fewer values, or a larger share); the build stays at about 90 s.
+23. **Deliberate breaks as run.** Each ask of the matcher was broken twice, with the four classes run each time: made
+    silent (the mismatch neither asked nor reported, as if `fail` were a resolution) and made to accept no answer.
+    Every break was caught: module, variable, host variable, type, field, added field, variant, type change, event,
+    codec and enum constant, codec read, converter, X7, host array and function asks by the tests of their rows; the
+    binding host variable's silent ask by `aBindingHostVariableIsCheckedByNameAndTypeOnly`. The semantic breaks: plans
+    per leaf (memoisation off) exhausts the heap in `ConversionPlanTest`'s nested case and fails
+    `aMissingFieldFailsByDefaultOncePerFieldAndMayBeDroppedOrRenamed` (asked once per plan); fields matched by
+    position, defaults and zero values swapped for reset and added fields, X3 off, a converter's result ignored, a
+    replacement ignored, K2's end-of-input, leftover and class checks, a wrong `HostVariableMissing` reason, and the
+    report sorted instead of in the matcher's order were each caught. Of the capture checks, a capture named otherwise
+    was caught by no test and got `aSavedValueWhoseCaptureIsNamedOtherwiseIsAFunctionMissing`; weakening the count
+    check alone changes nothing, since the name check then refuses the same values.

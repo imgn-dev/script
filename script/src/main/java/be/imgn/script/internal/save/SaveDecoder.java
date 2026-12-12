@@ -70,7 +70,7 @@ public final class SaveDecoder {
     /// Decodes `bytes` into `sink` and returns their format version.
     ///
     /// @throws be.imgn.script.InvalidSaveException if the bytes are not a well-formed save
-    static int decode(byte[] bytes, SaveSink sink) {
+    public static int decode(byte[] bytes, SaveSink sink) {
         var decoder = new SaveDecoder(bytes, sink);
         var version = decoder.readFrame();
         decoder.readSections();

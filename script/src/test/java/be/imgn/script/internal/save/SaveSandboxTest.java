@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
 
 /// A save names classes, enum constants and functions, and reading one must never turn a name into a class or a
 /// member (milestone 7 design 16.5, R2-S1): the class files of the save packages call no method that loads,
-/// defines or finds a class or member by name. The one exception is [CodecTable]'s handle on
-/// `ValueCodec.write`, found by a constant name when the class initialises, never from a save.
+/// defines or finds a class or member by name. The two exceptions are [CodecTable]'s handles on
+/// `ValueCodec.write` and `Callable.call`, found by constant names when the class initialises, never from a save.
 class SaveSandboxTest {
 
     /// The packages scanned, as paths under the class-file root; a package not built yet is skipped.
@@ -55,8 +55,11 @@ class SaveSandboxTest {
     private static final String VALUE_OF = "valueOf";
 
     /// The calls allowed, as `class.method -> owner.name`.
-    private static final Set<String> ALLOWED = Set.of("be/imgn/script/internal/save/CodecTable.guardedWrite"
-            + " -> java/lang/invoke/MethodHandles$Lookup.findVirtual");
+    private static final Set<String> ALLOWED = Set.of(
+            "be/imgn/script/internal/save/CodecTable.guardedWrite"
+                    + " -> java/lang/invoke/MethodHandles$Lookup.findVirtual",
+            "be/imgn/script/internal/save/CodecTable.guardedCall"
+                    + " -> java/lang/invoke/MethodHandles$Lookup.findVirtual");
 
     @Test
     void noClassOfTheSavePackagesFindsAClassOrMemberByName() throws IOException, URISyntaxException {

@@ -7,7 +7,7 @@ import java.util.List;
 /// `fn(i32) -> string`), each name cut at [#MAXIMUM_LENGTH] characters: the components of structural types may
 /// nest without bound and even refer back to each other in a malformed file, so the walk has an explicit stack and
 /// stops once the text is long enough.
-final class SavedTypeNames {
+public final class SavedTypeNames {
 
     /// The most characters of a name before it is cut with `…`.
     static final int MAXIMUM_LENGTH = 80;
@@ -17,7 +17,7 @@ final class SavedTypeNames {
     private SavedTypeNames() {}
 
     /// Returns the name of the type `index` of `types`.
-    static String nameOf(List<SavedType> types, int index) {
+    public static String nameOf(List<SavedType> types, int index) {
         var text = new StringBuilder();
         var pending = new ArrayDeque<Object>();
         pending.push(index);

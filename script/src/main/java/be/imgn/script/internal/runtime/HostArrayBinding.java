@@ -63,6 +63,16 @@ public final class HostArrayBinding {
         return storage;
     }
 
+    /// Returns the length of the shortest array bound, the most elements a restore may write (milestone 7
+    /// design K8); [Integer#MAX_VALUE] for an element type without columns.
+    int boundCapacity() {
+        var capacity = Integer.MAX_VALUE;
+        for (var array : arrays) {
+            capacity = Math.min(capacity, Array.getLength(array));
+        }
+        return capacity;
+    }
+
     /// Returns whether `array` is one of the arrays bound to this host array: the same array, since an array's
     /// `equals` is its identity.
     boolean holds(Object array) {

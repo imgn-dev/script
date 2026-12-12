@@ -102,6 +102,15 @@ public final class EventRegistry {
         entries = withEntry(entry);
     }
 
+    /// Returns a new active subscription of this registry, holding `handler`, owned by the module `owner` in its
+    /// installation `installation`, at position `sequence` among that installation's subscriptions, which the
+    /// registry does not list yet: a subscription a load builds before the VM changes (milestone 7 design 10.1),
+    /// listed once the restore attaches it. The handler is held as it is, the recount setting its holders. For the
+    /// runtime.
+    public Subscription loadedSubscription(FunctionValue handler, String owner, long installation, long sequence) {
+        return new Subscription(this, handler, owner, installation, true, sequence);
+    }
+
     /// Subscribes `handler`, borrowed, for the module `owner` in its installation `installation` (design 9.3,
     /// F9): the new entry comes after the installation's declared handlers and earlier subscriptions. The entry
     /// and the new array are allocated first, then the handler is retained (R1, a heap copy of a scoped value),

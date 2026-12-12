@@ -140,6 +140,12 @@ public final class VmRuntime {
         return hostArrays;
     }
 
+    /// Returns a new provider of the slots, events, host variables, codecs and host arrays the decoding of a save
+    /// binds through in this VM (milestone 7 plan refinement 3), which changes nothing in it.
+    public RestoreSlots restoreSlots() {
+        return new RestoreSlots(this);
+    }
+
     /// Returns the VM's events (milestone 6 design 9): its registries, its raises and its trap policy.
     public VmEvents events() {
         return events;

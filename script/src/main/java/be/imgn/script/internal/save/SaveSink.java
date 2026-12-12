@@ -16,7 +16,7 @@ import java.util.List;
 /// [#moduleVariable(int, int)] or [#hostVariable(int)] followed by the sequence of its one value; each
 /// [#registryList(int, int[])]; [#generator(long)]; each host array, [#beginHostArray(String, int)] and its
 /// columns; and [#end()].
-interface SaveSink extends SequenceListener {
+public interface SaveSink extends SequenceListener {
 
     /// Receives the schema, before anything else.
     void schema(SavedSchema schema);

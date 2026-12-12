@@ -94,6 +94,12 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
         immortal = true;
     }
 
+    /// Makes a storage a load builds immortal, as its save says (milestone 7 design 4.5): saved storages keep
+    /// their immortal flag, which decides copies. For the runtime.
+    public final void makeLoadedImmortal() {
+        makeImmortal();
+    }
+
     /// Returns whether the storage is an installation's immortal empty storage (R7), the storage of an empty
     /// literal: not a value of the VM's state, but a constant of the installation, which a save writes as a
     /// reference to the empty constant of its shape (milestone 7 design 4.2). A storage made immortal by

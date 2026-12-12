@@ -1,7 +1,9 @@
 package be.imgn.script;
 
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.runtime.VmRuntime;
+import be.imgn.script.internal.save.evolution.Answer;
 import java.util.List;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -38,6 +40,26 @@ final class ApiFactory implements ApiAccess.Factory {
     @Override
     public InvalidSaveException newInvalidSaveException(int offset, String message) {
         return new InvalidSaveException(offset, message);
+    }
+
+    @Override
+    public StateMismatchException newStateMismatchException(List<Mismatch> unresolved, List<String> lines) {
+        return new StateMismatchException(unresolved, lines);
+    }
+
+    @Override
+    public Answer answerOf(Resolution resolution) {
+        return resolution.answer();
+    }
+
+    @Override
+    public byte[] bytesOf(SavedVm save) {
+        return save.bytes();
+    }
+
+    @Override
+    public CompilationResult compilationResultOf(CompiledModule module) {
+        return module.compilationResult();
     }
 
     @Override

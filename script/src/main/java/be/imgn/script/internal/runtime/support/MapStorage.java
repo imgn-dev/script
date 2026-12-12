@@ -189,7 +189,18 @@ public final class MapStorage extends Storage {
     /// @return [#KEYS_INDEXED] once every entry has its slot; the number of the first entry whose key equals an
     ///     earlier entry's; or [#BUDGET_EXHAUSTED], the index then incomplete
     public static int indexLoadedKeys(int[] index, int[] hashes, int count, KeyEquality keys, ProbeBudget budget) {
-        for (var entry = 0; entry < count; entry++) {
+        return indexLoadedKeys(index, hashes, 0, count, keys, budget);
+    }
+
+    /// Writes into `index` the slot of each entry from `from` to `count`, as
+    /// [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] does for every entry: so that a load that
+    /// leaves out an entry whose key repeats one goes on with the next. For the runtime.
+    ///
+    /// @return [#KEYS_INDEXED] once every entry from `from` has its slot; the number of the first entry whose key
+    ///     equals an earlier entry's; or [#BUDGET_EXHAUSTED], the index then incomplete
+    public static int indexLoadedKeys(
+            int[] index, int[] hashes, int from, int count, KeyEquality keys, ProbeBudget budget) {
+        for (var entry = from; entry < count; entry++) {
             var outcome = indexLoadedKey(index, hashes, entry, keys, budget);
             if (outcome != KEYS_INDEXED) {
                 return outcome;
@@ -369,6 +380,21 @@ public final class MapStorage extends Storage {
             slot = nextSlot(slot);
         }
         return slot;
+    }
+
+    /// Publishes the first `count` entries of a map a load built (milestone 7 design V9, plan refinement 5): their
+    /// columns and hashes written, and `loadedIndex`, from [#loadingIndex(int)] for this map's capacity, holding
+    /// the slot of each, as [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] wrote it. For the
+    /// runtime.
+    ///
+    /// @throws IllegalArgumentException if `count` is above the capacity or the index is not of this map's size
+    public void publishLoadedEntries(int[] loadedIndex, int count) {
+        if (count > capacity || loadedIndex.length != index.length) {
+            throw new IllegalArgumentException("a loaded index that does not fit the map's capacity");
+        }
+        index = loadedIndex;
+        entryCount = count;
+        length = count;
     }
 
     /// Publishes the entry generated code wrote at entry [#entryCount()], after [#reserveEntry(int)]: its index
