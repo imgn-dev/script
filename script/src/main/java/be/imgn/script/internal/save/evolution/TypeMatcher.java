@@ -2,6 +2,7 @@ package be.imgn.script.internal.save.evolution;
 
 import be.imgn.script.Mismatch;
 import be.imgn.script.internal.save.SaveFormat;
+import be.imgn.script.internal.save.SaveWork;
 import be.imgn.script.internal.save.SavedSchema;
 import be.imgn.script.internal.save.SavedType;
 import be.imgn.script.internal.save.SavedTypeNames;
@@ -22,6 +23,7 @@ import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,10 @@ import org.jspecify.annotations.Nullable;
 final class TypeMatcher {
 
     private static final Set<Answer.Kind> RENAME_OR_DROP = Set.of(Answer.Kind.RENAME, Answer.Kind.DROP);
+
+    private static final byte UNKNOWN = 0;
+    private static final byte MENTIONS_NONE = 1;
+    private static final byte MENTIONS = 2;
 
     private final SavedSchema schema;
     private final CurrentCode code;
@@ -52,6 +58,18 @@ final class TypeMatcher {
     /// holders of its values are asked about their own type changes (milestone 7 plan, amendment 55).
     private final boolean[] gone;
 
+    /// Whether each saved type mentions a missing type that is not gone, and one that is, once found: the walks
+    /// of [#mentionsMissing(int)] and [#mentionsGone(int)], made after the named types are resolved.
+    private final byte[] mentionsMissing;
+
+    private final byte[] mentionsGone;
+
+    /// The name each saved named type has in the current code before any rename of its own, once found.
+    private final @Nullable String[] currentNames;
+
+    /// The name of each saved type, as messages give it, once built.
+    private final @Nullable String[] savedNames;
+
     /// How well a saved type's values fit a current type.
     enum Fit {
         /// The same type, by name: the values convert by the type's plan.
@@ -64,15 +82,20 @@ final class TypeMatcher {
     }
 
     /// Creates the matcher of `schema`'s types to `code`'s, the saved modules renamed as `moduleNames` says (a
-    /// saved module's name to its current one).
+    /// saved module's name to its current one): the matcher's map, which it fills as it matches the modules,
+    /// before any type is resolved, so that a renamed module's types are renamed with it.
     TypeMatcher(SavedSchema schema, CurrentCode code, Map<String, String> moduleNames, MigrationLog log) {
         this.schema = schema;
         this.code = code;
-        this.moduleNames = Map.copyOf(moduleNames);
+        this.moduleNames = Collections.unmodifiableMap(moduleNames);
         this.log = log;
         this.targets = new Type[schema.types().size()];
         this.missing = new boolean[schema.types().size()];
         this.gone = new boolean[schema.types().size()];
+        this.mentionsMissing = new byte[schema.types().size()];
+        this.mentionsGone = new byte[schema.types().size()];
+        this.currentNames = new String[schema.types().size()];
+        this.savedNames = new String[schema.types().size()];
     }
 
     /// Marks in `needed` the saved type `type` and every type its values may hold: of a sum type, an `Option` or a
@@ -124,7 +147,7 @@ final class TypeMatcher {
         var taken = new HashMap<String, Integer>();
         for (var index = 0; index < targets.length; index++) {
             if (needed[index] && SavedTypes.isNamed(schema.type(index))) {
-                var name = currentNameOf(schema.type(index));
+                var name = currentNameOf(index);
                 var found = lookUp(schema.type(index), name);
                 if (found != null) {
                     targets[index] = found;
@@ -135,7 +158,7 @@ final class TypeMatcher {
         for (var index = 0; index < targets.length; index++) {
             var type = schema.type(index);
             if (needed[index] && SavedTypes.isNamed(type) && targets[index] == null) {
-                var name = currentNameOf(type);
+                var name = currentNameOf(index);
                 if (lookUpAnyKind(type, name) == null) {
                     askMissing(index, taken);
                 }
@@ -181,20 +204,55 @@ final class TypeMatcher {
     }
 
     private boolean mentions(int saved, boolean goneOnes) {
+        var memo = goneOnes ? mentionsGone : mentionsMissing;
+        if (memo[saved] == UNKNOWN) {
+            findMentions(saved, goneOnes, memo);
+        }
+        return memo[saved] == MENTIONS;
+    }
+
+    /// Finds in `memo` whether `saved` and the types its walk reaches mention a missing named type, gone if
+    /// `goneOnes`: each type is found once, from its components, which structural types reach without a cycle
+    /// (amendment 12), named types ending the walk.
+    private void findMentions(int saved, boolean goneOnes, byte[] memo) {
         var pending = new ArrayDeque<Integer>();
         pending.push(saved);
-        var seen = new boolean[missing.length];
         while (!pending.isEmpty()) {
-            var next = pending.pop();
-            if (missing[next] && gone[next] == goneOnes) {
-                return true;
+            var next = pending.peek();
+            if (memo[next] != UNKNOWN) {
+                pending.pop();
+                continue;
             }
-            if (!seen[next] && !SavedTypes.isNamed(schema.type(next))) {
-                seen[next] = true;
-                structuralComponentsOf(schema.type(next)).forEach(pending::push);
+            var type = schema.type(next);
+            if (missing[next] && gone[next] == goneOnes) {
+                memo[next] = MENTIONS;
+            } else if (SavedTypes.isNamed(type)) {
+                memo[next] = MENTIONS_NONE;
+            } else {
+                var outcome = componentsOutcome(structuralComponentsOf(type), memo, pending);
+                if (outcome == UNKNOWN) {
+                    continue;
+                }
+                memo[next] = outcome;
+            }
+            pending.pop();
+        }
+    }
+
+    /// Returns whether one of `components` mentions a missing type by `memo`, pushing those not known yet on
+    /// `pending` and returning [#UNKNOWN] if there are any.
+    private static byte componentsOutcome(List<Integer> components, byte[] memo, ArrayDeque<Integer> pending) {
+        SaveWork.charge(components.size() + 1L);
+        var outcome = MENTIONS_NONE;
+        for (var component : components) {
+            if (memo[component] == UNKNOWN) {
+                pending.push(component);
+                outcome = UNKNOWN;
+            } else if (memo[component] == MENTIONS && outcome != UNKNOWN) {
+                outcome = MENTIONS;
             }
         }
-        return false;
+        return outcome;
     }
 
     private static List<Integer> structuralComponentsOf(SavedType type) {
@@ -205,10 +263,20 @@ final class TypeMatcher {
         };
     }
 
-    /// Returns the name the saved named type `type` has in the current code before any rename of its own: a
-    /// module's type named after its module's current name.
-    private String currentNameOf(SavedType type) {
+    /// Returns the name the saved named type `index` has in the current code before any rename of its own: a
+    /// module's type named after its module's current name. Found once per type, after the modules are matched.
+    private String currentNameOf(int index) {
+        var known = currentNames[index];
+        if (known == null) {
+            known = findCurrentName(schema.type(index));
+            currentNames[index] = known;
+        }
+        return known;
+    }
+
+    private String findCurrentName(SavedType type) {
         var name = SavedTypes.nameOf(type);
+        SaveWork.charge(name.length() + 1L);
         if (type instanceof SavedType.JavaClass) {
             return name;
         }
@@ -294,7 +362,7 @@ final class TypeMatcher {
 
     private @Nullable Type namedTarget(int saved, SavedType type) {
         var target = targets[saved];
-        return target != null ? target : lookUp(type, currentNameOf(type));
+        return target != null ? target : lookUp(type, currentNameOf(saved));
     }
 
     private static Type simpleTypeOf(int kind) {
@@ -411,7 +479,7 @@ final class TypeMatcher {
             return target;
         }
         var type = schema.type(saved);
-        return lookUp(type, currentNameOf(type));
+        return lookUp(type, currentNameOf(saved));
     }
 
     /// Returns whether the saved type `saved` is the current type `current`, by name, component by component:
@@ -499,7 +567,12 @@ final class TypeMatcher {
 
     /// Returns how messages name the saved type `type`.
     String savedName(int type) {
-        return SavedTypeNames.nameOf(schema.types(), type);
+        var known = savedNames[type];
+        if (known == null) {
+            known = SavedTypeNames.nameOf(schema.types(), type);
+            savedNames[type] = known;
+        }
+        return known;
     }
 
     /// Returns how messages name the current type `type`: as outside every module.

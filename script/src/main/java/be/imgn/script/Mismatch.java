@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static be.imgn.script.MismatchTexts.shown;
 import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
@@ -24,7 +25,9 @@ import org.jspecify.annotations.Nullable;
 /// @since 0.1.0
 public sealed interface Mismatch {
 
-    /// Returns the description of the mismatch, as a failure reports it.
+    /// Returns the description of the mismatch, as a failure reports it. Each name, type, path and reason in it is
+    /// cut at 200 characters, ending with `…`, so that a description stays short whatever the save names; the
+    /// record's components keep them whole.
     ///
     /// @return the description
     /// @since 0.1.0
@@ -51,7 +54,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "module '" + module + "' is not in the current code";
+            return "module '" + shown(module) + "' is not in the current code";
         }
     }
 
@@ -80,7 +83,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "module '" + module + "': variable '" + variable + "' of type '" + type
+            return "module '" + shown(module) + "': variable '" + shown(variable) + "' of type '" + shown(type)
                     + "' is not in the current code";
         }
     }
@@ -113,8 +116,8 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "module '" + module + "': variable '" + variable + "' was of type '" + savedType
-                    + "' and is now of type '" + currentType + "'";
+            return "module '" + shown(module) + "': variable '" + shown(variable) + "' was of type '" + shown(savedType)
+                    + "' and is now of type '" + shown(currentType) + "'";
         }
     }
 
@@ -144,7 +147,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "host variable '" + path + "' of type '" + type + "' " + reason;
+            return "host variable '" + shown(path) + "' of type '" + shown(type) + "' " + shown(reason);
         }
     }
 
@@ -173,8 +176,8 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "host variable '" + path + "' was of type '" + savedType + "' and is now of type '" + currentType
-                    + "'";
+            return "host variable '" + shown(path) + "' was of type '" + shown(savedType) + "' and is now of type '"
+                    + shown(currentType) + "'";
         }
     }
 
@@ -203,7 +206,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "type '" + type + "' is not in the current code";
+            return "type '" + shown(type) + "' is not in the current code";
         }
     }
 
@@ -229,7 +232,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "'" + type + "' has no field '" + field + "' in the current code";
+            return "'" + shown(type) + "' has no field '" + shown(field) + "' in the current code";
         }
     }
 
@@ -258,7 +261,8 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "'" + type + "' has a new field '" + field + "' of type '" + fieldType + "' without a default";
+            return "'" + shown(type) + "' has a new field '" + shown(field) + "' of type '" + shown(fieldType)
+                    + "' without a default";
         }
     }
 
@@ -290,8 +294,8 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "field '" + type + "." + field + "' was of type '" + savedType + "' and is now of type '"
-                    + currentType + "'";
+            return "field '" + shown(type) + "." + shown(field) + "' was of type '" + shown(savedType)
+                    + "' and is now of type '" + shown(currentType) + "'";
         }
     }
 
@@ -317,7 +321,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "'" + type + "' has no variant '" + variant + "' in the current code";
+            return "'" + shown(type) + "' has no variant '" + shown(variant) + "' in the current code";
         }
     }
 
@@ -354,7 +358,8 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "function '" + function + "' of type '" + functionType + "' " + reason + ", held at '" + path + "'";
+            return "function '" + shown(function) + "' of type '" + shown(functionType) + "' " + shown(reason)
+                    + ", held at '" + shown(path) + "'";
         }
     }
 
@@ -383,7 +388,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            var text = "lambda '" + saved + "' is bound to the edited lambda '" + current + "'";
+            var text = "lambda '" + shown(saved) + "' is bound to the edited lambda '" + shown(current) + "'";
             return unique ? text : text + " (ambiguous)";
         }
     }
@@ -411,7 +416,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "event '" + path + "' " + reason;
+            return "event '" + shown(path) + "' " + shown(reason);
         }
     }
 
@@ -438,7 +443,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "no codec named '" + codec + "' for the value at '" + path + "'";
+            return "no codec named '" + shown(codec) + "' for the value at '" + shown(path) + "'";
         }
     }
 
@@ -467,7 +472,8 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "enum '" + enumClass + "' has no constant '" + constant + "' (value at '" + path + "')";
+            return "enum '" + shown(enumClass) + "' has no constant '" + shown(constant) + "' (value at '" + shown(path)
+                    + "')";
         }
     }
 
@@ -498,7 +504,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "the value at '" + path + "' was rejected: " + reason;
+            return "the value at '" + shown(path) + "' was rejected: " + shown(reason);
         }
     }
 
@@ -525,7 +531,7 @@ public sealed interface Mismatch {
         /// @since 0.1.0
         @Override
         public String description() {
-            return "host array '" + hostArray + "': " + reason;
+            return "host array '" + shown(hostArray) + "': " + shown(reason);
         }
     }
 }

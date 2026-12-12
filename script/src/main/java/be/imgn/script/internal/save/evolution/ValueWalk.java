@@ -1,23 +1,30 @@
 package be.imgn.script.internal.save.evolution;
 
+import be.imgn.script.internal.save.BoundedText;
 import be.imgn.script.internal.save.SaveFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.IntPredicate;
+import org.jspecify.annotations.Nullable;
 
 /// The walk of a save's values from its kept roots, in the writer's order (milestone 7 design 5.1): the roots in
 /// file order, and from each, depth first, the objects its values refer to, each entered when first met. It finds
 /// what the state that is restored holds (objects, Java values and functions reachable from roots no resolution
 /// dropped) and where each is first held, which names it in mismatches (W2). Explicit work list; linear in the
-/// references.
+/// references. A path is built only when a mismatch names it, from the objects' links to their holders, and its
+/// cost is bounded: at most [#PATH_LEVELS] objects and [BoundedText#MESSAGE_LENGTH] characters.
 final class ValueWalk {
+
+    /// The most objects a path names between its root and its value: the nearest the value; `…` replaces the
+    /// others.
+    static final int PATH_LEVELS = 16;
 
     /// The most characters of a map key's text in a path (plan refinement 14).
     private static final int KEY_TEXT_LENGTH = 40;
 
-    private static final String TRUNCATION = "…";
+    private static final String ELIDED = "…";
 
     private static final int NOT_MET = -1;
     private static final int TAG_MASK = 0xFF;
@@ -29,6 +36,9 @@ final class ValueWalk {
     private final int[] objectHolder;
 
     private final int[] objectReference;
+
+    /// For each object the walk met, the root its first holders lead to, as a holder index.
+    private final int[] objectRoot;
     private final int[] javaHolder;
     private final int[] javaReference;
     private final int[] functionHolder;
@@ -42,6 +52,7 @@ final class ValueWalk {
         var objects = skeleton.objects().size();
         objectHolder = notMet(objects);
         objectReference = notMet(objects);
+        objectRoot = notMet(objects);
         javaHolder = notMet(skeleton.javaEntries().size());
         javaReference = notMet(skeleton.javaEntries().size());
         functionHolder = notMet(skeleton.schema().functions().size());
@@ -94,6 +105,7 @@ final class ValueWalk {
             default -> {
                 if (objectHolder[target] == NOT_MET) {
                     note(objectHolder, objectReference, target, holder, reference);
+                    objectRoot[target] = holder >= objectRoot.length ? holder : objectRoot[holder];
                     var object = skeleton.objects().get(target);
                     if (object.kind() == SaveFormat.OBJECT_FUNCTION) {
                         noteFunction(object.function(), holder, reference);
@@ -157,92 +169,137 @@ final class ValueWalk {
     }
 
     /// Returns the path of the value of entry `entry` of the holder `holder` (an object's index, or a root's
-    /// index plus the object count), before the steps inside it.
-    String holderPath(int holder, int entry) {
-        var objects = skeleton.objects().size();
-        if (holder >= objects) {
-            return rootPath(skeleton.roots().get(holder - objects));
-        }
-        var chain = new ArrayList<Integer>();
-        for (var current = holder; current < objects; current = objectHolder[current]) {
-            chain.add(current);
-            if (objectHolder[current] == NOT_MET) {
-                return "<unreachable>";
-            }
-        }
-        var outermost = chain.getLast();
-        var path = new StringBuilder(rootPath(skeleton.roots().get(objectHolder[outermost] - objects)));
-        for (var index = chain.size() - 1; index >= 0; index--) {
-            var current = chain.get(index);
-            var parent = objectHolder[current];
-            var parentReferences = referencesOf(parent);
-            var reference = objectReference[current];
-            var parentPath = path.toString();
-            path.setLength(0);
-            path.append(PathStep.append(
-                    parentPath + entrySuffix(parent, parentReferences.entry(reference)),
-                    parentReferences.step(reference)));
-        }
-        return path + entrySuffix(holder, entry);
+    /// index plus the object count), followed by the steps up to `step` inside it.
+    String path(int holder, int entry, @Nullable PathStep step) {
+        var path = new BoundedText(BoundedText.MESSAGE_LENGTH);
+        appendHolderPath(path, holder, entry);
+        PathStep.appendSteps(path, step);
+        return path.toString();
     }
 
     private String referencePath(int holder, int reference) {
         var references = referencesOf(holder);
-        return PathStep.append(holderPath(holder, references.entry(reference)), references.step(reference));
+        return path(holder, references.entry(reference), references.step(reference));
     }
 
-    /// Returns how a path names the value of entry `entry` of `holder` after the holder's own path: `[3]` for an
+    /// Appends the path of the value of entry `entry` of `holder`: its root's path, then, from the outermost
+    /// object, how each object holds the next. Only the [#PATH_LEVELS] objects nearest the value are named, the
+    /// others replaced by `…`, so that the cost of a path is bounded however deep its value is.
+    private void appendHolderPath(BoundedText path, int holder, int entry) {
+        var objects = skeleton.objects().size();
+        if (holder >= objects) {
+            appendRootPath(path, skeleton.roots().get(holder - objects));
+            return;
+        }
+        if (objectHolder[holder] == NOT_MET) {
+            path.append("<unreachable>");
+            return;
+        }
+        var chain = new ArrayList<Integer>();
+        var current = holder;
+        while (current < objects && chain.size() < PATH_LEVELS) {
+            chain.add(current);
+            current = objectHolder[current];
+        }
+        appendRootPath(path, skeleton.roots().get(objectRoot[holder] - objects));
+        if (current < objects) {
+            path.append(ELIDED);
+        }
+        for (var index = chain.size() - 1; index >= 0; index--) {
+            var held = chain.get(index);
+            var parent = objectHolder[held];
+            var parentReferences = referencesOf(parent);
+            var reference = objectReference[held];
+            appendEntry(path, parent, parentReferences.entry(reference));
+            PathStep.appendSteps(path, parentReferences.step(reference));
+        }
+        appendEntry(path, holder, entry);
+    }
+
+    /// Appends how a path names the value of entry `entry` of `holder` after the holder's own path: `[3]` for an
     /// element, `["key"]` for a map's value, nothing for a root, a function value's captures or a subscription.
-    private String entrySuffix(int holder, int entry) {
+    private void appendEntry(BoundedText path, int holder, int entry) {
         if (holder >= skeleton.objects().size()) {
-            return "";
+            return;
         }
         var object = skeleton.objects().get(holder);
-        return switch (object.kind()) {
-            case SaveFormat.OBJECT_LIST -> "[" + entry + "]";
-            case SaveFormat.OBJECT_MAP -> "[" + keyText(object, entry) + "]";
-            default -> "";
-        };
+        switch (object.kind()) {
+            case SaveFormat.OBJECT_LIST -> path.append('[').append(entry).append(']');
+            case SaveFormat.OBJECT_MAP ->
+                path.append('[').append(keyText(object, entry)).append(']');
+            default -> {
+                // Named by the steps that follow.
+            }
+        }
     }
 
-    private String rootPath(SaveSkeleton.Root root) {
-        return switch (root.kind()) {
+    private void appendRootPath(BoundedText path, SaveSkeleton.Root root) {
+        switch (root.kind()) {
             case SaveSkeleton.Root.MODULE_VARIABLE -> {
                 var module = skeleton.modules().get(root.owner());
-                yield module.name() + "."
-                        + module.variables().get(root.position()).name();
+                path.append(module.name())
+                        .append('.')
+                        .append(module.variables().get(root.position()).name());
             }
             case SaveSkeleton.Root.HOST_VARIABLE ->
-                "global " + skeleton.hostVariables().get(root.owner()).path();
-            default -> "events." + skeleton.schema().events().get(root.owner()).path() + "[" + root.position() + "]";
-        };
+                path.append("global ")
+                        .append(skeleton.hostVariables().get(root.owner()).path());
+            default ->
+                path.append("events.")
+                        .append(skeleton.schema().events().get(root.owner()).path())
+                        .append('[')
+                        .append(root.position())
+                        .append(']');
+        }
     }
 
     /// Returns the text of the saved key of entry `entry` of `map`: its scalars in their logical order, one
-    /// alone or several in parentheses, cut at 40 characters.
+    /// alone or several in parentheses, cut at 40 characters. Each column's entries are in increasing order, the
+    /// selections of variants keeping the order of their sequence, so each scalar is found by a binary search.
     static String keyText(SaveSkeleton.SavedObject map, int entry) {
-        var scalars = new ArrayList<String>();
-        for (var column : map.keyColumns()) {
-            var entries = column.entries();
-            for (var index = 0; index < entries.length; index++) {
-                if (entries[index] == entry) {
-                    scalars.add(scalarText(column, index));
-                    break;
-                }
+        var text = new BoundedText(KEY_TEXT_LENGTH);
+        var columns = map.keyColumns();
+        var found = 0;
+        for (var column : columns) {
+            var index = Arrays.binarySearch(column.entries(), entry);
+            if (index >= 0) {
+                found++;
             }
         }
-        var text = scalars.size() == 1 ? scalars.getFirst() : "(" + String.join(", ", scalars) + ")";
-        return text.length() > KEY_TEXT_LENGTH ? text.substring(0, KEY_TEXT_LENGTH) + TRUNCATION : text;
+        var several = found > 1;
+        if (several) {
+            text.append('(');
+        }
+        var first = true;
+        for (var column = 0; column < columns.size() && !text.isFull(); column++) {
+            var index = Arrays.binarySearch(columns.get(column).entries(), entry);
+            if (index >= 0) {
+                text.append(first ? "" : ", ");
+                appendScalar(text, columns.get(column), index);
+                first = false;
+            }
+        }
+        if (several) {
+            text.append(')');
+        }
+        return text.toString();
     }
 
-    private static String scalarText(SaveSkeleton.KeyColumn column, int index) {
-        return switch (column.values()) {
-            case byte[] tags -> Integer.toString(tags[index] & TAG_MASK);
-            case int[] ints -> Integer.toString(ints[index]);
-            case float[] floats -> Float.toString(floats[index]);
-            case boolean[] bools -> Boolean.toString(bools[index]);
-            case String[] strings -> strings[index] == null ? "null" : "\"" + strings[index] + "\"";
-            default -> "?";
-        };
+    private static void appendScalar(BoundedText text, SaveSkeleton.KeyColumn column, int index) {
+        switch (column.values()) {
+            case byte[] tags -> text.append(tags[index] & TAG_MASK);
+            case int[] ints -> text.append(ints[index]);
+            case float[] floats -> text.append(Float.toString(floats[index]));
+            case boolean[] bools -> text.append(Boolean.toString(bools[index]));
+            case String[] strings -> {
+                var string = strings[index];
+                if (string == null) {
+                    text.append("null");
+                } else {
+                    text.append('"').append(string).append('"');
+                }
+            }
+            default -> text.append('?');
+        }
     }
 }

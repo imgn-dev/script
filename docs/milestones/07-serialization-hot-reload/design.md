@@ -356,7 +356,9 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
 - **W2.** Paths name the value from its root: `combat.target` (module variable), `global player.gold` (host
   variable), then `.field`, `.Variant.field` (`.Some.0` for a positional field), `[3]` (element), `[key]` (map value,
   the key's text form as `VmCounts.keyText` writes it), `.<capture target>`, and `events.entityHit[2].handler` for
-  the third subscription of an event. A path through shared data names the first path the walk took.
+  the third subscription of an event. A path through shared data names the first path the walk took. A path is built
+  only for a mismatch: one through more than 16 objects names its root, `…`, then the 16 objects nearest its value,
+  and a path is cut at 200 characters (plan amendment 126).
 
 ## 6. Reading untrusted input
 
@@ -371,7 +373,8 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
   units `n` or `2n`; anything else at least one byte per entry. Sequences allocate only for variants that values select
   (FMT5). So every array, string and collection the loader allocates is bounded by the input that remains, and the
   total memory a load allocates is **linear in the file's size, with a factor set by the current code's widest type**
-  (m25): a sum-typed element costs one tag byte and allocates every pool column of its current layout. Since
+  (m25): a sum-typed element costs one tag byte and allocates every pool column of its current layout; a restore's
+  mismatches add their texts, each bounded (plan amendment 126). Since
   capacities are not saved (D4), nothing is allocated beyond the data written. Varints are decoded as unsigned 32-bit
   values into a `long`, and `n × width` is computed in `long`; a length above `ColumnStorage.maximumLength()` or an
   entry count above `MapStorage.maximumEntries()` is malformed before any allocation (R2-m3).
@@ -383,8 +386,9 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
   parameters; slots, which depend on struct layouts, are bounded when restore matches the type against code); a sum
   type has at most 256 variants; the names of a table (modules, variables, host variables, events, codecs, enum
   classes, host arrays, columns, captures) are unique; a lambda has an enclosing function of an earlier index and of
-  its own module, and only a lambda has one (plan amendment 12); a struct without fields only if its name is an engine
-  struct whose record has no components in the restoring engine (R2-S1).
+  its own module, and only a lambda has one (plan amendment 12), nested in at most 256 lambdas, the parser's limit
+  (plan amendment 127); a struct without fields only if its name is an engine struct whose record has no components
+  in the restoring engine (R2-S1).
 - **V5. No unbounded recursion on data.** Containment within a type (fields, variants, `Option`, `Result`) is at most
   `Limits.MAX_NESTING` = 32 levels and contains no cycle (a cycle must pass through a collection or function type, and
   a cycle of collection and function types alone must pass through a named type: plan amendment 12), checked when
@@ -741,7 +745,9 @@ When any mismatch resolves to `fail`, the operation throws `StateMismatchExcepti
 the whole match, so the host sees every problem at once: `unresolved()` lists the mismatches in the matcher's order
 (modules by position, then module variables, host variables, named types, holders whose types changed, fields
 and variants, functions, events, host arrays, then values as the decoder meets them: Java values, objects, roots), and
-the message the first ten (`module 'combat': variable 'hp' of type 'i32' is not in the current code`). On success,
+the message the first ten (`module 'combat': variable 'hp' of type 'i32' is not in the current code`);
+`unresolved()` keeps the first 1,000, and a description cuts its components at 200 characters (plan amendment
+126). On success,
 `restore`, `installReload` and `reload` return the list of every mismatch resolved otherwise than by `fail`, accepted
 substitutions included, in the same order, so a host using `DEFAULT` sees what was substituted.
 
@@ -1030,8 +1036,9 @@ belong in an exported function the host calls (language 2), and Java-typed host 
   reach.
 - **No reflection on file content.** Names from the file are looked up in the engine's tables (V6); enum constants come
   from `getEnumConstants()` of a declared class.
-- **Bounded cost.** Allocation linear in the input (V2). Time linear in the input for every pass but the rebuilding of
-  map indices, whose probes are bounded by V9's budget (S11).
+- **Bounded cost.** Allocation and time linear in the input (V2), but for the rebuilding of map indices, whose probes
+  are bounded by V9's budget (S11), the sort of the structural types (`n log n`) and the hashing of each new string;
+  texts are built only for mismatches and bounded (plan amendments 126 to 128).
 
 ## 15. Diagnostics, traps and exception kinds
 

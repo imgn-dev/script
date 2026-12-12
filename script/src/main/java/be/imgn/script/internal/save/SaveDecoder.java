@@ -17,9 +17,12 @@ import org.jspecify.annotations.Nullable;
 /// Allocation is linear in the input: every count is checked against the bytes left before anything is allocated
 /// for it (V2), the type table's checks and the objects' table take a few bytes per entry, and sequences allocate
 /// their columns only. Time is linear but for the rebuilding of map indices, whose probes a [ProbeBudget] of 64
-/// units per input byte bounds (V9). Nothing recurses on data. Malformed bytes throw
-/// [be.imgn.script.InvalidSaveException], nothing else; a save in the identity mode of a reload's round trip is
-/// malformed here, since no identity table is given (plan refinement 9).
+/// units per input byte bounds (V9), the sort of the structural types (FMT6, `n log n`), and the hashing of each new
+/// string ([SaveInput]); names are compared by identity, and a lambda's enclosing chain is bounded (V4). Each loop
+/// the input controls reaches [be.imgn.script.internal.runtime.support.RuntimeHooks#SAVE_WORK] through
+/// [SaveWork], for tests. Nothing recurses on data. Malformed bytes throw [be.imgn.script.InvalidSaveException],
+/// nothing else; a save in the identity mode of a reload's round trip is malformed here, since no identity table is
+/// given (plan refinement 9).
 public final class SaveDecoder {
 
     private static final int MAGIC_LENGTH = 8;
@@ -241,12 +244,7 @@ public final class SaveDecoder {
             variables.add(new SavedModule.Variable(
                     name, mutable, input.readIndex(schema.types().size(), "type")));
         }
-        var repeated = IndexSort.firstRepeated(
-                count,
-                (first, second) -> variables
-                        .get(first)
-                        .name()
-                        .compareTo(variables.get(second).name()));
+        var repeated = IndexSort.firstRepeatedName(variables, SavedModule.Variable::name);
         if (repeated >= 0) {
             throw input.failure(
                     start, "the variable '" + variables.get(repeated).name() + "' appears twice");

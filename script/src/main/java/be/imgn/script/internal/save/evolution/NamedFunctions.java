@@ -2,10 +2,13 @@ package be.imgn.script.internal.save.evolution;
 
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.save.SaveFormat;
+import be.imgn.script.internal.save.SaveWork;
+import be.imgn.script.internal.save.SavedFunctionEntry;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -20,13 +23,24 @@ final class NamedFunctions {
     private static final char PARAMETERS_START = '(';
     private static final char TYPE_SEPARATOR = '.';
 
+    /// What a function that is no method or operator is renamed to: no module, which no module is named.
+    private static final RenamedName NOT_A_METHOD = new RenamedName("", "", null);
+
     private final SavedFunctions saved;
     private final CurrentCode code;
     private final TypeMatcher types;
     private final TypeCheck sameType;
 
-    /// The saved named types by name, as the save names them; built on first use. Looked up only.
-    private @Nullable Map<String, Integer> savedTypesByName;
+    /// The saved named types by module and name within it, as the save names them; built on first use. Looked
+    /// up only.
+    private @Nullable Map<String, Map<String, Integer>> savedTypesByName;
+
+    /// The current module and name of each saved method or operator, by saved module and name, as the save's
+    /// string objects; [#NOT_A_METHOD] for a function that is none. Looked up only.
+    private final IdentityHashMap<String, IdentityHashMap<String, RenamedName>> renamedNames = new IdentityHashMap<>();
+
+    /// The saved named functions' names by current module, built on first use. Looked up only.
+    private @Nullable Map<String, Set<String>> savedFunctionNames;
 
     /// The current functions saved ones were renamed to, by module and name. Looked up only.
     private final Set<String> renamedTo = new HashSet<>();
@@ -59,14 +73,15 @@ final class NamedFunctions {
     /// it is defined on is renamed, whose name is its name there (an operator's parameter types left out) and,
     /// if `typed`, whose type is its type; `null` if there is none or `function` is no method or operator.
     private ModuleStateSchema.@Nullable NamedFunction search(int function, boolean typed) {
-        var renamed = renamedName(function);
-        var module = renamed == null ? null : code.module(renamed[0]);
+        var renamed = renamedName(saved.entry(function));
+        var module = renamed == null ? null : code.module(renamed.module());
         if (renamed == null || module == null) {
             return null;
         }
         var savedType = saved.entry(function).type();
+        SaveWork.charge(module.functions().size() + 1L);
         for (var candidate : module.functions()) {
-            if (sameName(candidate.identity().name(), renamed[1])
+            if (renamed.names(candidate.identity().name())
                     && (!typed || sameType.same(function, savedType, candidate.type()))) {
                 return candidate;
             }
@@ -74,44 +89,54 @@ final class NamedFunctions {
         return null;
     }
 
-    /// Returns whether the current name `current` is the name `wanted`; an operator's parameter types are left
-    /// out, the types being compared as types.
-    private static boolean sameName(String current, String wanted) {
-        if (!wanted.contains(OPERATOR_MARK)) {
-            return current.equals(wanted);
+    /// Returns the current module and name of the saved method or operator `entry` (9.4), the type it is defined
+    /// on renamed if it was; `null` if it is no method or operator. Found once per module and name: the entries
+    /// of one name share its strings ([be.imgn.script.internal.save.SaveDecoder]), so a name is split once, and
+    /// a long name repeated costs nothing more.
+    private @Nullable RenamedName renamedName(SavedFunctionEntry entry) {
+        var byName = renamedNames.computeIfAbsent(entry.module(), _ -> new IdentityHashMap<>());
+        var known = byName.get(entry.name());
+        if (known == null) {
+            known = findRenamedName(entry);
+            byName.put(entry.name(), known);
         }
-        var start = wanted.indexOf(PARAMETERS_START);
-        var prefix = start < 0 ? wanted : wanted.substring(0, start + 1);
-        return current.startsWith(prefix);
+        return known.module().isEmpty() ? null : known;
     }
 
-    /// Returns the current module and name of the saved method or operator `function` (9.4): `{module, name}`,
-    /// the type it is defined on renamed if it was; `null` if it is no method or operator.
-    private String @Nullable [] renamedName(int function) {
-        var entry = saved.entry(function);
+    private RenamedName findRenamedName(SavedFunctionEntry entry) {
         var name = entry.name();
+        SaveWork.charge(name.length() + 1L);
         var dot = name.indexOf(TYPE_SEPARATOR);
         if (dot <= 0) {
-            return null;
+            return NOT_A_METHOD;
         }
-        var typeIndex = savedTypesByName().get(entry.module() + TYPE_SEPARATOR + name.substring(0, dot));
+        var typeIndex =
+                savedTypesByName().getOrDefault(entry.module(), Map.of()).get(name.substring(0, dot));
         var target = typeIndex == null ? null : types.target(typeIndex);
         var current = target == null ? "" : TypeMatcher.currentName(target);
         var split = current.indexOf(TYPE_SEPARATOR);
         if (split <= 0) {
-            return new String[] {saved.moduleOf(entry), name};
+            return RenamedName.of(saved.moduleOf(entry), name);
         }
-        return new String[] {current.substring(0, split), current.substring(split + 1) + name.substring(dot)};
+        return RenamedName.of(current.substring(0, split), current.substring(split + 1) + name.substring(dot));
     }
 
-    private Map<String, Integer> savedTypesByName() {
+    /// Returns the saved named types by module and name within it, as the save names them; built on first use.
+    private Map<String, Map<String, Integer>> savedTypesByName() {
         var known = savedTypesByName;
         if (known == null) {
             known = new HashMap<>();
             var savedTypes = types.schema().types();
             for (var index = 0; index < savedTypes.size(); index++) {
-                if (SavedTypes.isNamed(savedTypes.get(index))) {
-                    known.putIfAbsent(SavedTypes.nameOf(savedTypes.get(index)), index);
+                var type = savedTypes.get(index);
+                if (SavedTypes.isNamed(type)) {
+                    var name = SavedTypes.nameOf(type);
+                    var dot = name.lastIndexOf(TYPE_SEPARATOR);
+                    SaveWork.charge(name.length() + 1L);
+                    if (dot > 0) {
+                        known.computeIfAbsent(name.substring(0, dot), _ -> new HashMap<>())
+                                .putIfAbsent(name.substring(dot + 1), index);
+                    }
                 }
             }
             savedTypesByName = known;
@@ -171,22 +196,50 @@ final class NamedFunctions {
     }
 
     private boolean savedHas(String module, String name) {
-        var functions = types.schema().functions();
-        for (var function = 0; function < functions.size(); function++) {
-            var entry = functions.get(function);
-            if (entry.kind() == SaveFormat.FUNCTION_NAMED
-                    && entry.name().equals(name)
-                    && saved.moduleOf(entry).equals(module)) {
-                return true;
+        var known = savedFunctionNames;
+        if (known == null) {
+            known = new HashMap<>();
+            var functions = types.schema().functions();
+            for (var entry : functions) {
+                if (entry.kind() == SaveFormat.FUNCTION_NAMED) {
+                    known.computeIfAbsent(saved.moduleOf(entry), _ -> new HashSet<>())
+                            .add(entry.name());
+                }
             }
+            SaveWork.charge(functions.size() + 1L);
+            savedFunctionNames = known;
         }
-        return false;
+        return known.getOrDefault(module, Set.of()).contains(name);
     }
 
     /// Returns whether `name` is the module initialiser's, which encloses top-level lambdas but is never the
     /// function of a value.
     static boolean isInitializer(String name) {
         return name.equals(ScriptStacks.INITIALIZER_FUNCTION_NAME);
+    }
+
+    /// The current module and name of a saved method or operator: an operator's name is compared without its
+    /// parameter types, which are compared as types.
+    ///
+    /// @param module the current module
+    /// @param name the current name
+    /// @param operatorPrefix an operator's name up to its parameters' `(`, `null` for a method
+    private record RenamedName(
+            String module, String name, @Nullable String operatorPrefix) {
+
+        static RenamedName of(String module, String name) {
+            if (!name.contains(OPERATOR_MARK)) {
+                return new RenamedName(module, name, null);
+            }
+            var start = name.indexOf(PARAMETERS_START);
+            return new RenamedName(module, name, start < 0 ? name : name.substring(0, start + 1));
+        }
+
+        /// Returns whether the current name `current` is this name.
+        boolean names(String current) {
+            var prefix = operatorPrefix;
+            return prefix == null ? current.equals(name) : current.startsWith(prefix);
+        }
     }
 
     /// Compares the saved type `savedType` of the saved function `function` with the current type `current`.

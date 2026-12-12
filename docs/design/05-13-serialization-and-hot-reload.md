@@ -318,7 +318,9 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
   variable), then `.field`, `.Variant.field` (`.Some.0` for a positional field), `[3]` (an element), `["key"]` (a map
   value, the key's text form, cut to 40 UTF-16 units and `…`), `.<capture>`, and `events.entityHit[2].handler` for the
   handler of the third active subscription of an event that only its registry holds. A path through shared data names
-  the first path the walk took.
+  the first path the walk took. A path is built only for a mismatch, and is bounded: one through more than 16 objects
+  names its root, `…`, then how the 16 objects nearest its value hold it, and a path longer than 200 characters is cut
+  there, ending with `…`.
 
 #### 5.13.5 Reading untrusted input
 
@@ -332,7 +334,8 @@ then checks the rest against the restoring engine and code, decoding the file ag
   units `n` or `2n`; anything else at least one byte per entry. Sequences allocate only for variants that values
   select (FMT5). So every array, string and collection a load allocates is bounded by the input that remains, and the
   memory a load allocates is linear in the file's size, with a factor set by the current code's widest type (a
-  sum-typed element costs one tag byte and allocates every pool column of its current layout). Varints are decoded
+  sum-typed element costs one tag byte and allocates every pool column of its current layout) and, for `restore`, by
+  its mismatches, whose texts are bounded (5.13.8). Varints are decoded
   into a `long` and checked against 32 bits, and `n × width` is computed in `long`; a length above
   `ColumnStorage.maximumLength()` or an entry count above `MapStorage.maximumEntries()` is malformed before any
   allocation. A codec's block is at most the bytes left.
@@ -343,10 +346,13 @@ then checks the rest against the restoring engine and code, decoding the file ag
   only where the language has them; a sum type has at most 256 variants; a function type at most 253 parameters (the
   slots they take, which depend on struct layouts, are bounded when restore matches the type to code); the names of
   each table (modules, variables of a module, host variables, events, codecs, enum classes, host arrays, columns of a
-  host array, captures of a lambda) are unique, as are field and variant names within a type; a lambda has an
-  enclosing function of a smaller index, of its own module and not a global path, and only a lambda has one; an
-  ordinal is at most `Integer.MAX_VALUE`. A struct without fields is accepted only if its name is an engine struct
-  whose record has no components in the restoring engine, which `restore` checks (`InvalidSaveException`).
+  host array, captures of a lambda) are unique, as are field and variant names within a type: the reader gives equal
+  strings one object, so names are compared by identity, in time linear in the table however long they are; a lambda
+  has an enclosing function of a smaller index, of its own module and not a global path, only a lambda has one, and a
+  lambda is nested in at most 256 lambdas (`Limits.MAX_SOURCE_NESTING`), the deepest nesting the parser accepts
+  (`E0105`, each lambda one level), so no save a script made exceeds it; an ordinal is at most `Integer.MAX_VALUE`.
+  A struct without fields is accepted only if its name is an engine struct whose record has no components in the
+  restoring engine, which `restore` checks (`InvalidSaveException`).
 - **V5. No unbounded recursion on data.** Containment within a type (fields, variants, `Option`, `Result`) is at
   most `Limits.MAX_NESTING` (32) levels, measured as the compiler measures it, and contains no cycle; a cycle must pass
   through a collection or a function type, and a cycle of collection and function types alone must pass through a
@@ -676,7 +682,10 @@ resolutions it accepts:
 mismatches in the matcher's order (modules by position, then module variables, host variables, named types, holders
 whose types changed, fields and variants, functions, events, host arrays, then values as the decoder meets them: Java
 values, objects, roots), and the message is `the save does not match the current code (<n> unresolved):` followed by one
-line per mismatch, at most ten, `  - ` and its description, then `  ... and <k> more`. On success, `restore`,
+line per mismatch, at most ten, `  - ` and its description, then `  ... and <k> more`. The report is bounded
+whatever the save: `unresolved()` lists the first 1,000 mismatches (`<n>` counts them all), and a description cuts each
+name, type, path and reason it shows at 200 characters, ending with `…`; the records keep them whole. A type name in a
+mismatch is cut at 80 characters and a function's display at 200. On success, `restore`,
 `installReload` and `reload` return the list of every mismatch resolved otherwise than by `fail`, accepted substitutions
 included, in the same order, so a host using `DEFAULT` sees what was substituted; a reload's list ends with the retired
 slots of 5.13.10.
@@ -936,8 +945,15 @@ No diagnostic or trap is new: E0304 also covers a cycle through an installed imp
   could not already reach.
 - **No reflection on file content.** Names from the file are looked up in the engine's tables (V6); enum constants
   come from `getEnumConstants()` of a declared class.
-- **Bounded cost.** Allocation linear in the input (V2); time linear in the input for every pass but the rebuilding
-  of map indices, whose probes are bounded by V9's budget.
+- **Bounded cost.** The time and allocation of `parse`, `restore` and a reload's round trip are linear in the input
+  (V2), with factors set by the current code (its widest type, its names looked up), but for: the rebuilding of map
+  indices, whose probes V9's budget bounds; the sort of the structural types for FMT6, `n log n` comparisons of their
+  components; and the hashing of each new string once, in a `HashMap`, whose tree bins bound the comparisons of
+  strings chosen to collide. A name, a type's name, a function's display or a path is built only for a mismatch, and
+  cut at a fixed length (W2, 5.13.8), a name lookup is memoised by saved entry, and the walks of lambda chains are
+  bounded (V4). Tests count this work: every loop the save controls reaches `RuntimeHooks.SAVE_WORK`, a character
+  copied or compared a unit, and `LinearWorkTest` checks that it grows at most about four times when a hostile or
+  legitimate save of each shape grows four times.
 
 #### 5.13.14 Known limits
 

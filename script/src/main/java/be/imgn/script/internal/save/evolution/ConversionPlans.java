@@ -3,7 +3,9 @@ package be.imgn.script.internal.save.evolution;
 import be.imgn.script.Mismatch;
 import be.imgn.script.internal.layout.ColumnLayout;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.save.BoundedText;
 import be.imgn.script.internal.save.SaveFormat;
+import be.imgn.script.internal.save.SaveWork;
 import be.imgn.script.internal.save.SavedType;
 import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.CollectionType;
@@ -16,6 +18,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -248,6 +251,9 @@ final class ConversionPlans {
         private final ConversionPlan[] plans;
         private final boolean[] given;
 
+        /// The saved fields' names, made when a rename is first checked against them. Looked up only.
+        private @Nullable Set<String> savedNameSet;
+
         FieldPlans(String savedName, String currentName, List<String> savedNames, List<FieldSymbol> currentFields) {
             this.savedName = savedName;
             this.currentName = currentName;
@@ -295,11 +301,21 @@ final class ConversionPlans {
                 log.refuse(mismatch, answer, "names no field of the current type");
                 return -1;
             }
-            if (savedNames.contains(renamed) || given[found]) {
+            if (savedNameSet().contains(renamed) || given[found]) {
                 log.refuse(mismatch, answer, "names a field the save also has, or one another field is renamed to");
                 return -1;
             }
             return found;
+        }
+
+        private Set<String> savedNameSet() {
+            var known = savedNameSet;
+            if (known == null) {
+                known = new HashSet<>(savedNames);
+                SaveWork.charge(savedNames.size() + 1L);
+                savedNameSet = known;
+            }
+            return known;
         }
 
         private int indexOf(String name) {
@@ -386,7 +402,7 @@ final class ConversionPlans {
             var currentName =
                     TypeMatcher.currentName(plan.current()) + "." + BuiltinVariants.nameOf(plan.current(), current);
             var fields = new FieldPlans(
-                    types.savedName(saved) + "." + name,
+                    BoundedText.of(BoundedText.MESSAGE_LENGTH, types.savedName(saved), ".", name),
                     currentName,
                     savedNames,
                     BuiltinVariants.fieldsOf(plan.current(), current));

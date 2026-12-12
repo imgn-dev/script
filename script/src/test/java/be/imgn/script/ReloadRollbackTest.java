@@ -239,6 +239,27 @@ class ReloadRollbackTest {
                 "a converter that throws");
     }
 
+    /// The round trip binds the values of a module outside the batch through its installed links: a match that
+    /// fails leaves them as they were, the slots of its functions and lambdas included.
+    @Test
+    void aFailedMatchLeavesTheLinksOfAModuleOutsideTheBatchAsTheyWere() {
+        var vm = ENGINE.newVm(_ -> {});
+        vm.loadAll(List.of(
+                Source.of(
+                        "keep.script",
+                        "fn own() -> i32 { return 1; }\nvar held: List<fn() -> i32> = [own, fn() => 2];\n"
+                                + "export fn sum() -> i32 { var s = 0; for f in held { s += f(); } return s; }"),
+                Source.of("changed.script", "var x = 1;")));
+        var before = new Before(vm);
+
+        assertThatThrownBy(
+                        () -> vm.reload(List.of(Source.of("changed.script", "var x = \"a\";")), _ -> Resolution.fail()))
+                .isInstanceOf(StateMismatchException.class);
+
+        before.assertSameIn(vm);
+        assertThat(vm.call("keep", "sum")).isEqualTo(3);
+    }
+
     // The rollback that fails.
 
     /// Only if the rollback itself fails is the VM left unusable: every kind of handle then refuses.

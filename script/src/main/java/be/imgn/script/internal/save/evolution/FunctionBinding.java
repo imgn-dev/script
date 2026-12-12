@@ -4,6 +4,7 @@ import be.imgn.script.Mismatch;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.save.SaveFormat;
+import be.imgn.script.internal.save.SaveWork;
 import be.imgn.script.internal.save.SavedFunction;
 import be.imgn.script.internal.save.SavedFunctionEntry;
 import be.imgn.script.internal.save.SavedSchema;
@@ -79,6 +80,15 @@ final class FunctionBinding {
     /// first use. Looked up only.
     private final Map<Integer, Siblings> handlerAssignments = new HashMap<>();
 
+    /// The walk of the values bound, whose paths name the functions in mismatches; set by
+    /// [#bind(List, ValueWalk)].
+    private @Nullable ValueWalk valueWalk;
+
+    /// The last unavailable value made of each saved function, by index, and the current type it was made for.
+    private final @Nullable FunctionValue[] unavailableValues;
+
+    private final @Nullable Type[] unavailableTypes;
+
     FunctionBinding(
             SavedSchema schema,
             CurrentCode code,
@@ -100,22 +110,31 @@ final class FunctionBinding {
         this.visited = new boolean[count];
         this.lambdaAssignments = new Siblings[count];
         this.positions = new int[count];
+        this.unavailableValues = new FunctionValue[count];
+        this.unavailableTypes = new Type[count];
         this.named = new NamedFunctions(saved, code, types, this::sameType);
     }
 
     /// Binds each function of `order`, saved indices in the order values first refer to them, with the enclosing
     /// functions each needs, outermost first; `walk` names where values are held.
     void bind(List<Integer> order, ValueWalk walk) {
+        this.valueWalk = walk;
         for (var function : order) {
             valued[function] = true;
         }
+        var unvisited = new ArrayList<Integer>();
         for (var function : order) {
-            var path = walk.functionPath(function);
-            for (var link : saved.chainOf(function)) {
-                if (!visited[link]) {
-                    visited[link] = true;
-                    resolve(link, path);
-                }
+            // The links not visited yet are the innermost of the chain: each is visited once in all.
+            unvisited.clear();
+            for (var link = function;
+                    link != SavedFunctionEntry.NO_ENCLOSING && !visited[link];
+                    link = enclosingOf(link)) {
+                visited[link] = true;
+                unvisited.add(link);
+            }
+            SaveWork.charge(unvisited.size() + 1L);
+            for (var position = unvisited.size() - 1; position >= 0; position--) {
+                resolve(unvisited.get(position), function);
             }
         }
         for (var function : order) {
@@ -126,25 +145,36 @@ final class FunctionBinding {
         }
     }
 
-    private void resolve(int function, String path) {
+    private int enclosingOf(int function) {
+        var entry = saved.entry(function);
+        return entry.kind() == SaveFormat.FUNCTION_LAMBDA ? entry.enclosing() : SavedFunctionEntry.NO_ENCLOSING;
+    }
+
+    private ValueWalk walk() {
+        return Objects.requireNonNull(valueWalk, "the walk of the values bound");
+    }
+
+    /// Resolves the saved function `function`, which a value of the saved function `heldAs` needs: that value's
+    /// path names it in a mismatch.
+    private void resolve(int function, int heldAs) {
         switch (saved.entry(function).kind()) {
-            case SaveFormat.FUNCTION_NAMED -> resolveNamed(function, path);
-            case SaveFormat.FUNCTION_GLOBAL_PATH -> resolvePath(function, path);
-            case SaveFormat.FUNCTION_HANDLER -> resolveHandler(function, path);
-            default -> resolveLambda(function, path);
+            case SaveFormat.FUNCTION_NAMED -> resolveNamed(function, heldAs);
+            case SaveFormat.FUNCTION_GLOBAL_PATH -> resolvePath(function, heldAs);
+            case SaveFormat.FUNCTION_HANDLER -> resolveHandler(function, heldAs);
+            default -> resolveLambda(function, heldAs);
         }
     }
 
-    private void resolveNamed(int function, String path) {
+    private void resolveNamed(int function, int heldAs) {
         // The module initialiser encloses top-level lambdas, but no value denotes it.
         if (valued[function]
                 && NamedFunctions.isInitializer(saved.entry(function).name())) {
-            askMissing(function, NOT_IN_CODE, path);
+            askMissing(function, NOT_IN_CODE, heldAs);
             return;
         }
         var current = named.find(function);
         if (current == null) {
-            askMissing(function, named.namesake(function) == null ? NOT_IN_CODE : OTHER_TYPE, path);
+            askMissing(function, named.namesake(function) == null ? NOT_IN_CODE : OTHER_TYPE, heldAs);
         } else {
             bindNamed(function, current);
         }
@@ -158,23 +188,23 @@ final class FunctionBinding {
     }
 
     /// B3: binds a path value to the VM's value of its path, if a function of the same type is there.
-    private void resolvePath(int function, String path) {
+    private void resolvePath(int function, int heldAs) {
         var entry = saved.entry(function);
         var type = code.globalFunctionType(entry.name());
         if (type == null) {
-            askMissing(function, NOT_IN_CODE, path);
+            askMissing(function, NOT_IN_CODE, heldAs);
         } else if (!sameType(function, entry.type(), type)) {
-            askMissing(function, OTHER_TYPE, path);
+            askMissing(function, OTHER_TYPE, heldAs);
         } else {
             bindings[function] = Bound.path(FunctionIdentity.globalPath(entry.name()));
         }
     }
 
     /// Binds a declared handler, which only encloses saved lambdas, among the handlers of its event and module.
-    private void resolveHandler(int function, String path) {
+    private void resolveHandler(int function, int heldAs) {
         // A declared handler encloses saved lambdas, but no value denotes it.
         if (valued[function]) {
-            askMissing(function, NOT_IN_CODE, path);
+            askMissing(function, NOT_IN_CODE, heldAs);
             return;
         }
         var siblings = handlerAssignments.computeIfAbsent(
@@ -198,11 +228,11 @@ final class FunctionBinding {
     }
 
     /// Binds a lambda among the lambdas of the function its enclosing function binds to (B2, B4).
-    private void resolveLambda(int function, String path) {
+    private void resolveLambda(int function, int heldAs) {
         var enclosing = saved.entry(function).enclosing();
         var target = enclosingTargets[enclosing];
         if (target == null) {
-            askIfValued(function, NOT_IN_CODE, path);
+            askIfValued(function, NOT_IN_CODE, heldAs);
             return;
         }
         var siblings = lambdaSiblings(enclosing, target);
@@ -210,12 +240,12 @@ final class FunctionBinding {
         var current = siblings.partnerOf(position);
         if (current == null) {
             var reason = siblings.assignment().hasFingerprintOfAnotherType(position) ? OTHER_TYPE : NOT_IN_CODE;
-            askIfValued(function, reason, path);
+            askIfValued(function, reason, heldAs);
             return;
         }
         var lambda = siblings.lambdaOf(position);
         if (!sameCaptureNames(saved.entry(function), lambda)) {
-            askIfValued(function, CAPTURES_DIFFER, path);
+            askIfValued(function, CAPTURES_DIFFER, heldAs);
         } else if (accepts(function, siblings.kindOf(position), current)) {
             enclosingTargets[function] = current;
             if (valued[function]) {
@@ -310,17 +340,17 @@ final class FunctionBinding {
         return -1;
     }
 
-    private void askIfValued(int function, String reason, String path) {
+    private void askIfValued(int function, String reason, int heldAs) {
         if (valued[function]) {
-            askMissing(function, reason, path);
+            askMissing(function, reason, heldAs);
         }
     }
 
     /// Asks a [Mismatch.FunctionMissing] for the saved function `function`, and carries out the answer (B6).
-    private void askMissing(int function, String reason, String path) {
+    private void askMissing(int function, String reason, int heldAs) {
         var entry = saved.entry(function);
-        var mismatch =
-                new Mismatch.FunctionMissing(saved.display(function), types.savedName(entry.type()), reason, path);
+        var mismatch = new Mismatch.FunctionMissing(
+                saved.display(function), types.savedName(entry.type()), reason, walk().functionPath(heldAs));
         var answer = log.ask(mismatch, entry.kind() == SaveFormat.FUNCTION_NAMED ? NAMED_ANSWERS : OTHER_ANSWERS);
         switch (answer.kind()) {
             case RENAME -> rename(function, mismatch, answer);
@@ -410,8 +440,20 @@ final class FunctionBinding {
     }
 
     /// Returns an unavailable value of the saved function `function` (B5), of the current type `type`, with the
-    /// descriptions a later save writes again: its own, then its enclosing functions', innermost first.
+    /// descriptions a later save writes again: its own, then its enclosing functions', innermost first. Made once
+    /// per function and type, every value of them sharing it.
     FunctionValue unavailableValue(int function, Type type) {
+        var known = unavailableValues[function];
+        if (known != null && type.equals(unavailableTypes[function])) {
+            return known;
+        }
+        var value = newUnavailableValue(function, type);
+        unavailableTypes[function] = type;
+        unavailableValues[function] = value;
+        return value;
+    }
+
+    private FunctionValue newUnavailableValue(int function, Type type) {
         var chain = new ArrayList<SavedFunction>();
         chain.add(describe(function, (FunctionType) type));
         var entry = saved.entry(function);

@@ -2,6 +2,7 @@ package be.imgn.script.internal.save;
 
 import be.imgn.script.internal.layout.Limits;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 /// The checks of a save's type table that need the whole table (milestone 7 design V4, V5, FMT6), each with
@@ -15,11 +16,14 @@ import java.util.List;
 ///   that stop at names end.
 /// - **Map keys** (V4): a map's key type is a key type (`docs/language/09-collections.md` 9.1).
 /// - **Each type once** (FMT6): no two entries are the same type, so two indices are equal exactly when the types
-///   are, and [#indexOf(SavedType)] finds a type by its structure.
+///   are, and [#indexOf(SavedType)] finds a structural type by its structure.
 final class TypeTable {
 
     private static final byte UNVISITED = -1;
     private static final byte IN_PROGRESS = -2;
+
+    /// The number of kinds a simple type may have: the kinds up to [SaveFormat#TYPE_UNIT].
+    private static final int SIMPLE_KINDS = SaveFormat.TYPE_UNIT + 1;
 
     private final List<SavedType> types;
     private final int[] offsets;
@@ -290,12 +294,20 @@ final class TypeTable {
         return index;
     }
 
-    /// Checks that no two entries are the same type (FMT6) and keeps the order by structure for lookups.
+    /// Checks that no two entries are the same type (FMT6) and keeps the order of the structural types for
+    /// lookups. Named types and Java classes are told apart by their names, which are equal exactly when they are
+    /// one object ([SaveInput]); structural types by sorting, their comparisons reading only component indices.
     private void checkUnique() {
-        var count = types.size();
-        sorted = IndexSort.sorted(count, (first, second) -> compare(types.get(first), types.get(second)));
-        var repeated = -1;
-        for (var position = 1; position < count; position++) {
+        var structural = structuralIndices();
+        var order = IndexSort.sorted(
+                structural.length,
+                (first, second) -> compare(types.get(structural[first]), types.get(structural[second])));
+        sorted = new int[structural.length];
+        for (var position = 0; position < order.length; position++) {
+            sorted[position] = structural[order[position]];
+        }
+        var repeated = firstRepeatedByName();
+        for (var position = 1; position < sorted.length; position++) {
             var index = sorted[position];
             if (compare(types.get(sorted[position - 1]), types.get(index)) == 0 && (repeated < 0 || index < repeated)) {
                 repeated = index;
@@ -307,12 +319,70 @@ final class TypeTable {
         }
     }
 
+    /// Returns the indices of the structural types, in table order.
+    private int[] structuralIndices() {
+        var count = 0;
+        for (var type : types) {
+            if (isStructural(type)) {
+                count++;
+            }
+        }
+        var indices = new int[count];
+        var next = 0;
+        for (var index = 0; index < types.size(); index++) {
+            if (isStructural(types.get(index))) {
+                indices[next] = index;
+                next++;
+            }
+        }
+        return indices;
+    }
+
+    /// Returns the first index of a simple type, a named type or a Java class equal to an earlier one, or `-1`:
+    /// a struct and a sum type of one name are the same type; Java classes are told apart by kind, name and
+    /// nullability.
+    private int firstRepeatedByName() {
+        var simpleKinds = new boolean[SIMPLE_KINDS];
+        // Each answers "met before?" only: never iterated.
+        var namedTypes = new IdentityHashMap<String, Boolean>();
+        var javaClasses = new IdentityHashMap<String, Integer>();
+        for (var index = 0; index < types.size(); index++) {
+            var met = switch (types.get(index)) {
+                case SavedType.Simple(var kind) -> {
+                    var earlier = simpleKinds[kind];
+                    simpleKinds[kind] = true;
+                    yield earlier;
+                }
+                case SavedType.Struct struct -> namedTypes.put(struct.name(), Boolean.TRUE) != null;
+                case SavedType.Sum sum -> namedTypes.put(sum.name(), Boolean.TRUE) != null;
+                case SavedType.JavaClass javaClass -> metJavaClass(javaClass, javaClasses);
+                default -> false;
+            };
+            if (met) {
+                SaveWork.charge(index + 1L);
+                return index;
+            }
+        }
+        SaveWork.charge(types.size());
+        return -1;
+    }
+
+    /// Records the Java class `javaClass` among `met`, each name's kinds and nullabilities as bits, and returns
+    /// whether it was met before.
+    private static boolean metJavaClass(SavedType.JavaClass javaClass, IdentityHashMap<String, Integer> met) {
+        var bit = (javaClass.kind() - SaveFormat.TYPE_DECLARED_CLASS) * 2 + (javaClass.nullable() ? 1 : 0);
+        var flag = 1 << bit;
+        var earlier = met.getOrDefault(javaClass.name(), 0);
+        met.put(javaClass.name(), earlier | flag);
+        return (earlier & flag) != 0;
+    }
+
     /// Returns whether `type` is a script-value type: a host variable of that type saves its value.
     boolean isScriptValue(int type) {
         return scriptValues[type];
     }
 
-    /// Returns the index of the type `probe` is, or `-1` if the table does not hold it.
+    /// Returns the index of the structural type `probe` is, or `-1` if the table does not hold it.
     int indexOf(SavedType probe) {
         var low = 0;
         var high = sorted.length - 1;

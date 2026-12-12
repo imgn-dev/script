@@ -956,6 +956,20 @@ class SchemaEvolutionTest {
         assertThat(dropped.report()).containsExactly(new Mismatch.ModuleMissing("gone"));
     }
 
+    /// A renamed module's types are renamed with it: its saved values keep their types (design 9.4).
+    @Test
+    void aRenamedModulesTypesAreItsTypesUnderTheNewName() {
+        var bytes = save("old: struct P { x: i32 }\nvar p = P { x: 7 };");
+
+        var renamed = restore(
+                bytes,
+                _ -> Resolution.rename("moved"),
+                "moved: struct P { x: i32 }\nvar p = P { x: 0 };\nexport fn x() -> i32 { return p.x; }");
+
+        assertThat(renamed.call("moved", "x")).isEqualTo(7);
+        assertThat(renamed.report()).containsExactly(new Mismatch.ModuleMissing("old"));
+    }
+
     // Functions: the rows of named functions, lambdas and declared handlers (FunctionBindingTest has B2's rules).
     // A reload also reports each old slot it retires, whose values Java may hold (plan refinement 2).
 
@@ -1302,6 +1316,68 @@ class SchemaEvolutionTest {
                 otherConstants, SchemaEvolutionTest::noHost, bytes, _ -> Resolution.replace(TimeUnit.DAYS), current);
 
         assertThat(replaced.call("m", "show")).isEqualTo(true);
+    }
+
+    /// X3: a Java value a host replaces with `null` is checked at each position that holds it, as a value of
+    /// another class is: `null` where the type is not nullable is rejected, and replacing that with `null` again
+    /// is not possible. For a missing codec, a codec that fails to read, and a missing enum constant.
+    @Test
+    void aNullReplacementOfAJavaValueIsRefusedWhereTheTypeIsNotNullable() {
+        var items = save("m: var it = item(7);\nvar its = [it];");
+        var withoutCodec = Engine.builder()
+                .declareClass(SaveFixtures.Item.class)
+                .defineFunction("item", SaveFixtures.ItemSource.class, SaveFixtures.Item::new)
+                .build();
+        var failing = Engine.builder()
+                .declareClass(SaveFixtures.Item.class)
+                .declareCodec("item", SaveFixtures.Item.class, new ValueCodec<SaveFixtures.Item>() {
+                    @Override
+                    public void write(SaveFixtures.Item value, DataOutput output) throws IOException {
+                        output.writeInt(value.id());
+                    }
+
+                    @Override
+                    public SaveFixtures.Item read(DataInput input) throws IOException {
+                        throw new IOException("unreadable");
+                    }
+                })
+                .defineFunction("item", SaveFixtures.ItemSource.class, SaveFixtures.Item::new)
+                .build();
+        var current = "m: var it = item(0);\nvar its: List<Item> = [];";
+        var refusedItem =
+                " was rejected: null is not a be.imgn.script.SaveFixtures$Item (not accepted: replace(null) is"
+                        + " not possible: the value is not a scalar host value of its type)";
+        for (var engine : List.of(withoutCodec, failing)) {
+            assertUnresolved(
+                    engine,
+                    SchemaEvolutionTest::noHost,
+                    items,
+                    _ -> Resolution.replace(null),
+                    modules(current),
+                    "the value at 'm.its[0]'" + refusedItem,
+                    "the value at 'm.it'" + refusedItem);
+        }
+        var directions = save("m: var d = Direction.SOUTH;");
+        var otherConstants = Engine.builder()
+                .declareClass(TimeUnit.class, declaration -> declaration.name("Direction"))
+                .build();
+        assertUnresolved(
+                otherConstants,
+                SchemaEvolutionTest::noHost,
+                directions,
+                _ -> Resolution.replace(null),
+                modules("m: var d = Direction.SECONDS;"),
+                "the value at 'm.d' was rejected: null is not a java.util.concurrent.TimeUnit (not accepted:"
+                        + " replace(null) is not possible: the value is not a scalar host value of its type)");
+
+        var nullable = restore(
+                otherConstants,
+                SchemaEvolutionTest::noHost,
+                directions,
+                _ -> Resolution.replace(null),
+                "m: var d: Direction? = null;\nexport fn show() -> bool { return d == null; }");
+
+        assertThat(nullable.call("m", "show")).isEqualTo(true);
     }
 
     // Host arrays.

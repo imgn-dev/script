@@ -94,7 +94,7 @@ abstract class SequenceFrames<S> implements SequenceListener {
             frame.entries = parent.variantEntries;
             var variantName = SavedTypes.variantName(schema.type(parent.type), parent.variant);
             var fieldName = SavedTypes.variantFieldName(schema.type(parent.type), parent.variant, field);
-            frame.step = new PathStep(parent.step, variantName + "." + fieldName);
+            frame.step = new PathStep(parent.step, variantName, fieldName);
         }
     }
 

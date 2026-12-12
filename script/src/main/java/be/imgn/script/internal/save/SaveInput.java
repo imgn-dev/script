@@ -4,15 +4,20 @@ import be.imgn.script.InvalidSaveException;
 import be.imgn.script.internal.ApiAccess;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// Reads the primitive encodings of a save (milestone 7 design 4.2) from untrusted bytes, every read checked
 /// against the end of the section being read: little-endian fixed-width numbers, unsigned LEB128 varints of at most
 /// 5 bytes decoded into a `long` and checked against 32 bits (R2-m3), and strings, new ones and back-references
 /// to the file's earlier strings. Counts are checked against the bytes left before anything is allocated for them
-/// (V2). A malformed input throws [InvalidSaveException] with the offset of the problem and [DecodeContext]'s
-/// context; nothing else escapes. Used on one thread.
+/// (V2). Equal strings are one object: a new string equal to an earlier one is replaced by it, so that every
+/// check of names compares objects, at a cost independent of their length, and a name repeated through
+/// back-references is never compared or hashed again character by character. A malformed input throws
+/// [InvalidSaveException] with the offset of the problem and [DecodeContext]'s context; nothing else escapes.
+/// Used on one thread.
 final class SaveInput {
 
     private static final int BYTE_MASK = 0xFF;
@@ -27,6 +32,9 @@ final class SaveInput {
 
     /// The file's strings, numbered in the order they first occur, for back-references.
     private final List<String> strings = new ArrayList<>();
+
+    /// The one object of each distinct string read, by content. Looked up only.
+    private final Map<String, String> canonical = new HashMap<>();
 
     private int position;
     private int limit;
@@ -189,7 +197,7 @@ final class SaveInput {
     }
 
     /// Reads a string or `null` (design 4.2): a new string of Latin-1 or UTF-16LE units, or a back-reference to an
-    /// earlier string of the file.
+    /// earlier string of the file. Equal strings are returned as one object.
     @Nullable
     String readNullableString() {
         var start = position;
@@ -207,7 +215,11 @@ final class SaveInput {
         var units = header >>> SaveFormat.STRING_LENGTH_SHIFT;
         var utf16 = (header & SaveFormat.STRING_UTF16) != 0;
         requireBytes(units, utf16 ? Character.BYTES : 1, "string units", start);
-        var string = utf16 ? readUtf16((int) units) : readLatin1((int) units);
+        var read = utf16 ? readUtf16((int) units) : readLatin1((int) units);
+        // Reading and hashing a new string costs its units, which its bytes paid for.
+        SaveWork.charge(units + 1);
+        var earlier = canonical.putIfAbsent(read, read);
+        var string = earlier == null ? read : earlier;
         strings.add(string);
         return string;
     }

@@ -118,6 +118,48 @@ public final class EventRegistry {
         entries = withEntry(entry);
     }
 
+    /// Lists the first `count` entries of `added`, subscriptions [#loadedSubscription] made, each at its place in
+    /// dispatch order, as [#attach(Subscription)] does one by one, in time linear in the entries (a save may hold
+    /// many): they are sorted, then merged into one new array. Their handlers are held as they are. For the
+    /// runtime.
+    public void attachAll(Subscription[] added, int count) {
+        var sorted = sortedPrefix(added, count);
+        var merged = new Subscription[entries.length + count];
+        var kept = 0;
+        var taken = 0;
+        for (var index = 0; index < merged.length; index++) {
+            var takeAdded = taken < count && (kept == entries.length || sorted[taken].precedes(entries[kept]));
+            merged[index] = takeAdded ? sorted[taken++] : entries[kept++];
+        }
+        entries = merged;
+    }
+
+    /// Returns the first `count` entries of `added` in dispatch order, equal ones in the order given: a merge sort,
+    /// so that a save's entries in any order cost `n log n`.
+    private static Subscription[] sortedPrefix(Subscription[] added, int count) {
+        var from = new Subscription[count];
+        System.arraycopy(added, 0, from, 0, count);
+        var to = new Subscription[count];
+        for (var width = 1; width < count; width *= 2) {
+            for (var start = 0; start < count; start += 2 * width) {
+                mergeRuns(from, to, start, Math.min(start + width, count), Math.min(start + 2 * width, count));
+            }
+            var swap = from;
+            from = to;
+            to = swap;
+        }
+        return from;
+    }
+
+    private static void mergeRuns(Subscription[] from, Subscription[] to, int start, int middle, int end) {
+        var left = start;
+        var right = middle;
+        for (var index = start; index < end; index++) {
+            var takeRight = right < end && (left == middle || from[right].precedes(from[left]));
+            to[index] = takeRight ? from[right++] : from[left++];
+        }
+    }
+
     /// Makes the subscriptions made from now on come after `entry`, a subscription a restore attaches (milestone
     /// 7 design 10.2). For the runtime.
     public void continueAfter(Subscription entry) {

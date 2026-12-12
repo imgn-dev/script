@@ -10,9 +10,11 @@ import org.jspecify.annotations.Nullable;
 /// the overrun, so that a caller that catches the error, as a restore does, still fails.
 final class WorkMeter implements RuntimeHooks.Hook {
 
-    /// The units of work a byte of the save may cost: a sequence takes at least a byte to describe in the type
-    /// table or the values, and a map key at least a byte.
-    static final int UNITS_PER_BYTE = 2;
+    /// The units of work a byte of the save may cost. A sequence takes at least a byte to describe in the type
+    /// table or the values, and a map key at least a byte; a string's character is a byte, which a unit counts
+    /// each time a decode reads it, and a restore decodes a save three times (the parse, and the matcher's two
+    /// passes); a name a lookup builds or compares costs a unit a character, once per name.
+    static final int UNITS_PER_BYTE = 8;
 
     /// The units of work any save may cost besides: the sequences of a schema's types with few values.
     static final int CONSTANT_UNITS = 1_024;
@@ -25,17 +27,20 @@ final class WorkMeter implements RuntimeHooks.Hook {
         this.bound = bound;
     }
 
-    /// Returns the bound of the work of a save of `bytes` bytes.
-    static long boundOf(long bytes) {
-        return UNITS_PER_BYTE * bytes + CONSTANT_UNITS;
-    }
-
     /// Runs `action` on the current thread with a meter of the bound of `bytes` bytes, and returns its result
     /// and the work it took.
     ///
     /// @throws AssertionError if the work went past the bound, whatever `action` did with the meter's error
     static <T extends @Nullable Object> Measured<T> measure(long bytes, Supplier<T> action) {
-        var meter = new WorkMeter(boundOf(bytes));
+        return measure(bytes, UNITS_PER_BYTE, action);
+    }
+
+    /// Runs `action` as [#measure(long, Supplier)] does, with a meter of `unitsPerByte` units a byte of the
+    /// save and [#CONSTANT_UNITS] besides.
+    ///
+    /// @throws AssertionError if the work went past the bound, whatever `action` did with the meter's error
+    static <T extends @Nullable Object> Measured<T> measure(long bytes, long unitsPerByte, Supplier<T> action) {
+        var meter = new WorkMeter(unitsPerByte * bytes + CONSTANT_UNITS);
         RuntimeHooks.install(meter);
         T result;
         try {
@@ -52,10 +57,15 @@ final class WorkMeter implements RuntimeHooks.Hook {
 
     @Override
     public void reached(String point) {
+        reached(point, 1);
+    }
+
+    @Override
+    public void reached(String point, long units) {
         if (!point.equals(RuntimeHooks.SAVE_WORK)) {
             return;
         }
-        work++;
+        work += units;
         if (work > bound) {
             exceeded = true;
             throw new AssertionError("the work of the save went past " + bound + " units");

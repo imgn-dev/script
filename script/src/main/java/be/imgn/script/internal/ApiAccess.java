@@ -85,9 +85,10 @@ public final class ApiAccess {
         /// design V13).
         InvalidSaveException newInvalidSaveException(int offset, String message);
 
-        /// Creates the exception of a save that does not match the current code (milestone 7 design 9.6): the
-        /// mismatches `unresolved`, whose lines in the message are `lines`, one per mismatch.
-        StateMismatchException newStateMismatchException(List<Mismatch> unresolved, List<String> lines);
+        /// Creates the exception of a save that does not match the current code (milestone 7 design 9.6):
+        /// `count` mismatches, of which the first are `unresolved`, each with the note of `notes` its line in
+        /// the message adds in parentheses, empty for none.
+        StateMismatchException newStateMismatchException(List<Mismatch> unresolved, List<String> notes, int count);
 
         /// Returns what `resolution` says, for the matcher (milestone 7 design 9.5).
         Answer answerOf(Resolution resolution);

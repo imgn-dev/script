@@ -1,30 +1,22 @@
 package be.imgn.script.internal.save;
 
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.Function;
 
-/// Sorts the indices of a table's entries by a comparison of the entries, without recursion and without boxing
-/// (a bottom-up merge sort, stable): what the decoder finds repeated names and repeated types with (milestone 7
-/// design V4, FMT6), in time `n log n` and memory linear in the table, whatever the input.
+/// Finds repeated entries of a save's tables (milestone 7 design V4, FMT6) in time linear in the table, whatever
+/// the input: names by identity, the reader giving equal strings one object ([SaveInput]), and other entries by
+/// sorting their indices with a comparison of the entries, without recursion and without boxing (a bottom-up
+/// merge sort, stable), in `n log n` comparisons of entries that cost no more than their own bytes.
 final class IndexSort {
-
-    /// The most entries of a table compared pair by pair rather than sorted.
-    private static final int SHORT_TABLE = 16;
 
     private IndexSort() {}
 
-    private static int firstRepeatedPairwise(int count, EntryComparator comparator) {
-        for (var later = 1; later < count; later++) {
-            for (var earlier = 0; earlier < later; earlier++) {
-                if (comparator.compare(earlier, later) == 0) {
-                    return later;
-                }
-            }
-        }
-        return -1;
-    }
-
-    /// Returns the indices `0` to `count - 1` sorted by `comparator`, equal entries in index order.
+    /// Returns the indices `0` to `count - 1` sorted by `comparator`, equal entries in index order. Counted as
+    /// `count` units of [SaveWork]: the sort's `log n` factor, at most 31 for an `int` count, is not, so that
+    /// the count stays linear in the bytes it sorts.
     static int[] sorted(int count, EntryComparator comparator) {
+        SaveWork.charge(count + 1L);
         var indices = new int[count];
         for (var index = 0; index < count; index++) {
             indices[index] = index;
@@ -56,28 +48,26 @@ final class IndexSort {
         }
     }
 
-    /// Returns the first index, in index order, whose entry equals an earlier one by `comparator`, or `-1` if every
-    /// entry is distinct. A short table is compared pair by pair, allocating nothing.
-    static int firstRepeated(int count, EntryComparator comparator) {
-        if (count <= SHORT_TABLE) {
-            return firstRepeatedPairwise(count, comparator);
-        }
-        var sorted = sorted(count, comparator);
-        var first = -1;
-        for (var position = 1; position < count; position++) {
-            var repeated = sorted[position];
-            var equalToPrevious = comparator.compare(sorted[position - 1], repeated) == 0;
-            if (equalToPrevious && (first < 0 || repeated < first)) {
-                first = repeated;
-            }
-        }
-        return first;
+    /// Returns the first index of `names` whose name occurs at a lower index too, or `-1` if every name is
+    /// distinct. The names are strings of one [SaveInput], so equal names are one object.
+    static int firstRepeatedName(List<String> names) {
+        return firstRepeatedName(names, Function.identity());
     }
 
-    /// Returns the first index of `names` whose name occurs at a lower index too, or `-1` if every name is
-    /// distinct.
-    static int firstRepeatedName(List<String> names) {
-        return firstRepeated(names.size(), (first, second) -> names.get(first).compareTo(names.get(second)));
+    /// Returns the first index of `entries` whose name, as `nameOf` gives it, occurs at a lower index too, or
+    /// `-1` if every name is distinct. The names are strings of one [SaveInput], so equal names are one object, met
+    /// again in an identity map sized for them.
+    static <T> int firstRepeatedName(List<T> entries, Function<T, String> nameOf) {
+        var count = entries.size();
+        SaveWork.charge(count + 1L);
+        // Answers "met before?" only: never iterated.
+        var met = new IdentityHashMap<String, Boolean>(count);
+        for (var index = 0; index < count; index++) {
+            if (met.put(nameOf.apply(entries.get(index)), Boolean.TRUE) != null) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     /// Compares the entries of two indices.

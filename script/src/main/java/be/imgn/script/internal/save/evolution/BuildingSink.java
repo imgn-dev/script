@@ -16,6 +16,7 @@ import be.imgn.script.internal.save.SavedHostVariable;
 import be.imgn.script.internal.save.SavedModule;
 import be.imgn.script.internal.save.SavedSchema;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.Type;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -648,7 +649,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
     /// Returns the value a reference of a leaf denotes.
     private @Nullable Object resolve(Frame<Build> frame, int index, ConversionPlan.Leaf leaf, int reference) {
         return switch (leaf.kind()) {
-            case JAVA -> checkedJava(frame, index, leaf, javaValueOf(reference));
+            case JAVA -> checkedJava(frame, index, leaf, reference);
             case COLLECTION ->
                 reference == 0
                         ? context.fillers().emptyStorage((CollectionType) leaf.current())
@@ -670,11 +671,22 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         };
     }
 
-    /// Returns `value`, a Java value held where the current type is `leaf`'s, after X3's per-value check.
-    private @Nullable Object checkedJava(
-            Frame<Build> frame, int index, ConversionPlan.Leaf leaf, @Nullable Object value) {
+    /// Returns the Java value of `reference`, held where the current type is `leaf`'s, after X3's per-value
+    /// check: a value of another class, or a host's `null` replacement where the type is not nullable, is
+    /// rejected.
+    private @Nullable Object checkedJava(Frame<Build> frame, int index, ConversionPlan.Leaf leaf, int reference) {
+        var value = javaValueOf(reference);
         var javaClass = leaf.javaClass();
-        if (value == null || javaClass == null || javaClass.isInstance(value)) {
+        if (value == null) {
+            var refused =
+                    reference != 0 && javaValues.isReplaced(reference - 1) && !(leaf.current() instanceof NullableType);
+            if (!refused) {
+                return null;
+            }
+            var expected = javaClass == null ? TypeMatcher.currentName(leaf.current()) : javaClass.getName();
+            return rejected(frame, index, leaf.current(), "null is not " + TypeMatcher.withArticle(expected), null);
+        }
+        if (javaClass == null || javaClass.isInstance(value)) {
             return value;
         }
         var reason = TypeMatcher.withArticle(value.getClass().getName()) + " is not "
@@ -711,7 +723,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
     private @Nullable Object rejected(
             Frame<Build> frame, int index, Type current, String reason, @Nullable Object value) {
         var build = Objects.requireNonNull(frame.state());
-        var path = PathStep.append(walk.holderPath(build.holder(), frame.entries()[index]), frame.step());
+        var path = walk.path(build.holder(), frame.entries()[index], frame.step());
         var mismatch = new Mismatch.ValueRejected(path, reason, value);
         var answer = log.ask(mismatch, REPLACE);
         if (answer.kind() != Answer.Kind.REPLACE) {

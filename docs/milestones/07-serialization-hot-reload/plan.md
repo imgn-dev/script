@@ -2294,3 +2294,56 @@ amendment carried into the documents; the build time against the budget, reporte
 125. **The brief's table names its tests.** The traceability table of the brief's "Serialization" section gained a
      Test column, so that every sentence maps to the tests that check it, as the tables of design sections and rule
      ids do; every class the three tables name exists.
+
+### Implementation review round 1
+
+126. **Texts are built for mismatches only, and bounded.** A path is computed when a mismatch is built, never ahead
+     (`FunctionBinding` kept the holder, `ValueWalk.path`), in one bounded text: one through more than 16 objects
+     names its root, `…`, then how the 16 objects nearest its value hold it (`ValueWalk.PATH_LEVELS`), and any path,
+     function display or composed type text is cut at 200 characters (`BoundedText.MESSAGE_LENGTH`), a type name at
+     80 as before but copying only what fits (`SavedTypeNames`). A variant's path step keeps the variant and field
+     names apart (`PathStep`), joined only in a path. A `Mismatch` record keeps its components whole (the strings
+     are the save's, shared), and `description()` shows each cut at 200 characters (`MismatchTexts`). A failure keeps
+     the first 1,000 unresolved mismatches for `unresolved()` (`MigrationLog.KEPT_UNRESOLVED`), counts them all in
+     its message, which lists ten as before. Before, a path was rebuilt level by level for every function value
+     (quadratic in object depth, for legitimate state, on every restore and every reload), a variant step was
+     concatenated per object, a type name copied whole per mismatch, and a lambda's display spanned its whole chain.
+127. **A lambda nests in at most 256 lambdas (V4).** The reader carries each function's depth of enclosing lambdas,
+     one more than its enclosing function's, and refuses a chain deeper than `Limits.MAX_SOURCE_NESTING`, which the
+     parser's nesting limit (`E0105`) now reads: each lambda takes a nesting level, so no script writes a deeper
+     chain, and a save one made is never refused (`LinearWorkTest.aChainOfLambdasAScriptWritesRestores` compiles a
+     chain, saves and restores it, and checks that a chain of 256 lambdas is `E0105`). Binding walks each chain once
+     (`FunctionBinding.bind` stops at the first link met), and a function's identity is built once per entry
+     (`SavedFunctions`).
+128. **Work linear in the save, counted.** The reader gives equal strings one object (`SaveInput`'s canonical map),
+     so the duplicate checks of every table compare names by identity (`IndexSort.firstRepeatedName`, pairwise up to
+     eight names, else an identity map), and the type table sorts its structural types only, by component indices,
+     its named types and Java classes checked by identity. Lookups by name are memoised per saved entry or name
+     object: the current name of each saved type and its saved name (`TypeMatcher`, `HolderMatching`), whether a type
+     mentions a missing or gone type, a method's renamed module and name (`NamedFunctions`), each codec and enum class
+     the engine has (`JavaValues`, keyed by index), the saved names a rename is checked against (lazy sets in
+     `HolderMatching`, `StateMatcher`, `ConversionPlans`, `NamedFunctions`), and the unavailable value of each
+     function and type. A restore lists the subscriptions of each registry at once (`EventRegistry.attachAll`, a
+     merge), where each attach copied the registry. `RuntimeHooks.SAVE_WORK` now carries units
+     (`RuntimeHooks.reach(String, long)`, `SaveWork.charge`): a loop the save controls charges its steps, a text its
+     characters, a sort its entries (not its `log n` factor). `WorkMeter` grants 8 units a byte (each character is
+     read by three decodes in a restore), and `LinearWorkTest` checks that the counted work and the allocation of
+     each shape of the review grow at most 4.5 times when the save grows four times. `InvalidSaveException` and the
+     work of `parse` are otherwise unchanged; the save format and what the writer writes are unchanged.
+129. **A `null` replacement of a Java value is checked (X3).** `JavaValues` records which entries a host replaced,
+     and the building sink refuses such an entry's `null` at a position whose type is not nullable, as it refuses a
+     value of another class: a `ValueRejected` whose own replacement must fit (`Fillers.hostScalar`). Converter
+     results, a new field's replacement and a rejected value's replacement were checked already; a codec's `null` is
+     a `ValueRejected` already (K2). Test first: `SchemaEvolutionTest`'s
+     `aNullReplacementOfAJavaValueIsRefusedWhereTheTypeIsNotNullable`, for a missing codec, a codec that throws and
+     a missing enum constant, restored before with `null` in a non-null `Item`.
+130. **A renamed module's types are renamed with it** (a bug of step 6). `TypeMatcher` copied the module renames when
+     it was made, before the modules were matched, so a module renamed by the migration kept its types under the old
+     name: each was a `TypeMissing`. It reads the matcher's map now. Test first:
+     `SchemaEvolutionTest.aRenamedModulesTypesAreItsTypesUnderTheNewName` failed with `type 'old.P' is not in the
+     current code`.
+131. **A failed first phase leaves the links of the modules outside the batch as they were.** The round trip binds
+     their values through their installed links (refinement 9), which could have created slots a failed match does
+     not take back; it does not: the linkage of an installed module made every slot of its functions and lambdas,
+     so the round trip finds them. `ReloadRollbackTest.aFailedMatchLeavesTheLinksOfAModuleOutsideTheBatchAsTheyWere`
+     checks the linkage, the slots and the save after such a failure.

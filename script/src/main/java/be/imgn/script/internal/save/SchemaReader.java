@@ -131,7 +131,7 @@ final class SchemaReader {
         for (var index = 0; index < count; index++) {
             fields.add(new SavedType.Field(input.readString("a field name"), readTypeIndex()));
         }
-        requireUniqueFields(fields, offset, name);
+        requireUniqueFields(fields, offset, name, null);
         return new SavedType.Struct(name, fields);
     }
 
@@ -146,11 +146,7 @@ final class SchemaReader {
         for (var index = 0; index < count; index++) {
             variants.add(readVariant(offset, name));
         }
-        var repeated = IndexSort.firstRepeated(
-                count,
-                (first, second) -> variants.get(first)
-                        .name()
-                        .compareTo(variants.get(second).name()));
+        var repeated = IndexSort.firstRepeatedName(variants, SavedType.Variant::name);
         if (repeated >= 0) {
             var repeatedName = variants.get(repeated).name();
             throw input.failure(offset, "the variant '" + repeatedName + "' appears twice in " + name);
@@ -176,15 +172,18 @@ final class SchemaReader {
             fields.add(new SavedType.Field(fieldName, readTypeIndex()));
         }
         if (named) {
-            requireUniqueFields(fields, offset, typeName + "." + name);
+            requireUniqueFields(fields, offset, typeName, name);
         }
         return new SavedType.Variant(name, form, fields);
     }
 
-    private void requireUniqueFields(List<SavedType.Field> fields, int offset, String owner) {
-        var repeated = IndexSort.firstRepeated(
-                fields.size(), (first, second) -> nameOf(fields.get(first)).compareTo(nameOf(fields.get(second))));
+    /// Checks that the named `fields` of the type `typeName`, or of its variant `variant` if not `null`, are
+    /// distinct; the owner's text is built only for the message.
+    private void requireUniqueFields(
+            List<SavedType.Field> fields, int offset, String typeName, @Nullable String variant) {
+        var repeated = IndexSort.firstRepeatedName(fields, SchemaReader::nameOf);
         if (repeated >= 0) {
+            var owner = variant == null ? typeName : typeName + "." + variant;
             throw input.failure(offset, "the field '" + nameOf(fields.get(repeated)) + "' appears twice in " + owner);
         }
     }
@@ -212,9 +211,10 @@ final class SchemaReader {
     private List<SavedFunctionEntry> readFunctions() {
         var count = input.readCount(FUNCTION_BYTES, "functions");
         var functions = new ArrayList<SavedFunctionEntry>(count);
+        var lambdaDepths = new int[count];
         for (var index = 0; index < count; index++) {
             context.setPart("function", null, index);
-            functions.add(new FunctionEntryReader(input, types, functions).read(index));
+            functions.add(new FunctionEntryReader(input, types, functions, lambdaDepths).read(index));
         }
         context.clearPart();
         return functions;

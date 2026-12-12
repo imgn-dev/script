@@ -83,7 +83,9 @@ public final class Resolution {
     }
 
     /// Replaces the value: a new field's value, a value of a missing codec or enum constant, or a rejected value
-    /// becomes `value`, a scalar host value.
+    /// becomes `value`, a scalar host value. A replacement of a missing codec's or enum constant's values is
+    /// checked at each position that holds one: where its class, or `null` where the type is not nullable, does
+    /// not fit, the value is a [Mismatch.ValueRejected], whose replacement must fit.
     ///
     /// @param value the value, `null` for a nullable type
     /// @return the resolution

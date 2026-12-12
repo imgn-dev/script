@@ -6,21 +6,28 @@ import be.imgn.script.internal.ApiAccess;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 
 /// Asks a [Migration] about each mismatch, in the matcher's order (milestone 7 design 9.5, 9.6), and keeps the
 /// outcome: the mismatches resolved otherwise than by `fail`, which a successful restore reports, and those left
-/// unresolved, which fail it once the whole save was matched.
+/// unresolved, which fail it once the whole save was matched. Of those, the first [#KEPT_UNRESOLVED] are kept for
+/// the failure, the others only counted, so that a failure's report is bounded whatever the save.
 ///
 /// An answer the mismatch does not accept counts as `fail`, and its line in the failure says so; so does an
 /// accepted answer that cannot be carried out (a rename to a name the current code lacks). An exception the hook
 /// throws propagates unchanged.
 final class MigrationLog {
 
+    /// The most unresolved mismatches a failure lists ([be.imgn.script.StateMismatchException#unresolved()]).
+    static final int KEPT_UNRESOLVED = 1_000;
+
     private final Migration migration;
     private final List<Mismatch> resolved = new ArrayList<>();
     private final List<Mismatch> unresolved = new ArrayList<>();
-    private final List<String> lines = new ArrayList<>();
+
+    /// The note of each kept unresolved mismatch, empty for none.
+    private final List<String> notes = new ArrayList<>();
+
+    private int unresolvedCount;
 
     MigrationLog(Migration migration) {
         this.migration = migration;
@@ -37,7 +44,7 @@ final class MigrationLog {
         }
         var answer = ApiAccess.factory().answerOf(resolution);
         if (answer.kind() == Answer.Kind.FAIL) {
-            fail(mismatch, null);
+            fail(mismatch, "");
             return answer;
         }
         if (!accepted.contains(answer.kind())) {
@@ -55,9 +62,12 @@ final class MigrationLog {
         fail(mismatch, "not accepted: " + answer.text() + " " + reason);
     }
 
-    private void fail(Mismatch mismatch, @Nullable String note) {
-        unresolved.add(mismatch);
-        lines.add(note == null ? mismatch.description() : mismatch.description() + " (" + note + ")");
+    private void fail(Mismatch mismatch, String note) {
+        unresolvedCount++;
+        if (unresolved.size() < KEPT_UNRESOLVED) {
+            unresolved.add(mismatch);
+            notes.add(note);
+        }
     }
 
     /// Returns the mismatches resolved otherwise than by `fail`, in the order they were asked.
@@ -67,18 +77,18 @@ final class MigrationLog {
 
     /// Returns whether a mismatch is unresolved.
     boolean hasUnresolved() {
-        return !unresolved.isEmpty();
+        return unresolvedCount > 0;
     }
 
-    /// Returns the mismatches left unresolved, in the order they were asked.
+    /// Returns the first [#KEPT_UNRESOLVED] mismatches left unresolved, in the order they were asked.
     List<Mismatch> unresolved() {
         return List.copyOf(unresolved);
     }
 
     /// Throws [be.imgn.script.StateMismatchException] if any mismatch is unresolved.
     void requireResolved() {
-        if (!unresolved.isEmpty()) {
-            throw ApiAccess.factory().newStateMismatchException(unresolved, lines);
+        if (unresolvedCount > 0) {
+            throw ApiAccess.factory().newStateMismatchException(unresolved, notes, unresolvedCount);
         }
     }
 }

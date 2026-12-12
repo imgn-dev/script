@@ -1,11 +1,14 @@
 package be.imgn.script.internal.save.evolution;
 
 import be.imgn.script.Mismatch;
+import be.imgn.script.internal.save.SaveWork;
 import be.imgn.script.internal.save.SavedModule;
 import be.imgn.script.internal.save.SavedTypeNames;
 import be.imgn.script.internal.save.SlotProvider;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -28,6 +31,15 @@ final class HolderMatching {
     /// whose value is saved, or that was dropped.
     private final @Nullable String[] bindingPaths;
 
+    /// The saved variables' names by module, and the saved host variables' paths, made when a rename is first
+    /// checked against them. Looked up only.
+    private @Nullable Map<String, Set<String>> savedVariables;
+
+    private @Nullable Set<String> savedPaths;
+
+    /// The name of each saved type, as messages give it, once built: a mismatch per variable names its type.
+    private final @Nullable String[] savedTypeNames;
+
     HolderMatching(
             SaveSkeleton skeleton, CurrentCode code, Decisions decisions, MigrationLog log, int[] rootSavedTypes) {
         this.skeleton = skeleton;
@@ -36,6 +48,7 @@ final class HolderMatching {
         this.log = log;
         this.rootSavedTypes = rootSavedTypes;
         this.bindingPaths = new String[skeleton.hostVariables().size()];
+        this.savedTypeNames = new String[skeleton.schema().types().size()];
         Arrays.fill(rootSavedTypes, -1);
     }
 
@@ -70,7 +83,7 @@ final class HolderMatching {
 
     private @Nullable String askVariable(
             String savedModule, String currentModule, SavedModule.Variable variable, Set<String> taken) {
-        var typeName = SavedTypeNames.nameOf(skeleton.schema().types(), variable.type());
+        var typeName = savedTypeName(variable.type());
         var mismatch = new Mismatch.VariableMissing(savedModule, variable.name(), typeName);
         var answer = log.ask(mismatch, DROP_OR_RENAME);
         if (answer.kind() != Answer.Kind.RENAME) {
@@ -89,13 +102,17 @@ final class HolderMatching {
     }
 
     private boolean savedVariableNamed(String module, String name) {
-        for (var saved : skeleton.modules()) {
-            if (saved.name().equals(module)) {
-                return saved.variables().stream()
-                        .anyMatch(variable -> variable.name().equals(name));
+        var known = savedVariables;
+        if (known == null) {
+            known = new HashMap<>();
+            for (var saved : skeleton.modules()) {
+                var names = known.computeIfAbsent(saved.name(), _ -> new HashSet<>());
+                saved.variables().forEach(variable -> names.add(variable.name()));
+                SaveWork.charge(saved.variables().size() + 1L);
             }
+            savedVariables = known;
         }
-        return false;
+        return known.getOrDefault(module, Set.of()).contains(name);
     }
 
     /// Matches the saved host variables, in saved order.
@@ -103,6 +120,7 @@ final class HolderMatching {
         var provider = code.provider();
         // Looked up only: the current paths a saved host variable became.
         var taken = new HashSet<String>();
+        var roots = hostVariableRoots();
         for (var index = 0; index < skeleton.hostVariables().size(); index++) {
             var saved = skeleton.hostVariables().get(index);
             var reason = reasonOf(provider.hostVariable(saved.path()), saved.saved());
@@ -114,7 +132,7 @@ final class HolderMatching {
             if (!saved.saved()) {
                 bindingPaths[index] = path;
             }
-            var root = rootOf(index);
+            var root = roots[index];
             if (root >= 0) {
                 decisions.rootNames()[root] = path;
                 decisions.rootTypes()[root] = provider.hostVariable(path).type();
@@ -123,9 +141,18 @@ final class HolderMatching {
         }
     }
 
+    private String savedTypeName(int type) {
+        var known = savedTypeNames[type];
+        if (known == null) {
+            known = SavedTypeNames.nameOf(skeleton.schema().types(), type);
+            savedTypeNames[type] = known;
+        }
+        return known;
+    }
+
     private @Nullable String askHostVariable(int index, String reason, Set<String> taken) {
         var saved = skeleton.hostVariables().get(index);
-        var typeName = SavedTypeNames.nameOf(skeleton.schema().types(), saved.type());
+        var typeName = savedTypeName(saved.type());
         var mismatch = new Mismatch.HostVariableMissing(saved.path(), typeName, reason);
         var answer = log.ask(mismatch, DROP_OR_RENAME);
         if (answer.kind() != Answer.Kind.RENAME) {
@@ -137,14 +164,24 @@ final class HolderMatching {
             log.refuse(mismatch, answer, "names a host variable that " + renamedReason);
             return null;
         }
-        var savedPaths = skeleton.hostVariables().stream()
-                .map(variable -> variable.path())
-                .toList();
-        if (savedPaths.contains(renamed) || taken.contains(renamed)) {
+        if (savedPaths().contains(renamed) || taken.contains(renamed)) {
             log.refuse(mismatch, answer, "names a host variable the save also has, or one another is renamed to");
             return null;
         }
         return renamed;
+    }
+
+    private Set<String> savedPaths() {
+        var known = savedPaths;
+        if (known == null) {
+            known = new HashSet<>();
+            for (var variable : skeleton.hostVariables()) {
+                known.add(variable.path());
+            }
+            SaveWork.charge(known.size() + 1L);
+            savedPaths = known;
+        }
+        return known;
     }
 
     /// Returns the current path of the saved host variable `hostVariable` if it is a kept binding, else `null`.
@@ -164,13 +201,17 @@ final class HolderMatching {
         };
     }
 
-    private int rootOf(int hostVariable) {
-        for (var root = 0; root < skeleton.roots().size(); root++) {
+    /// Returns the root of each saved host variable whose value is saved, by index; -1 for the others.
+    private int[] hostVariableRoots() {
+        var roots = new int[skeleton.hostVariables().size()];
+        Arrays.fill(roots, -1);
+        for (var root = skeleton.roots().size() - 1; root >= 0; root--) {
             var savedRoot = skeleton.roots().get(root);
-            if (savedRoot.kind() == SaveSkeleton.Root.HOST_VARIABLE && savedRoot.owner() == hostVariable) {
-                return root;
+            if (savedRoot.kind() == SaveSkeleton.Root.HOST_VARIABLE) {
+                roots[savedRoot.owner()] = root;
             }
         }
-        return -1;
+        SaveWork.charge(skeleton.roots().size() + 1L);
+        return roots;
     }
 }

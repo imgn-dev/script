@@ -43,8 +43,8 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
-    public StateMismatchException newStateMismatchException(List<Mismatch> unresolved, List<String> lines) {
-        return new StateMismatchException(unresolved, lines);
+    public StateMismatchException newStateMismatchException(List<Mismatch> unresolved, List<String> notes, int count) {
+        return new StateMismatchException(unresolved, notes, count);
     }
 
     @Override

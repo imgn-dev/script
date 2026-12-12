@@ -5,6 +5,7 @@ import be.imgn.script.Mismatch;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.runtime.VmRuntime.RestoredModule;
+import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.save.evolution.DetachedState;
 import be.imgn.script.internal.save.evolution.StateMatcher;
 import be.imgn.script.internal.vm.BatchModule;
@@ -272,13 +273,20 @@ final class StateRestorer {
     private void listSubscriptions(DetachedState state, String owner) {
         for (var registry : state.registries()) {
             var eventRegistry = runtime.events().registry(registry.eventPath());
-            for (var subscription : registry.subscriptions()) {
+            var subscriptions = registry.subscriptions();
+            var listed = new Subscription[subscriptions.size()];
+            var count = 0;
+            for (var subscription : subscriptions) {
                 if (subscription.owner().equals(owner)) {
                     runtime.pendingSubscriptions().remove(subscription);
                     if (!subscription.isCancelled()) {
-                        eventRegistry.attach(subscription);
+                        listed[count++] = subscription;
                     }
                 }
+            }
+            if (count > 0) {
+                // All at once: one by one, each would copy the registry's array, quadratic in a save's entries.
+                eventRegistry.attachAll(listed, count);
             }
         }
     }

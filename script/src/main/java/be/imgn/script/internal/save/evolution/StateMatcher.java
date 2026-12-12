@@ -14,6 +14,7 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -53,6 +54,9 @@ public final class StateMatcher {
 
     /// The identity table of a reload's round trip; `null` for a restore.
     private final @Nullable IdentityTable identities;
+
+    /// The saved events' paths, made when a rename is first checked against them. Looked up only.
+    private @Nullable Set<String> savedEventPaths;
 
     private StateMatcher(
             byte[] bytes,
@@ -175,12 +179,14 @@ public final class StateMatcher {
     private void matchModules() {
         var saved = new ArrayList<String>();
         skeleton.modules().forEach(module -> saved.add(module.name()));
+        // Looked up only: the saved modules' names, which a rename may not take.
+        var savedNames = new HashSet<>(saved);
         // Looked up only: the current modules a saved one became.
         var taken = new HashMap<String, Integer>();
         var position = 0;
         for (var module = 0; module < saved.size(); module++) {
             var name = saved.get(module);
-            var current = code.module(name) != null ? name : askModule(name, saved, taken);
+            var current = code.module(name) != null ? name : askModule(name, savedNames, taken);
             if (current != null) {
                 taken.put(current, module);
                 moduleRenames.put(name, current);
@@ -191,7 +197,7 @@ public final class StateMatcher {
         }
     }
 
-    private @Nullable String askModule(String name, List<String> saved, Map<String, Integer> taken) {
+    private @Nullable String askModule(String name, Set<String> saved, Map<String, Integer> taken) {
         var mismatch = new Mismatch.ModuleMissing(name);
         var answer = log.ask(mismatch, DROP_OR_RENAME);
         if (answer.kind() != Answer.Kind.RENAME) {
@@ -382,12 +388,15 @@ public final class StateMatcher {
     }
 
     private boolean savedEventNamed(String path) {
-        for (var event : skeleton.schema().events()) {
-            if (event.path().equals(path)) {
-                return true;
+        var known = savedEventPaths;
+        if (known == null) {
+            known = new HashSet<>();
+            for (var event : skeleton.schema().events()) {
+                known.add(event.path());
             }
+            savedEventPaths = known;
         }
-        return false;
+        return known.contains(path);
     }
 
     /// Returns why the current event `path` cannot take the subscriptions of the saved event `event`, or `null`.

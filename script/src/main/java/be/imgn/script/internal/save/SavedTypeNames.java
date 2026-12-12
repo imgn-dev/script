@@ -6,7 +6,8 @@ import java.util.List;
 /// Names the types of a save's schema for messages, as the language writes them (`List<combat.Damage>`,
 /// `fn(i32) -> string`), each name cut at [#MAXIMUM_LENGTH] characters: the components of structural types may
 /// nest without bound and even refer back to each other in a malformed file, so the walk has an explicit stack and
-/// stops once the text is long enough.
+/// stops once the text is long enough. A name is appended only as far as it shows, so the cost of a name is
+/// bounded by [#MAXIMUM_LENGTH] whatever the types' names.
 public final class SavedTypeNames {
 
     /// The most characters of a name before it is cut with `…`.
@@ -42,9 +43,12 @@ public final class SavedTypeNames {
     private static void pushPartsOf(SavedType type, ArrayDeque<Object> pending, StringBuilder text) {
         switch (type) {
             case SavedType.Simple simple -> text.append(simpleName(simple.kind()));
-            case SavedType.JavaClass javaClass -> text.append(javaClass.name()).append(javaClass.nullable() ? "?" : "");
-            case SavedType.Struct struct -> text.append(struct.name());
-            case SavedType.Sum sum -> text.append(sum.name());
+            case SavedType.JavaClass javaClass -> {
+                appendName(text, javaClass.name());
+                text.append(javaClass.nullable() ? "?" : "");
+            }
+            case SavedType.Struct struct -> appendName(text, struct.name());
+            case SavedType.Sum sum -> appendName(text, sum.name());
             case SavedType.Option(var value) -> pushGeneric("Option", pending, text, value);
             case SavedType.Result(var value, var error) -> pushGeneric("Result", pending, text, value, error);
             case SavedType.Sequence(var kind, var element) ->
@@ -52,6 +56,16 @@ public final class SavedTypeNames {
             case SavedType.MapOf(var key, var value) -> pushGeneric("Map", pending, text, key, value);
             case SavedType.Function function -> pushFunction(function, pending, text);
         }
+    }
+
+    /// Appends as much of `name` as can show: a name may be any length, and only the first [#MAXIMUM_LENGTH]
+    /// characters of the whole text show, so a long name costs no more than a short one.
+    private static void appendName(StringBuilder text, String name) {
+        var shown = Math.min(name.length(), MAXIMUM_LENGTH + 1 - text.length());
+        if (shown > 0) {
+            text.append(name, 0, shown);
+        }
+        SaveWork.charge(shown + 1L);
     }
 
     private static String simpleName(int kind) {

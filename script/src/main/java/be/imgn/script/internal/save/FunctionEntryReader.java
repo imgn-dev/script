@@ -1,12 +1,14 @@
 package be.imgn.script.internal.save;
 
+import be.imgn.script.internal.layout.Limits;
 import java.util.ArrayList;
 import java.util.List;
 
 /// Reads and checks one function entry of a save's schema (milestone 7 design 4.4, V3, V11): its kind, module,
 /// name, enclosing function, ordinal, fingerprint, function type, and a lambda's captures or a handler's body
 /// fingerprint. Only a lambda has an enclosing function, which comes earlier in the table, is of its module and is
-/// no global path; only a lambda declares captures, with distinct names.
+/// no global path, and a chain of enclosing lambdas is at most [Limits#MAX_SOURCE_NESTING] long, as the parser
+/// nests lambdas; only a lambda declares captures, with distinct names.
 final class FunctionEntryReader {
 
     /// The fewest bytes of a capture: its name and its type.
@@ -16,11 +18,16 @@ final class FunctionEntryReader {
     private final List<SavedType> types;
     private final List<SavedFunctionEntry> earlier;
 
-    /// Creates the reader of an entry of a table whose types are `types` and whose earlier entries are `earlier`.
-    FunctionEntryReader(SaveInput input, List<SavedType> types, List<SavedFunctionEntry> earlier) {
+    /// The number of lambdas each entry is, with the lambdas enclosing it: 0 for any other kind.
+    private final int[] lambdaDepths;
+
+    /// Creates the reader of an entry of a table whose types are `types`, whose earlier entries are `earlier` and
+    /// whose entries' lambda depths go to `lambdaDepths`.
+    FunctionEntryReader(SaveInput input, List<SavedType> types, List<SavedFunctionEntry> earlier, int[] lambdaDepths) {
         this.input = input;
         this.types = types;
         this.earlier = earlier;
+        this.lambdaDepths = lambdaDepths;
     }
 
     /// Reads the entry of index `index`.
@@ -67,6 +74,12 @@ final class FunctionEntryReader {
             throw input.failure(
                     offset, "the enclosing function " + enclosing + " does not come before function " + index);
         }
+        var depth = lambdaDepths[(int) enclosing] + 1;
+        if (depth > Limits.MAX_SOURCE_NESTING) {
+            throw input.failure(
+                    offset, "lambdas nest " + depth + " deep; the parser nests at most " + Limits.MAX_SOURCE_NESTING);
+        }
+        lambdaDepths[index] = depth;
         var enclosingEntry = earlier.get((int) enclosing);
         if (enclosingEntry.kind() == SaveFormat.FUNCTION_GLOBAL_PATH) {
             throw input.failure(offset, "a global path cannot enclose a lambda");
@@ -87,11 +100,7 @@ final class FunctionEntryReader {
             var name = input.readString("a capture name");
             captures.add(new SavedFunctionEntry.Capture(name, input.readIndex(types.size(), "type")));
         }
-        var repeated = IndexSort.firstRepeated(
-                count,
-                (first, second) -> captures.get(first)
-                        .name()
-                        .compareTo(captures.get(second).name()));
+        var repeated = IndexSort.firstRepeatedName(captures, SavedFunctionEntry.Capture::name);
         if (repeated >= 0) {
             throw input.failure(offset, "the capture '" + captures.get(repeated).name() + "' appears twice");
         }
