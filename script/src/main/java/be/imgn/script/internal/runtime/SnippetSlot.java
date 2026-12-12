@@ -9,11 +9,11 @@ import java.lang.invoke.MutableCallSite;
 /// What a snippet handle calls (milestone 2 design 6.4): a call site whose target is the installed snippet's method,
 /// guarded by the VM's redefinition switch point. Used on the VM's thread only.
 ///
-/// While the switch point is valid, a call goes straight to the method. After an incompatible redefinition, the next
-/// call takes the fallback, which relinks the slot: to the same snippet with the new switch point if none of the
-/// definitions it linked against was retired, otherwise to a current version of the snippet, found in a cache or
-/// compiled again. A compilation that fails throws from the call and leaves the slot as it was, so that the next call
-/// tries again.
+/// While the switch point is valid, a call goes straight to the method. After an incompatible redefinition, or a
+/// reload that retires a publication, the next call takes the fallback, which relinks the slot: to the same
+/// snippet with the new switch point if none of the definitions it linked against was retired, otherwise to a
+/// current version of the snippet, found in a cache or compiled again. A compilation that fails throws from the
+/// call and leaves the slot as it was, so that the next call tries again.
 final class SnippetSlot {
 
     private static final MethodHandle RELINK_TARGET;

@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
@@ -9,7 +10,10 @@ import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
+import be.imgn.script.internal.vm.GlobalEntry;
+import be.imgn.script.internal.vm.ModuleExport;
 import be.imgn.script.internal.vm.ModuleStateSchema;
+import be.imgn.script.internal.vm.Signature;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.MethodHandles;
@@ -192,7 +196,9 @@ public final class VmInvariants {
     /// among `before`, those of its current installation and those of the values the VM's roots reach, has an
     /// identity its current state schema names and calls ([FunctionSlot#callee()]) a method of its current
     /// module class or a script call site of its current installation: no slot a reload keeps runs a replaced
-    /// version's code.
+    /// version's code; and that every definition a module owns is one its installed owner's interface publishes
+    /// or replaces, live, a variable's cell the owner's cell, and the VM's value of its path linked and live
+    /// (milestone 7 design 11.2).
     ///
     /// @param before the slots of the VM's installations before the reload ([#slotsOf(Vm)])
     /// @throws AssertionError if an invariant does not hold
@@ -224,7 +230,42 @@ public final class VmInvariants {
         for (var slot : slots) {
             checkSlot(runtime, slot, violations);
         }
+        checkPublications(runtime, violations);
         failOn(violations);
+    }
+
+    /// Checks the definitions the modules of `runtime` own, as [#checkAfterReload(Vm, Slots)] says.
+    private static void checkPublications(VmRuntime runtime, List<String> violations) {
+        for (var entry : runtime.globals().moduleEntries()) {
+            var path = entry.record().path();
+            var owner = runtime.module(Objects.requireNonNull(entry.record().module(), path));
+            var moduleInterface = owner == null ? null : owner.compiled().moduleInterface();
+            if (owner == null || moduleInterface == null || moduleInterface.publication(path) == null) {
+                violations.add("'" + path + "' is owned by module '"
+                        + entry.record().module() + "', which is not installed or does not publish it");
+                continue;
+            }
+            checkPublication(runtime, entry, owner, violations);
+        }
+    }
+
+    /// Checks `entry`, the definition `owner` owns: live, a variable's cell the owner's, its path's value live.
+    private static void checkPublication(
+            VmRuntime runtime, GlobalEntry entry, InstalledModule owner, List<String> violations) {
+        var path = entry.record().path();
+        if (entry.retired()) {
+            violations.add("'" + path + "' is defined, but retired");
+        }
+        // Cells have no value equality: equals is identity.
+        if (entry.record().signature() instanceof Signature.PublishedSignature(ModuleExport.VariableExport variable)
+                && !Layouts.isCompound(variable.type())
+                && !Objects.equals(entry.cell(), owner.links().existingCell(path))) {
+            violations.add("the cell of '" + path + "' is not the cell of module '" + owner.name() + "'");
+        }
+        var value = runtime.existingPathValue(path);
+        if (value != null && (!value.slot().isLinked() || value.slot().isRetired())) {
+            violations.add("the value of '" + path + "' is not linked, or retired");
+        }
     }
 
     private static void checkTarget(

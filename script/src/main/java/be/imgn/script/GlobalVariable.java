@@ -268,9 +268,10 @@ public final class GlobalVariable {
     }
 
     private void requireLive() {
-        if (entry.retired()) {
+        var retiredBy = entry.retiredBy();
+        if (retiredBy != null) {
             throw new IllegalStateException(
-                    "the definition of global variable '" + name() + "' was retired by an incompatible redefinition");
+                    "the definition of global variable '" + name() + "' was retired by " + retiredBy);
         }
     }
 }

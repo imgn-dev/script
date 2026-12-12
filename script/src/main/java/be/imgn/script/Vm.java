@@ -775,9 +775,11 @@ public final class Vm {
     ///
     /// The host first declares on this VM everything that is not script state, as it did on the saved VM: host
     /// functions, constants, read-only variables, host variables of Java types, replacement permissions and the
-    /// arrays of host arrays. A replacement permission names a defined function, so a module that replaces a
-    /// function another module of the list publishes cannot be restored: the restore refuses it, as
-    /// [#loadAll(List)] refuses a batch that publishes a path twice. The modules are installed in list order
+    /// arrays of host arrays. A module the save lists replaces the functions its code replaces without this VM's
+    /// permission, which the saved VM gave: so a module that replaces a function another module of the list
+    /// publishes, which this VM cannot permit before the restore installs the publisher, is restored too; where
+    /// two modules replace one function, the one later in the saved order is in force, as it was in the saved
+    /// VM. A module new to the save needs this VM's permission. The modules are installed in list order
     /// without running their top-level statements: each module variable takes its saved value; a variable new
     /// to the code, or one a resolution resets, runs its initialiser, in declaration order, module by module; a
     /// module new to the save runs its top-level statements. Saved modules keep their order among each other,
@@ -823,7 +825,7 @@ public final class Vm {
             }
             results.add(module.compilationResult());
         }
-        return runtime.restore(save.bytes(), results, migration);
+        return runtime.restore(save.bytes(), save.moduleNames(), results, migration);
     }
 
     /// Reloads `sources` into this VM with [Migration#DEFAULT]: compiles them for a reload against its definitions
@@ -891,8 +893,16 @@ public final class Vm {
     /// used as before. While the state is matched, the migration runs, and every method of this VM throws an
     /// [IllegalStateException]. Once the reload began changing the VM, if an initialiser traps, or anything else
     /// fails, this VM is unusable, and every later call of a method of it or of its handles throws an
-    /// [IllegalStateException]. A batch whose modules publish global definitions, replace a host function or
-    /// hold a published struct variable is refused.
+    /// [IllegalStateException].
+    ///
+    /// A global definition a replaced module published and its new version publishes again, with a signature that
+    /// reaches the same layouts, is kept: handles from [#variable(String)], snippet handles and the values of
+    /// its path stay valid. Any other the old version published is retired: its [GlobalVariable] handles refuse
+    /// every use, snippet handles compile their text again at their next call, and a module outside the batch
+    /// that uses it refuses the reload. A function a replaced module replaced must be replaced again by its new
+    /// version, since the function it replaced is gone; a function another module replaced cannot change. The
+    /// batch's new definitions, and the functions it replaces for the first time with this VM's permission, are
+    /// defined once their module's initialiser ran, as [#install(CompiledModule)] does.
     ///
     /// @param modules the modules, as [Engine#compileReload(List, VmDefinitions)] returns them
     /// @param migration how to resolve each mismatch
@@ -904,8 +914,9 @@ public final class Vm {
     ///     have one name
     /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
     /// @throws DefinitionsChangedException if a module of the batch does not match this VM's definitions, if an
-    ///     installed module outside the batch uses a definition the batch changes or removes, or if the batch
-    ///     touches global definitions, every difference listed, the VM unchanged
+    ///     installed module outside the batch uses a definition the batch changes or removes, if a replaced
+    ///     module's new version no longer replaces a function it replaced, or if the batch changes or removes a
+    ///     function another module replaced, every difference listed, the VM unchanged
     /// @throws IllegalStateException if a call into this VM is running, it is being saved, restored or reloaded,
     ///     or a restore or a reload failed in it; if the reload fails once it began changing the VM, which is
     ///     then unusable

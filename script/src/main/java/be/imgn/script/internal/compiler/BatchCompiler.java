@@ -14,6 +14,7 @@ import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.TypeDeclaration;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.ModuleInterface;
+import be.imgn.script.internal.vm.ReloadScope;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;

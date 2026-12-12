@@ -21,6 +21,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /// The global definitions of one VM and their state (design 3, 4, 7): the definition table compilations read,
@@ -40,7 +42,8 @@ public final class GlobalState {
     private final Map<String, GlobalEntry> entries = new HashMap<>();
     private final GlobalPublications globalPublications;
 
-    /// Valid until the next incompatible redefinition; snippet handles guard their target with it (design 6.4).
+    /// Valid until the next incompatible redefinition or reload that retires a publication; snippet handles guard
+    /// their target with it (design 6.4).
     private SwitchPoint redefinitionSwitchPoint = new SwitchPoint();
 
     /// Creates the state of a VM of an engine without definitions.
@@ -304,14 +307,30 @@ public final class GlobalState {
         return new DefinitionFingerprint.Difference(dependency.path(), message);
     }
 
-    /// Returns every difference between the definitions the modules `modules` were compiled against and those of
-    /// this VM, each module checked as its installation would check it once the modules before it in the list
-    /// are installed (milestone 7 design 10.1 phase 1, R2-m9): the modules it imports are before it, the
-    /// definitions it uses of them and of the VM are current, and its paths are free or still permitted to it.
-    /// Changes nothing.
-    public List<DefinitionFingerprint.Difference> batchDifferences(List<BatchModule> modules) {
+    /// Returns every difference between the definitions the modules `modules` of a restore were compiled against
+    /// and those of this VM, each module checked as its installation would check it once the modules before it
+    /// in the list are installed (milestone 7 design 10.1 phase 1, R2-m9): the modules it imports are before it,
+    /// the definitions it uses of them and of the VM are current, and its paths are free or still permitted to
+    /// it. A module `savedModules` names, one the save lists, may replace a function without this VM's
+    /// permission, which the host cannot give for a path a module of the list publishes before the restore: the
+    /// saved VM gave it. Changes nothing.
+    public List<DefinitionFingerprint.Difference> batchDifferences(
+            List<BatchModule> modules, Set<String> savedModules) {
+        return differences(modules, table, savedModules::contains);
+    }
+
+    /// Returns every difference between the definitions the modules `modules` of a reload were compiled against
+    /// and those the VM will have (milestone 7 design HR4), each module checked as [#batchDifferences] does, the
+    /// definitions being those of a [ReloadScope] without the modules `replaced`: a replaced module's paths are
+    /// its own to publish again, and the functions it replaced its own to replace again. Changes nothing.
+    public List<DefinitionFingerprint.Difference> reloadDifferences(List<BatchModule> modules, Set<String> replaced) {
+        return differences(modules, new ReloadScope(table, replaced), _ -> false);
+    }
+
+    private List<DefinitionFingerprint.Difference> differences(
+            List<BatchModule> modules, GlobalScope definitions, Predicate<String> attested) {
         var differences = new ArrayList<DefinitionFingerprint.Difference>();
-        var overlay = new BatchOverlay(table);
+        var overlay = new BatchOverlay(definitions);
         for (var module : modules) {
             for (var linked : module.linkedModules()) {
                 if (overlay.moduleInterface(linked) == null) {
@@ -328,7 +347,9 @@ public final class GlobalState {
                 addIfChanged(differences, differenceOf(dependency, overlay, "module"));
             }
             for (var publication : module.publications()) {
-                addIfChanged(differences, publicationDifference(module.name(), publication, overlay));
+                var attestedReplacement = attested.test(module.name());
+                addIfChanged(
+                        differences, publicationDifference(module.name(), publication, overlay, attestedReplacement));
             }
             for (var use : module.publicationUses()) {
                 addIfChanged(differences, PublicationUses.differenceFrom(use, overlay, "module"));
@@ -349,15 +370,19 @@ public final class GlobalState {
         return use.differenceFrom(installed, "module");
     }
 
+    /// Returns why the module `moduleName` may not make `publication` once the modules `overlay` counts as
+    /// installed are: a new path one of them publishes, or one the definitions under the overlay define; a
+    /// replacement no longer permitted, unless `attested`, or of a function that is not defined, by the VM or by
+    /// a module before it, with the signature it replaced.
     private DefinitionFingerprint.@Nullable Difference publicationDifference(
-            String moduleName, Publication publication, BatchOverlay overlay) {
+            String moduleName, Publication publication, BatchOverlay overlay, boolean attested) {
         var path = publication.path();
         var publisher = overlay.publisherOf(path);
-        if (publisher != null) {
+        if (publisher != null && publication.replaced() == null) {
             return new DefinitionFingerprint.Difference(
                     path, "'" + path + "' is also published by module '" + publisher + "', before it in the list");
         }
-        var problem = globalPublications.problemOf(moduleName, publication);
+        var problem = globalPublications.problemOf(moduleName, publication, overlay, attested);
         return problem == null ? null : new DefinitionFingerprint.Difference(path, problem);
     }
 
@@ -384,7 +409,7 @@ public final class GlobalState {
     }
 
     /// Returns whether each of `records` is still the current definition of its path: no incompatible redefinition
-    /// has replaced it (design 6.4).
+    /// or reload has retired it (design 6.4).
     public boolean areCurrent(List<DefinitionRecord> records) {
         for (var record : records) {
             var current = table.lookup(record.path());
@@ -413,10 +438,77 @@ public final class GlobalState {
         return variables;
     }
 
-    /// Returns the VM's redefinition switch point (design 6.4): it is valid until the next incompatible redefinition,
-    /// which invalidates it and replaces it with a new one.
+    /// Returns the VM's redefinition switch point (design 6.4): it is valid until the next incompatible redefinition
+    /// or reload that retires a publication, which invalidates it and replaces it with a new one.
     public SwitchPoint redefinitionSwitchPoint() {
         return redefinitionSwitchPoint;
+    }
+
+    /// Invalidates the redefinition switch point and replaces it with a new one, so that every snippet handle
+    /// checks at its next call whether a definition it used was retired (design 6.4): a retiring redefinition
+    /// does, and a reload that retires a publication (milestone 7 design 11.5 phase 2, R2-S7).
+    public void invalidateRedefinitionSwitchPoint() {
+        SwitchPoint.invalidateAll(new SwitchPoint[] {redefinitionSwitchPoint});
+        redefinitionSwitchPoint = new SwitchPoint();
+    }
+
+    /// Returns the VM's entry of the definition at `path`, or `null` if the VM has none: the path is not
+    /// defined, or the engine defines it.
+    public @Nullable GlobalEntry entry(String path) {
+        return entries.get(path);
+    }
+
+    /// Returns the entries of the definitions modules own, in definition order; for the checks of tests.
+    public List<GlobalEntry> moduleEntries() {
+        var owned = new ArrayList<GlobalEntry>();
+        for (var record : table.definitions()) {
+            var entry = entries.get(record.path());
+            if (entry != null && record.module() != null) {
+                owned.add(entry);
+            }
+        }
+        return owned;
+    }
+
+    /// Returns a new entry of `publication`, a new path the module whose interface is `moduleInterface`
+    /// publishes, with the target or cell `links` gives, without defining it: a reload links the units of its
+    /// batch to it, then defines it once that module's initialisers ran (milestone 7 design 11.2, 11.5).
+    public GlobalEntry newPublicationEntry(
+            ModuleInterface moduleInterface, Publication publication, PublicationLinks links) {
+        return GlobalPublications.newEntry(moduleInterface, publication, links);
+    }
+
+    /// Defines the path of `entry`, an entry [#newPublicationEntry] made, which must be free, at the end of the
+    /// definition order (milestone 7 design 11.5 phase 3).
+    public void definePublication(GlobalEntry entry) {
+        globalPublications.define(entry);
+    }
+
+    /// Retires the publication at `path`, which a reload changes or removes (milestone 7 design 11.2, 11.5
+    /// phase 2): its handles refuse every use from now on, and it leaves the definitions. The caller invalidates
+    /// the switch point.
+    public void retirePublication(String path) {
+        var entry = entryOf(path);
+        entry.retire("a reload");
+        table.remove(path);
+        entries.remove(path);
+    }
+
+    /// Gives the definition at `path` the signature `signature`, of the same fingerprint, which a reload's new
+    /// version of its publisher states with its own types, keeping its identity, owner and place (milestone 7
+    /// design 11.2).
+    public void refreshPublication(String path, Signature signature) {
+        var entry = entryOf(path);
+        var refreshed = entry.record().withSignature(signature);
+        entry.replaceRecord(refreshed);
+        table.replace(refreshed);
+    }
+
+    /// Makes the module `moduleName`, of a reload's batch, the owner of the function at `path`, which it replaces
+    /// with the host's permission, its call site then calling `target`, as an installation does once its
+    /// initialiser returned (milestone 6 design 7.3).
+    public void replaceFunction(String path, String moduleName, MethodHandle target) {
+        globalPublications.replace(path, moduleName, target);
     }
 
     /// Returns the cell of the variable a unit's linkage entry names; the unit was validated against the current
@@ -562,12 +654,11 @@ public final class GlobalState {
     /// definition order, and the redefinition switch point is invalidated, so that every snippet handle checks at
     /// its next call whether it used the definition (design 6.4).
     private void retire(GlobalEntry entry) {
-        entry.retire();
+        entry.retire("an incompatible redefinition");
         var path = entry.record().path();
         table.remove(path);
         entries.remove(path);
-        SwitchPoint.invalidateAll(new SwitchPoint[] {redefinitionSwitchPoint});
-        redefinitionSwitchPoint = new SwitchPoint();
+        invalidateRedefinitionSwitchPoint();
     }
 
     private GlobalEntry entryOf(String path) {

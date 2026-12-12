@@ -1,9 +1,6 @@
 // A module the host permits replaces another module's published function: every call through the path and every
 // value taken through it, from code compiled before the replacement, run the replacing module's function, while the
 // publishing module still runs its own by name.
-// The host cannot permit the replacement again before a restore, since the path is not defined until the
-// restore installs the module that publishes it, so the restore refuses the replacing module.
-// setup: no round trip: 'spawnWave' is also published by module 'waves', before it in the list
 // module: waves
 export global fn spawnWave(size: i32) -> i32 {
     return size;

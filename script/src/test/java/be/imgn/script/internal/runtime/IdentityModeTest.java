@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
@@ -63,7 +64,11 @@ class IdentityModeTest {
                 .get());
 
         var state = StateMatcher.decodeReload(
-                bytes, modules, runtime.reloadSlots(installed), Migration.DEFAULT, identities);
+                bytes,
+                modules,
+                runtime.reloadSlots(installed, new ReloadPublications(runtime, List.of(), Map.of())),
+                Migration.DEFAULT,
+                identities);
 
         var values = state.modules().getFirst().variables();
         assertThat(values.getFirst().scalars())

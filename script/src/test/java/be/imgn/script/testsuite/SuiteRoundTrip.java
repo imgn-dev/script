@@ -60,10 +60,10 @@ final class SuiteRoundTrip {
     /// @throws TestScriptException if a mismatch is left unresolved, after printing each, or the restored VM
     ///     saves other bytes
     List<Mismatch> restore(Vm vm, VmRuntime runtime, byte[] bytes, Consumer<String> output) {
-        SavedVm.parse(bytes);
+        var savedModules = SavedVm.parse(bytes).moduleNames();
         List<Mismatch> report;
         try {
-            report = objects.during(() -> runtime.restore(bytes, installed, migration));
+            report = objects.during(() -> runtime.restore(bytes, savedModules, installed, migration));
         } catch (StateMismatchException unresolved) {
             unresolved.unresolved().forEach(mismatch -> output.accept("migration: " + mismatch.description()));
             var failure = new TestScriptException("the restore failed: " + unresolved.getMessage());

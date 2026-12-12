@@ -69,8 +69,10 @@ saved sources would resurrect old code and let a shared save inject code into th
   `compileAll` returns it. Saved modules keep their saved **positions** (which order event handlers, M6 9.5); a module
   not in the save comes after every saved one, in list order (10.2).
 - **Publications and replacements** (`export global`, `permitReplacement`) come from the current code and the host's
-  permissions, as for any installation; ownership of global paths comes with the modules (M6 17). A published
-  variable is a module variable, saved with its module.
+  permissions, as for any installation; ownership of global paths comes with the modules (M6 17). A module the save
+  lists replaces what its code replaces without the restoring VM's permission, which the saved VM gave and which the
+  host cannot give again for a path a module of the list publishes (10.1); a module new to the save needs it. A
+  published variable is a module variable, saved with its module.
 - **Module initialisers do not run again** on restore or reload; only the initialisers of variables that are new to
   the state (`$init$name`, design 3.5) run, in declaration order (language 2). New modules run their whole initialiser.
 
@@ -763,8 +765,14 @@ between calls (SP1). It runs in four phases:
    the VM, through the conversion plans, running codecs and converters; obtain, unlinked, the function slots the values
    bind to (7.3). Every mismatch is collected and reported together (9.6); failures throw `StateMismatchException` or
    `DefinitionsChangedException`, and the VM is unchanged and usable.
+   A module the save lists may replace a function without the VM's permission (the saved VM gave it); its
+   replacement is checked against the definitions as they will be once the modules before it in the list are
+   installed, a function a module before it publishes included.
 2. **Switch**: install the modules in list order **without running their initialisers**: define units, link, create
-   cells, register dependants, reserve and publish paths, retarget replaced paths; write the restored values into the
+   cells, register dependants, reserve and publish their new paths; then make the modules' replacements in
+   installation order, so that of two modules that replaced one function, the one later in the saved order is in
+   force, as in the saved VM (the save records no ownership: positions and the modules' code say it); write the
+   restored values into the
    cells, the saved host variables and the host arrays; restore the generator; then recount (V8), the restored
    subscriptions that phase 3 lists counted as roots, so that every script of phase 3 runs on exact counts. No script
    or host code runs, and no registry entry is added yet.
@@ -834,10 +842,10 @@ whose layout changed changes the scalarised method type or the columns the code 
 | any other slot (no binding, or a changed fingerprint)   | retired with `function unavailable`: Java-held values trap instead of reading stale columns |
 | declared handlers                                       | the old ones leave the registries; the new code's are added at the module's position in phase 3 |
 | subscriptions, in every registry, and their handles     | kept **by identity** through the round trip, as Java objects are (R2-S2): phase 2 sets each one's handler to its rebuilt value; registry entries and handles, Java-held frozen copies included, stay the same objects |
-| a publication, same signature and deep fingerprint      | its definition record, cell or call site kept: snippets stay valid      |
-| a publication changed or removed                        | retired (`GlobalVariable` handles refuse use) and the redefinition switch point invalidated **in phase 2** (R2-S7), so snippet handles relink (design 5.10); importers checked (11.3) |
-| a replaced host function (`permitReplacement`)          | kept replaced with the same signature; a reload that stops replacing it or changes its signature is refused, since the host's implementation is gone (`DefinitionsChangedException`) |
-| a published struct variable                             | its cells and bridge unit kept if its deep fingerprint is unchanged; otherwise new ones (M4 17) |
+| a publication, same signature and deep fingerprint, same publisher, same method type or variable layout | its definition record (identity, owner, place) kept with the new version's signature, its cell or call site kept, retargeted in phase 2 if a module of the batch owns it: snippets, `GlobalVariable` handles and path values stay valid |
+| a publication changed, removed or moved to another module | retired (`GlobalVariable` handles refuse use, its call site and path value trap `function unavailable`) and the redefinition switch point invalidated **in phase 2** (R2-S7), so snippet handles relink (design 5.10); an installed module outside the batch that uses it refuses the reload (11.3); the new definition, if any, is defined in phase 3 after its module's initialiser |
+| a replaced function (`permitReplacement`), of the host or of a module | kept replaced, retargeted in phase 2 if a module of the batch owns it; a reload whose new version stops replacing it is refused, since the replaced function is gone (`DefinitionsChangedException`); one replacing it with another signature does not compile (E0306); a reload that changes or removes a function another module replaced is refused |
+| a published struct variable                             | a module variable: its cells kept if its deep fingerprint is unchanged, otherwise new ones (the variable row); it has no bridge unit, only a host struct variable has one (M4 17) |
 
 A slot that only Java holds after the round trip, the state's values being rebuilt, binds by its exact identity
 (plan amendment 66): a lambda whose body changed, or a function renamed or rebound by the migration, is retired; the
@@ -877,10 +885,14 @@ allocation (17, R2-m10); a **code-only** path is left to M9's performance pass (
    `DefinitionsChangedException`) and the VM is unchanged.
 2. **Switch**, every change recorded in the **journal** below; the redefinition switch point is invalidated here if any
    publication changes, so snippet handles made in phase 3 link to the new definitions (R2-S7). No script or host code
-   runs. The slots that did not bind are retired here, before any new initialiser can call them.
-3. **Initialise**, module by module in batch dependency order, replaced and added alike (S9): the module's new
-   variables' initialisers in declaration order, or an addition's whole initialiser, through a host entry; then its
-   declared handlers join the registries at its position (subscriptions never left them, R2-S2).
+   runs. The slots that did not bind are retired here, before any new initialiser can call them; so are the
+   publications the reload changes or removes, and the replaced versions leave the dependants of what they used.
+3. **Initialise**, module by module in batch dependency order, replaced and added alike (S9): the module registers as
+   a dependant of what it uses; its new variables' initialisers run in declaration order, or an addition's whole
+   initialiser, through a host entry; then its declared handlers join the registries at its position (subscriptions
+   never left them, R2-S2); then its new paths are defined and its first replacements made, as an installation makes
+   them once its initialiser returned (M6 7.2). The units of the batch link those paths in phase 1, to entries made
+   then and defined here.
 4. **Commit**: drop the journal; the new interfaces join the definitions; release removed cells, recount; the old
    units become unreachable.
 
@@ -1237,7 +1249,7 @@ length checks. Measured under M6's noise rule (three forks, 5 + 5 iterations, `-
 | slots, call sites and declared handlers retargeted or replaced on reload; old units unload | M6 17, design 5.3, 5.12 | 11.2 |
 | importers' fingerprints rechecked on reload (`DefinitionsChangedException`)    | M6 6.5, 17        | HR3            |
 | registries save subscriptions with owner and order; declared handlers are code  | M6 17, 9.2        | 4.7, 10.2, 11.2 |
-| global ownership comes with the modules; permissions are re-granted             | M6 17             | 2.2            |
+| global ownership comes with the modules; permissions are re-granted, or attested by the save for its modules | M6 17 | 2.2, 10.1 |
 | binding: exact, else a unique lambda of the same enclosing function and signature, reported | design 5.12 | B2 (refined, 20.2) |
 | `loadAll` can become all or nothing                                             | M6 6.4, 17        | not taken (19) |
 | the save-and-resume example; fixtures and directives for the script suite      | M2, M0 6, design 1.4 | 16.7, 16.6  |

@@ -10,21 +10,26 @@ import be.imgn.script.internal.save.evolution.StateMatcher;
 import be.imgn.script.internal.vm.BatchModule;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// Restores a save into a VM in which no module was ever installed (milestone 7 design 10.1), in four phases:
 ///
 /// 1. **Prepare**, while every use of the VM is refused (SP3): check the modules against the VM's definitions,
-///    every difference at once (R2-m9); match the save to them and build its state detached, asking the
-///    migration ([StateMatcher]). A failure leaves the VM unchanged and usable.
+///    every difference at once (R2-m9), a module the save lists replacing functions without the VM's permission,
+///    which the saved VM gave; match the save to them and build its state detached, asking the migration
+///    ([StateMatcher]). A failure leaves the VM unchanged and usable.
 /// 2. **Switch**, the VM's modules and definitions locked from here on: install the modules in list order without
-///    their initialisers, link the slots the state's function values hold, write the cells, the saved host
-///    variables, the host arrays and the generator, then recount, so that scripts run on exact counts.
+///    their initialisers, their new paths published, then make their replacements in installation order, so
+///    that the replacement in force is the saved VM's; link the slots the state's function values hold, write the
+///    cells, the saved host variables, the host arrays and the generator, then recount, so that scripts run on
+///    exact counts.
 /// 3. **Initialise**, module by module in list order: its new variables' initialisers, or a new module's whole
 ///    initialiser, then its declared handlers and its restored subscriptions, listed at their saved positions.
 /// 4. **Commit**: the modules' interfaces join the definitions, and the next installation takes the number after
@@ -38,6 +43,7 @@ final class StateRestorer {
     private final VmRuntime runtime;
     private final HostEntryState entryState;
     private final byte[] bytes;
+    private final Set<String> savedModules;
     private final List<CompilationResult> modules;
     private final Migration migration;
 
@@ -45,11 +51,13 @@ final class StateRestorer {
             VmRuntime runtime,
             HostEntryState entryState,
             byte[] bytes,
+            List<String> savedModules,
             List<CompilationResult> modules,
             Migration migration) {
         this.runtime = runtime;
         this.entryState = entryState;
         this.bytes = bytes;
+        this.savedModules = Set.copyOf(savedModules);
         this.modules = List.copyOf(modules);
         this.migration = migration;
     }
@@ -106,7 +114,7 @@ final class StateRestorer {
                     module.publications(),
                     module.publicationUses()));
         }
-        var differences = runtime.globals().batchDifferences(batch);
+        var differences = runtime.globals().batchDifferences(batch, savedModules);
         if (!differences.isEmpty()) {
             var messages = new ArrayList<String>();
             differences.forEach(difference -> messages.add(difference.message()));
@@ -178,6 +186,9 @@ final class StateRestorer {
             var name = module.moduleName();
             restored.add(runtime.attachRestored(module, slots.links(name), prepared.installation(name)));
         }
+        var byInstallation = new ArrayList<>(restored);
+        byInstallation.sort(Comparator.comparingLong(module -> module.module().installation()));
+        byInstallation.forEach(runtime::replaceRestored);
         RestoredLinks.link(runtime, slots, restored);
         var state = prepared.state();
         writeModuleVariables(state, restored);

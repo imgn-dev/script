@@ -32,6 +32,7 @@ import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.ModuleStateSchema;
+import be.imgn.script.internal.vm.Publication;
 import be.imgn.script.internal.vm.Signature.CallableSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
@@ -119,6 +120,11 @@ public final class VmRuntime {
     /// only.
     private @Nullable Map<String, ModuleLinks> reloadLinks;
 
+    /// What the reload that runs does to the global definitions (milestone 7 design 11.2): from its first phase
+    /// to its end, the units of its batch link the entries and values of the paths it retires or adds, and the
+    /// values its round trip made, rather than the VM's current ones.
+    private @Nullable ReloadPublications reloadPublications;
+
     /// The restored subscriptions a restore has not listed in their registries yet, in saved order: roots of the
     /// recount until it does (milestone 7 design 10.1 phases 2 and 3).
     private final Set<Subscription> pendingSubscriptions = new LinkedHashSet<>();
@@ -185,8 +191,19 @@ public final class VmRuntime {
 
     /// Returns a new provider of the slots the round trip of a reload binds through (milestone 7 design 11.4):
     /// the modules of `installed`, those the reload keeps, by name, bind through their installed links.
-    RestoreSlots reloadSlots(Map<String, InstalledModule> installed) {
-        return new RestoreSlots(this, installed);
+    RestoreSlots reloadSlots(Map<String, InstalledModule> installed, ReloadPublications publications) {
+        return new RestoreSlots(this, installed, publications);
+    }
+
+    /// Makes `publications` the view of the global definitions the reload that runs gives its batch, until
+    /// [#endReload()].
+    void beginReload(ReloadPublications publications) {
+        reloadPublications = publications;
+    }
+
+    /// Ends the view [#beginReload] began.
+    void endReload() {
+        reloadPublications = null;
     }
 
     /// Reloads the modules `batch`, compiled for a reload, in dependency order, asking `migration` for every
@@ -252,10 +269,8 @@ public final class VmRuntime {
         modulesByName.put(module.name(), module);
     }
 
-    /// Registers the module `moduleName`, which a reload installs, as a dependant of each of `dependencies`, in
-    /// place of `oldDependencies`, those of the version it replaces.
-    void replaceDependant(String moduleName, List<Dependency> oldDependencies, List<Dependency> dependencies) {
-        globals.removeDependant(moduleName, oldDependencies);
+    /// Registers the module `moduleName`, which a reload installs, as a dependant of each of `dependencies`.
+    void registerDependant(String moduleName, List<Dependency> dependencies) {
         dependantRegistrar.register(globals, moduleName, dependencies);
     }
 
@@ -268,6 +283,11 @@ public final class VmRuntime {
     /// Makes the values of `values`, by path, the VM's values of their paths: those a reload's round trip made.
     void addPathValues(Map<String, FunctionValue> values) {
         pathValues.putAll(values);
+    }
+
+    /// Forgets the VM's value of the path `path`, which a reload retired.
+    void removePathValue(String path) {
+        pathValues.remove(path);
     }
 
     /// Returns the VM's events (milestone 6 design 9): its registries, its raises and its trap policy.
@@ -439,9 +459,9 @@ public final class VmRuntime {
         }
     }
 
-    /// Restores `bytes`, a save [be.imgn.script.SavedVm#parse(byte[])] accepted, into this VM with `modules`, the
-    /// restoring modules in list order, asking `migration` for every mismatch (milestone 7 design 10), and returns
-    /// the mismatches resolved otherwise than by `fail` (9.6).
+    /// Restores `bytes`, a save [be.imgn.script.SavedVm#parse(byte[])] accepted, of the modules `savedModules`,
+    /// into this VM with `modules`, the restoring modules in list order, asking `migration` for every mismatch
+    /// (milestone 7 design 10), and returns the mismatches resolved otherwise than by `fail` (9.6).
     ///
     /// @throws IllegalStateException if the VM's modules and definitions cannot change now, a host entry runs, or
     ///     a module was ever installed in the VM; if a mismatch is left unresolved
@@ -450,13 +470,14 @@ public final class VmRuntime {
     ///     unusable
     /// @throws be.imgn.script.InvalidSaveException if the save holds what this engine refuses (plan refinement 4)
     /// @throws be.imgn.script.ScriptTrap if a new initialiser traps, the VM then unusable
-    public List<Mismatch> restore(byte[] bytes, List<CompilationResult> modules, Migration migration) {
+    public List<Mismatch> restore(
+            byte[] bytes, List<String> savedModules, List<CompilationResult> modules, Migration migration) {
         entryState.requireDefinitionsUnlocked();
         entryState.requireBetweenCalls("a VM can be restored or reloaded only between calls into it");
         if (installations != 0) {
             throw new IllegalStateException("restore needs a VM in which no module was ever installed");
         }
-        return new StateRestorer(this, entryState, bytes, modules, migration).restore();
+        return new StateRestorer(this, entryState, bytes, savedModules, modules, migration).restore();
     }
 
     /// Checks that the VM's modules and definitions may change: that it is usable and no restore is past its first
@@ -501,8 +522,8 @@ public final class VmRuntime {
 
     /// Installs `compiled` as the installation `installation`, its links `links`, without running its
     /// initialiser (milestone 7 design 10.1 phase 2): defines its unit, links it, creates its cells, registers it
-    /// as a dependant, and reserves and publishes its paths. It stays installing until the restore initialises
-    /// it.
+    /// as a dependant, and defines its new paths; [#replaceRestored] makes its replacements once every module
+    /// is attached. It stays installing until the restore initialises it.
     RestoredModule attachRestored(CompilationResult compiled, ModuleLinks links, long installation) {
         var moduleName = compiled.moduleName();
         var linkageTable = resolveLinkage(compiled.linkage(), links, installation);
@@ -522,14 +543,40 @@ public final class VmRuntime {
         var publications = compiled.publications();
         globals.reservePublications(moduleName, publications);
         var moduleInterface = Objects.requireNonNull(compiled.moduleInterface(), "moduleInterface");
-        globals.publish(moduleInterface, publications, new InstalledPublications(module));
+        globals.publish(moduleInterface, publicationsOf(publications, false), new InstalledPublications(module));
         return new RestoredModule(compiled, module, linkageTable);
+    }
+
+    /// Makes the replacements of `restored`, a module a restore attached (milestone 7 design 10.1 phase 2): the
+    /// restore calls it for each module in installation order, so that the function at a path two modules
+    /// replaced is the one of the module later in the saved order, as in the saved VM.
+    void replaceRestored(RestoredModule restored) {
+        var compiled = restored.compiled();
+        var moduleInterface = Objects.requireNonNull(compiled.moduleInterface(), "moduleInterface");
+        var replacements = publicationsOf(compiled.publications(), true);
+        globals.publish(moduleInterface, replacements, new InstalledPublications(restored.module()));
+    }
+
+    /// Returns the replacements among `publications` if `replacements`, else the new paths, in order.
+    private static List<Publication> publicationsOf(List<Publication> publications, boolean replacements) {
+        var chosen = new ArrayList<Publication>();
+        for (var publication : publications) {
+            if ((publication.replaced() != null) == replacements) {
+                chosen.add(publication);
+            }
+        }
+        return chosen;
     }
 
     /// Links `value`, the VM's value of the path `path` that a restore made and no unit asked for, whose
     /// function has the type `type`, to the path's call site.
     void linkRestoredPathValue(String path, FunctionValue value, FunctionType type) {
         if (value.slot().isLinked()) {
+            return;
+        }
+        var added = reloadPublications == null ? null : reloadPublications.newEntry(path);
+        if (added != null) {
+            linkPathValue(value, added.callSite(), ModuleClassEmitter.methodTypeOf(type));
             return;
         }
         var record = Objects.requireNonNull(globals.scope().lookup(path), "the definition of a restored path");
@@ -748,6 +795,10 @@ public final class VmRuntime {
     /// scalar of one of a struct type, the call site of a global function, or the value of a published
     /// function's path.
     private Object globalEntryOf(LinkageRequest request) {
+        var added = reloadPublications == null ? null : addedEntryOf(request);
+        if (added != null) {
+            return added;
+        }
         return switch (request) {
             case LinkageRequest.GlobalVariable variable -> globals.cellOf(variable.path(), variable.signature());
             case LinkageRequest.GlobalScalar scalar ->
@@ -758,12 +809,33 @@ public final class VmRuntime {
         };
     }
 
+    /// Returns the call site of the function `request` names that a reload links the units of its batch to because
+    /// it adds or changes the path: the new entry's; `null` for any other request. A published variable is read
+    /// through its module's cells ([LinkageRequest.ImportedVariable]), and a path's value is [#pathValue]'s.
+    private @Nullable Object addedEntryOf(LinkageRequest request) {
+        var publications = Objects.requireNonNull(reloadPublications, "a reload");
+        if (request instanceof LinkageRequest.GlobalFunction function) {
+            var entry = publications.newEntry(function.path());
+            return entry == null ? null : entry.callSite();
+        }
+        return null;
+    }
+
     /// Returns the VM's installation constant of the slot of the published function's path `request` names
     /// (milestone 6 design 1.4, 2.1): an immortal value, created the first time a unit asks for it, whose
     /// target is the dynamic invoker of the path's call site, so that a call through it runs what the path
     /// names then, a replacement included.
     private FunctionValue pathValue(LinkageRequest.GlobalFunctionValue request) {
         var path = request.path();
+        var publications = reloadPublications;
+        if (publications != null && publications.changes(path)) {
+            var value = publications.newPathValue(path);
+            var entry = Objects.requireNonNull(publications.newEntry(path), "the new entry of a path");
+            if (!value.slot().isLinked()) {
+                linkPathValue(value, entry.callSite(), request.descriptor());
+            }
+            return value;
+        }
         var value = pathValues.get(path);
         if (value == null) {
             value = FunctionSlot.unlinked(FunctionIdentity.globalPath(path), CaptureLayout.none())

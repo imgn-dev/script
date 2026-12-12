@@ -18,9 +18,10 @@ import org.jspecify.annotations.Nullable;
 /// A variable of a struct type has one cell per scalar instead of one cell, and the bridge through which the host
 /// reads and writes it (milestone 4 design 7.6, 8.3).
 ///
-/// An entry is retired when an incompatible redefinition replaces its definition; the host's handles on a retired
-/// variable refuse every use, so that the host never writes to a cell no code reads any more. Retiring drops the
-/// bridge of a struct variable, the only reference to its unit, so that the unit unloads.
+/// An entry is retired when an incompatible redefinition replaces its definition, or a reload changes or removes
+/// the publication (milestone 7 design 11.2); the host's handles on a retired variable refuse every use, so that
+/// the host never writes to a cell no code reads any more. Retiring drops the bridge of a struct variable, the
+/// only reference to its unit, so that the unit unloads.
 public final class GlobalEntry {
 
     private DefinitionRecord record;
@@ -29,7 +30,7 @@ public final class GlobalEntry {
     private @Nullable StructBridge structBridge;
     private final @Nullable MutableCallSite callSite;
     private final Set<String> dependants = new LinkedHashSet<>();
-    private boolean retired;
+    private @Nullable String retiredBy;
 
     GlobalEntry(DefinitionRecord record, @Nullable Object cell, @Nullable MutableCallSite callSite) {
         this.record = record;
@@ -81,32 +82,40 @@ public final class GlobalEntry {
     /// redefinition retargets it (design 4.1).
     ///
     /// @throws IllegalStateException if the definition is not a function
-    MutableCallSite callSite() {
+    public MutableCallSite callSite() {
         if (callSite == null) {
             throw new IllegalStateException("'" + record.path() + "' is not a function");
         }
         return callSite;
     }
 
-    /// Records that the module of `owned`, the same definition with another owner, now owns it (milestone 6
-    /// design 7.3).
-    void changeOwner(DefinitionRecord owned) {
-        record = owned;
+    /// Makes `newRecord`, the same definition with another owner (milestone 6 design 7.3) or with the signature
+    /// a reload's new version states (milestone 7 design 11.2), this entry's record.
+    void replaceRecord(DefinitionRecord newRecord) {
+        record = newRecord;
     }
 
-    /// Returns whether an incompatible redefinition has replaced this definition.
+    /// Returns whether an incompatible redefinition has replaced this definition, or a reload changed or removed
+    /// it.
     public boolean retired() {
-        return retired;
+        return retiredBy != null;
     }
 
-    void retire() {
-        retired = true;
+    /// Returns what retired this definition, as messages say it: `an incompatible redefinition` or `a reload`;
+    /// `null` while it is live.
+    public @Nullable String retiredBy() {
+        return retiredBy;
+    }
+
+    /// Retires this definition; `cause` is what [#retiredBy()] then returns.
+    void retire(String cause) {
+        retiredBy = cause;
         structBridge = null;
     }
 
     /// Returns the names of the modules, installed or installing, that depend on this definition, in the order they
     /// registered.
-    List<String> dependants() {
+    public List<String> dependants() {
         return List.copyOf(dependants);
     }
 

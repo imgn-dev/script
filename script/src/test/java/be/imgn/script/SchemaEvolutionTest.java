@@ -27,7 +27,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 /// meet runs on both routes ([Route]), with the same outcome: one matcher decides both. A reload cannot meet
 /// the rows of host variables, codecs, Java classes, enum constants, host arrays, events and missing or renamed
 /// modules: it keeps the VM's engine and host definitions, passes Java objects by identity, and only replaces
-/// and adds modules (design 20.2); the publication row comes with the reload of global definitions.
+/// and adds modules (design 20.2).
 class SchemaEvolutionTest {
 
     private static final Engine ENGINE = builder().build();
@@ -1118,6 +1118,43 @@ class SchemaEvolutionTest {
 
         assertThat(printed).containsExactly("edited 1", "added 1");
         assertThat(restored.report()).isEmpty();
+    }
+
+    // Publications.
+
+    /// The publication row: the global definitions come from the current code on both routes, a path kept,
+    /// changed, removed or added; a value of a path the code still publishes with its type binds to the VM's
+    /// value of the path, and a published variable takes its saved value.
+    @ParameterizedTest
+    @EnumSource(Route.class)
+    void publicationsComeFromTheCurrentCode(Route route) {
+        var old = save(route, """
+                m: export global fn bonus(x: i32) -> i32 { return x + 1; }
+                export global fn gone() -> i32 { return 0; }
+                export global fn changed() -> i32 { return 1; }
+                export global var level = 2;
+                """, """
+                u: import m;
+                var f = bonus;
+                export fn show() -> string { return "${f(1)} ${level}"; }
+                """);
+
+        var restored = restore(old, Migration.DEFAULT, """
+                m: export global fn bonus(x: i32) -> i32 { return x + 10; }
+                export global fn changed() -> f32 { return 1.5; }
+                export global fn added() -> i32 { return 3; }
+                export global var level = 9;
+                """, """
+                u: import m;
+                var f = bonus;
+                export fn show() -> string { return "${f(1)} ${level}"; }
+                """);
+
+        assertThat(restored.report()).isEmpty();
+        assertThat(restored.call("u", "show")).isEqualTo("11 2");
+        assertThat(restored.vm().evaluate("bonus(2) + added()")).isEqualTo(15);
+        assertThat(restored.vm().evaluate("changed()")).isEqualTo(1.5f);
+        assertThatThrownBy(() -> restored.vm().evaluate("gone()")).isInstanceOf(CompilationException.class);
     }
 
     // Events, codecs, enum constants.

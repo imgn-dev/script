@@ -350,14 +350,15 @@ final class StandardTestHost {
         }
     }
 
-    /// Gives `target`, a VM about to be restored, the replacement permission of `permit` again. A path that a
-    /// module publishes is not defined before the restore installs that module, so its permission cannot be
-    /// given again, and the restore then refuses the replacing module (milestone 7 plan, amendment 53).
+    /// Gives `target`, a VM about to be restored, the replacement permission of `permit` again, where it can: a
+    /// path that a module publishes is not defined before the restore installs that module, and the restore then
+    /// lets the replacing module, which the save lists, replace it without the permission the saved VM gave
+    /// (milestone 7 design 10.1).
     private static void permitAgain(Vm target, SetupStep.PermitReplacement permit) {
         try {
             target.permitReplacement(permit.path(), permit.moduleName());
         } catch (IllegalArgumentException notDefinedYet) {
-            // The restore reports the replacement it cannot check.
+            // The save attests the permission.
         }
     }
 

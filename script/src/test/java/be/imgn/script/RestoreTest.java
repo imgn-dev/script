@@ -330,6 +330,47 @@ class RestoreTest {
         vm.defineVariable("x", ScriptType.I32, 1);
     }
 
+    /// Design 10.1: a module the save lists replaces a function another module of the list publishes, without
+    /// the permission the restoring VM cannot give before the publisher is installed; of two modules that replaced
+    /// it, the one later in the saved order is in force, whatever the order of the list.
+    @Test
+    void theReplacementInForceIsRestored() {
+        var original = ENGINE.newVm(_ -> {});
+        var waves = original.load(source("waves", "export global fn spawnWave(size: i32) -> i32 { return size; }"));
+        original.permitReplacement("spawnWave", "first");
+        var first =
+                original.load(source("first", "export global fn spawnWave(size: i32) -> i32 { return size * 10; }"));
+        original.permitReplacement("spawnWave", "second");
+        var second =
+                original.load(source("second", "export global fn spawnWave(size: i32) -> i32 { return size * 100; }"));
+        var bytes = original.save();
+
+        var vm = ENGINE.newVm(_ -> {});
+        vm.restore(SavedVm.parse(bytes), List.of(waves, second, first));
+        VmInvariants.check(vm);
+        assertThat(vm.definingModule("spawnWave")).contains("second");
+        assertThat(vm.evaluate("spawnWave(3)")).isEqualTo(300);
+        assertThat(vm.save()).isEqualTo(bytes);
+    }
+
+    /// Design 10.1: a module new to the save needs the restoring VM's permission to replace a function.
+    @Test
+    void aModuleNewToTheSaveNeedsPermissionToReplace() {
+        var original = ENGINE.newVm(_ -> {});
+        var waves = original.load(source("waves", "export global fn spawnWave(size: i32) -> i32 { return size; }"));
+        var bytes = original.save();
+        original.permitReplacement("spawnWave", "added");
+        var added =
+                original.load(source("added", "export global fn spawnWave(size: i32) -> i32 { return size * 10; }"));
+
+        var vm = ENGINE.newVm(_ -> {});
+        assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), List.of(waves, added)))
+                .isInstanceOf(DefinitionsChangedException.class)
+                .hasMessageContaining("'spawnWave'");
+        VmInvariants.check(vm);
+        assertThat(vm.save()).isEqualTo(ENGINE.newVm(_ -> {}).save());
+    }
+
     /// Design 13.2: one parsed save restored into two VMs on their own threads.
     @Test
     void oneSaveRestoresIntoTwoVmsOnTheirOwnThreads() throws Exception {

@@ -83,20 +83,24 @@ final class GlobalPublications {
     ///     reserved since, or whose permission or signature changed
     void validate(String moduleName, List<Publication> publications) {
         for (var publication : publications) {
-            var problem = problemOf(moduleName, publication);
+            var problem = problemOf(moduleName, publication, table, false);
             if (problem != null) {
                 throw changed(publication.path(), problem);
             }
         }
     }
 
-    /// Returns why the module `moduleName` may not make `publication` now: its new path is no longer free, or
-    /// its replacement is no longer permitted; `null` if it may.
+    /// Returns why the module `moduleName` may not make `publication` now, the definitions being `scope`: the
+    /// VM's, or what they will be while a list of modules is checked. Its new path is no longer free, or its
+    /// replacement is no longer permitted, unless `attested`, which a restore says of a module its save lists:
+    /// the saved VM permitted what it replaces (milestone 7 design 10.1). `null` if it may.
     @Nullable
-    String problemOf(String moduleName, Publication publication) {
+    String problemOf(String moduleName, Publication publication, GlobalScope scope, boolean attested) {
         var path = publication.path();
         var replaced = publication.replaced();
-        return replaced == null ? freePathProblem(path) : replacementProblem(path, replaced, moduleName);
+        return replaced == null
+                ? freePathProblem(path, scope)
+                : replacementProblem(path, replaced, moduleName, scope, attested);
     }
 
     /// Reserves the paths of `publications` for the module `moduleName`, whose initialiser is about to run.
@@ -136,6 +140,15 @@ final class GlobalPublications {
         release(moduleName);
     }
 
+    /// Returns a new entry of `publication`, a new path of the module whose interface is `moduleInterface`, with
+    /// the target or cell `links` gives, not defined yet: the entry a reload defines once that module's
+    /// initialisers ran, and to which the units of its batch link before (milestone 7 design 11.2, 11.5).
+    static GlobalEntry newEntry(ModuleInterface moduleInterface, Publication publication, PublicationLinks links) {
+        var path = publication.path();
+        var signature = moduleInterface.publishedSignature(path);
+        return newEntry(path, signature, moduleInterface.moduleName(), publication, links);
+    }
+
     private static GlobalEntry newEntry(
             String path, Signature signature, String moduleName, Publication publication, PublicationLinks links) {
         var record = DefinitionRecord.newPublication(path, signature, moduleName);
@@ -148,32 +161,35 @@ final class GlobalPublications {
         return new GlobalEntry(record, cell, callSite);
     }
 
-    private void define(GlobalEntry entry) {
+    /// Defines the path of `entry`, which must be free, at the end of the definition order.
+    void define(GlobalEntry entry) {
         table.add(entry.record());
         entries.put(entry.record().path(), entry);
     }
 
-    private void replace(String path, String moduleName, MethodHandle target) {
+    /// Makes the module `moduleName` the owner of the function at `path`, whose call site then calls `target`, the
+    /// previous record kept in the new one (design 7.3), and withdraws the permission it used.
+    void replace(String path, String moduleName, MethodHandle target) {
         var entry = entries.get(path);
         if (entry == null) {
             throw new IllegalStateException("'" + path + "' is not a function of this VM");
         }
         entry.callSite().setTarget(target);
         var owned = entry.record().ownedBy(moduleName);
-        entry.changeOwner(owned);
+        entry.replaceRecord(owned);
         table.replace(owned);
         table.withdrawPermission(path);
     }
 
     /// Returns why a module cannot publish the new path `path`: it is defined, a namespace, under a definition,
     /// or reserved; `null` if it is free.
-    private @Nullable String freePathProblem(String path) {
-        var record = table.lookup(path);
+    private @Nullable String freePathProblem(String path, GlobalScope scope) {
+        var record = scope.lookup(path);
         if (record != null) {
             return "'" + path + "' was defined in the global scope by " + definerOf(record)
                     + " since the module was compiled";
         }
-        if (table.isNamespace(path)) {
+        if (scope.isNamespace(path)) {
             return "'" + path + "' became a namespace of the global scope since the module was compiled";
         }
         var reservedBy = reservations.get(path);
@@ -185,16 +201,17 @@ final class GlobalPublications {
 
     /// Returns why the module `moduleName` cannot replace the function at `path`, which had the signature
     /// `replaced` when it was compiled: the permission was withdrawn or given to another module, or the path
-    /// is no longer a function of that signature; `null` if it can.
-    private @Nullable String replacementProblem(String path, CallableSignature replaced, String moduleName) {
-        var permitted = table.replacementPermission(path);
-        if (!moduleName.equals(permitted)) {
+    /// is no longer a function of that signature; `null` if it can. A replacement `attested` needs no permission.
+    private @Nullable String replacementProblem(
+            String path, CallableSignature replaced, String moduleName, GlobalScope scope, boolean attested) {
+        var permitted = scope.replacementPermission(path);
+        if (!attested && !moduleName.equals(permitted)) {
             return permitted == null
                     ? "the host no longer permits module '" + moduleName + "' to replace '" + path + "'"
                     : "the host permitted module '" + permitted + "' to replace '" + path
                             + "' since the module was compiled";
         }
-        var record = table.lookup(path);
+        var record = scope.lookup(path);
         if (record == null || !record.signature().equals(replaced)) {
             var now = record == null
                     ? "is not defined"

@@ -366,21 +366,6 @@ class HotReloadTest {
     }
 
     @Test
-    void reloadOfGlobalDefinitionsIsRefusedForNow() {
-        load("m: export global fn twice(n: i32) -> i32 { return n * 2; }");
-        var before = vm.save();
-
-        assertThatThrownBy(() -> vm.reload(sourcesOf("m: export global fn twice(n: i32) -> i32 { return n; }")))
-                .isInstanceOf(DefinitionsChangedException.class)
-                .hasMessageContaining("reloading a module that publishes, replaces a host function or holds a"
-                        + " published struct variable comes later");
-        assertThatThrownBy(() -> vm.reload(sourcesOf("n: export global var g = 1;")))
-                .isInstanceOf(DefinitionsChangedException.class);
-        assertThat(vm.evaluate("twice(4)")).isEqualTo(8);
-        assertThat(vm.save()).isEqualTo(before);
-    }
-
-    @Test
     void aFailedReloadLeavesTheVmUnusableUntilRollbackExists() {
         load("m: var x = 1;");
 

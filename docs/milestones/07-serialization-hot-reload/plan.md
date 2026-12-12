@@ -867,6 +867,11 @@ handle made during phase 3 by a host function, in `HotReloadTest`).
 
 **Done when** every success case of 16.4 passes and old units unload.
 
+**As built** (amendments 82 to 92): the tests are in `GlobalReloadTest` and `internal.runtime.ReloadUnloadingTest`
+rather than `HotReloadTest` (82); `ReloadPublications` decides in phase 1 what the reload does to each publication
+(83 to 86); a restore installs a module that replaces a function another module of its list publishes (87); the event
+rename for declared handlers stays a gap (88).
+
 ### Step 10 — Reload atomicity (about 3,000 lines)
 
 **Goal.** A reload that fails after phase 1 leaves the VM as it was, except the documented effects of new
@@ -1879,3 +1884,96 @@ amendment carried into the documents; the build time against the budget, reporte
     one run under load took 101 s), within the 100 s budget. Test classes run concurrently, so their times overlap:
     in the build `SchemaEvolutionTest` (71 cases, each reload-capable row on two routes) 2.5 s against 1.3 s, and
     `HotReloadTest` (27 cases) 1.0 s against 0.5 s; `IdentityModeTest` 0.04 s.
+
+### Step 9
+
+82. **Classes and tests as built.** `internal.runtime.ReloadPublications` decides, in phase 1, what the reload does
+    to every publication and replacement of the batch, old and new (83 to 86), and is the VM's view of the
+    definitions as they will be while the reload runs (`VmRuntime.beginReload`, `endReload`): the batch's linkage
+    and the round trip's path values bind to it. `GlobalState.reloadDifferences` runs HR4 over a `ReloadScope`
+    (moved to `internal.vm` and made public), which now strips the replaced modules' records from a definition's
+    chain: `DefinitionRecord` keeps the record a replacement took over (`previous`, `first()`), so a function a
+    replaced module replaced shows its definer's record, and the replacement permission continues to that module.
+    `GlobalEntry` records what retired it (`retiredBy`), so a `GlobalVariable` handle says `was retired by a
+    reload`. The cases are in a new `GlobalReloadTest` and `internal.runtime.ReloadUnloadingTest`, not
+    `HotReloadTest`: its save check compiles the current code with one `compileAll`, which cannot compile a module
+    that replaces a function another module of the list publishes, nor a replaced module that imports an addition
+    (the addition comes after it); `GlobalReloadTest` compiles module by module in a scratch VM given the host's
+    permissions, a module waiting for its imports. The interim refusal and its test are gone.
+83. **A publication is kept** when the replaced module's new version publishes the path again with an equal interface
+    fingerprint (`ModuleInterface.publication`), the same method type, and for a variable the same layout
+    fingerprint and cell names (the cells step 8 keeps). Its record keeps its identity, owner and place, so snippets
+    linked against it stay valid (`areCurrent`), and takes the new version's signature in phase 2
+    (`ReloadSwitch.refreshPublication`): code compiled after the reload meets the new interface's types there
+    (`aKeptPublicationHasTheNewVersionsTypes`). A kept function a module of the batch owns has its call site
+    retargeted to the new unit (a script function's script call site, a replaced host function's bridge).
+84. **Any other publication is retired**, changed, removed, or moved to another module (a path whose publisher
+    changes is a new definition): in phase 2 its entry retires, its call site traps `function unavailable`, the
+    VM's value of its path is retired (its description kept for later saves) and forgotten, and the redefinition
+    switch point is invalidated once (R2-S7). An installed module outside the batch that uses it, a dependant or a
+    module compiled against its fingerprint, refuses the reload (`module 'u' uses 'twice', whose layout changed in
+    the reload`, `which the reload removes`, `which the reload moves to module 'n'`). The new definition of a path
+    the batch adds or changes gets its entry in phase 1, once its module's unit is defined, and the batch's units
+    link to it; phase 3 defines it after the module's initialiser and handlers, as an installation does, together
+    with the module's first replacements. Dependant registration therefore moves to phase 3, before the module's
+    initialiser; phase 2 only unregisters the replaced versions. The new interfaces still join the definitions at
+    commit (phase 4).
+85. **Replaced functions, of the host or of a module.** A function a replaced module replaced must be replaced again
+    by its new version, or the reload is refused (`module 'dice' replaces 'roll' ('fn(i32) -> i32'), and its new
+    version does not replace it`); a new version replacing it with another signature does not compile (E0306), so
+    no separate signature check exists. A reload that changes or removes a function another module replaced is
+    refused (`module 'mod2' replaces 'spawnWave', which the reload changes`), even when the replacing module is in
+    the batch: such a batch would retire the definition under a live replacement.
+86. **A published struct variable** is a module variable with no bridge unit (only a host struct variable has one):
+    its cells are kept or rebuilt by step 8's variable rule, and its publication follows 83 and 84. Design 11.2's
+    row is corrected.
+87. **Gap: restore of a cross-module replacement.** The save records which replacement is in force without a format
+    change: its module order (saved positions) and the modules' code (each `Publication.replaced`). In a restore, a
+    module the save lists replaces what its code replaces without the restoring VM's permission, which the saved VM
+    gave (`batchDifferences(modules, savedModules)`; `VmRuntime.restore` takes the save's module names); a module
+    new to the save needs it. Phase 1 checks a replacement against the definitions once the modules before it in
+    the list are installed, a path an earlier module publishes included. Phase 2 publishes each module's new paths
+    as it attaches it, then makes the replacements in installation order (`VmRuntime.replaceRestored`), so that of
+    two replacers the later in the saved order is in force, whatever the list's order. Tests:
+    `RestoreTest.theReplacementInForceIsRestored` (two replacers in swapped list order; save, restore, call, save
+    the same bytes) and `aModuleNewToTheSaveNeedsPermissionToReplace`; `replacedModuleFunction.script` lost its
+    `no round trip` line, and `Vm.restore` its sentence on the limit. Design 2.2 and 10.1 updated.
+88. **Gap: event rename for declared handlers, deferred.** Binding a declared handler's saved identity under a
+    renamed event needs events matched before functions bound, which reverses amendment 16's matcher order: the ask
+    order `Migration`'s Javadoc documents (public API), `StateMatcher`'s, design 9.6, and the expected sequence of
+    `SchemaEvolutionTest.everyUnresolvedMismatchIsReportedTogetherInTheMatchersOrder` all change together, and the
+    handler identities (`on$event$n` ordinals) need rewriting under the new path. Not attempted in this step, so as
+    to keep it to one coherent change; nothing of it is started.
+89. **`VmInvariants.checkAfterReload`** also checks every definition a module owns: its owner is installed and
+    publishes or replaces it, it is live, a non-compound variable's cell is its owner's cell, and the VM's value of
+    its path is linked and live.
+90. **Unloading** (`ReloadUnloadingTest`): with snippet handles, a `GlobalVariable` handle, `vm.function` handles of
+    a kept and a removed function, a replaced host function, path values held by another module, and a retired
+    publication, the replaced version's class loader is collected while the VM lives (bounded waits).
+91. **Deliberate breaks and attacks**, each break run once on `GlobalReloadTest`, `ReloadUnloadingTest`,
+    `SchemaEvolutionTest`, `HotReloadTest`, `RestoreTest` and `GlobalPublishingTest` (the restore breaks also on
+    the suite), then undone. The switch point invalidated only at commit:
+    `snippetHandlesCalledDuringTheReloadLinkToTheNewDefinitions` (a handle made before the reload, called by a
+    host function from a batch module's initialiser in phase 3, traps `function unavailable`). Kept publications
+    not retargeted:
+    `aReplacedHostFunctionIsKept` and `ReloadUnloadingTest` (the old loader stays reachable through the host
+    bridge). Kept records not refreshed: nothing failed; `aKeptPublicationHasTheNewVersionsTypes` added, which then
+    fails (a module compiled after the reload against the path's old types does not compile). No check of modules
+    outside the batch:
+    `aModuleOutsideTheBatchThatUsesARetiredPublicationRefusesTheReload`. The replacement continuity check without
+    its signature comparison: nothing failed, and nothing can (E0306, HR4), so the comparison was removed. The VM's
+    old path value reused for a changed path: nothing failed; `aSavedValueOfARetiredPathBindsToTheNewDefinition`
+    added (a module that took the value through the path before importing the publisher), which then fails with a
+    `WrongMethodTypeException`, as does the save of `aModuleOutsideTheBatch…`. No staged entries in linkage:
+    `anAdditionPublishes`, `aModuleOutsideTheBatch…`. Restore without attestation: `theReplacementInForceIsRestored`
+    and the suite file `replacedModuleFunction.script`; replacements in list order instead of saved order:
+    `theReplacementInForceIsRestored`. Attacks: a reload changing a publication's type, removing it, or moving it
+    to another module, with importers, path values and dependants outside the batch (refused, every difference
+    listed, VM unchanged), and with them in the batch (succeeds; values reset or rebound); snippets made before and
+    during the reload, and cached `vm.evaluate` text (recompiled; a removed path is a `CompilationException`);
+    `GlobalVariable` handles of kept and retired publications; a replacing module dropping or retyping its
+    replacement (refused, E0306); the definer of a replaced function changing or removing it (refused); an
+    addition replacing a host function; unloading as in 90.
+92. **Times.** Full build 93.5 s (8,311 tests, 3 skipped as before, and 13 example tests), within the 100 s budget.
+    In the build `GlobalReloadTest` (14 cases) 0.3 s, `ReloadUnloadingTest` 0.4 s, `SchemaEvolutionTest` (73) 2.0 s,
+    `RestoreTest` (16) 1.2 s; the classes run concurrently.

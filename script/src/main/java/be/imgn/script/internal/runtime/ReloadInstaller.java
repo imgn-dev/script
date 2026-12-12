@@ -30,28 +30,28 @@ import org.jspecify.annotations.Nullable;
 
 /// Reloads a batch of modules into a live VM (milestone 7 design 11), in four phases:
 ///
-/// 1. **Prepare**, while every use of the VM is refused (SP3): refuse a batch that touches global definitions
-///    (interim rule), check the installed importers outside the batch (HR3) and the batch (HR4), every difference
-///    at once (R2-m9); carry the VM's script state through the round trip in identity mode against the modules
-///    as they will be (11.4, HR5), asking the migration; decide what of each replaced installation is kept by
-///    deep layout fingerprints (11.2); define the new units, their linkage resolved with the kept cells and call
-///    sites. A failure leaves the VM unchanged and usable.
-/// 2. **Switch**, through [ReloadSwitch] only, the VM's modules and definitions locked: put the new records in
-///    the table, link the round trip's slots, retarget the kept script and host call sites and slots and retire
-///    the others, take the old declared handlers out of the registries, write every module's cells and the
-///    writable host variables from the round trip, set each kept subscription's handler, then recount.
-/// 3. **Initialise**, module by module in batch order: its new variables' initialisers, or an addition's whole
-///    initialiser, then its declared handlers at its position.
+/// 1. **Prepare**, while every use of the VM is refused (SP3): check the installed importers outside the batch
+///    (HR3), the batch (HR4) and what the reload does to the global definitions ([ReloadPublications]), every
+///    difference at once (R2-m9); carry the VM's script state through the round trip in identity mode against
+///    the modules as they will be (11.4, HR5), asking the migration; decide what of each replaced installation
+///    is kept by deep layout fingerprints (11.2); define the new units, their linkage resolved with the kept
+///    cells and call sites and the entries of the paths the batch adds or changes. A failure leaves the VM
+///    unchanged and usable.
+/// 2. **Switch**, through [ReloadSwitch] only, the VM's modules and definitions locked: unregister the replaced
+///    versions as dependants, retire the publications the reload changes or removes and invalidate the
+///    redefinition switch point if it retires any (R2-S7), refresh and retarget the kept ones, put the new
+///    records in the table, link the round trip's slots, retarget the kept script and host call sites and slots
+///    and retire the others, take the old declared handlers out of the registries, write every module's cells
+///    and the writable host variables from the round trip, set each kept subscription's handler, then recount.
+/// 3. **Initialise**, module by module in batch order: register it as a dependant, run its new variables'
+///    initialisers, or an addition's whole initialiser, register its declared handlers at its position, then
+///    define its new paths and make its first replacements.
 /// 4. **Commit**: the new interfaces join the definitions.
 ///
 /// Until rollback exists (step 10), a throwable in phases 2 and 3 leaves the VM unusable.
 final class ReloadInstaller {
 
     private static final String FAILED = "this VM's reload failed; create a new VM";
-
-    private static final String GLOBAL_DEFINITIONS_LATER =
-            "reloading a module that publishes, replaces a host function or holds a published struct variable"
-                    + " comes later";
 
     private static final String RETIRED_BY_LAYOUT = "was retired by a reload: its layout changed";
 
@@ -76,7 +76,19 @@ final class ReloadInstaller {
     /// functions and lambdas retired because their function changed its layout or is no longer in the code (plan
     /// refinement 2, amendment 66).
     List<Mismatch> reload() {
-        var prepared = prepare();
+        Prepared prepared;
+        try {
+            prepared = prepare();
+            switchAndInitialise(prepared);
+        } finally {
+            runtime.endReload();
+        }
+        var report = new ArrayList<>(prepared.state().report());
+        report.addAll(prepared.retired());
+        return report;
+    }
+
+    private void switchAndInitialise(Prepared prepared) {
         var completed = false;
         entryState.setDefinitionsLocked(true);
         try {
@@ -92,9 +104,6 @@ final class ReloadInstaller {
                 entryState.markFailed(FAILED);
             }
         }
-        var report = new ArrayList<>(prepared.state().report());
-        report.addAll(prepared.retired());
-        return report;
     }
 
     // Phase 1.
@@ -115,31 +124,19 @@ final class ReloadInstaller {
                     replaced.put(name, installed);
                 }
             }
-            requireNoGlobalDefinitions(replaced);
-            requireCurrentDefinitions(replaced);
-            return prepareState(replaced);
+            var publications = new ReloadPublications(runtime, batch, replaced);
+            requireCurrentDefinitions(replaced, publications);
+            runtime.beginReload(publications);
+            return prepareState(replaced, publications);
         } finally {
             entryState.setExclusive(false);
         }
     }
 
-    /// Refuses a batch whose replaced modules, old or new, or whose additions publish, replace a host function or
-    /// hold a published struct variable: step 9 reloads global definitions. Snippets link modules only through
-    /// global paths, so this also refuses a batch a snippet handle links to.
-    private void requireNoGlobalDefinitions(Map<String, InstalledModule> replaced) {
-        for (var module : batch) {
-            var old = replaced.get(module.moduleName());
-            if (!module.publications().isEmpty()
-                    || (old != null && !old.compiled().publications().isEmpty())) {
-                throw ApiAccess.factory().newDefinitionsChangedException(module.moduleName(), GLOBAL_DEFINITIONS_LATER);
-            }
-        }
-    }
-
     /// Checks the installed modules outside the batch that use a replaced module against the new interfaces
-    /// (HR3), and the batch against the VM as it will be (HR4), and throws every difference in one exception
-    /// (R2-m9).
-    private void requireCurrentDefinitions(Map<String, InstalledModule> replaced) {
+    /// (HR3), the batch against the VM as it will be (HR4), and what `publications` decides of the global
+    /// definitions (11.2), and throws every difference in one exception (R2-m9).
+    private void requireCurrentDefinitions(Map<String, InstalledModule> replaced, ReloadPublications publications) {
         var differences = new ArrayList<DefinitionFingerprint.Difference>();
         // Looked up only: the new interface of each replaced module.
         var interfaces = new HashMap<String, ModuleInterface>();
@@ -183,7 +180,8 @@ final class ReloadInstaller {
                     module.publications(),
                     module.publicationUses()));
         }
-        differences.addAll(runtime.globals().batchDifferences(modules));
+        differences.addAll(runtime.globals().reloadDifferences(modules, replaced.keySet()));
+        publications.plan(differences);
         if (!differences.isEmpty()) {
             var messages = new ArrayList<String>();
             differences.forEach(difference -> messages.add(difference.message()));
@@ -199,8 +197,8 @@ final class ReloadInstaller {
     }
 
     /// Carries the state through the round trip, decides what each replaced installation keeps, and defines the
-    /// new units.
-    private Prepared prepareState(Map<String, InstalledModule> replaced) {
+    /// new units, making the entries of the paths `publications` adds as each is defined.
+    private Prepared prepareState(Map<String, InstalledModule> replaced, ReloadPublications publications) {
         // The modules as they will be, in position order, and the installed ones the reload keeps, by name.
         var modules = new ArrayList<CompilationResult>();
         var kept = new LinkedHashMap<String, InstalledModule>();
@@ -231,7 +229,8 @@ final class ReloadInstaller {
         }
         var identities = new IdentityTable();
         var bytes = runtime.roundTrip(identities);
-        var slots = runtime.reloadSlots(kept);
+        var slots = runtime.reloadSlots(kept, publications);
+        publications.useSlots(slots);
         var state = StateMatcher.decodeReload(bytes, modules, slots, migration, identities);
         var initialisers = initialisersOf(state, modules);
         // Looked up only: the links of each module of the batch, which its units and the others' link.
@@ -250,6 +249,7 @@ final class ReloadInstaller {
                     Objects.requireNonNull(batchLinks.get(name), "the links of a module of the batch"),
                     Objects.requireNonNull(installations.get(name), "an installation"),
                     batchLinks);
+            publications.defined(unit);
             var old = replaced.get(name);
             defined.add(old == null ? unit : keepHostCalls(old, unit, keeping));
         }
@@ -258,7 +258,7 @@ final class ReloadInstaller {
             decideCallSites(entry.getValue(), unit, keeping);
             decideSlots(entry.getValue(), unit, keeping);
         }
-        return new Prepared(slots, state, defined, replaced, initialisers, keeping, last);
+        return new Prepared(slots, state, defined, replaced, initialisers, keeping, publications, last);
     }
 
     /// Returns, for each kept saved module, by name, its variables without a value from the round trip, in
@@ -488,16 +488,14 @@ final class ReloadInstaller {
     // Phase 2.
 
     private void switchOver(Prepared prepared, ReloadSwitch reloadSwitch) {
+        for (var old : prepared.replaced().values()) {
+            reloadSwitch.removeDependant(old.name(), old.compiled().dependencies());
+        }
+        prepared.publications().switchOver(reloadSwitch);
         var slots = prepared.slots();
         reloadSwitch.addPathValues(slots.pathValues());
         for (var unit : prepared.defined()) {
-            var module = unit.module();
-            var old = prepared.replaced().get(module.name());
-            reloadSwitch.putModule(module);
-            reloadSwitch.replaceDependant(
-                    module.name(),
-                    old == null ? List.of() : old.compiled().dependencies(),
-                    unit.compiled().dependencies());
+            reloadSwitch.putModule(unit.module());
         }
         reloadSwitch.setLastInstallation(prepared.lastInstallation());
         reloadSwitch.link(slots, prepared.defined());
@@ -548,6 +546,7 @@ final class ReloadInstaller {
         for (var unit : prepared.defined()) {
             var module = unit.module();
             var name = module.name();
+            reloadSwitch.addDependant(name, unit.compiled().dependencies());
             var variables = prepared.initialisers().get(name);
             if (variables == null) {
                 HostEntry.runInitializer(module.loader(), name, entryState);
@@ -557,6 +556,7 @@ final class ReloadInstaller {
                 }
             }
             reloadSwitch.registerHandlers(unit);
+            prepared.publications().publish(name, reloadSwitch);
             runtime.markRestoredInstalled(name);
         }
     }
@@ -679,6 +679,7 @@ final class ReloadInstaller {
     /// @param replaced the installed versions the batch replaces, by name
     /// @param initialisers the variables to initialise of each kept module, by name
     /// @param keeping what the reload keeps and retires of the replaced installations
+    /// @param publications what the reload does to the global definitions
     /// @param lastInstallation the number of the last installation, an addition's or the VM's
     private record Prepared(
             RestoreSlots slots,
@@ -687,6 +688,7 @@ final class ReloadInstaller {
             Map<String, InstalledModule> replaced,
             Map<String, List<ModuleStateSchema.Variable>> initialisers,
             Keeping keeping,
+            ReloadPublications publications,
             long lastInstallation) {
 
         List<Mismatch> retired() {

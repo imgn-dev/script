@@ -51,13 +51,20 @@ public final class RestoreSlots implements SlotProvider {
     /// (milestone 7 design 11.4); empty for a restore. Looked up only.
     private final Map<String, InstalledModule> installed;
 
+    /// What the reload does to the global definitions, whose paths' types and values the round trip binds to as
+    /// they will be (milestone 7 design 11.2); `null` for a restore.
+    private final @Nullable ReloadPublications publications;
+
     RestoreSlots(VmRuntime runtime) {
-        this(runtime, Map.of());
+        this.runtime = runtime;
+        this.installed = Map.of();
+        this.publications = null;
     }
 
-    RestoreSlots(VmRuntime runtime, Map<String, InstalledModule> installed) {
+    RestoreSlots(VmRuntime runtime, Map<String, InstalledModule> installed, ReloadPublications publications) {
         this.runtime = runtime;
         this.installed = Map.copyOf(installed);
+        this.publications = publications;
     }
 
     /// Returns the links of the restoring module `moduleName`, created the first time.
@@ -114,11 +121,17 @@ public final class RestoreSlots implements SlotProvider {
 
     @Override
     public @Nullable FunctionType globalFunctionType(String path) {
-        var definition = runtime.globals().scope().lookup(path);
-        if (definition == null) {
+        Signature signature;
+        if (publications != null) {
+            signature = publications.signatureAfter(path);
+        } else {
+            var definition = runtime.globals().scope().lookup(path);
+            signature = definition == null ? null : definition.signature();
+        }
+        if (signature == null) {
             return null;
         }
-        return switch (definition.signature()) {
+        return switch (signature) {
             case Signature.FunctionSignature function ->
                 new FunctionType(function.parameterTypes(), function.returnType());
             case Signature.ScriptFunctionSignature function ->
@@ -130,7 +143,7 @@ public final class RestoreSlots implements SlotProvider {
     @Override
     public FunctionValue pathValue(String path) {
         var existing = runtime.existingPathValue(path);
-        if (existing != null) {
+        if (existing != null && (publications == null || !publications.changes(path))) {
             return existing;
         }
         return pathValues.computeIfAbsent(
