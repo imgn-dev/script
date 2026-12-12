@@ -1,5 +1,6 @@
 package be.imgn.script.internal.save.evolution;
 
+import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.save.SaveFormat;
 import be.imgn.script.internal.save.SaveSink;
 import be.imgn.script.internal.save.SavedHostVariable;
@@ -80,6 +81,16 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
     @Override
     public void enumConstant(int index, int enumClass, String name) {
         parts.javaEntries().add(new SaveSkeleton.JavaEntry(false, enumClass, name));
+    }
+
+    @Override
+    public void identityValue(int index, Object object) {
+        parts.javaEntries().add(new SaveSkeleton.JavaEntry(false, -1, ""));
+    }
+
+    @Override
+    public void subscriptionIdentity(int index, Subscription subscription) {
+        // Known to the building sink, which pairs it with its rebuilt handler.
     }
 
     @Override

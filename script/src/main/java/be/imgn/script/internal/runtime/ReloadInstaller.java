@@ -1,0 +1,679 @@
+package be.imgn.script.internal.runtime;
+
+import be.imgn.script.Migration;
+import be.imgn.script.Mismatch;
+import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.compiler.CompilationResult;
+import be.imgn.script.internal.runtime.HostCalls.ExportedCall;
+import be.imgn.script.internal.runtime.VmRuntime.RestoredModule;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.save.IdentityTable;
+import be.imgn.script.internal.save.SavedFunction;
+import be.imgn.script.internal.save.evolution.DetachedState;
+import be.imgn.script.internal.save.evolution.StateMatcher;
+import be.imgn.script.internal.vm.BatchModule;
+import be.imgn.script.internal.vm.DefinitionFingerprint;
+import be.imgn.script.internal.vm.ModuleInterface;
+import be.imgn.script.internal.vm.ModuleStateSchema;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MutableCallSite;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/// Reloads a batch of modules into a live VM (milestone 7 design 11), in four phases:
+///
+/// 1. **Prepare**, while every use of the VM is refused (SP3): refuse a batch that touches global definitions
+///    (interim rule), check the installed importers outside the batch (HR3) and the batch (HR4), every difference
+///    at once (R2-m9); carry the VM's script state through the round trip in identity mode against the modules
+///    as they will be (11.4, HR5), asking the migration; decide what of each replaced installation is kept by
+///    deep layout fingerprints (11.2); define the new units, their linkage resolved with the kept cells and call
+///    sites. A failure leaves the VM unchanged and usable.
+/// 2. **Switch**, through [ReloadSwitch] only, the VM's modules and definitions locked: put the new records in
+///    the table, link the round trip's slots, retarget the kept script and host call sites and slots and retire
+///    the others, take the old declared handlers out of the registries, write every module's cells and the
+///    writable host variables from the round trip, set each kept subscription's handler, then recount.
+/// 3. **Initialise**, module by module in batch order: its new variables' initialisers, or an addition's whole
+///    initialiser, then its declared handlers at its position.
+/// 4. **Commit**: the new interfaces join the definitions.
+///
+/// Until rollback exists (step 10), a throwable in phases 2 and 3 leaves the VM unusable.
+final class ReloadInstaller {
+
+    private static final String FAILED = "this VM's reload failed; create a new VM";
+
+    private static final String GLOBAL_DEFINITIONS_LATER =
+            "reloading a module that publishes, replaces a host function or holds a published struct variable"
+                    + " comes later";
+
+    private static final String RETIRED_BY_LAYOUT = "was retired by a reload: its layout changed";
+
+    /// Where the report says a retired slot's values may be: the reload cannot tell whether Java holds one.
+    private static final String HELD_BY_JAVA = "<held by Java>";
+
+    private final VmRuntime runtime;
+    private final HostEntryState entryState;
+    private final List<CompilationResult> batch;
+    private final Migration migration;
+
+    ReloadInstaller(VmRuntime runtime, HostEntryState entryState, List<CompilationResult> batch, Migration migration) {
+        this.runtime = runtime;
+        this.entryState = entryState;
+        this.batch = List.copyOf(batch);
+        this.migration = migration;
+    }
+
+    /// Reloads the batch and returns the mismatches resolved otherwise than by `fail`, then the slots retired
+    /// because their function's layout changed (plan refinement 2).
+    List<Mismatch> reload() {
+        var prepared = prepare();
+        var completed = false;
+        entryState.setDefinitionsLocked(true);
+        try {
+            var reloadSwitch = new ReloadSwitch(runtime);
+            switchOver(prepared, reloadSwitch);
+            initialise(prepared, reloadSwitch);
+            commit(prepared);
+            entryState.recountIfDirty();
+            completed = true;
+        } finally {
+            entryState.setDefinitionsLocked(false);
+            if (!completed) {
+                entryState.markFailed(FAILED);
+            }
+        }
+        var report = new ArrayList<>(prepared.state().report());
+        report.addAll(prepared.retiredByLayout());
+        return report;
+    }
+
+    // Phase 1.
+
+    private Prepared prepare() {
+        entryState.setExclusive(true);
+        try {
+            // The installed versions the batch replaces, by name, in batch order.
+            var replaced = new LinkedHashMap<String, InstalledModule>();
+            var names = new HashSet<String>();
+            for (var module : batch) {
+                var name = module.moduleName();
+                if (!names.add(name)) {
+                    throw new IllegalArgumentException("module '" + name + "' is twice in the batch");
+                }
+                var installed = runtime.module(name);
+                if (installed != null) {
+                    replaced.put(name, installed);
+                }
+            }
+            requireNoGlobalDefinitions(replaced);
+            requireCurrentDefinitions(replaced);
+            return prepareState(replaced);
+        } finally {
+            entryState.setExclusive(false);
+        }
+    }
+
+    /// Refuses a batch whose replaced modules, old or new, or whose additions publish, replace a host function or
+    /// hold a published struct variable: step 9 reloads global definitions. Snippets link modules only through
+    /// global paths, so this also refuses a batch a snippet handle links to.
+    private void requireNoGlobalDefinitions(Map<String, InstalledModule> replaced) {
+        for (var module : batch) {
+            var old = replaced.get(module.moduleName());
+            if (!module.publications().isEmpty()
+                    || (old != null && !old.compiled().publications().isEmpty())) {
+                throw ApiAccess.factory().newDefinitionsChangedException(module.moduleName(), GLOBAL_DEFINITIONS_LATER);
+            }
+        }
+    }
+
+    /// Checks the installed modules outside the batch that use a replaced module against the new interfaces
+    /// (HR3), and the batch against the VM as it will be (HR4), and throws every difference in one exception
+    /// (R2-m9).
+    private void requireCurrentDefinitions(Map<String, InstalledModule> replaced) {
+        var differences = new ArrayList<DefinitionFingerprint.Difference>();
+        // Looked up only: the new interface of each replaced module.
+        var interfaces = new HashMap<String, ModuleInterface>();
+        for (var module : batch) {
+            if (replaced.containsKey(module.moduleName())) {
+                interfaces.put(module.moduleName(), interfaceOf(module));
+            }
+        }
+        for (var installed : runtime.modules()) {
+            if (names().contains(installed.name())) {
+                continue;
+            }
+            for (var use : installed.compiled().interfaceUses()) {
+                var newInterface = interfaces.get(use.module());
+                if (newInterface == null) {
+                    continue;
+                }
+                var current = newInterface.fingerprint(use.key());
+                if (current == null) {
+                    differences.add(new DefinitionFingerprint.Difference(
+                            use.name(),
+                            "module '" + installed.name() + "' uses '" + use.name()
+                                    + "', which the reload removes; reload '" + installed.name() + "' with it"));
+                } else if (use.differenceFrom(current, "module") != null) {
+                    differences.add(new DefinitionFingerprint.Difference(
+                            use.name(),
+                            "module '" + installed.name() + "' uses '" + use.name()
+                                    + "', whose layout changed in the reload; reload '" + installed.name()
+                                    + "' with it"));
+                }
+            }
+        }
+        var modules = new ArrayList<BatchModule>();
+        for (var module : batch) {
+            modules.add(new BatchModule(
+                    module.moduleName(),
+                    interfaceOf(module),
+                    module.linkedModules(),
+                    module.interfaceUses(),
+                    module.dependencies(),
+                    module.publications(),
+                    module.publicationUses()));
+        }
+        differences.addAll(runtime.globals().batchDifferences(modules));
+        if (!differences.isEmpty()) {
+            var messages = new ArrayList<String>();
+            differences.forEach(difference -> messages.add(difference.message()));
+            throw ApiAccess.factory()
+                    .newDefinitionsChangedException(differences.getFirst().name(), String.join("\n", messages));
+        }
+    }
+
+    private Set<String> names() {
+        var names = new HashSet<String>();
+        batch.forEach(module -> names.add(module.moduleName()));
+        return names;
+    }
+
+    /// Carries the state through the round trip, decides what each replaced installation keeps, and defines the
+    /// new units.
+    private Prepared prepareState(Map<String, InstalledModule> replaced) {
+        // The modules as they will be, in position order, and the installed ones the reload keeps, by name.
+        var modules = new ArrayList<CompilationResult>();
+        var kept = new LinkedHashMap<String, InstalledModule>();
+        // Looked up only.
+        var batchByName = new HashMap<String, CompilationResult>();
+        batch.forEach(module -> batchByName.put(module.moduleName(), module));
+        for (var installed : runtime.modules()) {
+            var replacement = batchByName.get(installed.name());
+            if (replacement == null) {
+                kept.put(installed.name(), installed);
+                modules.add(installed.compiled());
+            } else {
+                modules.add(replacement);
+            }
+        }
+        // Looked up only: the installation number of each module of the batch.
+        var installations = new HashMap<String, Long>();
+        var last = runtime.lastInstallation();
+        for (var module : batch) {
+            var old = replaced.get(module.moduleName());
+            if (old == null) {
+                modules.add(module);
+                last++;
+                installations.put(module.moduleName(), last);
+            } else {
+                installations.put(module.moduleName(), old.installation());
+            }
+        }
+        var identities = new IdentityTable();
+        var bytes = runtime.roundTrip(identities);
+        var slots = runtime.reloadSlots(kept);
+        var state = StateMatcher.decodeReload(bytes, modules, slots, migration, identities);
+        var initialisers = initialisersOf(state, modules);
+        // Looked up only: the links of each module of the batch, which its units and the others' link.
+        var batchLinks = new HashMap<String, ModuleLinks>();
+        batch.forEach(module -> batchLinks.put(module.moduleName(), slots.links(module.moduleName())));
+        var keeping = new Keeping();
+        for (var entry : replaced.entrySet()) {
+            var module = Objects.requireNonNull(batchByName.get(entry.getKey()), "a replacement");
+            seed(entry.getValue(), slots.links(entry.getKey()), schemaOf(module), keeping);
+        }
+        var defined = new ArrayList<RestoredModule>();
+        for (var module : batch) {
+            var name = module.moduleName();
+            var unit = runtime.defineReloaded(
+                    module,
+                    Objects.requireNonNull(batchLinks.get(name), "the links of a module of the batch"),
+                    Objects.requireNonNull(installations.get(name), "an installation"),
+                    batchLinks);
+            var old = replaced.get(name);
+            defined.add(old == null ? unit : keepHostCalls(old, unit, keeping));
+        }
+        for (var entry : replaced.entrySet()) {
+            var unit = definedNamed(defined, entry.getKey());
+            decideCallSites(entry.getValue(), unit, keeping);
+            decideSlots(entry.getValue(), unit, keeping);
+        }
+        return new Prepared(slots, state, defined, replaced, initialisers, keeping, last);
+    }
+
+    /// Returns, for each kept saved module, by name, its variables without a value from the round trip, in
+    /// declaration order: new ones, and those a resolution reset. An addition has no entry: its whole
+    /// initialiser runs.
+    ///
+    /// @throws IllegalStateException if such a variable has no initialiser that completes
+    private static Map<String, List<ModuleStateSchema.Variable>> initialisersOf(
+            DetachedState state, List<CompilationResult> modules) {
+        // Looked up only, never iterated.
+        var initialisers = new HashMap<String, List<ModuleStateSchema.Variable>>();
+        for (var values : state.modules()) {
+            var restoredNames = new HashSet<String>();
+            values.variables().forEach(variable -> restoredNames.add(variable.name()));
+            var pending = new ArrayList<ModuleStateSchema.Variable>();
+            for (var variable : schemaOf(moduleNamed(modules, values.name())).variables()) {
+                if (restoredNames.contains(variable.name())) {
+                    continue;
+                }
+                if (!variable.hasInitializer()) {
+                    throw new IllegalStateException("module '" + values.name() + "': the variable '"
+                            + variable.name() + "' has no initialiser that completes, so a reload cannot initialise"
+                            + " it");
+                }
+                pending.add(variable);
+            }
+            initialisers.put(values.name(), pending);
+        }
+        return initialisers;
+    }
+
+    /// Gives `links`, those of the new version of `old`, whose state schema is `schema`, the cells of `old` whose
+    /// variable keeps its name and deep fingerprint, and the script call sites of `old` whose function keeps its
+    /// identity, deep fingerprint and type (11.2), recording the call sites in `keeping`.
+    private static void seed(InstalledModule old, ModuleLinks links, ModuleStateSchema schema, Keeping keeping) {
+        seedCells(old, links, schema);
+        seedCallSites(old, links, schema, keeping);
+    }
+
+    private static void seedCells(InstalledModule old, ModuleLinks links, ModuleStateSchema schema) {
+        var oldLinks = old.links();
+        for (var variable : schema.variables()) {
+            var oldVariable = variableNamed(old.schema(), variable.name());
+            if (oldVariable == null
+                    || oldVariable.layoutFingerprint() != variable.layoutFingerprint()
+                    || !oldVariable.cellNames().equals(variable.cellNames())) {
+                continue;
+            }
+            for (var cellName : variable.cellNames()) {
+                var cell = oldLinks.existingCell(cellName);
+                if (cell != null) {
+                    links.addCell(cellName, cell);
+                }
+            }
+        }
+    }
+
+    private static void seedCallSites(
+            InstalledModule old, ModuleLinks links, ModuleStateSchema schema, Keeping keeping) {
+        for (var entry : old.links().callSites().entrySet()) {
+            var oldFunction = functionWithMethod(old.schema(), entry.getKey());
+            var function = oldFunction == null ? null : namedFunction(schema, oldFunction.identity());
+            if (oldFunction != null
+                    && function != null
+                    && function.exported()
+                    && sameLayout(oldFunction, function)
+                    && function.method()
+                            .descriptor()
+                            .equals(oldFunction.method().descriptor())) {
+                links.adoptCallSite(function.method().name(), entry.getValue());
+                keeping.scriptSites().put(entry.getValue(), function.method());
+            } else {
+                keeping.retiredSites().put(entry.getValue(), old.name());
+            }
+        }
+    }
+
+    private static boolean sameLayout(ModuleStateSchema.NamedFunction old, ModuleStateSchema.NamedFunction current) {
+        return old.layoutFingerprint() == current.layoutFingerprint()
+                && old.type().equals(current.type());
+    }
+
+    private static boolean sameLayout(ModuleStateSchema.Lambda old, ModuleStateSchema.Lambda current) {
+        return old.layoutFingerprint() == current.layoutFingerprint()
+                && old.type().equals(current.type())
+                && FunctionConstants.layoutOf(old.captureLayout())
+                        .sameAs(FunctionConstants.layoutOf(current.captureLayout()));
+    }
+
+    /// Returns `unit` with the host call sites of `old` it keeps (11.2): the exported functions whose identity,
+    /// deep fingerprint and type are unchanged keep their call site, which `vm.function` handles hold, retargeted
+    /// in the switch; the others' are retired.
+    private static RestoredModule keepHostCalls(InstalledModule old, RestoredModule unit, Keeping keeping) {
+        var module = unit.module();
+        var calls = new HashMap<>(module.exportedFunctions());
+        for (var entry : old.exportedFunctions().entrySet()) {
+            if (!(entry.getValue() instanceof ExportedCall.Callable oldCall)) {
+                continue;
+            }
+            var oldSite = oldCall.callSite();
+            var identity = FunctionIdentity.function(old.name(), entry.getKey());
+            var oldFunction = namedFunction(old.schema(), identity);
+            var function = namedFunction(module.schema(), identity);
+            if (calls.get(entry.getKey()) instanceof ExportedCall.Callable newCall
+                    && oldFunction != null
+                    && function != null
+                    && sameLayout(oldFunction, function)
+                    && oldSite.type().equals(newCall.callSite().type())) {
+                keeping.hostSites().put(oldSite, newCall.callSite().getTarget());
+                calls.put(entry.getKey(), oldCall);
+            } else {
+                keeping.retiredSites().put(oldSite, old.name());
+            }
+        }
+        var record = new InstalledModule(
+                module.name(),
+                module.loader(),
+                calls,
+                module.rootCells(),
+                module.links(),
+                module.schema(),
+                module.installation(),
+                module.state(),
+                module.compiled());
+        return new RestoredModule(unit.compiled(), record, unit.linkageTable());
+    }
+
+    /// Resolves the targets of the script call sites `keeping` keeps of `old`, now that `unit`, its new version,
+    /// is defined; one whose type would change is retired instead.
+    private static void decideCallSites(InstalledModule old, RestoredModule unit, Keeping keeping) {
+        var links = unit.module().links();
+        for (var entry : old.links().callSites().entrySet()) {
+            var method = keeping.scriptSites().get(entry.getValue());
+            if (method == null) {
+                continue;
+            }
+            var target = links.methodOf(method);
+            if (target.type().equals(entry.getValue().type())) {
+                keeping.siteTargets().put(entry.getValue(), target);
+            } else {
+                keeping.retiredSites().put(entry.getValue(), old.name());
+            }
+        }
+    }
+
+    /// Decides the fate of each slot of `old` (11.2): one whose identity names, in `unit`, a function with the
+    /// same deep fingerprint, type and capture layout is kept, retargeted to it; any other, and every declared
+    /// handler's, is retired, and one whose function changed its layout is reported (plan refinement 2).
+    private static void decideSlots(InstalledModule old, RestoredModule unit, Keeping keeping) {
+        var oldSchema = old.schema();
+        var schema = unit.module().schema();
+        var links = unit.module().links();
+        for (var function : oldSchema.functions()) {
+            var value = old.links().existingValue(function.identity());
+            if (value == null) {
+                continue;
+            }
+            var current = namedFunction(schema, function.identity());
+            var target = current == null || !sameLayout(function, current)
+                    ? null
+                    : links.tableTarget(current.identity(), schema);
+            decide(value.slot(), target, current != null && target == null, oldSchema, keeping);
+        }
+        decideLambdaSlots(old, unit, keeping);
+        for (var handler : oldSchema.handlers()) {
+            var value = old.links().existingValue(handler.identity());
+            if (value != null) {
+                decide(value.slot(), null, false, oldSchema, keeping);
+            }
+        }
+    }
+
+    private static void decideLambdaSlots(InstalledModule old, RestoredModule unit, Keeping keeping) {
+        var oldSchema = old.schema();
+        var schema = unit.module().schema();
+        var links = unit.module().links();
+        for (var lambda : oldSchema.lambdas()) {
+            var value = old.links().existingValue(lambda.identity());
+            var slot = value != null ? value.slot() : old.links().lambdaSlots().get(lambda.identity());
+            if (slot == null) {
+                continue;
+            }
+            var current = lambdaOf(schema, lambda.identity());
+            var target = current == null || !sameLayout(lambda, current)
+                    ? null
+                    : links.tableTarget(current.identity(), schema);
+            decide(slot, target, current != null && target == null, oldSchema, keeping);
+        }
+    }
+
+    private static void decide(
+            FunctionSlot slot,
+            @Nullable MethodHandle target,
+            boolean layoutChanged,
+            ModuleStateSchema oldSchema,
+            Keeping keeping) {
+        if (!slot.isLinked() || slot.isRetired()) {
+            return;
+        }
+        if (target != null && target.type().equals(slot.target().type())) {
+            keeping.keptSlots().put(slot, target);
+            return;
+        }
+        var chain = SavedFunction.chainIn(oldSchema, slot.identity());
+        keeping.retiredSlots().put(slot, chain);
+        if (layoutChanged && chain != null) {
+            var function = chain.getFirst();
+            keeping.retiredByLayout()
+                    .add(new Mismatch.FunctionMissing(
+                            slot.displayText(), function.type().displayName(), RETIRED_BY_LAYOUT, HELD_BY_JAVA));
+        }
+    }
+
+    // Phase 2.
+
+    private void switchOver(Prepared prepared, ReloadSwitch reloadSwitch) {
+        var slots = prepared.slots();
+        reloadSwitch.addPathValues(slots.pathValues());
+        for (var unit : prepared.defined()) {
+            var module = unit.module();
+            var old = prepared.replaced().get(module.name());
+            reloadSwitch.putModule(module);
+            reloadSwitch.replaceDependant(
+                    module.name(),
+                    old == null ? List.of() : old.compiled().dependencies(),
+                    unit.compiled().dependencies());
+        }
+        reloadSwitch.setLastInstallation(prepared.lastInstallation());
+        reloadSwitch.link(slots, prepared.defined());
+        var keeping = prepared.keeping();
+        keeping.siteTargets().forEach(reloadSwitch::retarget);
+        keeping.hostSites().forEach(reloadSwitch::retarget);
+        for (var entry : keeping.retiredSites().entrySet()) {
+            var site = entry.getKey();
+            reloadSwitch.retarget(site, FunctionSlot.unavailableTarget(site.type(), entry.getValue()));
+        }
+        for (var entry : keeping.keptSlots().entrySet()) {
+            var slot = entry.getKey();
+            reloadSwitch.rebind(slot, slot.identity(), entry.getValue());
+        }
+        for (var entry : keeping.retiredSlots().entrySet()) {
+            var slot = entry.getKey();
+            reloadSwitch.retire(slot, slot.identity().module(), entry.getValue());
+        }
+        for (var old : prepared.replaced().values()) {
+            reloadSwitch.removeDeclaredHandlers(old.installation());
+        }
+        var state = prepared.state();
+        for (var values : state.modules()) {
+            var module = Objects.requireNonNull(runtime.module(values.name()), "a module of the round trip");
+            for (var value : values.variables()) {
+                var variable = Objects.requireNonNull(
+                        variableNamed(module.schema(), value.name()), "a variable of the round trip");
+                var cells = new ArrayList<>();
+                variable.cellNames()
+                        .forEach(cellName -> cells.add(module.links().cell(cellName)));
+                reloadSwitch.write(cells, value.scalars());
+            }
+        }
+        for (var value : state.hostVariables()) {
+            var entry = runtime.globals().variable(value.path());
+            reloadSwitch.write(
+                    entry.scalarCells().isEmpty() ? List.of(entry.cell()) : entry.scalarCells(), value.scalars());
+        }
+        for (var subscription : state.keptSubscriptions()) {
+            reloadSwitch.setHandler(subscription.subscription(), subscription.handler());
+        }
+        entryState.recount();
+    }
+
+    // Phase 3.
+
+    private void initialise(Prepared prepared, ReloadSwitch reloadSwitch) {
+        for (var unit : prepared.defined()) {
+            var module = unit.module();
+            var name = module.name();
+            var variables = prepared.initialisers().get(name);
+            if (variables == null) {
+                HostEntry.runInitializer(module.loader(), name, entryState);
+            } else {
+                for (var variable : variables) {
+                    VariableInitializers.run(module, variable, entryState);
+                }
+            }
+            reloadSwitch.registerHandlers(unit);
+            runtime.markRestoredInstalled(name);
+        }
+    }
+
+    // Phase 4.
+
+    private void commit(Prepared prepared) {
+        for (var unit : prepared.defined()) {
+            var moduleInterface = interfaceOf(unit.compiled());
+            if (prepared.replaced().containsKey(unit.module().name())) {
+                runtime.globals().replaceModuleInterface(moduleInterface);
+            } else {
+                runtime.globals().addModuleInterface(moduleInterface);
+            }
+        }
+    }
+
+    // Lookups.
+
+    private static ModuleInterface interfaceOf(CompilationResult module) {
+        return Objects.requireNonNull(module.moduleInterface(), "moduleInterface");
+    }
+
+    private static ModuleStateSchema schemaOf(CompilationResult module) {
+        return Objects.requireNonNull(module.stateSchema(), "stateSchema");
+    }
+
+    private static CompilationResult moduleNamed(List<CompilationResult> modules, String name) {
+        for (var module : modules) {
+            if (module.moduleName().equals(name)) {
+                return module;
+            }
+        }
+        throw new IllegalStateException("no module named '" + name + "' in the reload");
+    }
+
+    private static RestoredModule definedNamed(List<RestoredModule> defined, String name) {
+        for (var unit : defined) {
+            if (unit.module().name().equals(name)) {
+                return unit;
+            }
+        }
+        throw new IllegalStateException("no module named '" + name + "' in the batch");
+    }
+
+    private static ModuleStateSchema.@Nullable Variable variableNamed(ModuleStateSchema schema, String name) {
+        for (var variable : schema.variables()) {
+            if (variable.name().equals(name)) {
+                return variable;
+            }
+        }
+        return null;
+    }
+
+    private static ModuleStateSchema.@Nullable NamedFunction namedFunction(
+            ModuleStateSchema schema, FunctionIdentity identity) {
+        for (var function : schema.functions()) {
+            if (function.identity().equals(identity)) {
+                return function;
+            }
+        }
+        return null;
+    }
+
+    private static ModuleStateSchema.@Nullable NamedFunction functionWithMethod(
+            ModuleStateSchema schema, String methodName) {
+        for (var function : schema.functions()) {
+            if (function.method().name().equals(methodName)) {
+                return function;
+            }
+        }
+        return null;
+    }
+
+    private static ModuleStateSchema.@Nullable Lambda lambdaOf(ModuleStateSchema schema, FunctionIdentity identity) {
+        for (var lambda : schema.lambdas()) {
+            if (lambda.identity().equals(identity)) {
+                return lambda;
+            }
+        }
+        return null;
+    }
+
+    /// What the reload keeps and retires of the replaced installations, decided in phase 1, each map in the order
+    /// of the decisions, so that phase 2 is deterministic; call sites and slots have identity equality.
+    ///
+    /// @param scriptSites the new method of each script call site kept, before its target is resolved
+    /// @param siteTargets the new target of each script call site kept
+    /// @param hostSites the new target of each host call site kept
+    /// @param retiredSites each call site retired, with the module its trap names
+    /// @param keptSlots the new target of each slot kept
+    /// @param retiredSlots each slot retired, with the description of its function, if the old schema has one
+    /// @param retiredByLayout the report's entries of the slots retired because their function's layout changed
+    private record Keeping(
+            Map<MutableCallSite, ModuleStateSchema.MethodRef> scriptSites,
+            Map<MutableCallSite, MethodHandle> siteTargets,
+            Map<MutableCallSite, MethodHandle> hostSites,
+            Map<MutableCallSite, String> retiredSites,
+            Map<FunctionSlot, MethodHandle> keptSlots,
+            Map<FunctionSlot, @Nullable List<SavedFunction>> retiredSlots,
+            List<Mismatch> retiredByLayout) {
+
+        Keeping() {
+            this(
+                    new LinkedHashMap<>(),
+                    new LinkedHashMap<>(),
+                    new LinkedHashMap<>(),
+                    new LinkedHashMap<>(),
+                    new LinkedHashMap<>(),
+                    new LinkedHashMap<>(),
+                    new ArrayList<>());
+        }
+    }
+
+    /// What phase 1 prepared.
+    ///
+    /// @param slots the slots and values the round trip binds through
+    /// @param state the state, built detached
+    /// @param defined the new units of the batch, in batch order
+    /// @param replaced the installed versions the batch replaces, by name
+    /// @param initialisers the variables to initialise of each kept module, by name
+    /// @param keeping what the reload keeps and retires of the replaced installations
+    /// @param lastInstallation the number of the last installation, an addition's or the VM's
+    private record Prepared(
+            RestoreSlots slots,
+            DetachedState state,
+            List<RestoredModule> defined,
+            Map<String, InstalledModule> replaced,
+            Map<String, List<ModuleStateSchema.Variable>> initialisers,
+            Keeping keeping,
+            long lastInstallation) {
+
+        List<Mismatch> retiredByLayout() {
+            return keeping.retiredByLayout();
+        }
+    }
+}

@@ -19,6 +19,7 @@ final class JavaTable {
     private final CodecTable codecs;
     private final VmStateView view;
     private final SaveSchema schema;
+    private final @Nullable IdentityTable identities;
     private final List<Entry> entries = new ArrayList<>();
 
     /// Each object's index: only answers whether an object was met before, never iterated.
@@ -27,10 +28,13 @@ final class JavaTable {
     /// The codec of each class met so far, or [#NO_CODEC]. Looked up only, never iterated.
     private final Map<Class<?>, Object> codecsByClass = new HashMap<>();
 
-    JavaTable(VmStateView view, SaveSchema schema) {
+    /// Creates the table of a save of the VM `view` shows; `identities`, a reload's identity table, passes every
+    /// Java object by identity instead of through its codec (plan refinement 9), if it is not `null`.
+    JavaTable(VmStateView view, SaveSchema schema, @Nullable IdentityTable identities) {
         this.codecs = view.codecs();
         this.view = view;
         this.schema = schema;
+        this.identities = identities;
     }
 
     /// Notes `object`, met at the path `paths` gives for `entry`, if it is new.
@@ -41,9 +45,11 @@ final class JavaTable {
         if (indices.containsKey(object)) {
             return;
         }
-        var codec = codecOf(object.getClass());
+        var codec = identities == null ? codecOf(object.getClass()) : null;
         Entry added;
-        if (codec != null) {
+        if (identities != null) {
+            added = new Entry(object, null, identities.indexOf(object), "", "");
+        } else if (codec != null) {
             added = new Entry(object, codec, schema.codecIndex(codec.name()), "", paths.apply(entry));
         } else {
             var enumName = enumClassNameOf(object);
@@ -93,7 +99,10 @@ final class JavaTable {
         output.writeCount(entries.size());
         for (var entry : entries) {
             var codec = entry.codec();
-            if (codec == null) {
+            if (identities != null) {
+                output.writeByte(SaveFormat.JAVA_IDENTITY);
+                output.writeCount(entry.index());
+            } else if (codec == null) {
                 output.writeByte(SaveFormat.JAVA_ENUM);
                 output.writeCount(entry.index());
                 output.writeString(entry.constantName());
@@ -111,7 +120,7 @@ final class JavaTable {
     ///
     /// @param object the Java object
     /// @param codec its codec, or `null` for an enum constant
-    /// @param index the schema index of its codec, or of its enum class
+    /// @param index the schema index of its codec, or of its enum class, or its index in a reload's identity table
     /// @param constantName an enum constant's name; empty for a codec's object
     /// @param path the path where the walk first met it, for a codec's message; empty for an enum constant
     private record Entry(

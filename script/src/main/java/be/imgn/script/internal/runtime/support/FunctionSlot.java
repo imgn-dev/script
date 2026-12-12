@@ -24,7 +24,10 @@ import org.jspecify.annotations.Nullable;
 /// installation **retires** its slots (design 2.5): their target then traps with `function unavailable`.
 public final class FunctionSlot {
 
-    private final FunctionIdentity identity;
+    /// The function the slot is of; a reload that keeps the slot gives it the identity of the function it binds to
+    /// (milestone 7 design 11.2, S8).
+    private FunctionIdentity identity;
+
     private final CaptureLayout layout;
     /// The method handle a call invokes; `null` until the slot of a named function is linked, once its unit is
     /// defined.
@@ -198,6 +201,24 @@ public final class FunctionSlot {
         retired = true;
     }
 
+    /// Makes this slot, which a reload keeps, the slot of the function `newIdentity`, whose calls invoke
+    /// `newTarget` (milestone 7 design 11.2, S8): its values, those Java holds included, run the new code. For the
+    /// runtime.
+    ///
+    /// @throws IllegalStateException if the slot is not linked or is retired
+    /// @throws IllegalArgumentException if `newTarget` is not of the type of the slot's target
+    public void rebind(FunctionIdentity newIdentity, MethodHandle newTarget) {
+        if (retired) {
+            throw new IllegalStateException("a retired slot cannot be rebound: ".concat(displayText()));
+        }
+        if (!target().type().equals(newTarget.type())) {
+            throw new IllegalArgumentException("the new target of a kept slot has another type: "
+                    .concat(newTarget.type().toString()));
+        }
+        identity = newIdentity;
+        target = newTarget;
+    }
+
     /// Links an [unlinked][#unlinked] slot as a retired one (milestone 7 design B5): a restored unavailable value's,
     /// whose target, of type `type`, `(FunctionValue, P...)R`, throws the `function unavailable` trap naming the
     /// module `moduleName`. For the runtime.
@@ -240,6 +261,13 @@ public final class FunctionSlot {
 
     /// Returns a method handle of type `type`, `(FunctionValue, P...)R`, that throws the `function unavailable`
     /// trap naming the module `moduleName`.
+    /// Returns a method handle of type `type` that traps with `function unavailable`, naming the module
+    /// `moduleName`: the target of a retired slot, and of a call site a reload retires (milestone 7 design 11.2).
+    /// For the runtime.
+    public static MethodHandle unavailableTarget(MethodType type, String moduleName) {
+        return createUnavailableTarget(type, moduleName);
+    }
+
     private static MethodHandle createUnavailableTarget(MethodType type, String moduleName) {
         MethodHandle trapOf;
         try {

@@ -68,6 +68,10 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
 
     private final List<DetachedState.HostValue> hostValues = new ArrayList<>();
     private final List<DetachedState.Registry> registries = new ArrayList<>();
+    private final List<DetachedState.KeptSubscription> keptSubscriptions = new ArrayList<>();
+
+    /// The subscription a reload's round trip keeps by identity that the object being read is, if any.
+    private @Nullable Subscription keptSubscription;
 
     BuildingSink(Context context) {
         this.context = context;
@@ -102,6 +106,11 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         return registries;
     }
 
+    /// Returns the subscriptions a reload's round trip kept by identity, each with its rebuilt handler.
+    List<DetachedState.KeptSubscription> keptSubscriptions() {
+        return keptSubscriptions;
+    }
+
     @Override
     public void schema(SavedSchema schema) {
         useSchema(schema);
@@ -125,6 +134,16 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
     @Override
     public void enumConstant(int index, int enumClass, String name) {
         javaValues.enumConstant(index, enumClass, name);
+    }
+
+    @Override
+    public void identityValue(int index, Object object) {
+        javaValues.identityValue(index, object);
+    }
+
+    @Override
+    public void subscriptionIdentity(int index, Subscription subscription) {
+        keptSubscription = subscription;
     }
 
     @Override
@@ -238,8 +257,9 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         } else if (object.kind() == SaveFormat.OBJECT_FUNCTION && walk.reaches(index)) {
             objects[index] = functionValue(object.function());
         } else if (object.kind() == SaveFormat.OBJECT_SUBSCRIPTION) {
-            objects[index] = subscription(index, object);
+            objects[index] = keptOrBuilt(index, object);
         }
+        keptSubscription = null;
         storage = null;
         storageLayout = null;
         handlerBox = null;
@@ -326,6 +346,22 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
                 ? target
                 : context.skeleton().objects().get(target).function();
         return context.binding().isCancelled(function);
+    }
+
+    /// Returns the subscription `index`: the one a reload's round trip keeps by identity, recorded with its
+    /// rebuilt handler, or with none if it loads cancelled (R2-S2); else the one built.
+    private Subscription keptOrBuilt(int index, SaveSkeleton.SavedObject object) {
+        var built = subscription(index, object);
+        var kept = keptSubscription;
+        if (kept == null) {
+            return built;
+        }
+        if (built.isCancelled()) {
+            keptSubscriptions.add(new DetachedState.KeptSubscription(kept, null));
+            return built;
+        }
+        keptSubscriptions.add(new DetachedState.KeptSubscription(kept, built.value()));
+        return kept;
     }
 
     private Subscription subscription(int index, SaveSkeleton.SavedObject object) {

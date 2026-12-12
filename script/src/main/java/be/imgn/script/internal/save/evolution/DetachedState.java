@@ -1,6 +1,7 @@
 package be.imgn.script.internal.save.evolution;
 
 import be.imgn.script.Mismatch;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Subscription;
 import java.util.Arrays;
 import java.util.List;
@@ -21,15 +22,19 @@ import org.jspecify.annotations.Nullable;
 /// @param generator the state of the VM's random generator
 /// @param hostArrays the saved host arrays kept, in saved order
 /// @param report every mismatch resolved otherwise than by `fail`, in the matcher's order (design 9.6)
+/// @param keptSubscriptions the subscriptions a reload's round trip kept by identity (plan refinement 9), in the
+///     order it read them, each with its rebuilt handler; empty for a restore
 public record DetachedState(
         List<ModuleValues> modules,
         List<HostValue> hostVariables,
         List<Registry> registries,
         long generator,
         List<HostArrayValues> hostArrays,
-        List<Mismatch> report) {
+        List<Mismatch> report,
+        List<KeptSubscription> keptSubscriptions) {
 
     public DetachedState {
+        keptSubscriptions = List.copyOf(keptSubscriptions);
         modules = List.copyOf(modules);
         hostVariables = List.copyOf(hostVariables);
         registries = List.copyOf(registries);
@@ -109,6 +114,14 @@ public record DetachedState(
             subscriptions = List.copyOf(subscriptions);
         }
     }
+
+    /// A subscription a reload's round trip kept by identity (milestone 7 design 11.2, R2-S2): the very object
+    /// registries and handles hold, and its rebuilt handler, which the reload sets; `null` if it loads cancelled.
+    ///
+    /// @param subscription the subscription
+    /// @param handler its rebuilt handler, or `null`
+    public record KeptSubscription(
+            Subscription subscription, @Nullable FunctionValue handler) {}
 
     /// A saved host array's contents.
     ///

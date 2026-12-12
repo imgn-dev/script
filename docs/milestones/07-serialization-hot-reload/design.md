@@ -500,7 +500,10 @@ A saved or live function value is **bound** to a slot of the current code by its
   target traps with `function unavailable` naming their module (M6 2.5). The matcher binds none of them and asks
   nothing for them; the VM keeps the saved description of each (its identity, type, captures whose types it still has,
   and its enclosing functions), which a later save writes again for the slot's values, even where the current code
-  defines a function of the same identity and another type.
+  defines a function of the same identity and another type. The VM keeps one description per retired slot, whatever
+  retired it (a failed installation, a reload, a restore or reload binding a value as unavailable), for as long as a
+  value of the slot lives; a save numbers its function entries by description, so several slots of one identity,
+  retired by several installations or reloads, keep their own.
 - **B6. Resolutions** of `FunctionMissing` (9.5): `rename(name)` for a named function, method or operator, which the
   lambdas inside it follow (R2-S5); `rebind(module, function)` to a named function of the same type (captures dropped),
   which the lambdas inside it do not follow; `unavailable()` (B5); `cancel()` (subscriptions whose handler it is are
@@ -836,6 +839,10 @@ whose layout changed changes the scalarised method type or the columns the code 
 | a replaced host function (`permitReplacement`)          | kept replaced with the same signature; a reload that stops replacing it or changes its signature is refused, since the host's implementation is gone (`DefinitionsChangedException`) |
 | a published struct variable                             | its cells and bridge unit kept if its deep fingerprint is unchanged; otherwise new ones (M4 17) |
 
+A slot that only Java holds after the round trip, the state's values being rebuilt, binds by its exact identity
+(plan amendment 66): a lambda whose body changed, or a function renamed or rebound by the migration, is retired; the
+report lists every slot retired because its function's layout changed (plan refinement 2).
+
 ### 11.3 Checks
 
 Before anything changes (phase 1 of 11.5):
@@ -853,8 +860,9 @@ Before anything changes (phase 1 of 11.5):
 Every reload carries the VM's script state through the format (S16b): the writer of section 5 encodes every root,
 with Java objects passed **by identity** instead of through codecs, and the decoder of 6.3 builds the new graph against
 the new code through the matcher. Subscriptions pass by identity too (11.2). Every counted object is rebuilt, sharing
-preserved (storage identity is not observable); counts come from the recount; host variables and host arrays are not
-touched. The cost, a save and a restore of the state on every reload, holding the old graph, the bytes and the new
+preserved (storage identity is not observable); counts come from the recount; the writable host variables take the
+round trip's values, so that the storages they share with module variables stay shared, and the generator and host
+arrays are not touched. The cost, a save and a restore of the state on every reload, holding the old graph, the bytes and the new
 graph at once (about twice the state's memory), is reported in time and allocation (17, R2-m10); a **code-only** path is
 left to M9's performance pass (19).
 
@@ -868,12 +876,12 @@ left to M9's performance pass (19).
    `DefinitionsChangedException`) and the VM is unchanged.
 2. **Switch**, every change recorded in the **journal** below; the redefinition switch point is invalidated here if any
    publication changes, so snippet handles made in phase 3 link to the new definitions (R2-S7). No script or host code
-   runs.
+   runs. The slots that did not bind are retired here, before any new initialiser can call them.
 3. **Initialise**, module by module in batch dependency order, replaced and added alike (S9): the module's new
    variables' initialisers in declaration order, or an addition's whole initialiser, through a host entry; then its
    declared handlers join the registries at its position (subscriptions never left them, R2-S2).
-4. **Commit**: drop the journal; retire the slots that did not bind, release removed cells, recount; the old units
-   become unreachable.
+4. **Commit**: drop the journal; the new interfaces join the definitions; release removed cells, recount; the old
+   units become unreachable.
 
 **The journal** (S7) records, before phase 2 changes it, every mutable holder the switch touches:
 

@@ -178,6 +178,21 @@ public final class EventRegistry {
         }
     }
 
+    /// Removes the declared handlers of the installation `installation`, whose module a reload replaces (milestone 7
+    /// design 11.2): the new code's are registered once its new variables are initialised. Their values are
+    /// installation constants, so nothing is released. For the runtime.
+    public void removeDeclaredHandlers(long installation) {
+        var kept = new ArrayList<Subscription>();
+        for (var entry : entries) {
+            if (entry.isSubscribed() || entry.installation() != installation) {
+                kept.add(entry);
+            }
+        }
+        if (kept.size() != entries.length) {
+            entries = kept.toArray(new Subscription[0]);
+        }
+    }
+
     /// Returns a copy of the array with `entry` at its place in dispatch order: after every entry that precedes
     /// it.
     private Subscription[] withEntry(Subscription entry) {

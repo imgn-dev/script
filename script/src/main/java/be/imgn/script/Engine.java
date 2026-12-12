@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.BatchCompiler;
+import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.compiler.ModuleNames;
@@ -150,6 +151,41 @@ public final class Engine {
     ///     imports a source with errors, directly or not, is not compiled, and every other is
     /// @since 0.1.0
     public List<CompiledModule> compileAll(List<Source> sources, VmDefinitions definitions) {
+        var batch = batchOf(sources, definitions);
+        var results = BatchCompiler.compileAll(batch, definitions.scope(), state.compilerSettings());
+        return compiledModules(results, false);
+    }
+
+    /// Compiles several sources for a reload of a VM whose definitions are `definitions` (see
+    /// [Vm#installReload(List, Migration)]), without installing them. This method may be called on any thread,
+    /// concurrently with other compilations and with the VMs of this engine.
+    ///
+    /// A source whose module is installed in `definitions` is a **replacement** of it; any other is an
+    /// **addition**. The sources are ordered and compiled as [#compileAll(List, VmDefinitions)] does, against
+    /// `definitions` without the interfaces and global publications of the modules the batch replaces, plus the
+    /// interfaces of the sources compiled before each, so that a replacement never compiles against the version it
+    /// replaces. A replacement that imports, directly or not, an installed module outside the batch that imports
+    /// it would form a cycle once installed (E0304), as sources that import each other do.
+    ///
+    /// The modules are marked as compiled for a reload: [Vm#installReload(List, Migration)] installs them, and
+    /// [Vm#install(CompiledModule)] refuses them.
+    ///
+    /// @param sources the modules' sources
+    /// @param definitions a snapshot of the definitions of the VM to reload, from [Vm#definitions()]
+    /// @return the compiled modules, with their warnings, in dependency order
+    /// @throws NullPointerException if `sources`, one of its elements or `definitions` is `null`
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, a module name
+    ///     derived from a source name is not an identifier or is a keyword, or two sources are of the same module
+    /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
+    ///     through an installed module; it carries the diagnostics of every source compiled
+    /// @since 0.1.0
+    public List<CompiledModule> compileReload(List<Source> sources, VmDefinitions definitions) {
+        var batch = batchOf(sources, definitions);
+        var results = BatchCompiler.compileReload(batch, definitions.scope(), state.compilerSettings());
+        return compiledModules(results, true);
+    }
+
+    private List<BatchCompiler.BatchSource> batchOf(List<Source> sources, VmDefinitions definitions) {
         requireNonNull(sources, "sources");
         requireNonNull(definitions, "definitions");
         var batch = new ArrayList<BatchCompiler.BatchSource>();
@@ -160,7 +196,10 @@ public final class Engine {
         if (definitions.engine() != this) {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
         }
-        var results = BatchCompiler.compileAll(batch, definitions.scope(), state.compilerSettings());
+        return batch;
+    }
+
+    private List<CompiledModule> compiledModules(List<CompilationResult> results, boolean forReload) {
         var diagnostics = new LinkedHashMap<String, List<Diagnostic>>();
         var failed = false;
         for (var result : results) {
@@ -170,7 +209,9 @@ public final class Engine {
         if (failed) {
             throw CompilationException.ofBatch(diagnostics);
         }
-        return results.stream().map(result -> new CompiledModule(this, result)).toList();
+        return results.stream()
+                .map(result -> new CompiledModule(this, result, forReload))
+                .toList();
     }
 
     /// Compiles the snippet `text`, which must produce a result of type `resultType`, against `definitions`,

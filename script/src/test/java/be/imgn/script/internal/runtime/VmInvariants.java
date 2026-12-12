@@ -8,6 +8,10 @@ import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandleInfo;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MutableCallSite;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /// The test oracle of value semantics (milestone 5 design 13, plan refinements 4 and 7; milestone 6 design 3,
 /// F11 rule 8): it recounts a VM's counted objects, storages and function values, from its roots with
@@ -140,6 +145,74 @@ public final class VmInvariants {
     /// @throws AssertionError if an invariant does not hold
     public static void checkMidCall(Vm vm) {
         checkStateMidCall(stateOf(ApiAccess.factory().runtimeOf(vm)));
+    }
+
+    /// Checks `vm` after a reload (milestone 7 plan step 8): what [#check(Vm)] checks; each module's state schema
+    /// against its installation ([StateSchemaAgreement]); that every live script and host call site of a module
+    /// targets a method of its current module class, or traps; and that every live slot of a module's function
+    /// tables has an identity its current state schema names. A slot's target is wrapped, so only its identity is
+    /// checked.
+    ///
+    /// @throws AssertionError if an invariant does not hold
+    public static void checkAfterReload(Vm vm) {
+        check(vm);
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        var violations = new ArrayList<String>();
+        for (var module : runtime.modules()) {
+            StateSchemaAgreement.check(runtime, module.compiled());
+            var lookup = FunctionConstants.moduleLookup(module.loader(), module.name());
+            var sites =
+                    new ArrayList<MutableCallSite>(module.links().callSites().values());
+            for (var call : module.exportedFunctions().values()) {
+                if (call instanceof HostCalls.ExportedCall.Callable callable) {
+                    sites.add(callable.callSite());
+                }
+            }
+            for (var site : sites) {
+                checkTarget(lookup, site.getTarget(), module.name(), violations);
+            }
+            var identities = new HashSet<FunctionIdentity>();
+            module.schema().functions().forEach(function -> identities.add(function.identity()));
+            module.schema().lambdas().forEach(lambda -> identities.add(lambda.identity()));
+            module.schema().handlers().forEach(handler -> identities.add(handler.identity()));
+            for (var function : module.schema().functions()) {
+                checkIdentity(module.links().existingValue(function.identity()), identities, violations);
+            }
+            for (var lambda : module.schema().lambdas()) {
+                checkIdentity(module.links().existingValue(lambda.identity()), identities, violations);
+                var slot = module.links().lambdaSlots().get(lambda.identity());
+                if (slot != null && !slot.isRetired() && !identities.contains(slot.identity())) {
+                    violations.add("the slot of " + slot.displayText() + " has no function in its module");
+                }
+            }
+        }
+        if (!violations.isEmpty()) {
+            throw new AssertionError(String.join("\n", violations));
+        }
+    }
+
+    private static void checkTarget(
+            MethodHandles.Lookup lookup, MethodHandle target, String moduleName, List<String> violations) {
+        MethodHandleInfo info;
+        try {
+            info = lookup.revealDirect(target);
+        } catch (IllegalArgumentException notDirect) {
+            // A trap, which no direct handle is.
+            return;
+        }
+        if (info.getDeclaringClass() != lookup.lookupClass()) {
+            violations.add("a call site of module '" + moduleName + "' targets " + info + " of "
+                    + info.getDeclaringClass().getClassLoader() + ", not the current module class");
+        }
+    }
+
+    private static void checkIdentity(
+            @Nullable FunctionValue value, Set<FunctionIdentity> identities, List<String> violations) {
+        if (value != null
+                && !value.slot().isRetired()
+                && !identities.contains(value.slot().identity())) {
+            violations.add("the slot of " + value.slot().displayText() + " has no function in its module");
+        }
     }
 
     /// Returns the counted objects `vm`'s roots reach, each as its path from its root and its holders, in the

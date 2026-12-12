@@ -1,19 +1,22 @@
 package be.imgn.script.internal.save;
 
 import be.imgn.script.internal.runtime.FunctionIdentity;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.vm.ModuleStateSchema;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// Finds what a save's schema says of each function a value refers to, by its identity, in the function table
-/// of its module's state schema (milestone 7 design 7.3): the installed module's, or for an unavailable value
-/// the failed installation's, else the description a restore kept (B5), else the installed module's. A
-/// function taken through a global path has no table: its type is its holder's. Each table is indexed the first
-/// time one of its functions is looked up.
+/// Finds what a save's schema says of each function a value refers to (milestone 7 design 7.3): a live slot's
+/// function and its enclosing functions in the function table of its module's installed state schema; a retired
+/// slot's in the description the VM kept for that very slot when it retired it (design B5), so that values of
+/// several retired installations, of several reloads and of a restore each keep their own description, even
+/// where they share an identity. A function taken through a global path has no table: its type is its holder's.
+/// Each table is indexed the first time one of its functions is looked up.
 final class FunctionDirectory {
 
     private final VmStateView view;
@@ -32,35 +35,38 @@ final class FunctionDirectory {
         }
     }
 
-    /// Returns the function `identity`, which a holder of type `holderType` (`null` for an enclosing function)
-    /// refers to; `retired` says whether its slot was retired, so that its schema is a failed installation's.
+    /// Returns the function of the values of `slot`, which a holder of type `holderType` refers to, then its
+    /// enclosing functions, innermost first.
     ///
-    /// @throws IllegalStateException if no schema the VM knows defines it
-    SavedFunction describe(FunctionIdentity identity, @Nullable FunctionType holderType, boolean retired) {
-        if (identity.kind() == FunctionIdentity.Kind.GLOBAL_PATH && holderType != null) {
-            return new SavedFunction(identity, holderType, List.of(), 0);
+    /// @throws IllegalStateException if the VM knows no description of it
+    List<SavedFunction> chainOf(FunctionSlot slot, FunctionType holderType) {
+        if (slot.isRetired()) {
+            var kept = view.retiredFunction(slot);
+            if (kept == null) {
+                throw new IllegalStateException(
+                        "cannot save: no description of the retired function '" + slot.displayText() + "'");
+            }
+            return kept;
         }
-        var function = retired ? retired(identity) : defined(installed.get(identity.module()), identity);
+        var identity = slot.identity();
+        if (identity.kind() == FunctionIdentity.Kind.GLOBAL_PATH) {
+            return List.of(new SavedFunction(identity, holderType, List.of(), 0));
+        }
+        var chain = new ArrayList<SavedFunction>();
+        for (@Nullable FunctionIdentity part = identity; part != null; part = part.enclosing()) {
+            chain.add(defined(part));
+        }
+        return chain;
+    }
+
+    private SavedFunction defined(FunctionIdentity identity) {
+        var schema = installed.get(identity.module());
+        var function = schema == null ? null : tableOf(schema).get(identity);
         if (function == null) {
             throw new IllegalStateException("cannot save: no installed module defines the function '"
                     + identity.displayText() + "' of module '" + identity.module() + "'");
         }
         return function;
-    }
-
-    /// Returns the description of the function `identity` of a retired slot: its module's last failed
-    /// installation's, else the one a restore kept, which describes the saved function even where an installed
-    /// module defines a function of that identity and another type, else the installed module's.
-    private @Nullable SavedFunction retired(FunctionIdentity identity) {
-        var function = defined(view.retiredSchema(identity.module()), identity);
-        if (function == null) {
-            function = view.restoredUnavailable(identity);
-        }
-        return function != null ? function : defined(installed.get(identity.module()), identity);
-    }
-
-    private @Nullable SavedFunction defined(@Nullable ModuleStateSchema schema, FunctionIdentity identity) {
-        return schema == null ? null : tableOf(schema).get(identity);
     }
 
     private Map<FunctionIdentity, SavedFunction> tableOf(ModuleStateSchema schema) {

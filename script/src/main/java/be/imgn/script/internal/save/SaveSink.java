@@ -1,5 +1,6 @@
 package be.imgn.script.internal.save;
 
+import be.imgn.script.internal.runtime.support.Subscription;
 import java.util.List;
 
 /// What the decoder of a save delivers, in file order, once each part is read and checked (milestone 7 design
@@ -76,6 +77,22 @@ public interface SaveSink extends SequenceListener {
 
     /// Receives the `bool` column `name` of the host array begun last.
     void hostColumn(String name, boolean[] values);
+
+    /// Receives the Java table entry `index` of a reload's round trip: `object`, passed by identity (plan
+    /// refinement 9). Only a reload's sinks read such bytes.
+    ///
+    /// @throws IllegalStateException for any other sink
+    default void identityValue(int index, Object object) {
+        throw new IllegalStateException("this sink reads no bytes of a reload's round trip");
+    }
+
+    /// Receives, after the handler of the active subscription `index` of a reload's round trip, the subscription
+    /// it is, kept by identity (plan refinement 9). Only a reload's sinks read such bytes.
+    ///
+    /// @throws IllegalStateException for any other sink
+    default void subscriptionIdentity(int index, Subscription subscription) {
+        throw new IllegalStateException("this sink reads no bytes of a reload's round trip");
+    }
 
     /// Ends the save: everything was read and checked.
     void end();

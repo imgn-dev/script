@@ -40,6 +40,9 @@ public final class SaveDecoder {
     /// The fewest bytes of a Java table entry: its kind, its codec or class, and its block length or name.
     private static final int JAVA_ENTRY_BYTES = 3;
 
+    /// The fewest bytes of an entry of a reload's identity table: its kind and its index.
+    private static final int IDENTITY_ENTRY_BYTES = 2;
+
     private final byte[] bytes;
     private final SaveSink sink;
     private final DecodeContext context = new DecodeContext();
@@ -49,13 +52,21 @@ public final class SaveDecoder {
     /// What accepts the name of a struct without fields, `null` to accept any (plan refinement 4).
     private final @Nullable Predicate<String> fieldlessStructs;
 
+    /// The identity table of a reload's round trip, whose bytes only this decoder reads; `null` for a save.
+    private final @Nullable IdentityTable identities;
+
     private SavedSchema schema = new SavedSchema(List.of(), List.of(), List.of(), List.of(), List.of());
     private TypeTable table;
     private List<SavedModule> modules = List.of();
     private List<SavedHostVariable> hostVariables = List.of();
     private ObjectTable objects;
 
-    private SaveDecoder(byte[] bytes, SaveSink sink, @Nullable Predicate<String> fieldlessStructs) {
+    private SaveDecoder(
+            byte[] bytes,
+            SaveSink sink,
+            @Nullable Predicate<String> fieldlessStructs,
+            @Nullable IdentityTable identities) {
+        this.identities = identities;
         this.bytes = bytes;
         this.sink = sink;
         this.fieldlessStructs = fieldlessStructs;
@@ -88,7 +99,19 @@ public final class SaveDecoder {
     /// @throws be.imgn.script.InvalidSaveException if the bytes are not a well-formed save, or a struct without
     ///     fields has a name `fieldlessStructs` refuses
     public static int decode(byte[] bytes, SaveSink sink, @Nullable Predicate<String> fieldlessStructs) {
-        var decoder = new SaveDecoder(bytes, sink, fieldlessStructs);
+        return decode(bytes, sink, fieldlessStructs, null);
+    }
+
+    /// Decodes `bytes`, written in the identity mode of a reload's round trip with `identities` (plan refinement
+    /// 9), or a save if `identities` is `null`, into `sink`, as [#decode(byte[], SaveSink, Predicate)] does.
+    ///
+    /// @throws be.imgn.script.InvalidSaveException if the bytes are not well formed
+    public static int decode(
+            byte[] bytes,
+            SaveSink sink,
+            @Nullable Predicate<String> fieldlessStructs,
+            @Nullable IdentityTable identities) {
+        var decoder = new SaveDecoder(bytes, sink, fieldlessStructs, identities);
         var version = decoder.readFrame();
         decoder.readSections();
         return version;
@@ -137,7 +160,9 @@ public final class SaveDecoder {
         var sequences = new SequenceReader(input, schema, objects);
         readSection(
                 SaveFormat.SECTION_OBJECTS,
-                () -> new ObjectReader(input, schema, table, objects, sequences, modules.size(), budget).read(sink));
+                () -> new ObjectReader(input, schema, table, objects, sequences, modules.size(), budget)
+                        .withIdentities(identities)
+                        .read(sink));
         readSection(
                 SaveFormat.SECTION_ROOTS,
                 () -> new RootReader(input, schema, objects, sequences).read(modules, hostVariables, sink));
@@ -257,7 +282,7 @@ public final class SaveDecoder {
     }
 
     private void readJavaTable() {
-        var count = input.readCount(JAVA_ENTRY_BYTES, "Java values");
+        var count = input.readCount(identities == null ? JAVA_ENTRY_BYTES : IDENTITY_ENTRY_BYTES, "Java values");
         objects = new ObjectTable(input, schema, count);
         for (var index = 0; index < count; index++) {
             context.setPart("Java value", null, index);
@@ -274,11 +299,18 @@ public final class SaveDecoder {
                     var enumClass = input.readIndex(schema.enumClasses().size(), "enum class");
                     sink.enumConstant(index, enumClass, input.readString("an enum constant name"));
                 }
-                case SaveFormat.JAVA_IDENTITY ->
-                    throw input.failure(offset, "an entry of a reload's identity table, which only a reload reads");
+                case SaveFormat.JAVA_IDENTITY -> readIdentityEntry(index, offset);
                 default -> throw input.failure(offset, "unknown Java value kind " + kind);
             }
         }
+    }
+
+    private void readIdentityEntry(int index, int offset) {
+        var table = identities;
+        if (table == null) {
+            throw input.failure(offset, "an entry of a reload's identity table, which only a reload reads");
+        }
+        sink.identityValue(index, table.get(input.readIndex(table.size(), "identity")));
     }
 
     private void readCoroutines() {

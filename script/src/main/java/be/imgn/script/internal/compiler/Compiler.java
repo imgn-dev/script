@@ -162,7 +162,8 @@ public final class Compiler {
                 module.exports(),
                 InterfaceFingerprints.of(moduleName, module.exports()),
                 InterfaceFingerprints.ofPublications(
-                        moduleName, module.publications().published()));
+                        moduleName, module.publications().published()),
+                module.imports().stream().map(ModuleInterface::moduleName).toList());
     }
 
     /// Returns what installation needs of the publications of a module (milestone 6 design 7.2, 7.3): each

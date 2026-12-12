@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.InstalledModule.State;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.save.CodecTable;
 import be.imgn.script.internal.save.SavedFunction;
@@ -12,7 +13,6 @@ import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.GlobalEntry;
-import be.imgn.script.internal.vm.ModuleStateSchema;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -21,21 +21,19 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// What a save reads of one VM (milestone 7 plan refinement 3): its installed modules in position order, the
-/// schemas of its failed installations, its writable host variables, its registries, its generator, the host
-/// arrays its engine opts in, and its engine's codecs and declared classes. Read-only; made for one save,
-/// between calls.
+/// descriptions it kept of its retired slots' functions, its writable host variables, its registries, its
+/// generator, the host arrays its engine opts in, and its engine's codecs and declared classes. Read-only; made
+/// for one save, between calls.
 final class VmSaveView implements VmStateView {
 
     private final VmRuntime runtime;
     private final Map<String, InstalledModule> modules;
-    private final Map<String, ModuleStateSchema> retiredSchemas;
 
     /// Creates the view of `runtime`, whose modules, by name in the order their installations began, are
-    /// `modules`, and whose failed installations' schemas are `retiredSchemas`.
-    VmSaveView(VmRuntime runtime, Map<String, InstalledModule> modules, Map<String, ModuleStateSchema> retiredSchemas) {
+    /// `modules`.
+    VmSaveView(VmRuntime runtime, Map<String, InstalledModule> modules) {
         this.runtime = runtime;
         this.modules = modules;
-        this.retiredSchemas = retiredSchemas;
     }
 
     @Override
@@ -52,13 +50,8 @@ final class VmSaveView implements VmStateView {
     }
 
     @Override
-    public @Nullable ModuleStateSchema retiredSchema(String moduleName) {
-        return retiredSchemas.get(moduleName);
-    }
-
-    @Override
-    public @Nullable SavedFunction restoredUnavailable(FunctionIdentity identity) {
-        return runtime.restoredUnavailable(identity);
+    public @Nullable List<SavedFunction> retiredFunction(FunctionSlot slot) {
+        return runtime.retiredFunction(slot);
     }
 
     @Override

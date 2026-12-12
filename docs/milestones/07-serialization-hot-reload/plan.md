@@ -825,6 +825,10 @@ additions in the second commit.
 **Done when** the core success cases pass, every row a reload can meet gives the same outcome through restore and
 reload, and identity mode never leaves the VM.
 
+**As built** (amendments 63 to 75): the first commit stops at the cut point; `SchemaEvolutionTest` through
+`installReload` and the cases amendment 74 lists remain. Java-only-held slots bind by exact identity (66), retire in
+phase 2 (67), and `checkAfterReload` checks call-site targets but only slot identities (70).
+
 ### Step 9 — Reload of global definitions and unloading (about 2,400 lines)
 
 **Goal.** Reload handles everything global: publications, the redefinition switch point and snippets, replaced
@@ -1721,3 +1725,81 @@ amendment carried into the documents; the build time against the budget, reporte
     build, where classes run concurrently, class times are inflated and noisy: `ScriptSuiteTest` 20 to 26 s,
     `ContinuationTest` 6 s, `GoldenSaveTest` 1.4 to 1.8 s; measured that way, `ContinuationTest` alone exceeds what
     is left of the 4.5 s share of steps 4 to 11, though the build's wall time did not grow measurably.
+
+### Step 8
+
+63. **Classes as built.** `Engine.compileReload` over `BatchCompiler.compileReload`, which compiles against a
+    `ReloadScope` (the snapshot without the replaced modules' interfaces and definitions) and reports E0304 for a
+    replacement whose imports lead to an installed module outside the batch that imports it; `ModuleInterface` gained
+    `imports` (the modules it imports) for that walk. `CompiledModule` carries a reload flag; `Vm.install` and
+    `Vm.installReload` refuse the other kind with the exception table's messages. `Vm.installReload` and both
+    `Vm.reload` run `internal.runtime.ReloadInstaller`, whose phase 2 and handler registration go through
+    `ReloadSwitch` only. Identity mode: `IdentityTable`, `SaveWriter.write(view, identities)`,
+    `SaveDecoder.decode(..., identities)`, the sink callbacks `identityValue` and `subscriptionIdentity`,
+    `StateMatcher.decodeReload` and `DetachedState.keptSubscriptions`. `RestoreSlots` serves the round trip too: the
+    kept modules bind through their installed links (a value of theirs made then is linked at once from the function
+    table) and an existing path value is reused. `InstalledModule` keeps its `CompilationResult` (HR3 reads the
+    importers' interface uses, the round trip their schemas). Runtime-only members: `FunctionSlot.rebind` (a settable
+    identity) and `unavailableTarget`, `Subscription.replaceHandler` and `cancelUncounted`,
+    `EventRegistry.removeDeclaredHandlers`, `GlobalState.replaceModuleInterface`.
+64. **Retired descriptions are kept per slot** (design B5 updated; settles the open point of amendment 6 and replaces
+    amendment 28's "first description kept wins"). `VmRuntime` keeps a weak map from each retired slot to its
+    description chain (its function, then its enclosing functions, innermost first), recorded wherever a slot retires:
+    a failed installation (from its schema, `SavedFunction.chainIn`), a reload (from the old schema), and a restore or
+    reload binding a value as unavailable (the decoded chain). `SaveSchema` numbers function entries by chain and
+    stores each entry's enclosing entry, so several descriptions of one identity coexist in a save; golden bytes are
+    unchanged, chains and identities being one to one in every earlier case. This removes the per-module "last failed
+    installation's schema" and the per-identity unavailable descriptions. The bug was reproduced first:
+    `SaveRoundTripTest.unavailableValuesOfTwoFailedInstallationsOfOneModule` failed with `cannot save: the function
+    'seven' is of type fn() -> bool, but its holder is of type fn() -> i32`; `HotReloadTest.
+    valuesRetiredByTwoReloadsKeepTheirOwnDescriptions` covers two reloads.
+65. **Units are defined in phase 1**, as design 11.5 says: the batch's linkage is resolved with the batch's own links
+    (`VmRuntime.defineReloaded`), into which the kept cells and script call sites are seeded first; the records enter
+    the VM's table in phase 2. A failure in phase 1, the definition included, leaves the VM unchanged.
+66. **Slots only Java holds bind by exact identity** (design 11.2 updated). The round trip rebuilds every value the
+    state holds, so the old slots that live on are held by Java (callbacks, `vm.function` proxies) or by importers'
+    linkage. Each is kept, retargeted and given its identity again, when the new code has a function of the same
+    identity with an equal deep layout fingerprint, an equal type and, for a lambda, the same capture layout;
+    otherwise it is retired. The matcher's binding (substitution, renames, rebinds) applies to the state's values
+    only: a Java-held lambda whose body changed, which is a new identity, is retired where the state's values of it
+    are substituted. Conservative and sound; routing these slots through the binding needs their identities in the
+    round trip's function table, left to the orchestrator. Declared handlers' slots are always retired.
+67. **Retirement happens in phase 2**, with the retargeting, not in phase 4: phase 3's initialisers must not run an
+    old unit's code. The success report appends, after the matcher's mismatches, one `FunctionMissing` (`was retired by
+    a reload: its layout changed`, path `<held by Java>`) per old slot whose function still exists with another layout;
+    the reload cannot tell whether Java holds a value of it.
+68. **Writable host variables take the round trip's values** (design 11.4 updated), so that the storages they share
+    with module variables stay shared; the generator and host arrays are not touched.
+69. **Subscriptions.** The building sink pairs each subscription kept by identity with its rebuilt handler, or with
+    none when it loads cancelled; phase 2 sets the handler, or cancels it without releasing (the recount follows).
+    Registry arrays are not replaced, subscriptions never leaving them: only the replaced modules' declared handlers
+    are removed, and the new ones registered in phase 3 under the kept installation number, so at the module's
+    position. An addition takes the number after the VM's last.
+70. **`VmInvariants.checkAfterReload`.** Besides `check` and `StateSchemaAgreement` for every module, it reveals the
+    target of every script and host call site with the current module class's lookup and requires that class as the
+    declaring class (a trap, not a direct handle, passes). Slot targets are wrapped (`dropArguments`), so for slots
+    only the identity is checked against the current schema: weaker than the step's text for slots.
+71. **The interim refusal** applies when a replaced module's old or new version, or an addition, has any
+    publication. Snippets link modules only through global paths, so it covers a batch a snippet handle links to.
+72. **Identity-mode Java entries** are two bytes (kind and index): the decoder's minimum per Java entry is 2 with an
+    identity table and 3 without (found by `IdentityModeTest`). Bytes in identity mode never leave the VM; `parse` and
+    a decoder without a table reject them.
+73. **Deliberate breaks as run.** Lambda slots kept when type names match, the deep fingerprint ignored (the step's
+    break): `javaHeldFunctionsRunTheNewCodeOrTrapWhenTheirLayoutChanged` (the `List<Damage>` callback runs instead
+    of trapping). For named functions the same break is not observable: Java can hold a named function only through
+    a host interface, which cannot name a module's struct, and importers that name one are refused by HR3. Kept host
+    call sites not retargeted: `hostHandlesFollowKeptFunctionsAndTrapForChangedAndRemovedOnes` and, through
+    `checkAfterReload`, eight other tests. Kept script call sites not retargeted:
+    `anImporterOutsideTheBatchFollowsAReplacementWhoseInterfaceIsUnchanged`. Cells not kept: the same test. Retired
+    call sites not trapped: `hostHandlesFollowKeptFunctionsAndTrapForChangedAndRemovedOnes`. Kept slots not rebound,
+    and retired slots not retired: `javaHeldFunctionsRunTheNewCodeOrTrapWhenTheirLayoutChanged`. Kept subscriptions'
+    handlers not set: `aSubscriptionHandleStillCancelsItsSubscriptionAfterAReload`. Old declared handlers not
+    removed: `handlersOfAReplacedModuleKeepItsPosition`.
+74. **Left behind the cut point, and gaps.** Not done: `SchemaEvolutionTest` rows through `installReload`; the
+    bridged `f$host` host call site (the test engine maps no struct to a primary record); a Java-held frozen copy of a
+    subscription after a reload (a module-held handle outside the batch is covered); the struct-parameter function
+    value case. A Java-held lambda retired because its body changed is not in the report: only a changed layout is.
+    The step-9 gaps stay as they were: an event rename is still not followed for declared handlers, and
+    `replacedModuleFunction` cannot be restored; the reload core makes neither trivial.
+75. **Times.** Full build 94 s (8,253 tests, 3 skipped as before, and 13 example tests), within the 100 s budget; in
+    it `HotReloadTest` (21 cases) 0.46 s and `IdentityModeTest` 0.03 s; alone, `HotReloadTest` about 1.0 s.

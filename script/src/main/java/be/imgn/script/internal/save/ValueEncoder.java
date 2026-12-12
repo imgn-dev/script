@@ -117,10 +117,10 @@ final class ValueEncoder implements SequenceSink {
         int number;
         int flag;
         if (slot.isRetired()) {
-            number = schema.functionIndex(slot.identity(), type, true);
+            number = schema.functionIndex(slot, type);
             flag = SaveFormat.REFERENCE_UNAVAILABLE;
         } else if (value.isInstallationConstant()) {
-            number = schema.functionIndex(slot.identity(), type, false);
+            number = schema.functionIndex(slot, type);
             flag = SaveFormat.REFERENCE_CONSTANT;
         } else {
             number = indexOf(value, type);

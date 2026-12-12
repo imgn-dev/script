@@ -172,6 +172,17 @@ final class DefinitionTable implements GlobalScope {
         moduleInterfaces.put(moduleName, moduleInterface);
     }
 
+    /// Replaces the interface of the installed module of its name with `moduleInterface`, its new version a reload
+    /// installed (milestone 7 design 11.5 phase 4), keeping its place.
+    void replaceModuleInterface(ModuleInterface moduleInterface) {
+        var moduleName = moduleInterface.moduleName();
+        if (!moduleInterfaces.containsKey(moduleName)) {
+            throw new IllegalStateException("no module named '" + moduleName + "' is installed");
+        }
+        prepareChange();
+        moduleInterfaces.put(moduleName, moduleInterface);
+    }
+
     /// Replaces the definition of `record`'s path with `record`, keeping its place in the definition order: the
     /// same definition with another owner (milestone 6 design 7.3).
     void replace(DefinitionRecord record) {

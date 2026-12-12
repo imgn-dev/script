@@ -31,14 +31,18 @@ import org.jspecify.annotations.Nullable;
 ///     `export global` (milestone 6 design 7.2), by its path, which is the export's name, in source order: what
 ///     a module that uses the path depends on, written with the path, so that a function's fingerprint is the
 ///     same whichever module owns the path
+/// @param imports the modules it imports, in source order: what a reload checks for an import cycle through an
+///     installed module (milestone 7 design HR1)
 public record ModuleInterface(
         String moduleName,
         List<ModuleExport> exports,
         SequencedMap<String, DefinitionFingerprint> fingerprints,
-        SequencedMap<String, DefinitionFingerprint> publications) {
+        SequencedMap<String, DefinitionFingerprint> publications,
+        List<String> imports) {
 
     public ModuleInterface {
         exports = List.copyOf(exports);
+        imports = List.copyOf(imports);
         fingerprints = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(fingerprints));
         publications = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(publications));
     }
@@ -46,19 +50,24 @@ public record ModuleInterface(
     /// Returns the interface of the module `moduleName` whose exported declarations have the symbols `exports`,
     /// in source order, as the checker gives them: functions, types, constants and module variables; whose
     /// definitions have the fingerprints `fingerprints`; and whose publications have the fingerprints
-    /// `publications`, by path.
+    /// `publications`, by path; and which imports the modules `imports`.
     public static ModuleInterface of(
             String moduleName,
             List<Symbol> exports,
             Map<String, DefinitionFingerprint> fingerprints,
-            Map<String, DefinitionFingerprint> publications) {
+            Map<String, DefinitionFingerprint> publications,
+            List<String> imports) {
         var layouts = new Layouts();
         var moduleExports = new ArrayList<ModuleExport>();
         for (var symbol : exports) {
             moduleExports.add(exportOf(symbol, layouts));
         }
         return new ModuleInterface(
-                moduleName, moduleExports, new LinkedHashMap<>(fingerprints), new LinkedHashMap<>(publications));
+                moduleName,
+                moduleExports,
+                new LinkedHashMap<>(fingerprints),
+                new LinkedHashMap<>(publications),
+                imports);
     }
 
     /// Returns the fingerprint of the publication at `path`, or `null` if the module publishes nothing there.

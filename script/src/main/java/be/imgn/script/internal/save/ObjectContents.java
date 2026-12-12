@@ -109,8 +109,7 @@ final class ObjectContents {
     }
 
     private void walkCaptures(WalkedObject object, FunctionValue value, SequenceSink sink) {
-        var identity = value.slot().identity();
-        var function = schema.function(schema.functionIndex(identity, (FunctionType) object.type(), false));
+        var function = schema.function(schema.functionIndex(value.slot(), (FunctionType) object.type()));
         var captures = function.captures();
         if (captures.isEmpty()) {
             return;

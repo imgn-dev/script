@@ -73,6 +73,12 @@ public final class GlobalState {
         table.addModuleInterface(moduleInterface);
     }
 
+    /// Replaces the interface of the installed module of its name with `moduleInterface`, its new version a reload
+    /// installed (milestone 7 design 11.5 phase 4).
+    public void replaceModuleInterface(ModuleInterface moduleInterface) {
+        table.replaceModuleInterface(moduleInterface);
+    }
+
     /// Permits the module `moduleName` to replace the function at `path` with a published function of the same
     /// signature (milestone 6 design 7.3), in place of any module permitted before. The permission is part of
     /// the definitions snapshot, since compilations check it.

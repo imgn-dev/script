@@ -13,6 +13,7 @@ import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.TypeDeclaration;
 import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.ModuleInterface;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -21,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /// Compiles several modules together (milestone 6 design 6.4): it orders the sources so that each comes after
 /// the sources of the batch it imports, among those free to come next the earliest in the list first, and
@@ -76,6 +78,102 @@ public final class BatchCompiler {
             return batch.cycleResults();
         }
         return batch.compileInOrder(order, globals, settings);
+    }
+
+    /// Compiles `sources` for a reload against `globals` with `settings` (milestone 7 design HR1): as
+    /// [#compileAll(List, GlobalScope, CompilerSettings)] does, except that a source of a module installed in
+    /// `globals` is a replacement, and the batch compiles without the interfaces and publications of the modules
+    /// it replaces. A replacement that imports, directly or not, an installed module outside the batch that
+    /// imports it is a cycle (E0304), and then nothing is compiled.
+    ///
+    /// @throws IllegalArgumentException if two sources are of the same module
+    public static List<CompilationResult> compileReload(
+            List<BatchSource> sources, GlobalScope globals, CompilerSettings settings) {
+        var names = new HashSet<String>();
+        var replaced = new HashSet<String>();
+        for (var source : sources) {
+            var name = source.moduleName();
+            if (!names.add(name)) {
+                throw new IllegalArgumentException("two sources of the batch are of module '" + name + "'");
+            }
+            if (globals.moduleInterface(name) != null) {
+                replaced.add(name);
+            }
+        }
+        var batch = new BatchCompiler(List.copyOf(sources));
+        var order = batch.dependencyOrder();
+        if (order.size() < sources.size()) {
+            return batch.cycleResults();
+        }
+        var cycles = batch.installedCycleResults(globals, replaced);
+        if (!cycles.isEmpty()) {
+            return cycles;
+        }
+        return batch.compileInOrder(order, new ReloadScope(globals, replaced), settings);
+    }
+
+    /// Returns the results of the replacements with an import that leads, directly or not, to an installed
+    /// module outside the batch that imports the replacement, each carrying E0304 on each such import, in the
+    /// order of the list; empty if there is none.
+    private List<CompilationResult> installedCycleResults(GlobalScope globals, Set<String> replaced) {
+        var results = new ArrayList<CompilationResult>();
+        for (var index = 0; index < sources.size(); index++) {
+            var moduleName = sources.get(index).moduleName();
+            if (!replaced.contains(moduleName)) {
+                continue;
+            }
+            var source = sources.get(index).source();
+            var diagnostics = new DiagnosticBag(new SourceText(source.name(), source.text()));
+            for (var anImport : imports.get(index)) {
+                var path = installedCycle(moduleName, anImport.moduleName(), globals);
+                if (!path.isEmpty()) {
+                    diagnostics.report(DiagnosticCode.IMPORT_CYCLE, anImport.span(), cycleMessageOf(path));
+                }
+            }
+            if (diagnostics.hasErrors()) {
+                results.add(CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics()));
+            }
+        }
+        return results;
+    }
+
+    /// Returns the shortest chain of imports from the replacement `replacement` through `first`, its import, to
+    /// an installed module outside the batch that imports `replacement`, both ends included; empty if there is
+    /// none. A module of the batch imports what its source imports, an installed one what its interface says.
+    private List<String> installedCycle(String replacement, String first, GlobalScope globals) {
+        // The module each reached module was first reached from. Looked up only.
+        var previous = new HashMap<String, String>();
+        previous.put(first, replacement);
+        var pending = new ArrayList<>(List.of(first));
+        for (var next = 0; next < pending.size(); next++) {
+            var current = pending.get(next);
+            var installed = indexes.containsKey(current) ? null : globals.moduleInterface(current);
+            if (installed != null && installed.imports().contains(replacement)) {
+                var path = new ArrayList<String>();
+                for (var step = current; !step.equals(replacement); step = previous.getOrDefault(step, replacement)) {
+                    path.addFirst(step);
+                }
+                path.addFirst(replacement);
+                return path;
+            }
+            for (var target : importedNames(current, installed)) {
+                if (!target.equals(replacement) && !previous.containsKey(target)) {
+                    previous.put(target, current);
+                    pending.add(target);
+                }
+            }
+        }
+        return List.of();
+    }
+
+    private List<String> importedNames(String moduleName, @Nullable ModuleInterface installed) {
+        var index = indexes.get(moduleName);
+        if (index == null) {
+            return installed == null ? List.of() : installed.imports();
+        }
+        var names = new ArrayList<String>();
+        imports.get(index).forEach(anImport -> names.add(anImport.moduleName()));
+        return names;
     }
 
     private static void requireDistinctNewModules(List<BatchSource> sources, GlobalScope globals) {
@@ -262,6 +360,12 @@ public final class BatchCompiler {
         for (var offset = 0; offset < path.size(); offset++) {
             names.add(sources.get(path.get((start + offset) % path.size())).moduleName());
         }
+        return cycleMessageOf(names);
+    }
+
+    /// Returns the message of E0304 for the cycle `names`, the modules in import order, each importing the next
+    /// and the last the first.
+    private static String cycleMessageOf(List<String> names) {
         var chain = new ArrayList<String>();
         for (var offset = 0; offset < names.size(); offset++) {
             chain.add(names.get(offset) + " imports " + names.get((offset + 1) % names.size()));

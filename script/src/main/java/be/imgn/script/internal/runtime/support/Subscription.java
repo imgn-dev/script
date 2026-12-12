@@ -95,6 +95,26 @@ public final class Subscription {
         }
     }
 
+    /// Sets the handler of this active subscription to `handler`, its value rebuilt by a reload (milestone 7 design
+    /// 11.2, R2-S2), held as it is: the reload's recount sets its holders. For the runtime.
+    ///
+    /// @throws IllegalStateException if the subscription is cancelled
+    public void replaceHandler(FunctionValue handler) {
+        if (value == null) {
+            throw new IllegalStateException("a cancelled subscription has no handler to replace");
+        }
+        value = handler;
+    }
+
+    /// Cancels this subscription without releasing its handler, whose holders the reload's recount sets
+    /// (milestone 7 design 11.2): a reload whose migration cancels its handler's function. For the runtime.
+    public void cancelUncounted() {
+        if (value != null) {
+            requireNonNull(registry, "the registry of an active entry").remove(this);
+            value = null;
+        }
+    }
+
     /// Returns the handler's function value, `null` if the entry is cancelled.
     public @Nullable FunctionValue value() {
         return value;

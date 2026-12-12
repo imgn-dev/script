@@ -73,7 +73,7 @@ final class RestoredLinks {
         for (var slot : unavailable) {
             var function = slot.slot();
             function.linkUnavailable(resolve(lookup, slot), function.identity().module());
-            slot.chain().forEach(runtime::keepRestoredUnavailable);
+            runtime.keepRetired(function, slot.chain());
         }
     }
 

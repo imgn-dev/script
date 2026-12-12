@@ -137,25 +137,73 @@ final class ModuleLinks {
     ///     matched the state to the module never causes
     void linkFromTable(FunctionSlot slot, ModuleStateSchema schema) {
         var identity = slot.identity();
+        var target = tableTarget(identity, schema);
+        if (target != null) {
+            slot.link(target);
+            return;
+        }
+        throw new IllegalStateException(
+                "module '" + moduleName + "' has no function " + identity.displayText() + " with a value form");
+    }
+
+    /// Returns the cell named `name` if the installation has one, else `null`: a reload's new installation has
+    /// the cells it keeps of the one it replaces before its linkage is resolved (milestone 7 design 11.2).
+    @Nullable
+    Object existingCell(String name) {
+        return cells.get(name);
+    }
+
+    /// Returns the script call sites made, by method name; looked up and walked only by a reload.
+    Map<String, MutableCallSite> callSites() {
+        return callSites;
+    }
+
+    /// Returns the immortal value of the function `identity` of this installation if one was made, else `null`.
+    @Nullable
+    FunctionValue existingValue(FunctionIdentity identity) {
+        return values.get(identity);
+    }
+
+    /// Returns the script call site of the method `methodName` if one was made, else `null`.
+    @Nullable
+    MutableCallSite existingCallSite(String methodName) {
+        return callSites.get(methodName);
+    }
+
+    /// Makes `callSite`, the script call site a reload keeps of the installation it replaces (milestone 7 design
+    /// 11.2), this installation's call site of the method `methodName`, before its linkage is resolved; the reload
+    /// retargets it to the method once it switches.
+    void adoptCallSite(String methodName, MutableCallSite callSite) {
+        callSites.put(methodName, callSite);
+    }
+
+    /// Returns the method handle the function `identity` of the module, which `schema`, its state schema,
+    /// describes, is called through by a slot of it: a named function's method with the `FunctionValue`
+    /// parameter dropped, through its script call site if it is exported; or a lambda's value method as it is;
+    /// `null` if the schema has no such function with a value form.
+    @Nullable
+    MethodHandle tableTarget(FunctionIdentity identity, ModuleStateSchema schema) {
         for (var function : schema.functions()) {
             if (function.identity().equals(identity)) {
                 var method = function.method();
                 var target = function.exported()
                         ? callSite(method.name(), method.descriptor()).dynamicInvoker()
                         : method(method.name(), method.descriptor());
-                slot.link(MethodHandles.dropArguments(target, 0, FunctionValue.class));
-                return;
+                return MethodHandles.dropArguments(target, 0, FunctionValue.class);
             }
         }
         for (var lambda : schema.lambdas()) {
             var method = lambda.valueMethod();
             if (lambda.identity().equals(identity) && method != null) {
-                slot.link(method(method.name(), method.descriptor()));
-                return;
+                return method(method.name(), method.descriptor());
             }
         }
-        throw new IllegalStateException(
-                "module '" + moduleName + "' has no function " + identity.displayText() + " with a value form");
+        return null;
+    }
+
+    /// Returns the method `method` of the module class.
+    MethodHandle methodOf(ModuleStateSchema.MethodRef method) {
+        return method(method.name(), method.descriptor());
     }
 
     /// Returns the immortal value that `request`, a function or lambda constant of a unit of another module,

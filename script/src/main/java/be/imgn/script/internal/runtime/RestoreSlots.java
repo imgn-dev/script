@@ -27,7 +27,9 @@ import org.jspecify.annotations.Nullable;
 /// of the lambdas whose values the save holds, the path values and the unavailable slots, all created unlinked;
 /// the VM-wide empty constants; and the VM's events, host variables, codecs, classes and host arrays. It changes
 /// nothing in the VM but the empty constants it creates on demand: the installation of phase 2 links and attaches
-/// what it made.
+/// what it made. For the round trip of a reload (milestone 7 design 11.4), the modules the reload keeps bind
+/// through their installed links instead, a value of theirs it makes linked at once from the module's function
+/// table, and a path the VM has a value of binds to that value.
 public final class RestoreSlots implements SlotProvider {
 
     private final VmRuntime runtime;
@@ -45,13 +47,23 @@ public final class RestoreSlots implements SlotProvider {
     /// The unavailable slots made, by description, in the order they were made.
     private final Map<SavedFunction, UnavailableSlot> unavailableSlots = new LinkedHashMap<>();
 
+    /// The installed modules a reload keeps, by name, whose installed links the round trip binds through
+    /// (milestone 7 design 11.4); empty for a restore. Looked up only.
+    private final Map<String, InstalledModule> installed;
+
     RestoreSlots(VmRuntime runtime) {
+        this(runtime, Map.of());
+    }
+
+    RestoreSlots(VmRuntime runtime, Map<String, InstalledModule> installed) {
         this.runtime = runtime;
+        this.installed = Map.copyOf(installed);
     }
 
     /// Returns the links of the restoring module `moduleName`, created the first time.
     ModuleLinks links(String moduleName) {
-        return links.computeIfAbsent(moduleName, ModuleLinks::new);
+        var module = installed.get(moduleName);
+        return module != null ? module.links() : links.computeIfAbsent(moduleName, ModuleLinks::new);
     }
 
     /// Returns the links made for the restoring modules, by name.
@@ -77,13 +89,27 @@ public final class RestoreSlots implements SlotProvider {
 
     @Override
     public FunctionValue constantValue(FunctionIdentity identity) {
-        return constantValues.computeIfAbsent(
-                identity, _ -> links(identity.module()).ownValue(identity));
+        return constantValues.computeIfAbsent(identity, _ -> {
+            var value = links(identity.module()).ownValue(identity);
+            linkIfKept(value.slot());
+            return value;
+        });
     }
 
     @Override
     public FunctionSlot lambdaSlot(FunctionIdentity identity, CaptureShape shape) {
-        return links(identity.module()).lambdaSlot(identity, FunctionConstants.layoutOf(shape));
+        var slot = links(identity.module()).lambdaSlot(identity, FunctionConstants.layoutOf(shape));
+        linkIfKept(slot);
+        return slot;
+    }
+
+    /// Links `slot`, if it is a new one of a module a reload keeps, from its module's function table: no unit
+    /// will link it, the module's being defined already.
+    private void linkIfKept(FunctionSlot slot) {
+        var module = installed.get(slot.identity().module());
+        if (module != null && !slot.isLinked()) {
+            module.links().linkFromTable(slot, module.schema());
+        }
     }
 
     @Override
@@ -103,6 +129,10 @@ public final class RestoreSlots implements SlotProvider {
 
     @Override
     public FunctionValue pathValue(String path) {
+        var existing = runtime.existingPathValue(path);
+        if (existing != null) {
+            return existing;
+        }
         return pathValues.computeIfAbsent(
                 path,
                 _ -> FunctionSlot.unlinked(FunctionIdentity.globalPath(path), CaptureLayout.none())

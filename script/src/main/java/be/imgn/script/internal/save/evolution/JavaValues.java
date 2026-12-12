@@ -123,6 +123,13 @@ final class JavaValues {
         return null;
     }
 
+    /// Gives entry `entry` the object `object`, passed by identity in a reload's round trip (plan refinement 9).
+    void identityValue(int entry, Object object) {
+        if (walk.reachesJava(entry)) {
+            values[entry] = object;
+        }
+    }
+
     /// Builds entry `entry`, the constant `name` of the enum class `enumClass`, if the kept state refers to it.
     void enumConstant(int entry, int enumClass, String name) {
         if (!walk.reachesJava(entry)) {

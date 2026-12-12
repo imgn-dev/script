@@ -3,7 +3,9 @@ package be.imgn.script.internal.save;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.ProbeBudget;
+import be.imgn.script.internal.runtime.support.Subscription;
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 
 /// Reads the `OBJECTS` section of a save (milestone 7 design 4.5, 4.6): a count, then each object in post-order,
 /// its kind and its content. A list's or a map's type is a collection type of its kind, its length at most the
@@ -31,6 +33,9 @@ final class ObjectReader {
     private final SavedKeys keys = new SavedKeys();
     private final int[] handlerTypes;
 
+    /// The identity table of a reload's round trip; `null` for a save.
+    private @Nullable IdentityTable identities;
+
     ObjectReader(
             SaveInput input,
             SavedSchema schema,
@@ -48,6 +53,13 @@ final class ObjectReader {
         this.budget = budget;
         this.handlerTypes = new int[schema.events().size()];
         Arrays.fill(handlerTypes, UNKNOWN);
+    }
+
+    /// Makes this reader read the subscriptions a reload's round trip keeps by identity in `table` (plan
+    /// refinement 9), if it is not `null`; returns this reader.
+    ObjectReader withIdentities(@Nullable IdentityTable table) {
+        this.identities = table;
+        return this;
     }
 
     /// Reads the section's content into `sink`.
@@ -159,8 +171,7 @@ final class ObjectReader {
                 sink.beginSubscription(index, false, -1, -1);
             }
             case SaveFormat.SUBSCRIPTION_ACTIVE -> readActiveSubscription(index, offset, sink);
-            case SaveFormat.SUBSCRIPTION_KEPT_BY_IDENTITY ->
-                throw input.failure(flagOffset, "a subscription kept by identity, which only a reload reads");
+            case SaveFormat.SUBSCRIPTION_KEPT_BY_IDENTITY -> readKeptSubscription(index, offset, flagOffset, sink);
             default -> throw input.failure(flagOffset, "unknown subscription state " + flag);
         }
     }
@@ -173,6 +184,19 @@ final class ObjectReader {
         sink.beginSubscription(index, true, event, owner);
         input.context().setPart("handler");
         sequences.read(handlerType(event, handlerTypeOffset), 1, sink);
+    }
+
+    private void readKeptSubscription(int index, int offset, int flagOffset, SaveSink sink) {
+        var table = identities;
+        if (table == null) {
+            throw input.failure(flagOffset, "a subscription kept by identity, which only a reload reads");
+        }
+        readActiveSubscription(index, offset, sink);
+        var identityOffset = input.position();
+        if (!(table.get(input.readIndex(table.size(), "identity")) instanceof Subscription subscription)) {
+            throw input.failure(identityOffset, "the identity of a subscription is no subscription");
+        }
+        sink.subscriptionIdentity(index, subscription);
     }
 
     /// Returns the index of the handler type of `event`, its parameters without a result, which must be in the

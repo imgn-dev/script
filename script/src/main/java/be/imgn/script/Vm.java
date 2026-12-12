@@ -166,7 +166,7 @@ public final class Vm {
     ///
     /// @param module the compiled module
     /// @throws NullPointerException if `module` is `null`
-    /// @throws IllegalArgumentException if `module` was compiled by another engine
+    /// @throws IllegalArgumentException if `module` was compiled by another engine, or for a reload
     /// @throws IllegalStateException if a module of that name is installed or being installed in this VM
     /// @throws DefinitionsChangedException if a global definition the module uses changed, or is not defined in
     ///     this VM, if a module it imports is not installed, or if a definition of another module it uses
@@ -180,6 +180,10 @@ public final class Vm {
         if (module.engine() != engine) {
             throw new IllegalArgumentException(
                     "module '" + module.moduleName() + "' was compiled by another engine than this VM's");
+        }
+        if (module.compiledForReload()) {
+            throw new IllegalArgumentException(
+                    "module '" + module.moduleName() + "' was compiled for a reload; install it with installReload");
         }
         runtime.install(module.compilationResult());
     }
@@ -820,6 +824,109 @@ public final class Vm {
             results.add(module.compilationResult());
         }
         return runtime.restore(save.bytes(), results, migration);
+    }
+
+    /// Reloads `sources` into this VM with [Migration#DEFAULT]: compiles them for a reload against its definitions
+    /// ([Engine#compileReload(List, VmDefinitions)]), then installs them ([#installReload(List, Migration)]).
+    ///
+    /// @param sources the sources of the modules to replace and add
+    /// @return every mismatch resolved otherwise than by `fail`, then every function value retired because its
+    ///     function's layout changed
+    /// @throws NullPointerException if `sources` or one of its elements is `null`
+    /// @throws IllegalArgumentException as [Engine#compileReload(List, VmDefinitions)] does
+    /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
+    ///     through an installed module
+    /// @throws StateMismatchException as [#installReload(List, Migration)] does
+    /// @throws DefinitionsChangedException as [#installReload(List, Migration)] does
+    /// @throws IllegalStateException as [#installReload(List, Migration)] does
+    /// @throws ScriptTrap as [#installReload(List, Migration)] does
+    /// @since 0.1.0
+    public List<Mismatch> reload(List<Source> sources) {
+        return reload(sources, Migration.DEFAULT);
+    }
+
+    /// Reloads `sources` into this VM, asking `migration` how to resolve each mismatch: compiles them for a reload
+    /// against its definitions ([Engine#compileReload(List, VmDefinitions)]), then installs them
+    /// ([#installReload(List, Migration)]).
+    ///
+    /// @param sources the sources of the modules to replace and add
+    /// @param migration how to resolve each mismatch
+    /// @return every mismatch resolved otherwise than by `fail`, then every function value retired because its
+    ///     function's layout changed
+    /// @throws NullPointerException if `sources`, one of its elements or `migration` is `null`
+    /// @throws IllegalArgumentException as [Engine#compileReload(List, VmDefinitions)] does
+    /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
+    ///     through an installed module
+    /// @throws StateMismatchException as [#installReload(List, Migration)] does
+    /// @throws DefinitionsChangedException as [#installReload(List, Migration)] does
+    /// @throws IllegalStateException as [#installReload(List, Migration)] does
+    /// @throws ScriptTrap as [#installReload(List, Migration)] does
+    /// @since 0.1.0
+    public List<Mismatch> reload(List<Source> sources, Migration migration) {
+        runtime.requireDefinitionsUnlocked();
+        requireNonNull(migration, "migration");
+        return installReload(engine.compileReload(sources, definitions()), migration);
+    }
+
+    /// Replaces modules of this VM with new versions, and adds new modules, in one step, keeping its state: the
+    /// modules, compiled by [Engine#compileReload(List, VmDefinitions)], are replacements of the modules of their
+    /// names installed in this VM, or additions.
+    ///
+    /// The state of every module goes through a save and a restore in memory, against the modules as they will
+    /// be: a value whose type changed is converted as a [restore][#restore(SavedVm, List, Migration)] converts it,
+    /// asking `migration` about each mismatch, with the same outcome; Java objects and event subscriptions stay
+    /// the same objects. A replaced module keeps its position, so its event handlers keep their place among the
+    /// other modules'; additions come after the installed modules. What a replaced module's old version handed
+    /// out stays valid as long as its meaning did not change, decided by the layouts of the types it reaches,
+    /// never by their names: a variable keeps its cells, an exported function its call sites, those of handles
+    /// from [#function(String, String, Class)] included, and a function value Java holds runs the new version of
+    /// its function. Otherwise calls through them trap with `function unavailable`; such a function value is
+    /// listed in the result.
+    ///
+    /// Then, module by module in the list's order, a replaced module's new variables, and those a resolution
+    /// reset, run their initialisers in declaration order, and an addition runs its top-level statements; then
+    /// the module's declared event handlers are registered.
+    ///
+    /// Every check runs, and every mismatch is collected, before anything changes: if one fails, this VM can be
+    /// used as before. While the state is matched, the migration runs, and every method of this VM throws an
+    /// [IllegalStateException]. Once the reload began changing the VM, if an initialiser traps, or anything else
+    /// fails, this VM is unusable, and every later call of a method of it or of its handles throws an
+    /// [IllegalStateException]. A batch whose modules publish global definitions, replace a host function or
+    /// hold a published struct variable is refused.
+    ///
+    /// @param modules the modules, as [Engine#compileReload(List, VmDefinitions)] returns them
+    /// @param migration how to resolve each mismatch
+    /// @return every mismatch resolved otherwise than by `fail`, in the order the matcher met them, then every
+    ///     function value retired because its function's layout changed
+    /// @throws NullPointerException if an argument or a module is `null`
+    /// @throws IllegalArgumentException if a module was compiled by another engine, or not for a reload, or two
+    ///     have one name
+    /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
+    /// @throws DefinitionsChangedException if a module of the batch does not match this VM's definitions, if an
+    ///     installed module outside the batch uses a definition the batch changes or removes, or if the batch
+    ///     touches global definitions, every difference listed, the VM unchanged
+    /// @throws IllegalStateException if a call into this VM is running, it is being saved, restored or reloaded,
+    ///     or a restore or a reload failed in it; if the reload fails once it began changing the VM, which is
+    ///     then unusable
+    /// @throws ScriptTrap if an initialiser traps, the VM then unusable
+    /// @since 0.1.0
+    public List<Mismatch> installReload(List<CompiledModule> modules, Migration migration) {
+        requireNonNull(modules, "modules");
+        requireNonNull(migration, "migration");
+        var results = new ArrayList<CompilationResult>();
+        for (var module : modules) {
+            requireNonNull(module, "a module");
+            if (module.engine() != engine) {
+                throw new IllegalArgumentException(
+                        "module '" + module.moduleName() + "' was compiled by another engine than this VM's");
+            }
+            if (!module.compiledForReload()) {
+                throw new IllegalArgumentException("module '" + module.moduleName()
+                        + "' was not compiled for a reload; compile it with compileReload");
+            }
+            results.add(module.compilationResult());
+        }
+        return runtime.reload(results, migration);
     }
 
     /// Returns this VM's random generator: the one scripts draw from with `random`, so that host functions, such as

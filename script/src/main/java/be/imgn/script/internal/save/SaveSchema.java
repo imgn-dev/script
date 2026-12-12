@@ -3,6 +3,7 @@ package be.imgn.script.internal.save;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.runtime.FunctionIdentity;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.semantics.ArrayType;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CompilingModule;
@@ -50,8 +51,13 @@ final class SaveSchema {
 
     private final List<SavedFunction> functionEntries = new ArrayList<>();
 
-    /// Each function's index, by identity. Looked up only, never iterated.
-    private final Map<FunctionIdentity, Integer> functionIndices = new HashMap<>();
+    /// The index of each function entry's enclosing entry, by entry index; -1 for none.
+    private final List<Integer> enclosingEntries = new ArrayList<>();
+
+    /// Each function's index, by its chain: its description, then its enclosing functions', innermost first, so
+    /// that two slots of one identity described otherwise (a retired one and a live one) get two entries. Looked
+    /// up only, never iterated.
+    private final Map<List<SavedFunction>, Integer> functionIndices = new HashMap<>();
 
     private final List<VmStateView.RegistryState> events = new ArrayList<>();
 
@@ -139,45 +145,53 @@ final class SaveSchema {
         return components;
     }
 
-    /// Returns the index of the function `identity`, which a holder of type `holderType` refers to, numbering
-    /// it, after its enclosing functions, if it is new; `retired` says whether its slot was retired.
+    /// Returns the index of the function of the values of `slot`, which a holder of type `holderType` refers to,
+    /// numbering it, after its enclosing functions, if it is new.
     ///
-    /// @throws IllegalStateException if no schema the VM knows defines it, or its type is not `holderType`
-    int functionIndex(FunctionIdentity identity, FunctionType holderType, boolean retired) {
-        var known = functionIndices.get(identity);
-        if (known == null) {
-            var chain = new ArrayDeque<FunctionIdentity>();
-            for (var enclosing = identity.enclosing(); enclosing != null; enclosing = enclosing.enclosing()) {
-                if (functionIndices.containsKey(enclosing)) {
-                    break;
-                }
-                chain.push(enclosing);
-            }
-            while (!chain.isEmpty()) {
-                addFunction(functions.describe(chain.pop(), null, retired));
-            }
-            known = addFunction(functions.describe(identity, holderType, retired));
-        }
+    /// @throws IllegalStateException if the VM knows no description of it, or its type is not `holderType`
+    int functionIndex(FunctionSlot slot, FunctionType holderType) {
+        var chain = functions.chainOf(slot, holderType);
+        var known = indexOfChain(chain);
         if (typeIndex(functionEntries.get(known).type()) != typeIndex(holderType)) {
-            throw new IllegalStateException("cannot save: the function '" + identity.displayText() + "' is of type "
+            throw new IllegalStateException("cannot save: the function '" + slot.displayText() + "' is of type "
                     + functionEntries.get(known).type().displayName() + ", but its holder is of type "
                     + holderType.displayName());
         }
         return known;
     }
 
-    private int addFunction(SavedFunction function) {
+    /// Returns the index of the first function of `chain`, numbering each function of the chain that is new,
+    /// outermost first.
+    private int indexOfChain(List<SavedFunction> chain) {
+        var known = functionIndices.get(chain);
+        if (known != null) {
+            return known;
+        }
+        var enclosing = -1;
+        for (var start = chain.size() - 1; start >= 0; start--) {
+            var suffix = List.copyOf(chain.subList(start, chain.size()));
+            var index = functionIndices.get(suffix);
+            if (index == null) {
+                index = addFunction(suffix, enclosing);
+            }
+            enclosing = index;
+        }
+        return enclosing;
+    }
+
+    private int addFunction(List<SavedFunction> chain, int enclosing) {
+        var function = chain.getFirst();
         requireOpen(function.identity().displayText());
         var index = functionEntries.size();
         functionEntries.add(function);
-        functionIndices.put(function.identity(), index);
+        enclosingEntries.add(enclosing);
+        functionIndices.put(chain, index);
         typeIndex(function.type());
         for (var capture : function.captures()) {
             typeIndex(capture.type());
         }
         return index;
     }
-
     /// Numbers `used`, the registries of the events the data refers to, in the engine's declaration order.
     void numberEvents(List<VmStateView.RegistryState> used) {
         for (var registry : used) {
@@ -227,7 +241,7 @@ final class SaveSchema {
             writeType(output, type);
         }
         output.writeCount(functionEntries.size());
-        for (var function : functionEntries) {
+        for (var function = 0; function < functionEntries.size(); function++) {
             writeFunction(output, function);
         }
         output.writeCount(events.size());
@@ -357,13 +371,13 @@ final class SaveSchema {
         return new IllegalStateException("cannot save: a value of type " + type.displayName() + " in VM state");
     }
 
-    private void writeFunction(SaveOutput output, SavedFunction function) {
+    private void writeFunction(SaveOutput output, int index) {
+        var function = functionEntries.get(index);
         var identity = function.identity();
         output.writeByte(kindOf(identity.kind()));
         output.writeString(identity.module());
         output.writeString(identity.name());
-        var enclosing = identity.enclosing();
-        output.writeCount(enclosing == null ? 0 : enclosingIndex(enclosing) + 1);
+        output.writeCount(enclosingEntries.get(index) + 1);
         output.writeCount(identity.ordinal());
         output.writeLong(identity.fingerprint());
         output.writeCount(typeIndex(function.type()));
@@ -372,15 +386,6 @@ final class SaveSchema {
         } else if (identity.kind() == FunctionIdentity.Kind.HANDLER) {
             output.writeLong(function.bodyFingerprint());
         }
-    }
-
-    private int enclosingIndex(FunctionIdentity enclosing) {
-        var index = functionIndices.get(enclosing);
-        if (index == null) {
-            throw new IllegalStateException(
-                    "cannot save: the enclosing function '" + enclosing.displayText() + "' is not in the schema");
-        }
-        return index;
     }
 
     private void writeCaptures(SaveOutput output, List<ModuleStateSchema.Capture> captures) {

@@ -4,6 +4,7 @@ import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.save.IdentityTable;
 import be.imgn.script.internal.save.SaveDecoder;
 import be.imgn.script.internal.save.SaveFormat;
 import be.imgn.script.internal.save.SlotProvider;
@@ -50,10 +51,19 @@ public final class StateMatcher {
     /// Per root: its saved type's index, -1 for a registry entry.
     private final int[] rootSavedTypes;
 
-    private StateMatcher(byte[] bytes, List<CompilationResult> modules, SlotProvider provider, Migration migration) {
+    /// The identity table of a reload's round trip; `null` for a restore.
+    private final @Nullable IdentityTable identities;
+
+    private StateMatcher(
+            byte[] bytes,
+            List<CompilationResult> modules,
+            SlotProvider provider,
+            Migration migration,
+            @Nullable IdentityTable identities) {
         this.bytes = bytes;
+        this.identities = identities;
         var sink = new SkeletonSink();
-        SaveDecoder.decode(bytes, sink, provider::isFieldlessEngineStruct);
+        SaveDecoder.decode(bytes, sink, provider::isFieldlessEngineStruct, identities);
         this.skeleton = sink.skeleton();
         var schemas = new ArrayList<ModuleStateSchema>();
         // Looked up only: the module that publishes each global path.
@@ -92,13 +102,28 @@ public final class StateMatcher {
     /// @throws be.imgn.script.StateMismatchException if a mismatch is left unresolved
     public static DetachedState decode(
             byte[] bytes, List<CompilationResult> modules, SlotProvider provider, Migration migration) {
-        return new StateMatcher(bytes, modules, provider, migration).run();
+        return new StateMatcher(bytes, modules, provider, migration, null).run();
+    }
+
+    /// Decodes `bytes`, the round trip of a reload written in identity mode with `identities` (milestone 7 design
+    /// 11.4, plan refinement 9), against `modules`, the VM's modules as they will be, in position order, as
+    /// [#decode(byte[], List, SlotProvider, Migration)] does: Java objects and subscriptions come back as the very
+    /// objects the table holds.
+    ///
+    /// @throws be.imgn.script.StateMismatchException if a mismatch is left unresolved
+    public static DetachedState decodeReload(
+            byte[] bytes,
+            List<CompilationResult> modules,
+            SlotProvider provider,
+            Migration migration,
+            IdentityTable identities) {
+        return new StateMatcher(bytes, modules, provider, migration, identities).run();
     }
 
     /// Decodes as [#decode(byte[], List, SlotProvider, Migration)] does, and returns the number of struct and
     /// sum-type conversion plans it built; for tests.
     static int plansBuilt(byte[] bytes, List<CompilationResult> modules, SlotProvider provider, Migration migration) {
-        var matcher = new StateMatcher(bytes, modules, provider, migration);
+        var matcher = new StateMatcher(bytes, modules, provider, migration, null);
         matcher.run();
         return matcher.plans.built();
     }
@@ -121,10 +146,16 @@ public final class StateMatcher {
         var kept = ValueWalk.of(skeleton, this::keepsRootWithEvent, this::opens);
         var sink = new BuildingSink(new BuildingSink.Context(
                 skeleton, kept, plans, binding, fillers, code, decisions, log, layouts, bytes.length));
-        SaveDecoder.decode(bytes, sink);
+        SaveDecoder.decode(bytes, sink, null, identities);
         log.requireResolved();
         return new DetachedState(
-                modules(sink), sink.hostValues(), sink.registries(), skeleton.generator(), hostArrays, log.resolved());
+                modules(sink),
+                sink.hostValues(),
+                sink.registries(),
+                skeleton.generator(),
+                hostArrays,
+                log.resolved(),
+                sink.keptSubscriptions());
     }
 
     private List<DetachedState.ModuleValues> modules(BuildingSink sink) {

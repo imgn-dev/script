@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32C;
+import org.jspecify.annotations.Nullable;
 
 /// Writes the save of a VM (milestone 7 design 4, 5): two passes over its state, both with explicit work lists.
 /// The first walks the roots in the order of design 4.7 (module variables, saved host variables, registry
@@ -35,16 +36,18 @@ public final class SaveWriter {
     private final JavaTable javaTable;
     private final ObjectContents contents;
     private final ObjectGraph graph;
+    private final @Nullable IdentityTable identities;
     private final List<SaveRoot> roots = new ArrayList<>();
     private final List<RegistryList> registryLists = new ArrayList<>();
 
     /// Each installed module's position, by name. Looked up only, never iterated.
     private final Map<String, Integer> modulePositions = new HashMap<>();
 
-    private SaveWriter(VmStateView view) {
+    private SaveWriter(VmStateView view, @Nullable IdentityTable identities) {
         this.view = view;
+        this.identities = identities;
         this.schema = new SaveSchema(new FunctionDirectory(view));
-        this.javaTable = new JavaTable(view, schema);
+        this.javaTable = new JavaTable(view, schema, identities);
         this.contents = new ObjectContents(view, schema, layouts);
         this.graph = new ObjectGraph(contents, schema, javaTable);
     }
@@ -54,7 +57,16 @@ public final class SaveWriter {
     /// @throws IllegalStateException if a Java object has no codec or a codec throws (W1), naming its path, or
     ///     VM state breaks an invariant only a runtime bug breaks
     public static byte[] write(VmStateView view) {
-        var writer = new SaveWriter(view);
+        return write(view, null);
+    }
+
+    /// Returns the save of the VM `view` shows, between calls, as [#write(VmStateView)] does; with `identities`,
+    /// a reload's identity table, in identity mode (plan refinement 9): every Java object, and every active
+    /// subscription, is written as its index in the table, which the bytes then need to be read.
+    ///
+    /// @throws IllegalStateException as [#write(VmStateView)] does
+    public static byte[] write(VmStateView view, @Nullable IdentityTable identities) {
+        var writer = new SaveWriter(view, identities);
         writer.walk();
         return writer.encode();
     }
@@ -183,7 +195,7 @@ public final class SaveWriter {
                 case FunctionValue value -> {
                     output.writeByte(SaveFormat.OBJECT_FUNCTION);
                     var type = (FunctionType) object.type();
-                    output.writeCount(schema.functionIndex(value.slot().identity(), type, false));
+                    output.writeCount(schema.functionIndex(value.slot(), type));
                 }
                 case Subscription subscription -> writeSubscription(output, subscription);
                 default ->
@@ -191,6 +203,15 @@ public final class SaveWriter {
                             "cannot save: an object of " + object.object().getClass());
             }
             contents.walk(object, encoder);
+            writeIdentity(output, object.object());
+        }
+    }
+
+    /// Writes the index of `object` in the identity table if it is an active subscription a reload keeps by
+    /// identity: after its handler (plan refinement 9).
+    private void writeIdentity(SaveOutput output, Object object) {
+        if (identities != null && object instanceof Subscription subscription && !subscription.isCancelled()) {
+            output.writeCount(identities.indexOf(subscription));
         }
     }
 
@@ -203,7 +224,12 @@ public final class SaveWriter {
 
     private void writeSubscription(SaveOutput output, Subscription subscription) {
         output.writeByte(SaveFormat.OBJECT_SUBSCRIPTION);
-        output.writeBoolean(!subscription.isCancelled());
+        if (subscription.isCancelled()) {
+            output.writeByte(SaveFormat.SUBSCRIPTION_CANCELLED);
+        } else {
+            output.writeByte(
+                    identities == null ? SaveFormat.SUBSCRIPTION_ACTIVE : SaveFormat.SUBSCRIPTION_KEPT_BY_IDENTITY);
+        }
         if (!subscription.isCancelled()) {
             output.writeCount(schema.eventIndex(subscription.eventPath()));
             output.writeCount(positionOf(subscription.owner()));

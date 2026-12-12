@@ -299,6 +299,44 @@ class SaveRoundTripTest {
     }
 
     @Test
+    void unavailableValuesOfTwoFailedInstallationsOfOneModule() {
+        var trip = RoundTrip.of(ENGINE, """
+                k: fn none() -> i32 { return 0; }
+                export var kept: fn() -> i32 = none;
+                export var later: fn() -> bool = fn() => false;
+                export fn keep(f: fn() -> i32) { kept = f; }
+                export fn keepLater(f: fn() -> bool) { later = f; }
+                export fn callKept() -> i32 { return kept(); }
+                export fn callLater() -> bool { return later(); }
+                """);
+        var failures = List.of("""
+                import k;
+                fn seven() -> i32 { return 7; }
+                k.keep(seven);
+                let broken = 1 / 0;
+                """, """
+                import k;
+                fn seven() -> bool { return true; }
+                k.keepLater(seven);
+                let broken = 1 / 0;
+                """);
+        for (var failure : failures) {
+            assertThatThrownBy(() -> trip.original().load(Source.of("f.script", failure)))
+                    .isInstanceOf(ScriptTrap.class);
+        }
+        trip.saveAndRestore();
+        for (var function : List.of("callKept", "callLater")) {
+            for (var vm : List.of(trip.original(), trip.restored())) {
+                assertThatThrownBy(() -> vm.call("k", function))
+                        .isInstanceOfSatisfying(
+                                ScriptTrap.class,
+                                trap -> assertThat(trap.getMessage()).contains("unavailable"));
+            }
+        }
+        trip.assertSameState();
+    }
+
+    @Test
     void subscriptions() {
         var trip = RoundTrip.of(ENGINE, """
                 p: var log = 0;

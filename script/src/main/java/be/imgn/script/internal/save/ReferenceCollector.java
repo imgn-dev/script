@@ -87,7 +87,7 @@ final class ReferenceCollector implements SequenceSink {
             }
             var slotOfValue = value.slot();
             if (slotOfValue.isRetired() || value.isInstallationConstant()) {
-                schema.functionIndex(slotOfValue.identity(), type, slotOfValue.isRetired());
+                schema.functionIndex(slotOfValue, type);
             } else {
                 references.add(new Reference(value, type, path, entry));
             }

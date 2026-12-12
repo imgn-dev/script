@@ -1418,6 +1418,10 @@ import b;
 import a;
 ```
 
+A reload (`Engine.compileReload`, `Vm.reload`) reports it too when a new version of an installed module imports,
+directly or through others, an installed module outside the batch that imports it: once installed, the two would
+import each other. The import of the new version is reported, the cycle named from the new version.
+
 ### E0305
 
 `exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep 'apply' private`: an

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,8 @@ import java.util.Map;
 ///     design 9.5): the order in which installations began, or its position after a restore (milestone 7 design
 ///     10.2)
 /// @param state whether its initialiser has returned
+/// @param compiled the compiled module it is an installation of, whose interface uses and linkage a reload checks
+///     and replaces (milestone 7 design 11.3)
 record InstalledModule(
         String name,
         ScriptClassLoader loader,
@@ -29,7 +32,8 @@ record InstalledModule(
         ModuleLinks links,
         ModuleStateSchema schema,
         long installation,
-        State state) {
+        State state,
+        CompilationResult compiled) {
 
     InstalledModule {
         exportedFunctions = Map.copyOf(exportedFunctions);
@@ -38,7 +42,8 @@ record InstalledModule(
 
     /// Returns this module in the state `newState`.
     InstalledModule withState(State newState) {
-        return new InstalledModule(name, loader, exportedFunctions, rootCells, links, schema, installation, newState);
+        return new InstalledModule(
+                name, loader, exportedFunctions, rootCells, links, schema, installation, newState, compiled);
     }
 
     /// The installation state of a module.

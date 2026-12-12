@@ -1,8 +1,8 @@
 package be.imgn.script.internal.save;
 
 import be.imgn.script.HostColumn;
-import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.semantics.Type;
@@ -19,16 +19,12 @@ public interface VmStateView {
     /// Returns the installed modules, in position order: the order their installations began.
     List<ModuleState> modules();
 
-    /// Returns the state schema of the last installation of the module `moduleName` that failed and retired its
-    /// function slots (milestone 6 design 2.5), whose values VM state may still hold as unavailable values;
-    /// `null` if none failed.
+    /// Returns the description the VM kept of the function of `slot`, a retired slot (milestone 6 design 2.5,
+    /// milestone 7 design B5, 11.2), then of its enclosing functions, innermost first: the schema of the failed
+    /// installation or of the replaced installation it belonged to, or the save a restore or reload loaded it
+    /// from; `null` if none was kept.
     @Nullable
-    ModuleStateSchema retiredSchema(String moduleName);
-
-    /// Returns the function `identity` as a restore described it for its unavailable slot (design B5, 10.1), whose
-    /// module the VM may not know; `null` if no restore made one.
-    @Nullable
-    SavedFunction restoredUnavailable(FunctionIdentity identity);
+    List<SavedFunction> retiredFunction(FunctionSlot slot);
 
     /// Returns the writable host variables the host defined, sorted by path in UTF-16 order (design 4.4, D1).
     List<HostVariableState> hostVariables();
