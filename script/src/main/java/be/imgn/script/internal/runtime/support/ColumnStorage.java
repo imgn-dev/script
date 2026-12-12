@@ -106,8 +106,8 @@ public final class ColumnStorage extends Storage {
     }
 
     /// Returns the maximum length and capacity: [#MAXIMUM_LENGTH], or the smaller one a test set through
-    /// [RuntimeHooks].
-    private static int maximumLength() {
+    /// [RuntimeHooks]. For the runtime: a save holding a longer list is malformed (milestone 7 design V2).
+    public static int maximumLength() {
         return RuntimeHooks.maximumLength(MAXIMUM_LENGTH);
     }
 

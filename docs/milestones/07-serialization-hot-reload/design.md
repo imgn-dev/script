@@ -376,19 +376,24 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
   existing entries; tags to saved variants.
 - **V4. Types are well formed.** Each type appears once (FMT6); a component's index refers to a type of a kind that
   position allows; variant and field names are unique within their type; a map's key type is a key type (language
-  9.1); nullable forms only where the language has them; a function type has at most 253 parameter slots (`Limits`);
-  a struct without fields only if its name is an engine struct whose record has no components in the restoring engine
-  (R2-S1).
+  9.1); nullable forms only where the language has them; a function type has at most 253 parameters (`parse` counts
+  parameters; slots, which depend on struct layouts, are bounded when restore matches the type against code); a sum
+  type has at most 256 variants; the names of a table (modules, variables, host variables, events, codecs, enum
+  classes, host arrays, columns, captures) are unique; a lambda has an enclosing function of an earlier index and of
+  its own module, and only a lambda has one (plan amendment 12); a struct without fields only if its name is an engine
+  struct whose record has no components in the restoring engine (R2-S1).
 - **V5. No unbounded recursion on data.** Containment within a type (fields, variants, `Option`, `Result`) is at most
-  `Limits.MAX_NESTING` = 32 levels and contains no cycle (a cycle must pass through a collection or function type),
-  checked when the schema is read with an explicit work list. Sequences (FMT5), objects (FMT7), conversion plans (9.1)
-  and the recount use work lists: no recursion follows data.
+  `Limits.MAX_NESTING` = 32 levels and contains no cycle (a cycle must pass through a collection or function type, and
+  a cycle of collection and function types alone must pass through a named type: plan amendment 12), checked when
+  the schema is read with an explicit work list. Sequences (FMT5), objects (FMT7), conversion plans (9.1) and the
+  recount use work lists: no recursion follows data.
 - **V6. No class named by the file is loaded.** The file names declared classes by their script names, opaque types
   by binary names, codecs by their names and events by their paths; each is looked up in the restoring engine's
   tables, never through `Class.forName` or any loader. Codecs build objects (section 8); the loader only checks that
   each is an instance of the class the position expects.
 - **V7. Only backward references.** An object refers only to objects written before it (FMT7); a root, to any object.
-  Every object must be referenced (an unreferenced one is dead weight an attacker could use to inflate allocation).
+  Every object, and every entry of the Java table, must be referenced (an unreferenced one is dead weight an attacker
+  could use to inflate allocation).
 - **V8. Counts are derived, never trusted.** No counter is in the file. A restored VM's `holders`, `pins` and `lends`
   come from the recount (`VmCounts.recount`, M5 R8) over its roots once the state is attached; storages keep their
   immortal flag, function values derive it (4.5); host arrays keep their permanent pin.
@@ -405,10 +410,11 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
   non-decreasing); each event appears at most once, in increasing schema index. Registries are built from these lists
   alone.
 - **V11. References typed (B2).** FMT8's three checks, for every reference leaf, in objects and roots. Only lambdas
-  declare captures; a constant reference (`f = 1`) names only a function that has an installation constant; `f = 3` is
-  malformed (R2-S3). Captures are checked against the binding by B4.
+  declare captures; a constant reference (`f = 1`) names only a function that has an installation constant, which
+  is every function without captures; `f = 3` is malformed (R2-S3). Captures are checked against the binding by B4.
 - **V12.** A tag is below its saved type's variant count; a `bool` byte is 0 or 1; a non-null position holds no
-  `null` (0); a host variable marked binding carries no value; the byte of a struct without fields is 0.
+  `null` (0); a host variable carries a value exactly when its type is a script-value type (a binding one carries
+  none); the byte of a struct without fields is 0.
 
 ### 6.2 Errors
 
@@ -422,10 +428,14 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
 
 ### 6.3 One decoder
 
-The decoder reads a section into a **sink**: `SavedVm.parse` decodes into a checking sink, which keeps the schema, the
-module directory and each object's kind, type and outgoing references (for V7, V10, V11), and nothing else;
-`restore` decodes into a sink that builds objects through the conversion plans of section 9. A reload's in-memory
-round trip (11.4) uses the same decoder on bytes the writer produced. One code path decides what is valid.
+The decoder checks every file-only rule itself (V1 to V5, V7 to V12; plan refinement 4) and delivers only checked
+data into a **sink**. For V7, V10 and V11 it keeps each object's kind, type (or function, or event) and owner, and
+checks each reference leaf as it reads it, against the objects written before; for V9 it indexes the saved keys of each
+map with `MapStorage`'s budgeted probing and discards the index. `SavedVm.parse` decodes into a sink that keeps the
+module names and nothing else; `restore` decodes into a sink that builds objects through the conversion plans of
+section 9, and indexes the converted keys again with the same budgeted builder. A reload's in-memory round trip
+(11.4) uses the same decoder on bytes the writer produced. Whatever the sink, one code path decides what is valid
+(plan amendment 10).
 
 ## 7. Function identity and binding
 

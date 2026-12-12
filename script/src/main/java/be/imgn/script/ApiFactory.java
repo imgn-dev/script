@@ -36,6 +36,11 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
+    public InvalidSaveException newInvalidSaveException(int offset, String message) {
+        return new InvalidSaveException(offset, message);
+    }
+
+    @Override
     public CompilationException newCompilationException(String sourceName, List<Diagnostic> diagnostics) {
         return CompilationException.of(sourceName, diagnostics);
     }

@@ -474,41 +474,47 @@ R2-m3; refinements 4, 5, 11, 12. **Read:** `docs/design/05-14-determinism.md`, `
 (`SaveFormat`, `SaveWriter`, `SaveOutput`), `support/MapStorage` (`emptyIndex`, `firstSlot`, `maximumEntries`, the
 probe loop), `ColumnStorage` (`maximumLength`), `Limits`, `internal/runtime/SandboxAudit` (the scanning pattern).
 
-**Classes.**
+**Classes** (as built: amendments 10 to 12).
 
 - `SavedVm`, `InvalidSaveException` (public API).
-- `internal.save.SaveInput` *(proposal)*: bounds-checked reads, varints into `long`, offsets for messages.
-- `internal.save.SaveDecoder` *(proposal)*: one decoder over the sections, delivering into a `SaveSink` *(proposal,
-  interface)* whose callbacks are cut for the building sink of step 4, not only the checking one:
+- `internal.save.SaveInput`: bounds-checked reads, varints of at most 5 bytes into `long`, counts checked against the
+  bytes left before any allocation, the file's one string table, offsets and a `DecodeContext` for messages.
+- `internal.save.SaveDecoder`: one decoder over the sections, which checks every file-only rule itself and delivers
+  checked data into a `SaveSink` (amendment 10), with its readers `SchemaReader`, `FunctionEntryReader`, `TypeTable`
+  (V4, V5, FMT6), `SequenceReader` (FMT4, FMT5 with a frame stack), `ObjectReader` and `ObjectTable` (V7, V10, V11),
+  `SavedKeys` (V9), `RootReader` and `HostArrayReader`. The sink's callbacks (amendment 11):
   - `schema(SavedSchema)` once, before anything else, with the type, function, event, codec and enum tables;
   - `modules(...)` and `hostVariables(...)` with the directory;
-  - `javaEntry(index, codec or enum, block)` for each Java table entry, all before any object;
-  - per sequence: `beginSequence(typeIndex, count)`, `tagColumn(byte[])`, `beginVariant(variantIndex, selectedCount)`,
-    bulk column reads `intColumn(int[])`, `floatColumn(float[])`, `boolColumn(boolean[])`, `stringColumn(String[])`,
-    `referenceColumn(int[] references)`, `endSequence()`;
-  - per object: `beginObject(index, kind, typeIndex, …)`, the sequences of its content, `endObject(index)`
-    (post-order: every referenced object has ended before);
-  - `mapKeys(objectIndex, …)` where V9 runs (refinement 5);
-  - `roots(...)`, `registryList(eventIndex, objectIndices)`, `generator(long)`, `hostArray(...)`, `end()`.
-- `CheckingSink` *(proposal)*: keeps the schema, the module directory, each object's kind, type and outgoing references
-  (V7, V10, V11) and nothing else.
+  - `codecValue(index, codec, block)` or `enumConstant(index, enumClass, name)` for each Java table entry, all before
+    any object;
+  - per sequence (`SequenceListener`): `beginSequence(typeIndex, count)`, `tagColumn(byte[])`,
+    `beginVariant(variantIndex, selectedCount)`, bulk column reads `intColumn(int[])`, `floatColumn(float[])`,
+    `boolColumn(boolean[])`, `stringColumn(String[])`, `referenceColumn(int[] references)`, `endSequence()`;
+  - per object: `beginList`, `beginMap`, `beginFunction` or `beginSubscription`, the sequences of its content,
+    `endObject(index)` (post-order: every referenced object has ended before);
+  - `moduleVariable(module, variable)` and `hostVariable(index)`, each with its value's sequence,
+    `registryList(eventIndex, objectIndices)`, `generator(long)`, `beginHostArray(name, length)` and `hostColumn`,
+    `end()`.
+- `DirectorySink`: the sink of `parse`, which keeps the module names and nothing else.
 - The file-only rules (refinement 4): V1; V2 counts before allocation; V3 indices; V4 types (FMT6 each type once;
   the engine-struct rule is step 5's); V5 containment depth and cycles with a work list; V7 backward and referenced;
   V8 (no counters read); V9 with `MapStorage`'s budgeted index builder on the saved keys (refinement 5); V10
-  registries; V11 references typed, captures only on lambdas, `f = 1` only for a function the schema marks as having
-  a constant, `f = 3` malformed; V12; identity-mode encodings rejected.
-- `MapStorage`'s runtime-only budgeted index builder and `ProbeBudget` (refinement 5).
-- Test support: `SaveFileBuilder` *(proposal, test code)*: writes arbitrary sections and recomputes the CRC, for
-  hand-written hostile files; `RecordingSink` *(proposal, test code)* recording every callback.
+  registries; V11 references typed, captures only on lambdas, `f = 1` only for a function without captures, `f = 3`
+  malformed; V12; identity-mode encodings rejected; and the rules of amendment 12.
+- `MapStorage`'s runtime-only budgeted index builder (`loadingIndex`, `indexLoadedKeys`), `KeyEquality` and
+  `ProbeBudget` (refinement 5).
+- Test support: `SaveFileBuilder` writes arbitrary sections and recomputes the CRC, `SaveBytes` and `SaveParts` the
+  pieces of hand-written hostile files; `RecordingSink` records every callback; `SaveSeeds` holds the saves of at
+  most 2 KB the every-offset tests use; `ParseOracle` and `AllocationMeter` parse under the oracle.
 
-**Tests.**
+**Tests** (as built: amendment 13).
 
-- `SaveParseTest` *(proposal)*: every save step 2's tests write parses; `formatVersion()`, `moduleNames()`; non-minimal
+- `SaveParseTest`: every save step 2's tests write parses; `formatVersion()`, `moduleNames()`; non-minimal
   varints and repeated strings are accepted (the reader does not police canonicity, 4.10); `parse` on another thread
   while the VM runs (13.2).
-- `SaveDecoderTest` *(proposal)*: the `RecordingSink`'s callbacks for a few saves, in order (schema first, Java table
+- `SaveDecoderTest`: the `RecordingSink`'s callbacks for a few saves, in order (schema first, Java table
   before objects, objects in post-order, bulk columns whole), so step 4 only adds a sink.
-- `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest`, `HostileSaveTest` *(proposals)*, under the parse-only
+- `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest`, `HostileSaveTest`, under the parse-only
   oracle, with `ThreadMXBean` allocation at most 64 × input + a constant, and V13's "nothing else escapes" (no
   `OutOfMemoryError`, `ArrayIndexOutOfBoundsException`, `NullPointerException`, `ClassCastException`,
   `AssertionError`, `StackOverflowError`). **Rejected by `parse`** (this step): a length of 2^31; a count beyond the
@@ -523,12 +529,12 @@ probe loop), `ColumnStorage` (`maximumLength`), `Limits`, `internal/runtime/Sand
   a few megabytes), each within 2 s (R2-S8); a
   later format version; a coroutine object; identity-mode entries.
 - `InvalidSaveExceptionTest`: offsets and contexts of a few cases, word for word.
-- `SaveSandboxTest` *(proposal)*: scans the class files of `internal.save` and `internal.save.evolution` and fails on
+- `SaveSandboxTest`: scans the class files of `internal.save` and `internal.save.evolution` and fails on
   any reference to `Class.forName`, `ClassLoader.loadClass`, `MethodHandles.Lookup.findClass` or reflection on a name
   read from input (section 14, "no class loaded"), in the manner of `SandboxAudit`.
 
 **Deliberate break.** Remove V2's check for one kind (a map's entry count) and, separately, V11's kind check; report
-which tests caught each (expected: `HostileSaveTest` and the fuzzer).
+which tests caught each. Done for every check of the decoder (amendment 14).
 
 **Budget.** Measure the three costly classes against their shares and report the times.
 
@@ -1226,3 +1232,83 @@ amendment carried into the documents; the build time against the budget, reporte
    classes add 50 tests and about 0.9 s of class time (`SaveWriterTest` 0.3 s, `SaveDeterminismTest` 0.5 s,
    `SaveRefusalTest` 0.1 s, `CodecRegistrationTest` under 0.1 s), outside the shares of the budget table; the full
    build stays at about 80 s.
+
+### Step 3
+
+10. **The decoder checks; sinks only receive** (design 6.3 updated). Every file-only rule runs in `SaveDecoder` and
+    its readers, not in a `CheckingSink`, so what is valid never depends on the sink: `parse` decodes into
+    `DirectorySink`, which keeps the module names, and the building sink of step 4 receives checked data only.
+    `ObjectTable` keeps per object its kind, its type (its function for a function value, its event for a
+    subscription), its owner, its offset and three flags (referenced, active, listed), and no outgoing references:
+    each reference leaf is checked as it is read against the objects written before it (V7, V11), and V10 when the
+    registry lists are read. There is no `mapKeys` callback: V9 runs inside the decoder on the saved keys (`SavedKeys`
+    through `MapStorage.loadingIndex` and `indexLoadedKeys`, charged to a `ProbeBudget` of 64 units per input byte),
+    and the building sink runs the same builder again on its converted keys (refinement 5). `SavedKeys` mixes each
+    key's scalars into `MapStorage`'s hash `31 × h + s` in file order (the tags, then each variant's fields; `f32`
+    through `Floats.keyBits`, strings through their hash) and compares keys scalar by scalar, charging 1 per scalar and
+    the length of each pair of strings it compares; an entry whose variant no other entry selects is distinct without
+    a comparison. The index is discarded, since the hash of a saved key is not the runtime hash of its converted key.
+11. **The sink contract as built** (the step's text updated). `SaveSink extends SequenceListener`; it is typed per
+    object kind instead of one `beginObject`: `beginList(index, type, immortal, length)` and `beginMap(index, type,
+    immortal, count)` (the keys' sequence, then the values'), `beginFunction(index, function)` (one sequence of one
+    value per capture, in the entry's capture order), `beginSubscription(index, active, event, owner)` (an active one's
+    handler as a sequence of one value of the handler type, which the decoder derives as `fn(event parameters)` without
+    a result and finds in the type table); then `endObject(index)`. The Java table arrives as
+    `codecValue(index, codec, block)` and `enumConstant(index, enumClass, name)`, the roots as
+    `moduleVariable(module, variable)` and `hostVariable(index)`, each followed by its value's sequence, the host arrays
+    as `beginHostArray(name, length)` and one `hostColumn` per column. A sequence of no values is begun and ended
+    without entering its type. Reference leaves arrive as FMT8 encodes them (a collection's object index + 1, 0 for
+    the empty constant; a Java value's index + 1, 0 for null; a subscription's object index; a function value's
+    `(n << 2) | f`). The schema arrives as `SavedSchema` of `SavedType` records (a sealed interface),
+    `SavedFunctionEntry` and `SavedEvent`; the directory as `SavedModule` and `SavedHostVariable`.
+12. **Rules `parse` adds to the design's** (design 6.1 updated): a cycle of structural types (`Option`, `Result`,
+    `Array`, `List`, `Map`, function types) must pass through a named type, as no such type can be written; every
+    entry of the Java table is referenced (as V7 for objects); a host variable carries a value exactly when its type
+    is a script-value type; the names of each table (modules, variables of a module, host variables, events, codecs,
+    enum classes, host arrays, columns of a host array, captures of a lambda) are unique, as are field and variant
+    names within a type; a lambda has an enclosing function, of a smaller index (amendment 5), of its own module and
+    not a global path, and only a lambda has one; an ordinal is at most `Integer.MAX_VALUE`; a sum type has at most
+    256 variants (`Limits.MAX_VARIANTS`); a function type has at most 253 parameters, counted as parameters: slots
+    depend on struct layouts, and a function type of more than 253 slots matches no function of the restoring code,
+    which restore's matching reports; a `COROUTINES` section's count is 0 and an object of kind 4 is malformed (format
+    1 saves none). V11's `f = 1` is accepted for every function without captures (named functions, handlers and
+    lambdas without captures): the schema carries no other mark of an installation constant, and each of them has
+    one. The containment depth of V5 is measured as the compiler measures it, a container being one level more than
+    its deepest component, so a type the compiler accepts is never refused.
+13. **Tests as built.** `SaveSeeds` holds eight saves of at most 2 KB (an empty VM, the determinism state, sums,
+    keys of every key type, sharing, functions and subscriptions, host variables and arrays, Java values), on which
+    `SaveTruncationTest` cuts every prefix, as written (the checksum fails) and with the checksum recomputed (the reader
+    meets the cut, at every section boundary and inside every section), and `SaveMutationTest` changes every byte four
+    ways, as written (every change is rejected) and with the checksum recomputed (each parses or is rejected; at least
+    a third must be rejected, so that the test is not vacuous). `SaveFuzzTest` makes 20,000 inputs (`save.fuzz.count`)
+    from a fixed seed, each up to 8 random changes (a random byte, an edge value, an insertion, a removal, a copy from
+    elsewhere) with the checksum recomputed; a run of 1,000,000 found nothing. `ParseOracle` checks every parse of
+    these classes and of `HostileSaveTest` and `InvalidSaveExceptionTest`: nothing but `InvalidSaveException`
+    escapes, and `ThreadMXBean.getThreadAllocatedBytes` (`AllocationMeter`, reflective as in `AllocationProbe`)
+    measures at most 64 × input + 64 KiB; a parse above the bound is measured once more, since the first run of a
+    code path in a JVM links call sites and loads classes (up to about 300 KB, whatever the input). `HostileSaveTest`
+    writes each case of the step by hand with `SaveParts` and `SaveFileBuilder`, plus counts of 2^32 − 1 with no bytes
+    behind them, zero-width elements, struct keys colliding through the last two of 30 fields, overlong varints,
+    forward and self references of types and functions, a type cycle without a collection, duplicate types of each
+    kind, garbage behind a valid checksum, non-canonical varints, strings and NaNs (accepted), and a
+    `java.lang.Runtime` opaque type (parsed, never loaded). `SaveSandboxTest` also
+    forbids `Class.getMethod`, `getField` and their declared forms, `ClassLoader.defineClass`, every `Lookup.find*`,
+    `Method.invoke` and any call of an enum's `valueOf(String)`, allows `CodecTable.guardedWrite`'s `findVirtual` by
+    a constant name, and proves itself on a test class that calls `Class.forName` and `TimeUnit.valueOf`. The context
+    of a message names an object's type before the part being read (`OBJECTS, object 0, Map<i32, i32>, keys`) and a
+    root's after it (`ROOTS, module 'm', variable 'v1', bool`). `SaveDeterminismTest`'s builders became package-private
+    and `SaveWriterTest.assertSections` also parses each save. In the full build the costly classes take 1.6 s for
+    truncation and mutation together (share 4 s), 1.0 s for fuzzing (3 s) and 1.4 s for `HostileSaveTest` (2 s); the
+    other new classes take 0.5 s together; the build stays at about 85 s.
+14. **Deliberate breaks as run.** Every check of the decoder was disabled once (each `throw` of a rule made
+    unreachable, or the rule's switch arm or bound changed), with the save package's tests run each time. The plan's
+    two: without V2's bound on a map's entry count, `HostileSaveTest.aMapCountAboveTheMaximumEntriesIsRejected` fails
+    (the count is still refused for the bytes it lacks, under another message, which is why the fuzzer cannot tell);
+    without V11's kind check, `HostileSaveTest.aListWhereAMapIsExpectedIsRejected` fails. Of the other 86 breaks, nine
+    were first caught by no test (the depth found through finished types, an unknown function kind, an ordinal above
+    `Integer.MAX_VALUE`, a global path enclosing a lambda, a capture named twice, more than 256 variants, a
+    subscription leaf naming a list, a host array named twice, a file ending before its first section), two only by
+    the mutation and fuzz tests (a function leaf naming a list, a function index out of range), and one by none (the
+    charge per scalar of a struct key compared): each got a hand-written case in `HostileSaveTest`, which then caught
+    its break. Only removing the shortcut for a variant selected by one entry (`SavedKeys`) changes nothing a test
+    sees: it saves comparisons and is no rule.

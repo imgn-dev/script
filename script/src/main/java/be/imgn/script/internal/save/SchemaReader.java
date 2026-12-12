@@ -1,0 +1,248 @@
+package be.imgn.script.internal.save;
+
+import be.imgn.script.internal.layout.Limits;
+import java.util.ArrayList;
+import java.util.List;
+
+/// Reads and checks the `SCHEMA` section of a save (milestone 7 design 4.4, V2 to V5): its types, function
+/// identities, events, codec names and enum classes, each table a count and its entries. Every index is checked
+/// to be in range when read (the type table's own components against its count, since a component may come after
+/// the type that uses it), every count against the bytes left before anything is allocated for it, and the type
+/// table as a whole by [TypeTable].
+final class SchemaReader {
+
+    /// The fewest bytes of a type entry: its kind.
+    private static final int TYPE_BYTES = 1;
+
+    /// The fewest bytes of a field: its name and its type.
+    private static final int FIELD_BYTES = 2;
+
+    /// The fewest bytes of a variant: its name and its form.
+    private static final int VARIANT_BYTES = 2;
+
+    /// The fewest bytes of a function entry: kind, module, name, enclosing, ordinal, fingerprint and type.
+    private static final int FUNCTION_BYTES = 6 + Long.BYTES;
+
+    /// The fewest bytes of an event entry: its path and its parameter count.
+    private static final int EVENT_BYTES = 2;
+
+    /// The fewest bytes of an index.
+    private static final int INDEX_BYTES = 1;
+
+    private final SaveInput input;
+    private final DecodeContext context;
+    private List<SavedType> types = List.of();
+    private int[] typeOffsets = new int[0];
+    private int typeCount;
+
+    private SchemaReader(SaveInput input) {
+        this.input = input;
+        this.context = input.context();
+    }
+
+    /// Reads the section's content from `input` and returns the schema with its type table's lookups.
+    ///
+    /// @throws be.imgn.script.InvalidSaveException if the section is malformed
+    static CheckedSchema read(SaveInput input) {
+        var reader = new SchemaReader(input);
+        var table = reader.readTypes();
+        context(input).nameTypesWith(index -> SavedTypeNames.nameOf(reader.types, index));
+        var functions = reader.readFunctions();
+        var events = reader.readEvents();
+        var codecs = reader.readNames("codec");
+        var enumClasses = reader.readNames("enum class");
+        context(input).clearPart();
+        var schema = new SavedSchema(reader.types, functions, events, codecs, enumClasses);
+        return new CheckedSchema(schema, table);
+    }
+
+    private static DecodeContext context(SaveInput input) {
+        return input.context();
+    }
+
+    private TypeTable readTypes() {
+        typeCount = input.readCount(TYPE_BYTES, "types");
+        types = new ArrayList<>(typeCount);
+        typeOffsets = new int[typeCount];
+        for (var index = 0; index < typeCount; index++) {
+            context.setPart("type", null, index);
+            typeOffsets[index] = input.position();
+            types.add(readType());
+        }
+        context.clearPart();
+        return TypeTable.check(types, typeOffsets, input);
+    }
+
+    private SavedType readType() {
+        var offset = input.position();
+        var kind = input.readByte();
+        return switch (kind) {
+            case SaveFormat.TYPE_I32,
+                    SaveFormat.TYPE_F32,
+                    SaveFormat.TYPE_BOOL,
+                    SaveFormat.TYPE_STRING,
+                    SaveFormat.TYPE_NULLABLE_STRING,
+                    SaveFormat.TYPE_SUBSCRIPTION -> SavedType.Simple.of(kind);
+            case SaveFormat.TYPE_DECLARED_CLASS, SaveFormat.TYPE_OPAQUE_CLASS ->
+                new SavedType.JavaClass(kind, input.readString("a class name"), input.readFlag("a nullable"));
+            case SaveFormat.TYPE_STRUCT -> readStruct(offset);
+            case SaveFormat.TYPE_SUM -> readSum(offset);
+            case SaveFormat.TYPE_OPTION -> new SavedType.Option(readTypeIndex());
+            case SaveFormat.TYPE_RESULT -> new SavedType.Result(readTypeIndex(), readTypeIndex());
+            case SaveFormat.TYPE_ARRAY, SaveFormat.TYPE_LIST -> new SavedType.Sequence(kind, readTypeIndex());
+            case SaveFormat.TYPE_MAP -> new SavedType.MapOf(readTypeIndex(), readTypeIndex());
+            case SaveFormat.TYPE_FUNCTION -> readFunctionType(offset);
+            default -> throw input.failure(offset, "unknown type kind " + kind);
+        };
+    }
+
+    private int readTypeIndex() {
+        return input.readIndex(typeCount, "type");
+    }
+
+    private SavedType.Struct readStruct(int offset) {
+        var name = input.readString("a struct name");
+        var count = input.readCount(FIELD_BYTES, "fields");
+        var fields = new ArrayList<SavedType.Field>(count);
+        for (var index = 0; index < count; index++) {
+            fields.add(new SavedType.Field(input.readString("a field name"), readTypeIndex()));
+        }
+        requireUniqueFields(fields, offset, name);
+        return new SavedType.Struct(name, fields);
+    }
+
+    private SavedType.Sum readSum(int offset) {
+        var name = input.readString("a sum type name");
+        var countOffset = input.position();
+        var count = input.readCount(VARIANT_BYTES, "variants");
+        if (count > Limits.MAX_VARIANTS) {
+            throw input.failure(countOffset, count + " variants: the limit is " + Limits.MAX_VARIANTS);
+        }
+        var variants = new ArrayList<SavedType.Variant>(count);
+        for (var index = 0; index < count; index++) {
+            variants.add(readVariant(offset, name));
+        }
+        var repeated = IndexSort.firstRepeated(
+                count,
+                (first, second) -> variants.get(first)
+                        .name()
+                        .compareTo(variants.get(second).name()));
+        if (repeated >= 0) {
+            var repeatedName = variants.get(repeated).name();
+            throw input.failure(offset, "the variant '" + repeatedName + "' appears twice in " + name);
+        }
+        return new SavedType.Sum(name, variants);
+    }
+
+    private SavedType.Variant readVariant(int offset, String typeName) {
+        var name = input.readString("a variant name");
+        var formOffset = input.position();
+        var form = input.readByte();
+        if (form == SaveFormat.VARIANT_UNIT) {
+            return new SavedType.Variant(name, form, List.of());
+        }
+        if (form != SaveFormat.VARIANT_POSITIONAL && form != SaveFormat.VARIANT_NAMED) {
+            throw input.failure(formOffset, "unknown variant form " + form);
+        }
+        var named = form == SaveFormat.VARIANT_NAMED;
+        var count = input.readCount(named ? FIELD_BYTES : INDEX_BYTES, "fields");
+        var fields = new ArrayList<SavedType.Field>(count);
+        for (var index = 0; index < count; index++) {
+            var fieldName = named ? input.readString("a field name") : null;
+            fields.add(new SavedType.Field(fieldName, readTypeIndex()));
+        }
+        if (named) {
+            requireUniqueFields(fields, offset, typeName + "." + name);
+        }
+        return new SavedType.Variant(name, form, fields);
+    }
+
+    private void requireUniqueFields(List<SavedType.Field> fields, int offset, String owner) {
+        var repeated = IndexSort.firstRepeated(
+                fields.size(), (first, second) -> nameOf(fields.get(first)).compareTo(nameOf(fields.get(second))));
+        if (repeated >= 0) {
+            throw input.failure(offset, "the field '" + nameOf(fields.get(repeated)) + "' appears twice in " + owner);
+        }
+    }
+
+    private static String nameOf(SavedType.Field field) {
+        return String.valueOf(field.name());
+    }
+
+    private SavedType.Function readFunctionType(int offset) {
+        var count = input.readCount(INDEX_BYTES, "parameters");
+        if (count > Limits.MAX_FUNCTION_VALUE_PARAMETER_SLOTS) {
+            throw input.failure(
+                    offset,
+                    "a function type of " + count + " parameters: the limit is "
+                            + Limits.MAX_FUNCTION_VALUE_PARAMETER_SLOTS + " parameter slots");
+        }
+        var parameters = new ArrayList<Integer>(count);
+        for (var index = 0; index < count; index++) {
+            parameters.add(readTypeIndex());
+        }
+        var result = input.readFlag("a result") ? readTypeIndex() : SavedType.Function.NO_RESULT;
+        return new SavedType.Function(parameters, result);
+    }
+
+    private List<SavedFunctionEntry> readFunctions() {
+        var count = input.readCount(FUNCTION_BYTES, "functions");
+        var functions = new ArrayList<SavedFunctionEntry>(count);
+        for (var index = 0; index < count; index++) {
+            context.setPart("function", null, index);
+            functions.add(new FunctionEntryReader(input, types, functions).read(index));
+        }
+        context.clearPart();
+        return functions;
+    }
+
+    private List<SavedEvent> readEvents() {
+        var count = input.readCount(EVENT_BYTES, "events");
+        var events = new ArrayList<SavedEvent>(count);
+        var paths = new ArrayList<String>(count);
+        var offsets = new int[count];
+        for (var index = 0; index < count; index++) {
+            context.setPart("event", null, index);
+            offsets[index] = input.position();
+            var path = input.readString("an event path");
+            var parameterCount = input.readCount(INDEX_BYTES, "parameters");
+            var parameters = new ArrayList<Integer>(parameterCount);
+            for (var parameter = 0; parameter < parameterCount; parameter++) {
+                parameters.add(readTypeIndex());
+            }
+            events.add(new SavedEvent(path, parameters));
+            paths.add(path);
+        }
+        requireUnique(paths, offsets, "event", "the event");
+        return events;
+    }
+
+    private List<String> readNames(String what) {
+        var count = input.readCount(1, what + " names");
+        var names = new ArrayList<String>(count);
+        var offsets = new int[count];
+        for (var index = 0; index < count; index++) {
+            context.setPart(what, null, index);
+            offsets[index] = input.position();
+            names.add(input.readString("a name"));
+        }
+        requireUnique(names, offsets, what, "the " + what);
+        return names;
+    }
+
+    /// Checks that `names`, read at `offsets`, are distinct, naming each entry `label` and its name `what`.
+    void requireUnique(List<String> names, int[] offsets, String label, String what) {
+        var repeated = IndexSort.firstRepeatedName(names);
+        if (repeated >= 0) {
+            context.setPart(label, null, repeated);
+            throw input.failure(offsets[repeated], what + " '" + names.get(repeated) + "' appears twice");
+        }
+        context.clearPart();
+    }
+
+    /// A schema checked whole, with the lookups of its type table.
+    ///
+    /// @param schema the schema
+    /// @param table the checked type table
+    record CheckedSchema(SavedSchema schema, TypeTable table) {}
+}

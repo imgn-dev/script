@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.Engine;
 import be.imgn.script.SaveFixtures;
+import be.imgn.script.SavedVm;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
@@ -49,8 +50,10 @@ class SaveWriterTest {
         return vm;
     }
 
+    /// Checks the sections of `vm`'s save, and that the save parses.
     private static void assertSections(Vm vm, String... expected) {
         var save = vm.save();
+        SavedVm.parse(save);
         assertThat(SaveFiles.sections(save))
                 .containsExactly(
                         Arrays.stream(expected).map(SaveFiles::normalised).toArray(String[]::new));

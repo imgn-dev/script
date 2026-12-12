@@ -75,7 +75,7 @@ class SaveDeterminismTest {
             }
             """;
 
-    private static Vm vmOf(String script) {
+    static Vm vmOf(String script) {
         var vm = Engine.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareClass(SaveFixtures.Direction.class)
@@ -89,7 +89,7 @@ class SaveDeterminismTest {
         return vm;
     }
 
-    private static Vm filled(boolean forward) {
+    static Vm filled(boolean forward) {
         var vm = vmOf(STATE);
         vm.call("m", "fill", forward);
         return vm;
@@ -127,7 +127,7 @@ class SaveDeterminismTest {
         assertThat(everyKind().save()).isEqualTo(everyKind().save());
     }
 
-    private static Vm everyKind() {
+    static Vm everyKind() {
         var vm = Engine.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareClass(SaveFixtures.Direction.class)
@@ -262,7 +262,7 @@ class SaveDeterminismTest {
         assertThat(sizes.get(2) - sizes.get(1)).isEqualTo(perThousand);
     }
 
-    private static String nestedSums(int count) {
+    static String nestedSums(int count) {
         var depth = 31;
         var script = new StringBuilder();
         script.append("enum E")

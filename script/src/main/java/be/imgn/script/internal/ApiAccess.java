@@ -5,6 +5,7 @@ import be.imgn.script.CompilationException;
 import be.imgn.script.DefinitionsChangedException;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
+import be.imgn.script.InvalidSaveException;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.TrapKind;
@@ -72,6 +73,10 @@ public final class ApiAccess {
         ScriptTrap newScriptTrapAtCaller(TrapKind kind, Throwable cause);
 
         DefinitionsChangedException newDefinitionsChangedException(String definitionName, String message);
+
+        /// Creates the exception of malformed save bytes, found at byte `offset`, its message whole (milestone 7
+        /// design V13).
+        InvalidSaveException newInvalidSaveException(int offset, String message);
 
         /// Creates the exception for the compile errors of a snippet compiled on the VM's thread, when a handle
         /// relinks or the VM evaluates a snippet; `diagnostics` may be in any order.

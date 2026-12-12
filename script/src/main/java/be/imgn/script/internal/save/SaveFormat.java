@@ -122,6 +122,23 @@ public final class SaveFormat {
     /// A constant of a declared enum class without a codec.
     public static final int JAVA_ENUM = 1;
 
+    /// An entry of a reload's identity table (plan refinement 9): only the round trip of a reload writes it, and a
+    /// decoder given no identity table rejects it.
+    public static final int JAVA_IDENTITY = 2;
+
+    /// The flag of a cancelled subscription.
+    public static final int SUBSCRIPTION_CANCELLED = 0;
+
+    /// The flag of an active subscription.
+    public static final int SUBSCRIPTION_ACTIVE = 1;
+
+    /// The flag of an active subscription kept by identity in a reload's round trip (plan refinement 9), which a
+    /// decoder given no identity table rejects.
+    public static final int SUBSCRIPTION_KEPT_BY_IDENTITY = 2;
+
+    /// The object kind reserved for coroutines, rejected in version 1 (design 4.11).
+    public static final int OBJECT_COROUTINE = 4;
+
     /// A function value reference to an object.
     public static final int REFERENCE_OBJECT = 0;
 
