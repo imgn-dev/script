@@ -13,7 +13,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 4  | Data types                                 | complete    |                |              |
 | 5  | Collections and data layout                | complete    |                |              |
 | 6  | Modules, functions as values, events       | complete    |                |              |
-| 7  | Serialization and hot reload               | not started |                |              |
+| 7  | Serialization and hot reload               | in progress | design         |              |
 | 8  | Limits and fault handling                  | not started |                |              |
 | 9  | Tooling and performance                    | not started |                |              |
 | 10 | Coroutines                                 | not started |                |              |
@@ -88,3 +88,4 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 6: implementation review round 1 done (0 blockers, 1 should fix, 2 minor; all addressed, amendments 116 to 118); round 2 next.
 - Milestone 6: implementation review round 2 done (0 blockers, 1 should fix, 1 minor; all addressed, amendments 119 and 120). The fixes were not reviewed again.
 - Milestone 6 complete (7871 tests green, 2 skipped; 1781 script files). Per-module time accounting is delivered in milestone 9. Open for the owner: three benchmark thresholds are missed and `vm.evaluate` of a cached text is slower than in milestone 5 (`docs/milestones/06-modules-functions-events/benchmarks.md`).
+- Milestone 7: design phase started.
