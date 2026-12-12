@@ -1,4 +1,4 @@
-### 5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5, M6)*
+### 5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5, M6, M7)*
 
 State lives in VM-owned objects, never in static fields or instances of generated classes. Each compiled unit (a
 module version or a snippet) carries a **symbolic linkage list**: what it needs from the VM, by name and type.
@@ -72,7 +72,7 @@ slot, `BoolCell` for a `bool` field, `F32Cell` for an `f32` field and a `float` 
 `string` field, and `ReferenceCell` for every other reference slot, those of sum types included, since they hold `null`
 when unused. Writing is a single field store; for watched values (M9), it may go through a call site that can be
 switched to a notifying setter. Cell types are fixed per variable type, so a cell can be handed to a new class version
-on hot reload (M7) and to snippets compiled later: **the cell is the identity of a variable's storage in the VM**,
+on hot reload and to snippets compiled later: **the cell is the identity of a variable's storage in the VM**,
 independent of the code that uses it. A module's cells belong to one installation in one VM: a module installed in two
 VMs has two sets of cells. A redefinition of a global variable with another type is rejected while an installed module
 uses it, because its classes hold the old cell (5.9). Cells of `i32`, `f32`, `bool` and `string` start with a neutral
@@ -86,6 +86,14 @@ trap never undoes. *(M6)* Those values can outlive the installation in a Java pr
 event's subscriptions; the installation's slots are then **retired**, so that each later call through such a value
 traps with `function unavailable` naming the module (5.6), its subscriptions are cancelled, and the paths it reserved
 are freed (5.8, 5.12; M10 adds the coroutines it started).
+
+*(M7)* **Cells across a reload.** A reload (5.13.10) keeps the cells of every variable whose name and deep layout
+fingerprint are unchanged, so importers, snippets and `GlobalVariable` handles stay linked to them; a variable whose
+layout changed gets new cells, and the modules that read it must be reloaded with it. Every module's cells take the
+values of the in-memory round trip in the reload's switch phase, after the **journal** recorded their old values; a
+rollback writes those back, so the old code runs on the old state. A restore writes the saved values into new cells
+before any initialiser runs, so the only initialisers that run are those of variables new to the state or reset by
+the migration (3.5).
 
 **Counted objects and the arena** *(M6)*. A function value is VM data like a storage: an instance of the final support
 class `FunctionValue`, counted (4.3), holding its slot and its captures in arrays of its own; the slot, `FunctionSlot`,

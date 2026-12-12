@@ -2,12 +2,12 @@
 
 - Within a module: `invokestatic` of the module class's own methods (direct, inlinable).
 - Across modules (M6): an `invokedynamic` named `$script$<module>$<method>`, through the bootstrap `Linkage.callSite`,
-  of the exporting module's **script call site** for that function, method or operator: a `MutableCallSite` owned by
-  the VM, one per exported method per installation, of the scalarised type (4.1), whose target is the method itself,
-  never wrapped, so that the return-register rule holds. It is a second call site beside the host's below, which takes
-  records. M7 retargets it on reload; until then the JIT inlines through it as through a constant, so a cross-module
-  call costs what a call of a VM's host function does. A function a module published is called through a VM call
-  site of its path whose target is the owner's script call site (5.8), so a replacement retargets it.
+  of the exporting module's **script call site** for that function, method or operator: a `MutableCallSite` owned by the
+  VM, one per exported method per installation, of the scalarised type (4.1), whose target is the method itself, never
+  wrapped, so that the return-register rule holds. It is a second call site beside the host's below, which takes
+  records. A reload retargets it (5.13.10); between reloads the JIT inlines through it as through a constant, so a
+  cross-module call costs what a call of a VM's host function does. A function a module published is called through a VM
+  call site of its path whose target is the owner's script call site (5.8), so a replacement retargets it.
 - Calls through function values (M6): `FunctionValue.target()`, then `MethodHandle.invokeExact` with the descriptor
   `(FunctionValue, P...)R`, scalarised, so primitives are never boxed (5.12). HotSpot does not inline a handle that is
   not a constant, so such a call costs a few nanoseconds more than a direct one; a named function called by its name
@@ -54,8 +54,8 @@ adapter's value-call shape; the event bridge unit pre-links each event's call sh
 value, a callback or an event deep in a script's recursion initialises a class.
 
 **Calls from the host into scripts (M2).** Only the exported functions of installed modules can be called. At
-installation each exported function gets a VM-owned `MutableCallSite` targeting its method, which M7 retargets on
-reload, so the host never names a module class and old classes can unload. `vm.function(module, function,
+installation each exported function gets a VM-owned `MutableCallSite` targeting its method, which a reload
+retargets (5.13.10), so the host never names a module class and old classes can unload. `vm.function(module, function,
 FunctionalInterface.class)` returns an implementation of a host functional interface whose method calls the function
 with primitives unboxed: `MethodHandleProxies.asInterfaceInstance` over the call site's dynamic invoker wrapped as a
 host entry (5.6), with its result dropped if the interface's method returns `void`; otherwise the interface's method

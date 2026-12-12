@@ -261,7 +261,7 @@ interpolated or converted with `string(...)`. A Java object's `toString()` is no
 it, and its result could depend on identity hash codes. A host that wants a text form exposes a method that returns a
 `String`.
 
-### 6.11 Lambdas and function values *(M6)*
+### 6.11 Lambdas and function values *(M6, M7)*
 
 ```
 lambda           = "fn" , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
@@ -349,9 +349,36 @@ to the call of a function by name (9.6).
 **Frames and identity.** A trap inside a lambda shows a frame named after the function the lambda is written in,
 followed by `.<lambda>`, at the lambda's line: `update.<lambda>`, `update.<lambda>.<lambda>`, `<module
 initialiser>.<lambda>`, `Money.dollars.<lambda>`, `on entityHit.<lambda>`. Every function value has a stable
-**identity**, which saving (M7) binds by: a named function's module and name; a lambda's module, its enclosing
-function, its position among the lambdas written in that function, and a fingerprint of its parameter types,
-captures and body ([design 5.12](../design/05-12-function-values-events-coroutines.md)).
+**identity**: a named function's module and name; a lambda's module, its enclosing function, its position among the
+lambdas written in that function, and a fingerprint of its parameter types, captures and body
+([design 5.12](../design/05-12-function-values-events-coroutines.md)).
+
+*(M7)* **Function values across a save or a reload.** A function value saved with the VM, or held by module state
+across a hot reload (2), is **bound** to the current code by its identity
+([design 5.13.6](../design/05-13-serialization-and-hot-reload.md)):
+
+- a named function binds to the function of the same module and name, if its type is the same;
+- a lambda whose fingerprint is unchanged binds to that lambda, even if other lambdas were added or removed around it;
+- a lambda whose body changed binds to the lambda of the same enclosing function with the same function type and the
+  same captures (names and types), when exactly one such lambda is left: the value runs the edited lambda, and the
+  host is told of the **substitution**; with several candidates, the host's migration decides, and by default the
+  restore or reload fails;
+- a value whose function is gone, or whose captures changed, fails the restore or reload unless the host's migration
+  renames or rebinds its function, cancels the subscriptions it handles, or makes it unavailable.
+
+For example, a module that keeps a lambda in a variable,
+
+```
+let scale = fn(x: i32) => x * 2;
+export fn apply(x: i32) -> i32 {
+    return scale(x);
+}
+```
+
+reloaded with `x * 3` in the lambda, keeps `scale` (module variables are state, 2), and the value it holds now runs the
+edited lambda: `apply(5)` returns 15. A value made **unavailable** (by the migration, by the failed installation of its
+module, or by a reload, for a value only Java holds whose function changed or is gone, 10.11) stays a value, and calling
+it traps with `function unavailable` (15).
 
 **Snippets.** A lambda written in a snippet must be called where it is written, bound to a `let` that is only called,
 or passed to a collection member (9.3); any other is a compile error (`a lambda written in a snippet must be called

@@ -1,4 +1,4 @@
-### 5.12 Function values, events, coroutines *(M6, M10)*
+### 5.12 Function values, events, coroutines *(M6, M7, M10)*
 
 **Function values are VM data, not generated objects** *(M6)*. A function value is an instance of the runtime
 library's final class `FunctionValue`: its **function slot** (`FunctionSlot`, VM-owned, one per function identity per
@@ -13,7 +13,7 @@ method with the `FunctionValue` parameter dropped, or, for an exported function,
 site (5.5); a published path's is the dynamic invoker of the path's call site (5.8). A call loads the slot's target from
 the value, then `invokeExact`s it with the value and the scalarised arguments, so primitives are never boxed. No class
 is generated per lambda and no `LambdaMetafactory` is used: a function value refers to generated code only through its
-slot's target, which the VM owns, so M7 can retarget slots on reload and old units can unload. The JVM type of a
+slot's target, which the VM owns, so a reload retargets slots and old units unload (5.13.10). The JVM type of a
 function type, in descriptors, cells, registers and columns, is `FunctionValue`.
 
 **Creation and allocation** *(M6)*. The brief asks that function values that never leave the scope that created them
@@ -48,20 +48,25 @@ the lambda's allocation by escape analysis; the scoped value itself costs nothin
 threshold (1.25); the remedy, an inline cache keyed on the slot, is not implemented. A named function called by its
 name, and a lambda inlined into `removeWhere`, `sortBy` or a search, pay none of this.
 
-**Identity** *(M6)*. Every function a value can denote has an identity, which keys its slot and names its frames:
-a named function's is its module and name (an operator's name followed by its parameter types,
-`Money.operator +(Money,Money)`, since a type may define one operator several times); a declared handler's its
-module, `on`, the event's path and its ordinal among the module's handlers of it; a lambda's its module, its enclosing
-function's identity, its ordinal among the lambda literals written directly in that body (whatever form each takes,
-so that a change in how the compiler treats one never shifts another's) and its **fingerprint**, the first 64 bits of
-the SHA-256 of a canonical text of its parameter types, its captures' names and types, and its body's syntax tree
-(node kinds, names, literals and types; not positions or comments), so the same source gives the same identity in
-every compilation. A value taken through a global path has the identity `global` and the path. M6 never compares
-fingerprints. **M7** binds a saved or reloaded function value to the current code by identity: an exact match binds;
-otherwise, if exactly one lambda in the same enclosing function has the same parameter and capture signature, it
-binds to that one and the VM reports the substitution to the host; otherwise binding fails with an error naming the
-function, unless a host migration hook supplies a replacement or removes the value. A named function whose signature
-changed fails the same way.
+**Identity** *(M6)*. Every function a value can denote has an identity, which keys its slot and names its frames: a
+named function's is its module and name (an operator's name followed by its parameter types, `Money.operator
++(Money,Money)`, since a type may define one operator several times); a declared handler's its module, `on`, the event's
+path and its ordinal among the module's handlers of it; a lambda's its module, its enclosing function's identity, its
+ordinal among the lambda literals written directly in that body (whatever form each takes, so that a change in how the
+compiler treats one never shifts another's) and its **fingerprint**, the first 64 bits of the SHA-256 of a canonical
+text of its parameter types, its captures' names and types, and its body's syntax tree (node kinds, names, literals and
+types; not positions or comments), so the same source gives the same identity in every compilation. A value taken
+through a global path has the identity `global` and the path. *(M7)* A saved or reloaded function value **binds** to the
+current code by its identity (5.13.6, rules B1 to B7): a named function by module and name, with the same type; the
+lambdas of one enclosing function, and the declared handlers of one event in one module, as one assignment: first
+exactly, by fingerprint and whole function type, then by **substitution** among the remaining lambdas of the same
+function type and logical captures, unique when exactly one candidate remains and no other saved lambda claims it,
+ambiguous otherwise; captures must match by name, a capture whose type changed converting as a field does; a value of a
+retired slot stays unavailable. Each substitution is reported to the host's `Migration` as a `LambdaSubstituted`, which
+`Migration.DEFAULT` accepts when unique and refuses when ambiguous; a function left without a binding is a
+`FunctionMissing`, which fails unless the migration renames, rebinds, cancels it or makes it unavailable. A value binds
+only to a function the current code defines, of exactly its holder's type. In a reload, a slot only Java holds binds by
+its exact identity: a Java-held lambda whose body changed is retired, not substituted.
 
 **Functions as Java callbacks** *(M6)* ([language 10.11](../language/10-java-integration.md)). A function crosses to
 Java where a declared class `I` is expected and `I` is a host functional interface whose method's types map exactly to
@@ -93,18 +98,22 @@ interface that comes back from Java stays a Java object; it is not converted int
 **Events** *(M6)* ([language 12](../language/12-events.md)). The engine declares each event with a path and the
 parameter types of a host function (`Engine.Builder.declareEvent`), in at most 252 slots. Each VM has one **registry**
 per event, created with the VM: a field holding an array of entries in dispatch order, replaced, never changed, by each
-subscription, cancellation and installation. An entry is the `Subscription` object itself: its function value (a
-counted reference), its owner installation, and its order key (the owner's installation sequence, declared handlers
-before subscriptions, then a sequence number). A **declared handler** (`on`) is the installation's immortal value of
-its method (`on$entityHit$1`), which installation registers, in declaration order, once the initialiser returns. A
-**subscription** is made through the event's subscriber for the unit's installation, a linkage entry
-(`EventSubscriber.subscribe`), which retains the function and records the subscribing module as owner; `cancel`
-releases it and clears the entry's reference, which marks it cancelled, so a handle kept in VM state holds no function
-value and no capture. A `Subscription` scalar is not counted: the registry, not the handle, holds the function. So
-raising allocates nothing; `subscribe` allocates the entry and a new array, `cancel` a new array, both linear in the
-handlers, since games subscribe rarely and raise often; and the registries' active entries are roots of the recount
-(4.3). A failed installation cancels its subscriptions and every entry whose value's slot is its own, whoever owns it;
-an entry whose value only wraps such a function stays, and traps with `function unavailable` at each raise.
+subscription, cancellation and installation. An entry is the `Subscription` object itself: its function value (a counted
+reference), its owner installation, and its order key (the owner's installation sequence, declared handlers before
+subscriptions, then a sequence number). A **declared handler** (`on`) is the installation's immortal value of its method
+(`on$entityHit$1`), which installation registers, in declaration order, once the initialiser returns. A **subscription**
+is made through the event's subscriber for the unit's installation, a linkage entry (`EventSubscriber.subscribe`), which
+retains the function and records the subscribing module as owner; `cancel` releases it and clears the entry's reference,
+which marks it cancelled, so a handle kept in VM state holds no function value and no capture. A `Subscription` scalar
+is not counted: the registry, not the handle, holds the function. So raising allocates nothing; `subscribe` allocates
+the entry and a new array, `cancel` a new array, both linear in the handlers, since games subscribe rarely and raise
+often; and the registries' active entries are roots of the recount (4.3). A failed installation cancels its
+subscriptions and every entry whose value's slot is its own, whoever owns it; an entry whose value only wraps such a
+function stays, and traps with `function unavailable` at each raise. *(M7)* A save writes each registry's active
+subscriptions in dispatch order, declared handlers excluded, since they are code; a restore rebuilds the registries from
+the save and the current code's handlers, with the saved order keys (5.13.9); a reload keeps every subscription object,
+sets its handler to the handler's rebuilt value, and replaces the reloaded modules' declared handlers by the new code's
+at the modules' positions (5.13.10).
 
 **Dispatch** *(M6)*. The engine's **event bridge unit** (5.3), generated when the engine is built, has one dispatch
 method per event, of its scalarised parameter types, and one host-facing method per event with record parameters,

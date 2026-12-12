@@ -1,4 +1,4 @@
-## 2. Source files and modules *(M0, M1; module variables M2, modules M6)*
+## 2. Source files and modules *(M0, M1; module variables M2, modules M6, restore and reload M7)*
 
 A script source is UTF-8 text. By convention script files use the extension `.script`. Each source is compiled as one
 **module**; the host gives the module its name when it loads the source (the file name has no meaning to the
@@ -52,10 +52,42 @@ is not undone. *(M6)* What the initialiser gave away of the module does not surv
 - the global paths the module would have published (11.1) are free again, and its declared handlers were never
   registered.
 
-The initialiser runs **only on first installation**. When a module is hot-reloaded (M7) or its state is restored from
-a save (M7), top-level statements do not run again; only the initialisers of module variables that did not exist
-before are evaluated, each on its own ([design 5.13](../design/05-13-serialization-and-hot-reload.md)). Effects that
-must happen on every load belong in an exported function the host calls.
+The initialiser runs **only on first installation**. *(M7)* When the host restores a module's state from a save, or
+hot-reloads a new version of an installed module, the top-level statements do not run again: each `let` and `var`
+module variable keeps its saved or current value, even if its initialiser changed, and only the initialisers of the
+variables that are new, or that the host's migration resets, run, each on its own, in declaration order. A module that
+is new to the VM runs its whole initialiser. Module variables are **state**; `const` declarations are **code**: after a
+restore or a reload, a constant has the value the current code gives it. So a value meant to be tuned between versions
+belongs in a `const`, and effects that must happen on every load belong in an exported function the host calls after
+it ([design 5.13](../design/05-13-serialization-and-hot-reload.md)):
+
+```
+const RATE: i32 = 2;
+let base: i32 = 10;
+var count: i32 = 0;
+print("loaded");
+export fn tick() -> i32 {
+    count += 1;
+    return base + count * RATE;
+}
+```
+
+After two calls of `tick()`, the host reloads this version:
+
+```
+const RATE: i32 = 3;
+let base: i32 = 20;
+var count: i32 = 0;
+var bonus: i32 = 5;
+print("loaded");
+export fn tick() -> i32 {
+    count += 1;
+    return base + bonus + count * RATE;
+}
+```
+
+The reload prints nothing: `base` stays 10 and `count` 2, `bonus` is new and initialised to 5, and `RATE` is now 3, so
+the next `tick()` returns 10 + 5 + 3 × 3 = 24. A restore of a save of version 1 into version 2 does the same.
 
 *(M6)* **Loading order.** A module can import only modules already installed in its VM (11.3), so a host that loads
 modules one at a time loads each after the modules it imports. A host that loads several sources at once uses

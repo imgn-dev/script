@@ -1444,13 +1444,16 @@ export fn all() -> Option<List<Hit>> { return None; }
 unless the host permits it`: `export global` publishes a declaration at the one-segment path of its name, and every
 global path has one owner. The path is already defined by another module (`by module 'waves'`), by the host (`by the
 host`, `vm.defineVariable` and its kinds) or by the engine (`by the engine`, an engine definition or a declared class or
-struct); or another source of the same batch publishes it too, and each names the other. `'character' is a namespace
-in the global scope`: the path is a prefix of defined paths, such as `character` when `character.level` is defined.
-The host may permit one module to replace a function it defined or another module published
-(`vm.permitReplacement("roll", "dice")`, before the module is compiled); the module's function must then have the same
-signature, and replacing a host function, it must take and return only host types, each struct with the record the
-host function takes as its primary record, since the host's callers pass that record: `'roll' can be replaced only by a
-function of type 'fn(i32) -> i32'`. Only a function replaces a function. Reported at the declaration's name.
+struct); or another source of the same batch publishes it too, and each names the other. `'character' is a namespace in
+the global scope`: the path is a prefix of defined paths, such as `character` when `character.level` is defined. The
+host may permit one module to replace a function it defined or another module published (`vm.permitReplacement("roll",
+"dice")`, before the module is compiled); the module's function must then have the same signature, and replacing a host
+function, it must take and return only host types, each struct with the record the host function takes as its primary
+record, since the host's callers pass that record: `'roll' can be replaced only by a function of type 'fn(i32) -> i32'`.
+Only a function replaces a function. Reported at the declaration's name. A reload (`Engine.compileReload`) reports it
+too for a new version that changes the signature of a function one module published and another replaced, whichever of
+the two it is, naming the other: one batch cannot hold both, since both publish the path, so a reload keeps the
+signature of a replaced function.
 
 ```
 export global fn spawnWave(size: i32) -> i32 { return size; }   // already published by module 'waves'

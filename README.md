@@ -8,9 +8,10 @@ runs them against a persistent, serializable VM.
 global definitions, host functions, snippets, the random generator), 3 (Java integration: declared classes, nullable
 types, `if let`, Java exceptions as traps or results), 4 (data types: structs, sum types, `Option` and `Result`, pattern
 matching, vectors, records at the Java boundary), 5 (collections: arrays, lists and maps stored as columns, value
-semantics with copy-on-write, `for var`, host arrays) and 6 (modules with imports and exports, the global scope,
-function values and lambdas, events, Java callbacks) are implemented. See [docs/MILESTONES.md](docs/MILESTONES.md) for
-where the project stands. Not released yet.
+semantics with copy-on-write, `for var`, host arrays), 6 (modules with imports and exports, the global scope, function
+values and lambdas, events, Java callbacks) and 7 (saves and restores of a VM's state in a binary format, codecs for
+Java objects, schema evolution with a host migration hook, hot reload of modules) are implemented. See
+[docs/MILESTONES.md](docs/MILESTONES.md) for where the project stands. Not released yet.
 
 ## Embedding
 

@@ -1,4 +1,4 @@
-## 15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M8)*
+## 15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8)*
 
 A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
 
@@ -13,7 +13,7 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 | `key not found`                         | `map[key]` read, or updated with `op=` or through a field, for an absent key (9.3) | M5 |
 | `collection modified during iteration`  | a change of the length of a collection a `for var` loop pins, or its replacement (9.6), or of a collection `removeWhere` or `sortBy` is calling its function for (M6, 9.3) | M5, M6 |
 | `collection is borrowed`                | a change to a lent collection, or a `for var` loop over it (9.6) | M5 |
-| `function unavailable`                  | a call of a function value of a module whose installation failed, from a script or from Java (M6, section 2) | M6 |
+| `function unavailable`                  | a call of a function value of a module whose installation failed, from a script or from Java (M6, section 2); *(M7)* of a value the host's migration made unavailable, or loaded unavailable from a save; through a value Java holds, a host handle or a published path whose function a reload removed or changed (6.11, 10.11, 11.3) | M6, M7 |
 | `collection too large`                  | a collection beyond the maximum length, `2147483639`, or a map beyond 2^29 entries (M5, 9.8); a collection beyond the configured cap (M8) | M5, M8 |
 | `execution budget exceeded`             | the call ran too long                                          | M8        |
 | `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack, *(M5)* or the equality or text form of data nested that deep | M1, M5, M8 |
@@ -27,11 +27,12 @@ back into the VM and that nested call traps, the trap passes through the Java co
 catches it, and ends the script call that called it too.
 
 *(M6)* The module at fault follows the code, wherever a value travelled: a lambda's frame belongs to the module whose
-source contains it, a handler's frame (`on entityHit`) to its module, and a trap in another module's function names
-that module, as for a direct call. `function unavailable` is the exception: its innermost frame is the caller's line,
-but it names the module whose installation failed. A handler trap reaches the host through the event trap listener, or
-through the raise (12.5). Which module a trap came from is reported; how much time each module used is not measured
-yet: per-module time comes with M9.
+source contains it, a handler's frame (`on entityHit`) to its module, and a trap in another module's function names that
+module, as for a direct call. `function unavailable` is the exception: its innermost frame is the caller's line, but it
+names the module of the function that is not available (the module whose installation failed, or the module of the
+function a migration or a reload made unavailable). A handler trap reaches the host through the event trap listener, or
+through the raise (12.5). Which module a trap came from is reported; how much time each module used is not measured yet:
+per-module time comes with M9.
 
 *(M2, M3)* JVM errors (`Error`) thrown by Java code are not traps: an `AssertionError` or an `OutOfMemoryError` from a
 host function or a Java method, or an `ExceptionInInitializerError` from a class's static initialiser, reaches the

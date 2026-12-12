@@ -1,4 +1,4 @@
-### 5.17 Host arrays *(M5)*
+### 5.17 Host arrays *(M5, M7)*
 
 A **host array** lets scripts work in place on data the host keeps in its own primitive arrays, one array per scalar
 of the element type, with no copy on either side ([language 10](../language/10-java-integration.md),
@@ -73,3 +73,14 @@ pins of a loop over it add to that one in the middle of a call.
 host's: it reads and writes them whenever it runs on that thread, between calls or from a host function, whose
 writes the script then sees. A host that binds the same arrays in two VMs on two threads makes its own data race. A
 host array holds no generated class, so it never keeps a unit from unloading.
+
+**Saves (M7).** A host array's contents are the host's and are not saved, unless the engine opts it in with
+`Engine.Builder.saveHostArray(name)` (5.13.7, K8). A save then writes the array's length and each column by name
+(`position.x`), with its kind and its `length` entries. A restore needs the restoring VM's host array bound to arrays
+at least as long as the saved length, which the host binds before `restore`; phase 2 copies the saved columns into
+them and sets the length. A saved column the current element type lacks or whose kind changed, a saved array the
+engine no longer declares or opts in, and arrays too short are a `HostArrayMismatch`, which the migration may `drop`;
+a current column the save lacks keeps what the host bound. A restore that fails after phase 2 leaves the host's
+arrays overwritten. A reload does not touch host arrays. While a save, restore or reload matches state to code,
+`bind`, `setLength` and `length` throw `IllegalStateException`, and while a restore or reload runs initialisers,
+`bind` and `setLength` do.

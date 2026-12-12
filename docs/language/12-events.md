@@ -1,4 +1,4 @@
-## 12. Events *(M6)*
+## 12. Events *(M6; restore and reload M7)*
 
 An **event** is something the host or a script announces, such as a hit or a tick, that any number of handlers react
 to. The host declares events on the engine; modules handle them with declared handlers or with subscriptions made at
@@ -45,10 +45,14 @@ on entityHit(target, damage: i32) {
   the raise's arguments: a struct argument is the handler's own copy, a Java object the same object. A handler is not a
   value and has no name to call it by. In a stack trace its frame is named `on entityHit` (`on player.enteredArea`), and
   a lambda in it `on entityHit.<lambda>`.
-- A module's declared handlers are registered when its initialiser returns, in declaration order, so they never see
-  the raises of the module's own initialiser; a module whose installation fails registers none. They are never
-  removed: they are part of the module's code, not of its state, and on hot reload or restore (M7) the module's
-  declared handlers are replaced by those of the current code, in declaration order.
+- A module's declared handlers are registered when its initialiser returns, in declaration order, so they never see the
+  raises of the module's own initialiser; a module whose installation fails registers none. They are part of the
+  module's code, not of its state, and a save does not hold them. *(M7)* A restore registers the current code's handlers
+  of each module, in declaration order, once its new variables are initialised; a hot reload removes a reloaded module's
+  handlers and registers those of its new version the same way, at the module's place in the dispatch order.
+  Subscriptions (12.3) are state: a restore brings back the saved ones, active or cancelled, in their saved order, with
+  their handlers bound to the current code (6.11), and a reload keeps every subscription and every handle to it, its
+  handler running the new code.
 
 ### 12.3 Subscriptions
 
@@ -97,6 +101,9 @@ raise from Java code a script called is a nested call ([design 2](../design/02-p
 | a handler traps                | its call ends, and the other handlers run, unless the host's listener stops them  |
 | a handler overflows the stack  | `call depth exceeded` ends the dispatch and leaves the raise, without calling the |
 |                                | listener or the later handlers (until M8 counts the call depth)                   |
+
+*(M7)* A reloaded module keeps its place in that order, and a restored VM orders its modules as the saved VM did,
+modules new to the save after them, so it runs handlers in the order the saved VM would have.
 
 A handler that raises its own event recurses, until `call depth exceeded`. A module installed during a dispatch
 handles the next raise.

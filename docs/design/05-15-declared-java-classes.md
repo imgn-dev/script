@@ -1,4 +1,4 @@
-### 5.15 Declared Java classes *(M3, M4)*
+### 5.15 Declared Java classes *(M3, M4, M7)*
 
 The host makes a Java class usable by scripts with `Engine.Builder.declareClass` (section 2). A declared class is an
 **engine-level definition** of the kind *class* at a one-segment path of the global scope, its script name (the
@@ -135,3 +135,12 @@ of one struct are ambiguous (E0244). A declared class or struct record counts as
 whether a member has a parameter scripts cannot give (`DeclarationRules.hasInaccessibleParameter`). A record class is
 declared once: as a class, a struct, or a mapping, and `declareClass` rejects the script name of a struct. Struct
 records are initialised at `build()` with the declared classes, and take part in the binary-name collision check.
+
+**Saves (M7).** Objects of declared classes and opaque objects in VM state are saved through **codecs** the host
+registers on the engine (`Engine.Builder.declareCodec(name, class, codec)`, 5.13.7): by name in the file, chosen for
+an object by its class, else its nearest superclass with a codec, else the first interface with one, breadth first in
+the order of the nearest declared supertype above. A codec cannot be registered for a forbidden type, `String`, a boxed
+or primitive class, or a struct record, which are struct values. A constant of a declared enum class without a codec
+is saved by its class's script name and its constant's name, and restored from `getEnumConstants()` of the engine's
+class; no class named by a file is ever loaded. A Java object without a codec that is no such constant makes `save`
+throw, naming its path.

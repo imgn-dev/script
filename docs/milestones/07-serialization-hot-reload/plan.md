@@ -1136,28 +1136,28 @@ amendment carried into the documents; the build time against the budget, reporte
 
 ### The brief's "Serialization" section
 
-| Sentence of the brief | Step |
-|-----------------------|------|
-| A VM can be saved to and restored from a compact binary format of your own design. | 2, 3, 5 |
-| Do not use JSON or any other text format, and do not use `java.io.Serializable`. | 2 (the writer), 13 (documented) |
-| What is saved: all VM state, module state, handlers, function values, the generator, suspended coroutines. | 2, 5; coroutines reserved (FMT9, M10) |
-| Decide and document how code is handled. | 5 (C1), 13 (05-13) |
-| Java functions and bindings cannot be saved; the host re-declares them and the loader reconnects by name and type. | 4 (matching), 5 (restore) |
-| Values of declared Java classes need a host-supplied codec registered with the engine. | 2, 4, 7 (fixture codecs) |
-| Saving a value with no codec fails with an error naming the path, never silently drops it. | 2 (W1, W2) |
-| Host-owned data columns stay the host's responsibility unless the host opts in. | 2, 5 (K8) |
-| Schema evolution: added, removed, changed type; defaults, explicit errors or hooks. | 4, 5, 6 |
-| Hot reload is the same problem; one mechanism for both. | 8, 9 (`SchemaEvolutionTest`: every row a reload can meet, through restore and reload, same outcomes; the others not reachable by a reload) |
-| A magic number and a format version in the header, fixed endianness. | 2, 3 |
-| No identity hash codes or hash iteration order; same state, identical bytes. | 2 (D1) |
-| Untrusted input: validate everything, bound every allocation by the remaining input, never instantiate a class named by the file, fail with a clear error. | 3, 5 |
-| Determinism across the boundary. | 5, 7 |
-| Round-trip tests for every kind of value. | 5, 7 (round-trip check over the suite) |
-| A test that continues after a round trip and compares with an uninterrupted run. | 7 |
-| Committed golden files that pin the format for each version. | 7 |
-| Schema-evolution cases. | 4, 5, 6, 8, 9 |
-| Corrupted or truncated inputs that must fail cleanly. | 3, 5 |
-| (Architecture) hot reload: old script classes unloadable; script state across a reload. | 8, 9, 10 |
+| Sentence of the brief | Step | Test |
+|-----------------------|------|------|
+| A VM can be saved to and restored from a compact binary format of your own design. | 2, 3, 5 | `SaveRoundTripTest`, `SaveWriterTest`, `SaveSizes` (34 bytes per 34-byte element) |
+| Do not use JSON or any other text format, and do not use `java.io.Serializable`. | 2 (the writer), 13 (documented) | `SaveWriterTest` (the bytes, section by section), `SaveSandboxTest` |
+| What is saved: all VM state, module state, handlers, function values, the generator, suspended coroutines. | 2, 5; coroutines reserved (FMT9, M10) | `SaveRoundTripTest`, `ContinuationTest`, `HostileSaveTest` (coroutine count, kind 4) |
+| Decide and document how code is handled. | 5 (C1), 13 (05-13) | `RestoreTest` |
+| Java functions and bindings cannot be saved; the host re-declares them and the loader reconnects by name and type. | 4 (matching), 5 (restore) | `RestoreTest`, `StateMatcherTest`, `SchemaEvolutionTest` (host variable rows) |
+| Values of declared Java classes need a host-supplied codec registered with the engine. | 2, 4, 7 (fixture codecs) | `CodecRegistrationTest`, `CodecReadTest` |
+| Saving a value with no codec fails with an error naming the path, never silently drops it. | 2 (W1, W2) | `SaveRefusalTest` |
+| Host-owned data columns stay the host's responsibility unless the host opts in. | 2, 5 (K8) | `CodecRegistrationTest`, `SaveRoundTripTest`, `SchemaEvolutionTest` (host arrays) |
+| Schema evolution: added, removed, changed type; defaults, explicit errors or hooks. | 4, 5, 6 | `StateMatcherTest`, `SchemaEvolutionTest`, `FunctionBindingTest` |
+| Hot reload is the same problem; one mechanism for both. | 8, 9 (`SchemaEvolutionTest`: every row a reload can meet, through restore and reload, same outcomes; the others not reachable by a reload) | `SchemaEvolutionTest`, `HotReloadTest`, `IdentityModeTest` |
+| A magic number and a format version in the header, fixed endianness. | 2, 3 | `SaveWriterTest`, `HostileSaveTest` |
+| No identity hash codes or hash iteration order; same state, identical bytes. | 2 (D1) | `SaveDeterminismTest`, `GoldenSaveTest` |
+| Untrusted input: validate everything, bound every allocation by the remaining input, never instantiate a class named by the file, fail with a clear error. | 3, 5 | `HostileSaveTest`, `HostileRestoreTest`, `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest`, `SaveSandboxTest` |
+| Determinism across the boundary. | 5, 7 | `ContinuationTest`, `SaveRoundTripTest` |
+| Round-trip tests for every kind of value. | 5, 7 (round-trip check over the suite) | `SaveRoundTripTest`; the suite's round trip of every file |
+| A test that continues after a round trip and compares with an uninterrupted run. | 7 | `ContinuationTest` |
+| Committed golden files that pin the format for each version. | 7 | `GoldenSaveTest` |
+| Schema-evolution cases. | 4, 5, 6, 8, 9 | `SchemaEvolutionTest`; `saves/evolution/`, `reload/evolution/` |
+| Corrupted or truncated inputs that must fail cleanly. | 3, 5 | `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest`, `HostileSaveTest` |
+| (Architecture) hot reload: old script classes unloadable; script state across a reload. | 8, 9, 10 | `ReloadUnloadingTest`, `HotReloadTest`, `ReloadRollbackTest` |
 
 ## Amendments during implementation
 
@@ -2260,3 +2260,37 @@ amendment carried into the documents; the build time against the budget, reporte
      seventeen `Mismatch` records and `Resolution.toString()` gained Javadoc with `@since`, as the earlier public
      records have. The comments that spoke of M7 in the future tense (`LayoutDescription`, `FunctionIdentity`,
      `ColumnShape`, `VmCounts`, `ModuleLinks`) describe the code as it is.
+119. **Design 5.13 as built.** The chapter is rewritten from this design and its amendments, as seventeen subsections
+     (5.13.1 code handling to 5.13.17 later milestones), keeping the rule ids (C, SP, FMT, D, W, V, B, K, X, HR) the
+     code's comments cite, with the exact encodings of every section, the identity entries of a reload's round trip
+     (refinement 9), the 17 `Mismatch` records with what each accepts and its description, the reports'
+     messages, the journal and the rollback's documented exceptions. Three subsections have no section of this
+     design: 5.13.14 lists the known limits, 5.13.15 the benchmarks' three missed thresholds and the regressions of
+     the paths that existed before as open decisions for the owner, as 5.12 and 4.2 list earlier misses, and 5.13.16
+     keeps design 24's two questions marked, with the decision taken. The index lists the subsections.
+120. **Language chapters beyond design 22's list.** Chapter 10 gains a section 10.12, Java values in saves (codecs,
+     enums, identity, host variables as values or bindings), rather than growing 10.10, which is about host arrays
+     and gains only the opt-in; 9.9's line on saving moves into 9.8 as a Saves bullet beside the capacity note,
+     since 9.9 lists what comes later; 14.5's generator and 15's text on the module a `function unavailable` trap
+     names say what M7 changed. Every example the changed chapters gained (02's two versions of a module, 6.11's
+     substituted lambda, 11.3's refused reload) ran as a scratch suite file, deleted after; 11.3's message is
+     `combat.Damage` only when the importer uses the type itself (an importer that calls a function returning it is
+     named for the function).
+121. **The public Javadoc of `function unavailable`.** `TrapKind.FUNCTION_UNAVAILABLE` and `ScriptTrap` named only a
+     failed installation as the cause and its module; they now list the values a migration made unavailable or a
+     save held so, and the values, handles and paths a reload retired, and name the module of the function.
+122. **Design chapters beyond design 22's list** spoke of M7 in the future tense: 01 (the saves example), 03-05 (the
+     `$init$` methods), 04 (the recount), 05-05 (call sites a reload retargets). 05-01 also qualifies "an installed
+     module's interface never changes" (a reload that changes what an importer uses must reload the importer with
+     it), and 05-09 says the save format writes host variables by path, not in definition order.
+123. **`docs/DIAGNOSTICS.md`'s E0306** gains the reload case the suite pins (`definerAndReplacerKeepTheSignature`):
+     a new version that changes the signature of a function one module published and another replaced is E0306,
+     since one batch cannot hold both. E0304 already had its reload case. Every code the compiler can emit is on
+     the page; the four codes the page has beyond them (E0006, E0224, E0246, E0249) are retired codes it documents
+     as such.
+124. **The suite README's round trip.** "Opted out today" listed a file whose module replaces a published function;
+     since amendment 87 only the two `Lair` files opt out, and the README says so. The paragraph no longer cites the
+     plan.
+125. **The brief's table names its tests.** The traceability table of the brief's "Serialization" section gained a
+     Test column, so that every sentence maps to the tests that check it, as the tables of design sections and rule
+     ids do; every class the three tables name exists.

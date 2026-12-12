@@ -20,7 +20,8 @@
   ([language 6.5](../language/06-expressions.md)).
 - NaN bits are never observable: comparisons treat every NaN alike, the text form is `NaN`, and no operation converts
   a float to its bits. Different arithmetic paths may produce NaNs with different bits on different JVMs, so the save
-  format (M7) must write every NaN in one canonical form for saves to be byte-identical across machines.
+  format writes every NaN in one canonical form, `0x7FC00000`, and saves are byte-identical across machines
+  (5.13.3).
 - No hash-ordered iteration is visible to scripts: maps iterate in insertion order; string hashing uses the specified
   `String.hashCode`. *(M5)* A map key's hash (4.2) is computed from specified functions only and decides where a lookup
   looks, never what it finds or the order of anything; keys chosen to collide cost time, never a different result, and
@@ -30,9 +31,10 @@
   the result is the same on every JDK; event handlers run in installation and subscription order, and `compileAll`
   orders a batch by its imports, then by the order of its list.
 - The VM's random generator (M2) is a small, specified algorithm implemented in the runtime library
-  (`DeterministicRandom`), whose state is part of the saved VM (M7). `java.util.Random` and the `java.util.random`
-  algorithms are not used: their bounded methods are not specified to stay the same across releases, and their state
-  cannot be read or restored. The generator is **PCG32** (PCG-XSH-RR with a 64-bit state):
+  (`DeterministicRandom`), whose state is part of the saved VM (*(M7)* the `GENERATOR` section, 5.13.3).
+  `java.util.Random` and the `java.util.random` algorithms are not used: their bounded methods are not specified to stay
+  the same across releases, and their state cannot be read or restored. The generator is **PCG32** (PCG-XSH-RR with a
+  64-bit state):
   - state: a 64-bit integer; increment `INC = 1442695040888963407` (PCG's default stream);
   - **next**: `old = state; state = old * 6364136223846793005 + INC` (mod 2⁶⁴); the output is
     `rotateRight((int) (((old >>> 18) ^ old) >>> 27), (int) (old >>> 59))`;
@@ -50,3 +52,13 @@
   transcription of the C reference (itself checked against PCG's published demo output) and pins each method's
   results in a golden table.
 - Nothing observable depends on identity hash codes, wall-clock time or thread scheduling.
+- *(M7)* **Across a save** (5.13.11). The writer's order is fixed by the VM's state and the file's own content, never
+  by an identity hash or a hash iteration, so the same state saves to the same bytes (D1), given deterministic codecs.
+  A VM saved, restored with the same code and continued behaves exactly as if it had not been saved (D2): every cell,
+  host variable and element is restored bit for bit, NaN payloads excepted; so are map insertion order, the
+  generator's state, the order of handlers, which holders share each storage and function value (so the same changes
+  copy), storages' immortal flags, the identity of Java objects among themselves, and subscriptions with every
+  handle's sharing of them. Installation and subscription sequence numbers are renumbered in order, and are not saved
+  (D3). Capacities and removed map entries are not saved and nothing observable depends on them (D4); only when a
+  restored collection next allocates differs. Between calls nothing is pending (D5). Host state, Java-typed host
+  variables and restores into changed code are outside this guarantee (D6).

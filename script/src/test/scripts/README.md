@@ -235,15 +235,13 @@ replacing the file's directive for that fixture), `without event PATH`, `event P
 (declared but not saved) and `hostarray PATH: TYPE = [...]` (declared with this element type instead of the file's,
 and bound to these elements rather than to the running VM's arrays).
 
-**Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM
-as `// setup: save and restore` does, and checks the new VM, without running anything in it (milestone 7 plan,
-refinement 10). A failure fails the test, unless the file starts with `// setup: no round trip: REFUSAL`, before every
-section, every other setup directive and all code: `REFUSAL` is the start of the message of the save's or the
-restore's exception, and a round trip that fails otherwise, or does not fail, fails the test, so no file stays out
-silently. A comment above the directive says why the file cannot round-trip. Opted out today: the files whose state
-holds an object of the inaccessible fixture class `Lair`, which has no codec (`cannot save: no codec for ...`), and a
-file whose module replaces a function another module publishes, a permission the host cannot give again before the
-restore installs the publishing module.
+**Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM as
+`// setup: save and restore` does, and checks the new VM, without running anything in it. A failure fails the test,
+unless the file starts with `// setup: no round trip: REFUSAL`, before every section, every other setup directive and
+all code: `REFUSAL` is the start of the message of the save's or the restore's exception, and a round trip that fails
+otherwise, or does not fail, fails the test, so no file stays out silently. A comment above the directive says why the
+file cannot round-trip. Opted out today: the two files whose state holds an object of the inaccessible fixture class
+`Lair`, which has no codec (`cannot save: no codec for ...`).
 
 **Fixture codecs.** Every test engine declares a codec for each fixture class that is not an enum, named after the
 class's simple name (`FixtureCodec`), so that scripts may keep their objects in VM state: it writes an object as its
