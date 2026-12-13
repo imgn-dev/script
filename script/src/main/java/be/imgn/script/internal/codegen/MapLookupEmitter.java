@@ -136,7 +136,7 @@ final class MapLookupEmitter {
             code.iload(entry);
             loadScalar(code, key, position);
             // Stack: column, entry, scalar.
-            code.arrayStore(HoistedColumns.arrayKindOf(column.kind()));
+            code.arrayStore(column.kind().arrayKind());
         }
         code.iconst_m1();
         code.iload(entry);
@@ -170,7 +170,7 @@ final class MapLookupEmitter {
         var column = key.columns().columns().get(position);
         emitColumn(code, column);
         code.iload(entry);
-        code.arrayLoad(HoistedColumns.arrayKindOf(column.kind()));
+        code.arrayLoad(column.kind().arrayKind());
         // Stack: the entry's scalar.
         switch (column.kind()) {
             case TAG -> {

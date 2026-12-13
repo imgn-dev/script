@@ -60,6 +60,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /// Runs every support method generated code can reach, on every path, creates one trap of each kind, runs small
@@ -1307,44 +1308,34 @@ final class RuntimeWarmUp {
         ColumnStorage.release(storage);
     }
 
+    /// Adds to `results` what `call` returns, or the kind of the trap it raises.
+    private static void addOrTrapKind(List<Object> results, Supplier<Object> call) {
+        try {
+            results.add(call.get());
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
+    /// Runs `call`, and adds to `results` the kind of the trap it raises.
+    private static void runOrTrapKind(List<Object> results, Runnable call) {
+        try {
+            call.run();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
     /// Calls each check of a storage that traps, so that it traps.
     private static void warmUpStorageTraps(ColumnStorage storage, List<Object> results) {
         var empty = ColumnStorage.createEmpty(storage.shape());
-        try {
-            results.add(storage.checkIndex(-1));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(storage.checkInsertIndex(storage.length() + 1));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.removeAt(storage.length());
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.swapRemove(-1);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            empty.removeLast();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(ColumnStorage.create(storage.shape(), -1));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(ColumnStorage.create(storage.shape(), Integer.MAX_VALUE));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        addOrTrapKind(results, () -> storage.checkIndex(-1));
+        addOrTrapKind(results, () -> storage.checkInsertIndex(storage.length() + 1));
+        runOrTrapKind(results, () -> storage.removeAt(storage.length()));
+        runOrTrapKind(results, () -> storage.swapRemove(-1));
+        runOrTrapKind(results, () -> empty.removeLast());
+        addOrTrapKind(results, () -> ColumnStorage.create(storage.shape(), -1));
+        addOrTrapKind(results, () -> ColumnStorage.create(storage.shape(), Integer.MAX_VALUE));
     }
 
     /// Retains and releases `null`, an immortal storage and one that a retain makes immortal; releases a list of
@@ -1408,21 +1399,9 @@ final class RuntimeWarmUp {
         warmUpPinnedTraps(storage, results);
         pinStack.protect(storage);
         warmUpPinnedTraps(storage, results);
-        try {
-            storage.checkNotLent();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.detach();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            pinStack.pin(storage);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        runOrTrapKind(results, () -> storage.checkNotLent());
+        runOrTrapKind(results, () -> storage.detach());
+        runOrTrapKind(results, () -> pinStack.pin(storage));
         pinStack.unwindTo(depth);
         results.add(pinStack.depth());
         ColumnStorage.release(storage);
@@ -1431,61 +1410,17 @@ final class RuntimeWarmUp {
     /// Calls each check that traps for `storage`, pinned or lent: each method that changes its length or its order,
     /// the check of `removeWhere` and `sortBy`, and the replacement check.
     private static void warmUpPinnedTraps(ColumnStorage storage, List<Object> results) {
-        try {
-            storage.reserveSlot();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.insertSlot(0);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.removeAt(0);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.swapRemove(0);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.removeLast();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.checkUnpinned();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(storage.removeMarked());
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.sortByKeys(false);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.sortElements(false);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            storage.clear();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            ColumnStorage.requireReplaceable(storage);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        runOrTrapKind(results, () -> storage.reserveSlot());
+        runOrTrapKind(results, () -> storage.insertSlot(0));
+        runOrTrapKind(results, () -> storage.removeAt(0));
+        runOrTrapKind(results, () -> storage.swapRemove(0));
+        runOrTrapKind(results, () -> storage.removeLast());
+        runOrTrapKind(results, () -> storage.checkUnpinned());
+        addOrTrapKind(results, () -> storage.removeMarked());
+        runOrTrapKind(results, () -> storage.sortByKeys(false));
+        runOrTrapKind(results, () -> storage.sortElements(false));
+        runOrTrapKind(results, () -> storage.clear());
+        runOrTrapKind(results, () -> ColumnStorage.requireReplaceable(storage));
     }
 
     /// Runs each check of the borrow checker passing, then failing for a released storage and a changed one.
@@ -1774,21 +1709,9 @@ final class RuntimeWarmUp {
 
     /// Calls each check of a map that traps, so that it traps.
     private static void warmUpMapTraps(MapStorage map, List<Object> results) {
-        try {
-            results.add(map.checkFound(-1));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(MapStorage.create(map.shape(), -1));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(MapStorage.create(map.shape(), Integer.MAX_VALUE));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        addOrTrapKind(results, () -> map.checkFound(-1));
+        addOrTrapKind(results, () -> MapStorage.create(map.shape(), -1));
+        addOrTrapKind(results, () -> MapStorage.create(map.shape(), Integer.MAX_VALUE));
     }
 
     /// Retains and releases `null`, an immortal map and one that a retain makes immortal.
@@ -1824,16 +1747,8 @@ final class RuntimeWarmUp {
         warmUpPinnedMapTraps(map, results);
         pinStack.protect(map);
         warmUpPinnedMapTraps(map, results);
-        try {
-            map.detach();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            pinStack.pin(map);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        runOrTrapKind(results, () -> map.detach());
+        runOrTrapKind(results, () -> pinStack.pin(map));
         pinStack.unwindTo(depth);
         results.add(pinStack.depth());
         warmUpMapBorrowChecks(map, results);
@@ -1842,26 +1757,10 @@ final class RuntimeWarmUp {
     /// Calls each check that traps for `map`, pinned or lent: each method that changes its length, and the
     /// replacement check.
     private static void warmUpPinnedMapTraps(MapStorage map, List<Object> results) {
-        try {
-            map.reserveEntry(0);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            map.removeEntry(-1);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            map.clear();
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            MapStorage.requireReplaceable(map);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        runOrTrapKind(results, () -> map.reserveEntry(0));
+        runOrTrapKind(results, () -> map.removeEntry(-1));
+        runOrTrapKind(results, () -> map.clear());
+        runOrTrapKind(results, () -> MapStorage.requireReplaceable(map));
     }
 
     /// Runs each check of the borrow checker on `map` passing, then failing for a changed map and a released one,
@@ -1931,11 +1830,7 @@ final class RuntimeWarmUp {
     /// and without a message, and an exception mapping matching and not matching (milestone 3 design 6.2, 7.5).
     private static void warmUpJavaBoundary(List<Object> results) {
         JavaBoundary.checkReturned(results);
-        try {
-            JavaBoundary.checkReturned(null);
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        runOrTrapKind(results, () -> JavaBoundary.checkReturned(null));
         var exception = new IllegalStateException("the warm-up's failing Java call");
         var trap = JavaBoundary.trap(exception);
         results.add(trap);
@@ -1954,26 +1849,10 @@ final class RuntimeWarmUp {
         results.add(JavaConversions.toShort(results.size()));
         results.add(JavaConversions.toByte(1));
         results.add(JavaConversions.toChar(1));
-        try {
-            results.add(JavaConversions.fromLong(Long.MAX_VALUE));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(JavaConversions.toShort(Integer.MAX_VALUE));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(JavaConversions.toByte(Integer.MIN_VALUE));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(JavaConversions.toChar(-1));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        addOrTrapKind(results, () -> JavaConversions.fromLong(Long.MAX_VALUE));
+        addOrTrapKind(results, () -> JavaConversions.toShort(Integer.MAX_VALUE));
+        addOrTrapKind(results, () -> JavaConversions.toByte(Integer.MIN_VALUE));
+        addOrTrapKind(results, () -> JavaConversions.toChar(-1));
     }
 
     /// Calls every method of the random generator on every path: seeding, bounded draws that take the rejection
@@ -1990,21 +1869,9 @@ final class RuntimeWarmUp {
         results.add(random.rangeI32(Integer.MIN_VALUE, Integer.MAX_VALUE));
         results.add(random.rangeF32(-1, 1));
         results.add(random.rangeF32(1, 1));
-        try {
-            results.add(random.nextI32(0));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(random.rangeI32(1, 0));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
-        try {
-            results.add(random.rangeF32(Float.NaN, 1));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        addOrTrapKind(results, () -> random.nextI32(0));
+        addOrTrapKind(results, () -> random.rangeI32(1, 0));
+        addOrTrapKind(results, () -> random.rangeF32(Float.NaN, 1));
     }
 
     /// Calls the `f32` tests: whether a value is finite, and the identity rule on equal values, on `0.0` and `-0.0`,
@@ -2090,11 +1957,7 @@ final class RuntimeWarmUp {
         } catch (ScriptTrap trap) {
             results.add(trap.moduleName());
         }
-        try {
-            results.add(Strings.substring("", 1, 0));
-        } catch (ScriptTrap trap) {
-            results.add(trap.kind());
-        }
+        addOrTrapKind(results, () -> Strings.substring("", 1, 0));
         results.add(CallDepth.trap(new StackOverflowError()).scriptStackTrace());
         warmUpJavaBoundary(results);
         warmUpJavaConversions(results);

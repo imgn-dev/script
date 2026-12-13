@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 /// columns, one per scalar of the element's layout in layout order, each of the kind its scalar needs and
 /// numbered within it (milestone 5 design 4.1). A slot is a column's position in the layout, an entry an
 /// element's or a map entry's position.
-final class StorageScalars implements ScalarSource {
+public final class StorageScalars implements ScalarSource {
 
     private static final int TAG_MASK = 0xFF;
 
@@ -26,7 +26,8 @@ final class StorageScalars implements ScalarSource {
         }
     }
 
-    private static Object columnOf(Storage storage, ColumnLayout.Column column) {
+    /// Returns the column of `storage` that `column` describes: the array of its kind.
+    public static Object columnOf(Storage storage, ColumnLayout.Column column) {
         return switch (storage) {
             case ColumnStorage list -> listColumn(list, column);
             case MapStorage map -> mapColumn(map, column);

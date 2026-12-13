@@ -15,7 +15,6 @@ import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.OptionType;
-import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
 import java.util.List;
@@ -195,14 +194,5 @@ final class MapLowering {
                 BuiltinType.BOOL,
                 span,
                 span);
-    }
-
-    /// Returns the type of the scalars of a key of `map`, in layout order.
-    List<Type> keyScalarTypes(MapType map) {
-        var types = new ArrayList<Type>();
-        for (var scalar : layouts.layoutOf(map.keyType()).scalars()) {
-            types.add(scalar.type());
-        }
-        return types;
     }
 }

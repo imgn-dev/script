@@ -165,12 +165,7 @@ final class CurrentCode {
         if (schema == null) {
             return null;
         }
-        for (var variable : schema.variables()) {
-            if (variable.name().equals(name)) {
-                return variable;
-            }
-        }
-        return null;
+        return schema.variableNamed(name);
     }
 
     /// Returns the struct or sum type the modules reach whose name outside every module is `name`, or `null`.

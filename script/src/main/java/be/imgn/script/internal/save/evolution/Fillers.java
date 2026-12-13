@@ -18,8 +18,6 @@ import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.semantics.ValueFunction;
-import java.lang.constant.ClassDesc;
-import java.lang.constant.ConstantDescs;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -195,10 +193,5 @@ final class Fillers {
                 || type == BuiltinType.STRING
                 || type instanceof NullableType
                 || TypeMatcher.javaClassOf(type) != null;
-    }
-
-    /// Returns whether a scalar of the layout `scalarJvmClass` names is a `bool`, kept as a `Boolean`.
-    static boolean isBool(ClassDesc scalarJvmClass) {
-        return scalarJvmClass.equals(ConstantDescs.CD_boolean);
     }
 }

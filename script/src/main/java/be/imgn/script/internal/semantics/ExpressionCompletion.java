@@ -14,12 +14,7 @@ public final class ExpressionCompletion {
     /// may not be evaluated.
     public static boolean completesNormally(BoundExpression expression) {
         return switch (expression) {
-            case BoundExpression.Literal _,
-                    BoundExpression.LocalRead _,
-                    BoundExpression.ModuleVariableRead _,
-                    BoundExpression.GlobalVariableRead _,
-                    BoundExpression.HostArrayRead _,
-                    BoundExpression.ErrorExpression _ -> true;
+            case BoundExpression.Leaf _ -> true;
             case BoundExpression.Lowered lowered -> allCompleteNormally(Operands.of(lowered));
             case BoundExpression.Operation operation -> operationCompletesNormally(operation);
             case BoundExpression.Invocation invocation -> allCompleteNormally(Operands.of(invocation));

@@ -17,66 +17,69 @@ import java.util.List;
 /// [#moduleVariable(int, int)] or [#hostVariable(int)] followed by the sequence of its one value; each
 /// [#registryList(int, int[])]; [#generator(long)]; each host array, [#beginHostArray(String, int)] and its
 /// columns; and [#end()].
+///
+/// Every method but [#modules(List)] and the two of a reload's round trip ignores what it receives, so that an
+/// implementation overrides what it needs.
 public interface SaveSink extends SequenceListener {
 
     /// Receives the schema, before anything else.
-    void schema(SavedSchema schema);
+    default void schema(SavedSchema schema) {}
 
     /// Receives the modules, in position order.
     void modules(List<SavedModule> modules);
 
     /// Receives the writable host variables, in the file's order.
-    void hostVariables(List<SavedHostVariable> hostVariables);
+    default void hostVariables(List<SavedHostVariable> hostVariables) {}
 
     /// Receives the Java table entry `index`: a value the codec of index `codec` wrote as `block`.
-    void codecValue(int index, int codec, byte[] block);
+    default void codecValue(int index, int codec, byte[] block) {}
 
     /// Receives the Java table entry `index`: the constant `name` of the enum class of index `enumClass`.
-    void enumConstant(int index, int enumClass, String name);
+    default void enumConstant(int index, int enumClass, String name) {}
 
     /// Begins the object `index`: an array or a list of type `type`, its immortal flag, and `length` elements,
     /// one sequence.
-    void beginList(int index, int type, boolean immortal, int length);
+    default void beginList(int index, int type, boolean immortal, int length) {}
 
     /// Begins the object `index`: a map of type `type`, its immortal flag, and `count` entries, the sequence of
     /// their keys, then of their values, in insertion order; the keys are distinct (V9).
-    void beginMap(int index, int type, boolean immortal, int count);
+    default void beginMap(int index, int type, boolean immortal, int count) {}
 
     /// Begins the object `index`: a function value of the function `function`, then one sequence of one value per
     /// logical capture of a lambda, in capture order.
-    void beginFunction(int index, int function);
+    default void beginFunction(int index, int function) {}
 
     /// Begins the object `index`: a subscription, cancelled, or active on the event `event`, owned by the module
     /// of position `owner`, then the sequence of its one handler, of the event's handler type.
-    void beginSubscription(int index, boolean active, int event, int owner);
+    default void beginSubscription(int index, boolean active, int event, int owner) {}
 
     /// Ends the object `index`.
-    void endObject(int index);
+    default void endObject(int index) {}
 
     /// Begins the value of the variable `variable` of the module of position `module`: a sequence of one value.
-    void moduleVariable(int module, int variable);
+    default void moduleVariable(int module, int variable) {}
 
     /// Begins the value of the host variable `hostVariable`, one marked saved: a sequence of one value.
-    void hostVariable(int hostVariable);
+    default void hostVariable(int hostVariable) {}
 
     /// Receives the registry list of the event `event`: its active subscriptions, object indices in dispatch
     /// order.
-    void registryList(int event, int[] subscriptions);
+    default void registryList(int event, int[] subscriptions) {}
 
     /// Receives the generator's state.
-    void generator(long state);
+    default void generator(long state) {}
 
     /// Begins the host array `name` of length `length`; its columns follow.
-    void beginHostArray(String name, int length);
+    default void beginHostArray(String name, int length) {}
 
     /// Receives the `i32` column `name` of the host array begun last.
-    void hostColumn(String name, int[] values);
+    default void hostColumn(String name, int[] values) {}
 
     /// Receives the `f32` column `name` of the host array begun last.
-    void hostColumn(String name, float[] values);
+    default void hostColumn(String name, float[] values) {}
 
     /// Receives the `bool` column `name` of the host array begun last.
-    void hostColumn(String name, boolean[] values);
+    default void hostColumn(String name, boolean[] values) {}
 
     /// Receives the Java table entry `index` of a reload's round trip: `object`, passed by identity (plan
     /// refinement 9). Only a reload's sinks read such bytes.
@@ -95,5 +98,5 @@ public interface SaveSink extends SequenceListener {
     }
 
     /// Ends the save: everything was read and checked.
-    void end();
+    default void end() {}
 }

@@ -522,11 +522,6 @@ final class FunctionBinding {
         return new SavedFunction(saved.identityOf(function), type, captures, entry.bodyFingerprint());
     }
 
-    /// Returns how messages name the saved function `function`.
-    String savedDisplay(int function) {
-        return saved.display(function);
-    }
-
     /// The key of a function `name` of the module `module` among renames.
     static String key(String module, String name) {
         return module + KEY_SEPARATOR + name;

@@ -18,16 +18,21 @@ import org.jspecify.annotations.Nullable;
 /// An expression of the bound tree: names are resolved, operators are resolved for their operand types, and every
 /// expression has its type. Nodes keep the source spans the code generator needs for line numbers.
 ///
-/// The nodes are grouped in families ([Literal], [Operation], [Invocation], [ControlValue], [Compound], [Lowered]) so
-/// that a stage can dispatch on a handful of cases and leave each family to a method of its own.
+/// The nodes are grouped in families ([Leaf], [Literal] among them, [Operation], [Invocation], [ControlValue],
+/// [Compound], [Lowered]) so that a stage can dispatch on a handful of cases and leave each family to a method of
+/// its own.
 public sealed interface BoundExpression {
 
     Type type();
 
     SourceSpan span();
 
+    /// An expression without operands: a literal, a read of a local, a module variable, a global variable or a host
+    /// array, or an error.
+    sealed interface Leaf extends BoundExpression {}
+
     /// A constant value: a literal of the source, or the folded value of a constant.
-    sealed interface Literal extends BoundExpression {}
+    sealed interface Literal extends Leaf {}
 
     /// An operator applied to operands.
     sealed interface Operation extends BoundExpression {}
@@ -853,7 +858,7 @@ public sealed interface BoundExpression {
     }
 
     /// Reads a local variable.
-    record LocalRead(LocalVariable variable, SourceSpan span) implements BoundExpression {
+    record LocalRead(LocalVariable variable, SourceSpan span) implements Leaf {
 
         @Override
         public Type type() {
@@ -862,7 +867,7 @@ public sealed interface BoundExpression {
     }
 
     /// Reads a module variable from its cell.
-    record ModuleVariableRead(ModuleVariableSymbol variable, SourceSpan span) implements BoundExpression {
+    record ModuleVariableRead(ModuleVariableSymbol variable, SourceSpan span) implements Leaf {
 
         @Override
         public Type type() {
@@ -874,7 +879,7 @@ public sealed interface BoundExpression {
     ///
     /// @param path the variable's path, such as `character.current.MOD`
     /// @param signature its signature when the module was compiled, which gives its type
-    record GlobalVariableRead(String path, VariableSignature signature, SourceSpan span) implements BoundExpression {
+    record GlobalVariableRead(String path, VariableSignature signature, SourceSpan span) implements Leaf {
 
         @Override
         public Type type() {
@@ -887,7 +892,7 @@ public sealed interface BoundExpression {
     ///
     /// @param path the host array's path, such as `particles`
     /// @param signature its signature, an engine definition, which gives its type
-    record HostArrayRead(String path, HostArraySignature signature, SourceSpan span) implements BoundExpression {
+    record HostArrayRead(String path, HostArraySignature signature, SourceSpan span) implements Leaf {
 
         @Override
         public Type type() {
@@ -917,7 +922,7 @@ public sealed interface BoundExpression {
     }
 
     /// An expression that has an error; its diagnostic has been reported already.
-    record ErrorExpression(SourceSpan span) implements BoundExpression {
+    record ErrorExpression(SourceSpan span) implements Leaf {
 
         @Override
         public Type type() {

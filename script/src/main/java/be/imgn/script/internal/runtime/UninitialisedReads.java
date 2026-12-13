@@ -3,8 +3,14 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.TrapKind;
 import be.imgn.script.internal.save.BoundedText;
+import be.imgn.script.internal.save.evolution.DetachedState;
 import be.imgn.script.internal.vm.ModuleStateSchema;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /// What a restore and a reload do about a use of a variable whose initialiser has not run (milestone 7 design
@@ -28,6 +34,35 @@ final class UninitialisedReads {
     private static final int MAXIMUM_CAUSES = 16;
 
     private UninitialisedReads() {}
+
+    /// Returns, for each kept saved module of `state`, by name, its variables without a value from the save or the
+    /// round trip, in declaration order: new ones, and those a resolution reset. A module new to the state has no
+    /// entry: its whole initialiser runs. `schemas` gives the schema of a module by its name, and `operation`,
+    /// `restore` or `reload`, names what fails.
+    ///
+    /// @throws IllegalStateException if such a variable has no initialiser that completes
+    static Map<String, List<ModuleStateSchema.Variable>> initialisersOf(
+            DetachedState state, Function<String, ModuleStateSchema> schemas, String operation) {
+        // Looked up only, never iterated.
+        var initialisers = new HashMap<String, List<ModuleStateSchema.Variable>>();
+        for (var kept : state.modules()) {
+            var restoredNames = new HashSet<String>();
+            kept.variables().forEach(variable -> restoredNames.add(variable.name()));
+            var pending = new ArrayList<ModuleStateSchema.Variable>();
+            for (var variable : schemas.apply(kept.name()).variables()) {
+                if (restoredNames.contains(variable.name())) {
+                    continue;
+                }
+                if (!variable.hasInitializer()) {
+                    throw new IllegalStateException("module '" + kept.name() + "': the variable '" + variable.name()
+                            + "' has no initialiser that completes, so a " + operation + " cannot initialise it");
+                }
+                pending.add(variable);
+            }
+            initialisers.put(kept.name(), pending);
+        }
+        return initialisers;
+    }
 
     /// Runs phase 3's initialisers of `module`: those of `variables`, in order, or its whole initialiser if
     /// `variables` is `null`; `pending` holds the variables whose initialisers have not run, and learns as each

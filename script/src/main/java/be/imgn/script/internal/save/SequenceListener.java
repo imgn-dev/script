@@ -16,23 +16,25 @@ import org.jspecify.annotations.Nullable;
 ///   [#boolColumn(boolean[])], `string` and `string?` [#stringColumn(String[])], and the references of Java
 ///   values (index + 1, 0 for `null`), collections (object index + 1, 0 for the type's empty constant), function
 ///   values (`(n << 2) | f`, design 4.2) and subscriptions (object index) [#referenceColumn(int[])].
+///
+/// Each method ignores what it receives, so that an implementation overrides what it needs.
 public interface SequenceListener {
 
-    void beginSequence(int type, int count);
+    default void beginSequence(int type, int count) {}
 
-    void tagColumn(byte[] tags);
+    default void tagColumn(byte[] tags) {}
 
-    void beginVariant(int variant, int selectedCount);
+    default void beginVariant(int variant, int selectedCount) {}
 
-    void intColumn(int[] values);
+    default void intColumn(int[] values) {}
 
-    void floatColumn(float[] values);
+    default void floatColumn(float[] values) {}
 
-    void boolColumn(boolean[] values);
+    default void boolColumn(boolean[] values) {}
 
-    void stringColumn(@Nullable String[] values);
+    default void stringColumn(@Nullable String[] values) {}
 
-    void referenceColumn(int[] references);
+    default void referenceColumn(int[] references) {}
 
-    void endSequence();
+    default void endSequence() {}
 }

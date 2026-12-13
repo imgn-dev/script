@@ -40,6 +40,16 @@ public record ModuleStateSchema(
         handlers = List.copyOf(handlers);
     }
 
+    /// Returns the variable `name`, or `null` if the module has none.
+    public @Nullable Variable variableNamed(String name) {
+        for (var variable : variables) {
+            if (variable.name().equals(name)) {
+                return variable;
+            }
+        }
+        return null;
+    }
+
     /// A module variable.
     ///
     /// @param name its name

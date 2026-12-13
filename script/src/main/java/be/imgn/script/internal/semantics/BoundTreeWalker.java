@@ -57,12 +57,7 @@ public final class BoundTreeWalker {
             case BoundExpression.CollectionExpression collection -> walkAll(Operands.of(collection));
             // The captured locals are read where the lambda stands; its body is a function body of its own.
             case BoundExpression.Lambda lambda -> walkAll(lambda.captures());
-            case BoundExpression.Literal _,
-                    BoundExpression.LocalRead _,
-                    BoundExpression.ModuleVariableRead _,
-                    BoundExpression.GlobalVariableRead _,
-                    BoundExpression.HostArrayRead _,
-                    BoundExpression.ErrorExpression _ -> {
+            case BoundExpression.Leaf _ -> {
                 // A leaf.
             }
         }

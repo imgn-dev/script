@@ -11,14 +11,9 @@ import org.jspecify.annotations.Nullable;
 /// types of fields that refer to one another are resolved. Its name is a top-level name of its module (design 2.1); its
 /// variants are
 /// reached through it (`Outcome.Hit`).
-public final class SumTypeSymbol implements TypeSymbol {
+public final class SumTypeSymbol extends TypeSymbol {
 
-    private final String name;
-    private final TypeOrigin origin;
-    private final SourceSpan span;
     private @Nullable List<VariantSymbol> variants;
-    private @Nullable List<FunctionSymbol> methods;
-    private @Nullable List<OperatorDefinition> operators;
 
     /// Creates a sum type whose variants are not defined yet.
     ///
@@ -26,24 +21,7 @@ public final class SumTypeSymbol implements TypeSymbol {
     /// @param origin where it is declared
     /// @param span the span of its declaration's name
     public SumTypeSymbol(String name, TypeOrigin origin, SourceSpan span) {
-        this.name = name;
-        this.origin = origin;
-        this.span = span;
-    }
-
-    @Override
-    public String name() {
-        return name;
-    }
-
-    @Override
-    public TypeOrigin origin() {
-        return origin;
-    }
-
-    @Override
-    public SourceSpan span() {
-        return span;
+        super(name, origin, span);
     }
 
     @Override
@@ -62,7 +40,7 @@ public final class SumTypeSymbol implements TypeSymbol {
     public List<VariantSymbol> variants() {
         var defined = variants;
         if (defined == null) {
-            throw new IllegalStateException("the variants of '" + name + "' are not defined yet");
+            throw new IllegalStateException("the variants of '" + name() + "' are not defined yet");
         }
         return defined;
     }
@@ -72,7 +50,7 @@ public final class SumTypeSymbol implements TypeSymbol {
     /// @throws IllegalStateException if they are already defined
     public void defineVariants(List<VariantSymbol> definedVariants) {
         if (variants != null) {
-            throw new IllegalStateException("the variants of '" + name + "' are already defined");
+            throw new IllegalStateException("the variants of '" + name() + "' are already defined");
         }
         variants = List.copyOf(definedVariants);
     }
@@ -88,41 +66,7 @@ public final class SumTypeSymbol implements TypeSymbol {
     }
 
     @Override
-    public List<FunctionSymbol> methods() {
-        var defined = methods;
-        if (defined == null) {
-            throw new IllegalStateException("the methods of '" + name + "' are not defined yet");
-        }
-        return defined;
-    }
-
-    @Override
-    public void defineMethods(List<FunctionSymbol> definedMethods) {
-        if (methods != null) {
-            throw new IllegalStateException("the methods of '" + name + "' are already defined");
-        }
-        methods = List.copyOf(definedMethods);
-    }
-
-    @Override
-    public List<OperatorDefinition> operators() {
-        var defined = operators;
-        if (defined == null) {
-            throw new IllegalStateException("the operators of '" + name + "' are not defined yet");
-        }
-        return defined;
-    }
-
-    @Override
-    public void defineOperators(List<OperatorDefinition> definedOperators) {
-        if (operators != null) {
-            throw new IllegalStateException("the operators of '" + name + "' are already defined");
-        }
-        operators = List.copyOf(definedOperators);
-    }
-
-    @Override
     public String toString() {
-        return "enum " + name;
+        return "enum " + name();
     }
 }

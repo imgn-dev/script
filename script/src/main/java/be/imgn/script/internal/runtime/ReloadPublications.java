@@ -177,8 +177,8 @@ final class ReloadPublications {
                 || !Objects.equals(publication.descriptor(), next.descriptor())) {
             return false;
         }
-        var oldVariable = variableNamed(old.schema(), path);
-        var variable = variableNamed(schemaOf(module), path);
+        var oldVariable = old.schema().variableNamed(path);
+        var variable = schemaOf(module).variableNamed(path);
         if (oldVariable == null || variable == null) {
             return oldVariable == null && variable == null;
         }
@@ -391,15 +391,6 @@ final class ReloadPublications {
 
     private static ModuleStateSchema schemaOf(CompilationResult module) {
         return Objects.requireNonNull(module.stateSchema(), "stateSchema");
-    }
-
-    private static ModuleStateSchema.@Nullable Variable variableNamed(ModuleStateSchema schema, String name) {
-        for (var variable : schema.variables()) {
-            if (variable.name().equals(name)) {
-                return variable;
-            }
-        }
-        return null;
     }
 
     /// A kept path whose owner is a module of the batch.

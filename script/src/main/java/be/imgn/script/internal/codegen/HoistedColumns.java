@@ -44,7 +44,7 @@ final class HoistedColumns {
         var kind = columns.columns().get(position).kind();
         code.aload(slots.get(position));
         code.iload(entry);
-        code.arrayLoad(arrayKindOf(kind));
+        code.arrayLoad(kind.arrayKind());
         if (kind == ColumnKind.TAG) {
             code.loadConstant(TAG_MASK);
             code.iand();
@@ -74,15 +74,5 @@ final class HoistedColumns {
             positions.add(position);
         }
         return positions;
-    }
-
-    /// Returns the kind of the elements of a column of `kind`: tags and `bool`s are in `byte[]`s.
-    static TypeKind arrayKindOf(ColumnKind kind) {
-        return switch (kind) {
-            case TAG, BOOL -> TypeKind.BYTE;
-            case INT -> TypeKind.INT;
-            case FLOAT -> TypeKind.FLOAT;
-            case REFERENCE -> TypeKind.REFERENCE;
-        };
     }
 }

@@ -25,9 +25,4 @@ public final class ProbeBudget {
         remaining -= units;
         return remaining >= 0;
     }
-
-    /// Returns whether more was spent than the budget allows.
-    public boolean isExhausted() {
-        return remaining < 0;
-    }
 }

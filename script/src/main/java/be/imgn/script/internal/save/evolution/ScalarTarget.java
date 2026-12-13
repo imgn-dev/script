@@ -2,9 +2,8 @@ package be.imgn.script.internal.save.evolution;
 
 import be.imgn.script.internal.layout.ColumnLayout;
 import be.imgn.script.internal.layout.Layout;
-import be.imgn.script.internal.runtime.support.ColumnStorage;
-import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Storage;
+import be.imgn.script.internal.save.StorageScalars;
 import java.lang.constant.ConstantDescs;
 import org.jspecify.annotations.Nullable;
 
@@ -43,30 +42,9 @@ abstract sealed class ScalarTarget {
         var columns = layout.columns();
         var arrays = new Object[columns.size()];
         for (var slot = 0; slot < arrays.length; slot++) {
-            arrays[slot] = columnOf(storage, columns.get(slot));
+            arrays[slot] = StorageScalars.columnOf(storage, columns.get(slot));
         }
         return new Columns(arrays);
-    }
-
-    private static Object columnOf(Storage storage, ColumnLayout.Column column) {
-        var number = column.number();
-        if (storage instanceof MapStorage map) {
-            return switch (column.kind()) {
-                case TAG -> map.tagColumn(number);
-                case BOOL -> map.boolColumn(number);
-                case INT -> map.intColumn(number);
-                case FLOAT -> map.floatColumn(number);
-                case REFERENCE -> map.referenceColumn(number);
-            };
-        }
-        var list = (ColumnStorage) storage;
-        return switch (column.kind()) {
-            case TAG -> list.tagColumn(number);
-            case BOOL -> list.boolColumn(number);
-            case INT -> list.intColumn(number);
-            case FLOAT -> list.floatColumn(number);
-            case REFERENCE -> list.referenceColumn(number);
-        };
     }
 
     /// Returns the target of one value of layout `layout`, its scalars boxed: a `Boolean` for a `bool`, an

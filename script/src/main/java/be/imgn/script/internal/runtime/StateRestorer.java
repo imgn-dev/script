@@ -94,7 +94,8 @@ final class StateRestorer {
             var slots = runtime.restoreSlots();
             var state = StateMatcher.decode(bytes, modules, slots, migration);
             var installations = installationsOf(state);
-            return new Prepared(slots, state, installations, initialisersOf(state), installations.size());
+            var initialisers = UninitialisedReads.initialisersOf(state, this::schemaOf, "restore");
+            return new Prepared(slots, state, installations, initialisers, installations.size());
         } finally {
             entryState.setExclusive(false);
         }
@@ -146,32 +147,6 @@ final class StateRestorer {
         return installations;
     }
 
-    /// Returns, for each kept saved module, by name, its variables without a restored value, in declaration
-    /// order: new ones, and those a resolution reset. A new module has no entry: its whole initialiser runs.
-    ///
-    /// @throws IllegalStateException if such a variable has no initialiser that completes
-    private Map<String, List<ModuleStateSchema.Variable>> initialisersOf(DetachedState state) {
-        // Looked up only, never iterated.
-        var initialisers = new HashMap<String, List<ModuleStateSchema.Variable>>();
-        for (var kept : state.modules()) {
-            var restoredNames = new HashSet<String>();
-            kept.variables().forEach(variable -> restoredNames.add(variable.name()));
-            var pending = new ArrayList<ModuleStateSchema.Variable>();
-            for (var variable : schemaOf(kept.name()).variables()) {
-                if (restoredNames.contains(variable.name())) {
-                    continue;
-                }
-                if (!variable.hasInitializer()) {
-                    throw new IllegalStateException("module '" + kept.name() + "': the variable '" + variable.name()
-                            + "' has no initialiser that completes, so a restore cannot initialise it");
-                }
-                pending.add(variable);
-            }
-            initialisers.put(kept.name(), pending);
-        }
-        return initialisers;
-    }
-
     private ModuleStateSchema schemaOf(String moduleName) {
         for (var module : modules) {
             if (module.moduleName().equals(moduleName)) {
@@ -217,7 +192,11 @@ final class StateRestorer {
         for (var values : state.modules()) {
             var module = moduleNamed(restored, values.name());
             for (var value : values.variables()) {
-                var variable = variableNamed(module.schema(), value.name());
+                var variable = module.schema().variableNamed(value.name());
+                if (variable == null) {
+                    throw new IllegalStateException(
+                            "module '" + module.schema().moduleName() + "' has no variable '" + value.name() + "'");
+                }
                 var cells = new ArrayList<>();
                 variable.cellNames()
                         .forEach(cellName -> cells.add(module.links().cell(cellName)));
@@ -243,27 +222,12 @@ final class StateRestorer {
         throw new IllegalStateException("no restored module named '" + name + "'");
     }
 
-    private static ModuleStateSchema.Variable variableNamed(ModuleStateSchema schema, String name) {
-        for (var variable : schema.variables()) {
-            if (variable.name().equals(name)) {
-                return variable;
-            }
-        }
-        throw new IllegalStateException("module '" + schema.moduleName() + "' has no variable '" + name + "'");
-    }
-
     /// Phase 3: per module in list order, its new initialisers, then its handlers and restored subscriptions;
     /// returns whether any initialiser ran. A use of a variable whose initialiser has not run, in any module,
     /// fails the restore ([PendingVariables]).
     private boolean initialise(Prepared prepared, List<RestoredModule> restored) {
-        var ran = false;
         var pending = new PendingVariables();
-        for (var module : restored) {
-            var installed = module.module();
-            var variables = prepared.initialisersOf(installed.name());
-            ran |= variables == null || !variables.isEmpty();
-            pending.add(installed, variables == null ? installed.schema().variables() : variables);
-        }
+        var ran = pending.addModules(restored, prepared.initialisers());
         pending.bindDuring(() -> {
             for (var module : restored) {
                 var installed = module.module();

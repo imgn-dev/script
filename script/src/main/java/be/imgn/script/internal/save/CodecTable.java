@@ -57,11 +57,6 @@ public final class CodecTable {
         return codecs;
     }
 
-    /// Returns the codec registered for `type` itself, or `null` if there is none.
-    public @Nullable Codec registeredFor(Class<?> type) {
-        return byClass.get(type);
-    }
-
     /// Returns the codec of an object of class `objectClass` (K4): the codec of the class, else of its nearest
     /// superclass that has one, else of its first interface that has one, breadth first, in the order in which
     /// the class model looks for a class's nearest declared supertype; `null` if none has one.

@@ -3,6 +3,7 @@ package be.imgn.script.internal.semantics;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.layout.Limits;
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.TypeFingerprint;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -124,7 +125,8 @@ final class ExportChecks {
     }
 
     /// Returns the types private to the module that `types` name at any depth, each once, in the order a
-    /// breadth-first walk finds them.
+    /// breadth-first walk finds them. A struct or sum type is not walked into its fields: an exported one has its
+    /// fields checked as a declaration of its own.
     private SequencedSet<TypeSymbol> privateTypesIn(List<Type> types) {
         var found = new LinkedHashSet<TypeSymbol>();
         var pending = new ArrayDeque<Type>(types);
@@ -134,7 +136,7 @@ final class ExportChecks {
             if (symbol != null && isPrivate(symbol)) {
                 found.add(symbol);
             }
-            pending.addAll(typeArgumentsOf(type));
+            pending.addAll(TypeFingerprint.typeArgumentsOf(type));
         }
         return found;
     }
@@ -143,21 +145,6 @@ final class ExportChecks {
         return symbol.origin() instanceof TypeOrigin.ModuleOrigin(var declaringModule)
                 && declaringModule.equals(moduleName)
                 && !exportedTypes.contains(symbol);
-    }
-
-    /// Returns the types `type` is built from: the payloads of an `Option` or a `Result`, the elements, keys
-    /// and values of a collection, the parameters and result of a function type. A struct or sum type is not
-    /// built from its fields here: an exported one has its fields checked as a declaration of its own.
-    private static List<Type> typeArgumentsOf(Type type) {
-        return switch (type) {
-            case OptionType(var valueType) -> List.of(valueType);
-            case ResultType(var valueType, var errorType) -> List.of(valueType, errorType);
-            case ListType(var elementType) -> List.of(elementType);
-            case ArrayType(var elementType) -> List.of(elementType);
-            case MapType(var keyType, var valueType) -> List.of(keyType, valueType);
-            case FunctionType function -> signatureOf(function.parameterTypes(), function.resultType());
-            default -> List.of();
-        };
     }
 
     private static List<Type> signatureOf(FunctionSymbol function) {

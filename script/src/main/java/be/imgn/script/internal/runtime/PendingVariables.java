@@ -1,10 +1,12 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.internal.runtime.VmRuntime.RestoredModule;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// The variables whose initialisers phase 3 of a restore or a reload has still to run, and the first use of one of
@@ -47,8 +49,22 @@ final class PendingVariables {
         ScopedValue.where(CURRENT, this).run(phase);
     }
 
+    /// Adds the variables of `modules` whose initialisers have still to run: for each module, those `initialisers`
+    /// lists under its name, or all its variables if it lists none, its whole initialiser then running. Returns
+    /// whether any initialiser runs.
+    boolean addModules(List<RestoredModule> modules, Map<String, List<ModuleStateSchema.Variable>> initialisers) {
+        var anyRuns = false;
+        for (var restored : modules) {
+            var module = restored.module();
+            var variables = initialisers.get(module.name());
+            anyRuns |= variables == null || !variables.isEmpty();
+            add(module, variables == null ? module.schema().variables() : variables);
+        }
+        return anyRuns;
+    }
+
     /// Adds the variables `variables` of the module `module`, whose initialisers have still to run.
-    void add(InstalledModule module, List<ModuleStateSchema.Variable> variables) {
+    private void add(InstalledModule module, List<ModuleStateSchema.Variable> variables) {
         for (var variable : variables) {
             var cells = new ArrayList<>();
             variable.cellNames().forEach(cellName -> cells.add(module.links().cell(cellName)));

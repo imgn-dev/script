@@ -25,12 +25,7 @@ final class EmissionOperands {
             case BoundExpression.Invocation invocation -> Operands.of(invocation);
             case BoundExpression.JavaFieldRead read -> Operands.of(read);
             case BoundExpression.Lowered lowered -> ofLowered(lowered);
-            case BoundExpression.Literal _,
-                    BoundExpression.LocalRead _,
-                    BoundExpression.ModuleVariableRead _,
-                    BoundExpression.GlobalVariableRead _,
-                    BoundExpression.HostArrayRead _,
-                    BoundExpression.ErrorExpression _ -> List.of();
+            case BoundExpression.Leaf _ -> List.of();
             case BoundExpression.ControlValue _,
                     BoundExpression.Compound _,
                     BoundExpression.CollectionExpression _,

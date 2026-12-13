@@ -6,7 +6,6 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.classfile.Label;
-import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 
@@ -70,7 +69,7 @@ final class CollectionEmitter {
         emitIndex(read.storage(), read.index(), read.checksIndex());
         // Stack: column, index.
         var kind = read.column().kind();
-        code.arrayLoad(arrayKindOf(kind));
+        code.arrayLoad(kind.arrayKind());
         // Stack: scalar.
         if (kind == ColumnKind.TAG) {
             code.sipush(TAG_MASK);
@@ -81,16 +80,6 @@ final class CollectionEmitter {
                 code.checkcast(type);
             }
         }
-    }
-
-    /// Returns the kind of the elements of a column of `kind`: tags and `bool`s are in `byte[]`s.
-    private static TypeKind arrayKindOf(ColumnKind kind) {
-        return switch (kind) {
-            case TAG, BOOL -> TypeKind.BYTE;
-            case INT -> TypeKind.INT;
-            case FLOAT -> TypeKind.FLOAT;
-            case REFERENCE -> TypeKind.REFERENCE;
-        };
     }
 
     /// Emits the write of one scalar of an element: the column, hoisted by the enclosing loop over the storage or
@@ -106,7 +95,7 @@ final class CollectionEmitter {
         emitIndex(write.storage(), write.index(), false);
         expressions.emit(write.value());
         // Stack: column, index, value.
-        code.arrayStore(arrayKindOf(write.column().kind()));
+        code.arrayStore(write.column().kind().arrayKind());
     }
 
     /// Pushes the column `column` of `storage`, fetched by its accessor.

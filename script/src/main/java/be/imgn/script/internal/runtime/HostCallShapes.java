@@ -155,11 +155,6 @@ final class HostCallShapes {
         LINKED_SCRIPT_CALL_SHAPES.add(shape);
     }
 
-    /// Returns whether the script-call shape `shape` has been linked in this process.
-    static boolean isScriptCallLinked(MethodType shape) {
-        return LINKED_SCRIPT_CALL_SHAPES.contains(shape);
-    }
-
     /// Returns the erased shape of `type`, a script call site's method type: `Object` for each reference.
     static MethodType scriptCallShapeOf(MethodTypeDesc type) {
         var parameters = new ArrayList<ClassDesc>();

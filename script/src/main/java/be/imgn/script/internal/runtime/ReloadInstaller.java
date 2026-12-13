@@ -286,7 +286,8 @@ final class ReloadInstaller {
         var slots = runtime.reloadSlots(kept, publications);
         publications.useSlots(slots);
         var state = StateMatcher.decodeReload(bytes, modules, slots, migration, identities);
-        var initialisers = initialisersOf(state, modules);
+        var initialisers =
+                UninitialisedReads.initialisersOf(state, name -> schemaOf(moduleNamed(modules, name)), "reload");
         // Looked up only: the links of each module of the batch, which its units and the others' link.
         var batchLinks = new HashMap<String, ModuleLinks>();
         batch.forEach(module -> batchLinks.put(module.moduleName(), slots.links(module.moduleName())));
@@ -315,35 +316,6 @@ final class ReloadInstaller {
         return new Prepared(slots, state, defined, replaced, initialisers, keeping, publications, last);
     }
 
-    /// Returns, for each kept saved module, by name, its variables without a value from the round trip, in
-    /// declaration order: new ones, and those a resolution reset. An addition has no entry: its whole
-    /// initialiser runs.
-    ///
-    /// @throws IllegalStateException if such a variable has no initialiser that completes
-    private static Map<String, List<ModuleStateSchema.Variable>> initialisersOf(
-            DetachedState state, List<CompilationResult> modules) {
-        // Looked up only, never iterated.
-        var initialisers = new HashMap<String, List<ModuleStateSchema.Variable>>();
-        for (var values : state.modules()) {
-            var restoredNames = new HashSet<String>();
-            values.variables().forEach(variable -> restoredNames.add(variable.name()));
-            var pending = new ArrayList<ModuleStateSchema.Variable>();
-            for (var variable : schemaOf(moduleNamed(modules, values.name())).variables()) {
-                if (restoredNames.contains(variable.name())) {
-                    continue;
-                }
-                if (!variable.hasInitializer()) {
-                    throw new IllegalStateException("module '" + values.name() + "': the variable '"
-                            + variable.name() + "' has no initialiser that completes, so a reload cannot initialise"
-                            + " it");
-                }
-                pending.add(variable);
-            }
-            initialisers.put(values.name(), pending);
-        }
-        return initialisers;
-    }
-
     /// Gives `links`, those of the new version of `old`, whose state schema is `schema`, the cells of `old` whose
     /// variable keeps its name and deep fingerprint, except those of the variables phase 3 initialises,
     /// `initialisers` by module, and the script call sites of `old` whose function keeps its identity, deep
@@ -365,7 +337,7 @@ final class ReloadInstaller {
             List<ModuleStateSchema.Variable> initialised) {
         var oldLinks = old.links();
         for (var variable : schema.variables()) {
-            var oldVariable = variableNamed(old.schema(), variable.name());
+            var oldVariable = old.schema().variableNamed(variable.name());
             // A variable phase 3 initialises gets new cells, which no class resolved before: the old version's
             // classes, and the importers outside the batch, hold the old cells (plan amendment 145).
             if (oldVariable == null
@@ -589,7 +561,7 @@ final class ReloadInstaller {
             var module = Objects.requireNonNull(runtime.module(values.name()), "a module of the round trip");
             for (var value : values.variables()) {
                 var variable = Objects.requireNonNull(
-                        variableNamed(module.schema(), value.name()), "a variable of the round trip");
+                        module.schema().variableNamed(value.name()), "a variable of the round trip");
                 var cells = new ArrayList<>();
                 variable.cellNames()
                         .forEach(cellName -> cells.add(module.links().cell(cellName)));
@@ -607,14 +579,8 @@ final class ReloadInstaller {
     /// Phase 3; returns whether any initialiser ran. A use of a variable whose initialiser has not run, in any
     /// unit, fails the reload ([PendingVariables]).
     private boolean initialise(Prepared prepared, ReloadSwitch reloadSwitch) {
-        var ran = false;
         var pending = new PendingVariables();
-        for (var unit : prepared.defined()) {
-            var module = unit.module();
-            var variables = prepared.initialisers().get(module.name());
-            ran |= variables == null || !variables.isEmpty();
-            pending.add(module, variables == null ? module.schema().variables() : variables);
-        }
+        var ran = pending.addModules(prepared.defined(), prepared.initialisers());
         pending.bindDuring(() -> {
             for (var unit : prepared.defined()) {
                 initialise(prepared, reloadSwitch, unit, pending);
@@ -668,15 +634,6 @@ final class ReloadInstaller {
             }
         }
         throw new IllegalStateException("no module named '" + name + "' in the batch");
-    }
-
-    private static ModuleStateSchema.@Nullable Variable variableNamed(ModuleStateSchema schema, String name) {
-        for (var variable : schema.variables()) {
-            if (variable.name().equals(name)) {
-                return variable;
-            }
-        }
-        return null;
     }
 
     private static ModuleStateSchema.@Nullable NamedFunction namedFunction(

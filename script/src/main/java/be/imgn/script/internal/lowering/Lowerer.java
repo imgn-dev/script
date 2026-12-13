@@ -708,12 +708,7 @@ public final class Lowerer {
             case BoundExpression.LocalRead read
             when Aliases.isAliasRead(read) ->
                 collections.aliases().readsOf(read).getFirst();
-            case BoundExpression.Literal _,
-                    BoundExpression.LocalRead _,
-                    BoundExpression.ModuleVariableRead _,
-                    BoundExpression.GlobalVariableRead _,
-                    BoundExpression.HostArrayRead _,
-                    BoundExpression.ErrorExpression _ -> expression;
+            case BoundExpression.Leaf _ -> expression;
             case BoundExpression.Lowered lowered -> throw notLowered(lowered);
             case BoundExpression.CollectionExpression collection -> throw notLowered(collection);
             // A lambda is a value of a function type, which [CollectionLowering] lowers.
@@ -750,12 +745,7 @@ public final class Lowerer {
         if (takesRecord(call)) {
             return expansion.expandRecordArguments(call).scalarValue(call.type(), call.span());
         }
-        var receiver = call.receiver();
-        var loweredReceiver = receiver == null ? null : lowerExpression(receiver);
-        var arguments = lowerAll(call.arguments());
-        var lowered = new BoundExpression.JavaCall(
-                call.method(), loweredReceiver, arguments, call.mapping(), call.nameSpan(), call.span());
-        return orNever(lowered, Operands.of(lowered));
+        return lowerOperands(call);
     }
 
     /// Lowers a Java construction: its arguments, the records it takes built first.
@@ -763,11 +753,7 @@ public final class Lowerer {
         if (takesRecord(construction)) {
             return expansion.expandRecordArguments(construction).scalarValue(construction.type(), construction.span());
         }
-        var arguments = lowerAll(construction.arguments());
-        return orNever(
-                new BoundExpression.JavaNew(
-                        construction.constructor(), arguments, construction.mapping(), construction.span()),
-                arguments);
+        return lowerOperands(construction);
     }
 
     /// Lowers a Java field read: its receiver, if any.
@@ -776,26 +762,14 @@ public final class Lowerer {
         if (receiver == null) {
             return read;
         }
-        var lowered = new BoundExpression.JavaFieldRead(read.field(), lowerExpression(receiver), read.span());
-        return orNever(lowered, Operands.of(lowered));
+        return lowerOperands(read);
     }
 
     private BoundExpression lowerOperation(BoundExpression.Operation operation) {
         return switch (operation) {
-            case BoundExpression.Unary unary -> {
-                var operand = lowerExpression(unary.operand());
-                yield orNever(
-                        new BoundExpression.Unary(
-                                unary.operator(), operand, unary.type(), unary.operatorSpan(), unary.span()),
-                        List.of(operand));
-            }
+            case BoundExpression.Unary _, BoundExpression.JavaWidening _ -> lowerOperands(operation);
             case BoundExpression.Binary binary -> lowerBinary(binary);
             case BoundExpression.Conversion conversion -> lowerConversion(conversion);
-            case BoundExpression.JavaWidening widening -> {
-                var operand = lowerExpression(widening.operand());
-                yield orNever(
-                        new BoundExpression.JavaWidening(operand, widening.type(), widening.span()), List.of(operand));
-            }
             case BoundExpression.JavaCallback callback -> lowerCallback(callback);
             case BoundExpression.Interpolation interpolation -> lowerInterpolation(interpolation);
         };
@@ -806,10 +780,7 @@ public final class Lowerer {
     /// once Java has its frozen copy (R4). The conversion runs no script code.
     private BoundExpression lowerCallback(BoundExpression.JavaCallback callback) {
         var frame = frames.openOperation(List.of(callback.function()), false, callback.span());
-        var function = lowerExpression(callback.function());
-        var lowered = orNever(
-                new BoundExpression.JavaCallback(function, callback.type(), callback.span()), List.of(function));
-        return frames.close(frame, lowered);
+        return frames.close(frame, lowerOperands(callback));
     }
 
     private BoundExpression lowerBinary(BoundExpression.Binary binary) {
@@ -844,41 +815,17 @@ public final class Lowerer {
 
     private BoundExpression lowerInvocation(BoundExpression.Invocation invocation) {
         return switch (invocation) {
-            case BoundExpression.Print print -> {
-                var argument = lowerExpression(print.argument());
-                yield orNever(new BoundExpression.Print(argument, print.span()), List.of(argument));
-            }
             case BoundExpression.Call call when ScalarExpansion.takesCompoundValues(call) -> expansion.lowerCall(call);
-            case BoundExpression.Call call -> {
-                var arguments = lowerAll(call.arguments());
-                yield orNever(new BoundExpression.Call(call.function(), arguments, call.span()), arguments);
-            }
+            case BoundExpression.Print _, BoundExpression.Call _, BoundExpression.BuiltinCall _ ->
+                lowerOperands(invocation);
             case BoundExpression.ValueCall call -> expansion.lowerValueCall(call);
-            case BoundExpression.BuiltinCall call -> {
-                var arguments = lowerAll(call.arguments());
-                yield orNever(new BoundExpression.BuiltinCall(call.function(), arguments, call.span()), arguments);
-            }
-            case BoundExpression.HostFunctionCall _, BoundExpression.SubscriptionCall _ -> lowerEngineCall(invocation);
+            case BoundExpression.HostFunctionCall call -> lowerHostFunctionCall(call);
+            // A subscription or a cancellation (milestone 6 design 9.3) takes its operand as it is.
+            case BoundExpression.SubscriptionCall _ -> lowerOperands(invocation);
             case BoundExpression.JavaNew construction -> lowerJavaNew(construction);
             case BoundExpression.JavaCall call -> lowerJavaCall(call);
             case BoundExpression.OperatorCall call -> expansion.lowerOperatorCall(call);
             case BoundExpression.UnaryOperatorCall call -> lowerInvocation(ScalarExpansion.callOf(call));
-        };
-    }
-
-    /// Lowers a call of the engine's runtime: of a host function, a raise included, or a subscription or a
-    /// cancellation (milestone 6 design 9.3), which takes its operand as it is.
-    private BoundExpression lowerEngineCall(BoundExpression.Invocation call) {
-        return switch (call) {
-            case BoundExpression.HostFunctionCall hostCall -> lowerHostFunctionCall(hostCall);
-            case BoundExpression.SubscriptionCall subscription -> {
-                var operand = lowerExpression(subscription.operand());
-                yield orNever(
-                        new BoundExpression.SubscriptionCall(
-                                subscription.member(), subscription.eventPath(), operand, subscription.span()),
-                        List.of(operand));
-            }
-            default -> throw new IllegalArgumentException("not a call of the engine's runtime: " + call);
         };
     }
 
@@ -887,9 +834,7 @@ public final class Lowerer {
         if (takesRecord(call)) {
             return expansion.expandRecordArguments(call).scalarValue(call.type(), call.span());
         }
-        var arguments = lowerAll(call.arguments());
-        return orNever(
-                new BoundExpression.HostFunctionCall(call.path(), call.signature(), arguments, call.span()), arguments);
+        return lowerOperands(call);
     }
 
     /// A conversion of a value to its own type does nothing and disappears.
@@ -940,6 +885,12 @@ public final class Lowerer {
         if (!piece.isEmpty()) {
             texts.add(new BoundExpression.StringLiteral(piece, span));
         }
+    }
+
+    /// Lowers the operands of `expression`, an operation, in emission order, and rebuilds it around them.
+    private BoundExpression lowerOperands(BoundExpression expression) {
+        var operands = lowerAll(EmissionOperands.of(expression));
+        return orNever(EmissionOperands.with(expression, operands), operands);
     }
 
     private List<BoundExpression> lowerAll(List<BoundExpression> expressions) {

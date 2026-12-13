@@ -186,12 +186,6 @@ final class ModuleLinks {
         return values.get(identity);
     }
 
-    /// Returns the script call site of the method `methodName` if one was made, else `null`.
-    @Nullable
-    MutableCallSite existingCallSite(String methodName) {
-        return callSites.get(methodName);
-    }
-
     /// Makes `callSite`, the script call site a reload keeps of the installation it replaces (milestone 7 design
     /// 11.2), this installation's call site of the method `methodName`, before its linkage is resolved; the reload
     /// retargets it to the method once it switches.

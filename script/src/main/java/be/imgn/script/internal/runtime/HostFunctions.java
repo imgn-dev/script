@@ -38,11 +38,6 @@ public final class HostFunctions {
         return new FunctionSignature(parameterTypes, typeOf(type.returnType(), classes), type);
     }
 
-    /// Returns whether a parameter or the return type of `type` is a record that `isStructRecord` accepts.
-    public static boolean namesStructRecord(MethodType type, Predicate<Class<?>> isStructRecord) {
-        return type.parameterList().stream().anyMatch(isStructRecord) || isStructRecord.test(type.returnType());
-    }
-
     /// Checks that each parameter type and the return type of `type`, the type of the host function `path`, has a
     /// script type: a built-in type, a class that `classes` finds, or a record that `isStructRecord` accepts.
     ///

@@ -425,12 +425,6 @@ final class BindingContext {
         this.reachable = reachable;
     }
 
-    /// Returns the function whose body is being bound, or `null` in top-level code.
-    @Nullable
-    FunctionSymbol currentFunction() {
-        return currentFunction;
-    }
-
     /// Starts binding the body of `function`: its code is reachable, and no loop or value encloses it. Returns the
     /// reachability of the top-level code, for [#exitFunction(boolean)].
     boolean enterFunction(FunctionSymbol function) {
