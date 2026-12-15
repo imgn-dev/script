@@ -1,0 +1,10 @@
+// A string concatenation is charged the length of its result, one step per 16 UTF-16 units, before building it: a
+// string that doubles at each iteration costs as much as its length, and the loop traps long before the string
+// could fill the memory, once its length passes a million units.
+// setup: limits executionBudget=100000
+var text = "x";
+var i = 0;
+while i < 40 {
+    text = text + text; // expect trap: execution budget exceeded (limit 100000 steps)
+    i += 1;
+}

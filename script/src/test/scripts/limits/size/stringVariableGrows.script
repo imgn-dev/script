@@ -1,0 +1,17 @@
+// A `string?` variable counts its cell, 8 bytes, and its string, 48 bytes and 2 per character, so under a maximum of
+// 100 bytes it holds at most 22 characters: replacing them by 23 traps before the store.
+// setup: limits maxVmSize=100
+var name: string? = null;
+set(22);
+print("stored"); // expect: stored
+set(23);
+fn text(n: i32) -> string {
+    var built = "";
+    for _ in 0..n {
+        built = built + "a";
+    }
+    return built;
+}
+fn set(n: i32) {
+    name = text(n); // expect trap: vm size exceeded (limit 100 bytes)
+}

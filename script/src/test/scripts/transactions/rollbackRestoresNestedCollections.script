@@ -1,0 +1,32 @@
+// setup: transactional
+// A rolled-back transaction restores collections shared between variables, nested in other collections and
+// captured by a lambda, through every alias: the writes copied the shared storages, and the rollback puts the
+// originals back, which the runner checks by comparing the VM's saved bytes before and after.
+// expect: [[1, 2], [3]] [[1, 2], [3]] ["first": [1, 2]] 3
+// expect: [[1, 2, 9], [3]] [[1, 2], [3], [4, 5]] ["first": [1, 2, 7], "second": [3]] 2
+var rows = [[1, 2], [3]];
+var alias = rows;
+var byKey: Map<string, List<i32>> = ["first": rows[0]];
+var sum: fn() -> i32 = fn() => 0;
+fn capture() -> fn() -> i32 {
+    let kept = rows;
+    return fn() => kept[0].length + kept.length - 1;
+}
+sum = capture();
+export global fn describe() -> string {
+    return "${rows} ${alias} ${byKey} ${sum()}";
+}
+export global fn scramble() {
+    rows[0].add(9);
+    alias.add([4, 5]);
+    byKey["first"].add(7);
+    byKey["second"] = alias[1];
+    sum = fn() => rows.length;
+    print(describe());
+    let zero = rows.length - rows.length;
+    print("${1 / zero}"); // expect trap: integer division by zero
+}
+// snippet: string
+describe()
+// snippet: void
+scramble();

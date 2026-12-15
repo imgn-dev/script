@@ -1,0 +1,15 @@
+// A trap counts once, where it first leaves script control: a callback's trap that Java catches counts at the
+// callback's entry; a handler's trap that ends the raise counts in the dispatch, not again at the call's entry.
+// expect: false
+// expect faults: a=2
+// module: a
+on tick(dt) {
+    print(1 / i32(dt)); // expect trap: integer division by zero
+}
+export global fn tryCallback() {
+    print(Callbacks.runCatching(fn() => print([1][5])));
+}
+// snippet: void
+tryCallback();
+// snippet: void
+events.tick.raise(0.0);

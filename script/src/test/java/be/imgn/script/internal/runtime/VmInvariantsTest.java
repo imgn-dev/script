@@ -5,9 +5,13 @@ import static be.imgn.script.internal.runtime.ColumnStorageTest.LISTS;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.script.Engine;
+import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.PinStack;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
 /// The test oracle of value semantics fails on each broken invariant, naming the storage by its path.
@@ -165,6 +169,23 @@ class VmInvariantsTest {
                 .hasMessageContaining("the scoped entry 0 of the pin stack holds no scoped value");
         scoped.resetHolders(Integer.MIN_VALUE);
         pinStack.unwindTo(0);
+    }
+
+    /// A metered VM's accounted size must equal the size the walk of its state finds (milestone 8 design VS5): a
+    /// place that stores data without accounting it makes them differ.
+    @Test
+    void anAccountedSizeThatDiffersFromTheWalkFails() {
+        var vm = Engine.builder().metering(true).build().newVm(_ -> {});
+        vm.load(Source.of("game.script", "var names = [\"a\", \"b\"];"));
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+
+        assertThatCode(() -> VmInvariants.check(vm)).doesNotThrowAnyException();
+        var size = vm.size();
+        Objects.requireNonNull(runtime.meter()).adjust(1);
+        assertThatThrownBy(() -> VmInvariants.check(vm))
+                .isInstanceOf(AssertionError.class)
+                .hasMessage("the VM's size is wrong: accounted " + (size + 1)
+                        + " bytes, but the walk of its state finds " + size);
     }
 
     private VmInvariants.State state(List<VmCounts.Root> roots, boolean countsDirty) {

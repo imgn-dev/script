@@ -94,7 +94,7 @@ final class ReloadInstaller {
     }
 
     private void switchAndInitialise(Prepared prepared) {
-        entryState.setDefinitionsLocked(true);
+        entryState.setDefinitionsLocked(HostEntryState.Lock.RELOAD);
         try {
             var journal = new ReloadJournal(runtime);
             var completed = false;
@@ -104,7 +104,7 @@ final class ReloadInstaller {
                 if (initialise(prepared, reloadSwitch)) {
                     UninitialisedReads.check(runtime);
                 }
-                entryState.recountIfDirty();
+                entryState.settle();
                 completed = true;
             } finally {
                 if (!completed) {
@@ -112,7 +112,7 @@ final class ReloadInstaller {
                 }
             }
         } finally {
-            entryState.setDefinitionsLocked(false);
+            entryState.setDefinitionsLocked(null);
         }
     }
 
@@ -175,6 +175,10 @@ final class ReloadInstaller {
                 }
                 var installed = runtime.module(name);
                 if (installed != null) {
+                    if (runtime.faults().isDisabled(installed.links().moduleIndex())) {
+                        // Its retargeted slots and call sites would need a second set of recorded targets (FI4).
+                        throw new IllegalStateException("enable the module before reloading it");
+                    }
                     replaced.put(name, installed);
                 }
             }
@@ -416,12 +420,12 @@ final class ReloadInstaller {
                 module.name(),
                 module.loader(),
                 calls,
-                module.rootCells(),
                 module.links(),
                 module.schema(),
                 module.installation(),
                 module.state(),
-                module.compiled());
+                module.compiled(),
+                module.cells());
         return new RestoredModule(unit.compiled(), record, unit.linkageTable());
     }
 

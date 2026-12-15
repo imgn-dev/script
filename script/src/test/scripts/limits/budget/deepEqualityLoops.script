@@ -1,0 +1,16 @@
+// The loops of the generated helper that compares lists are charged per element: comparing two long lists runs
+// out of a small budget.
+var left: List<i32> = [];
+var right: List<i32> = [];
+var i = 0;
+while i < 100000 {
+    left.add(i);
+    right.add(i);
+    i += 1;
+}
+export global fn same() -> bool {
+    return left == right; // expect trap: execution budget exceeded (limit 10000 steps)
+}
+// snippet: bool
+// setup: limits executionBudget=10000
+same()

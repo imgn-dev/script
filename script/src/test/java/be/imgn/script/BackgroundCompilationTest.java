@@ -12,8 +12,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Compilation of modules and snippets off the VM's thread against a snapshot (milestone 2 design 7, plan amendment 8).
+@ParameterizedClass
+@EnumSource(Metering.class)
 class BackgroundCompilationTest {
 
     private static final int THREADS = 8;
@@ -47,9 +51,15 @@ class BackgroundCompilationTest {
             "let fall = gravity * 0.5; fall > 4.0 && !questFlags.villageFound",
             "character.current.level >= rules.minLevel && character.current.name != \"\"");
 
+    private final Metering metering;
+
+    BackgroundCompilationTest(Metering metering) {
+        this.metering = metering;
+    }
+
     @Test
     void concurrentCompilationsAgainstASnapshotProduceTheBytesOfASingleThreadedOne() throws Exception {
-        var engine = Engine.create();
+        var engine = metering.builder().build();
         var vm = engine.newVm(_ -> {});
         defineGlobals(vm);
         var snapshot = vm.definitions();
@@ -92,7 +102,7 @@ class BackgroundCompilationTest {
     @Test
     void concurrentSnippetCompilationsThroughTheSharedCacheProduceTheBytesOfASingleThreadedOne() throws Exception {
         var expected = new ArrayList<List<byte[]>>();
-        var referenceEngine = Engine.create();
+        var referenceEngine = metering.builder().build();
         var referenceVm = referenceEngine.newVm(_ -> {});
         defineGlobals(referenceVm);
         for (var snippet : SNIPPETS) {
@@ -101,7 +111,7 @@ class BackgroundCompilationTest {
         }
         // A cache smaller than the set of snippets keeps evicting them, so the threads compile and store concurrently
         // as well as find each other's results.
-        var engine = Engine.builder().snippetCacheCapacity(1).build();
+        var engine = metering.builder().snippetCacheCapacity(1).build();
         var vm = engine.newVm(_ -> {});
         defineGlobals(vm);
         var snapshot = vm.definitions();
@@ -138,7 +148,7 @@ class BackgroundCompilationTest {
 
     @Test
     void theCompiledModulesInstallAndRunAfterTheUnrelatedDefinitions() {
-        var engine = Engine.create();
+        var engine = metering.builder().build();
         var printed = new ArrayList<String>();
         var vm = engine.newVm(printed::add);
         defineGlobals(vm);
@@ -156,7 +166,7 @@ class BackgroundCompilationTest {
     /// fields: a compilation on another thread sees it as the calling thread does (milestone 4 design 9).
     @Test
     void aModuleUsingAnEngineStructCompilesToTheSameBytesOnABackgroundThread() throws Exception {
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .declareStruct(RecordMappingTest.Stats.class)
                 .mapRecord(RecordMappingTest.Position.class, "vec3")
                 .build();

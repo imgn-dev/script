@@ -19,6 +19,9 @@ public sealed interface LinkageRequest {
     /// The VM's services, used by `print`.
     record Services() implements LinkageRequest {}
 
+    /// The VM's meter (milestone 8 design MT1), which the code of a metered compile charges.
+    record Meter() implements LinkageRequest {}
+
     /// The VM's random generator, used by the functions of `random` (design 8).
     record Random() implements LinkageRequest {}
 

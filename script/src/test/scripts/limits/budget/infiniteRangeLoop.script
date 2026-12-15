@@ -1,0 +1,9 @@
+// Nested range loops over the whole `i32` range trap before they start: a range loop whose body cannot leave it
+// early is charged all its iterations at once, before its first one, here far more than the budget.
+// setup: limits executionBudget=100000
+var total = 0;
+for i in 0..i32.max { // expect trap: execution budget exceeded (limit 100000 steps)
+    for j in 0..i32.max {
+        total = total + 1;
+    }
+}

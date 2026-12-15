@@ -37,6 +37,7 @@ import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.Overflows;
 import be.imgn.script.internal.runtime.support.PinStack;
@@ -695,7 +696,210 @@ public final class CompilerRuntime {
             new RuntimeMember(EVENT_REGISTRY, "leave", MethodTypeDesc.of(CD_void, CD_int), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember EVENT_REGISTRY_FINISH = new RuntimeMember(
-            EVENT_REGISTRY, "finish", MethodTypeDesc.of(CD_void, SCRIPT_TRAP), MemberKind.STATIC_METHOD);
+            EVENT_REGISTRY, "finish", MethodTypeDesc.of(CD_void, SCRIPT_TRAP), MemberKind.INSTANCE_METHOD);
+
+    /// The VM's meter (milestone 8 design MT1), a class generated code may name only in a metered compile.
+    public static final ClassDesc METER = describe(Meter.class);
+
+    /// The charging methods of the meter, called on the meter, a linkage entry: the only members of it a metered
+    /// compile may call, and an unmetered one none (milestone 8 plan refinement 5).
+    public static final RuntimeMember METER_ENTER =
+            new RuntimeMember(METER, "enter", MethodTypeDesc.of(CD_void, CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember METER_LEAVE =
+            new RuntimeMember(METER, "leave", MethodTypeDesc.of(CD_void, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember METER_CHARGE =
+            new RuntimeMember(METER, "charge", MethodTypeDesc.of(CD_void, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember METER_CHUNK =
+            new RuntimeMember(METER, "chunk", MethodTypeDesc.of(CD_int, CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember METER_CHARGE_ITERATIONS = new RuntimeMember(
+            METER, "chargeIterations", MethodTypeDesc.of(CD_void, CD_long, CD_int), MemberKind.INSTANCE_METHOD);
+
+    /// The stores of a metered compile into a variable that may hold a string (milestone 8 design VS2): the cell, the
+    /// value, then the meter.
+    public static final RuntimeMember METER_SET_STRING = new RuntimeMember(
+            METER, "setString", MethodTypeDesc.of(CD_void, STRING_CELL, CD_String, METER), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember METER_SET_REFERENCE = new RuntimeMember(
+            METER,
+            "setReference",
+            MethodTypeDesc.of(CD_void, REFERENCE_CELL, CD_Object, METER),
+            MemberKind.STATIC_METHOD);
+
+    /// The stores of a metered compile into a reference column that is not counted (milestone 8 design VS2): the
+    /// column, the index, the value, then the storage.
+    public static final RuntimeMember COLUMN_STORAGE_STORE_REFERENCE = new RuntimeMember(
+            COLUMN_STORAGE,
+            "storeReference",
+            MethodTypeDesc.of(CD_void, CD_Object.arrayType(), CD_int, CD_Object, COLUMN_STORAGE),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember MAP_STORAGE_STORE_REFERENCE = new RuntimeMember(
+            MAP_STORAGE,
+            "storeReference",
+            MethodTypeDesc.of(CD_void, CD_Object.arrayType(), CD_int, CD_Object, MAP_STORAGE),
+            MemberKind.STATIC_METHOD);
+
+    /// What a metered compile calls for a store of several scalars, two or more of which may hold a string
+    /// (milestone 8 design 9): the change of the VM's size each makes, a cell's from the bytes of its old and new
+    /// strings, a column's from `referenceChange` (the column, the index, the value, then the storage), summed,
+    /// then checked once by the meter's `change` before the first write.
+    public static final RuntimeMember METER_CHANGE =
+            new RuntimeMember(METER, "change", MethodTypeDesc.of(CD_void, CD_long), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember METER_REFERENCE_BYTES =
+            new RuntimeMember(METER, "referenceBytes", MethodTypeDesc.of(CD_long, CD_Object), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember COLUMN_STORAGE_REFERENCE_CHANGE = new RuntimeMember(
+            COLUMN_STORAGE,
+            "referenceChange",
+            MethodTypeDesc.of(CD_long, CD_Object.arrayType(), CD_int, CD_Object, COLUMN_STORAGE),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember MAP_STORAGE_REFERENCE_CHANGE = new RuntimeMember(
+            MAP_STORAGE,
+            "referenceChange",
+            MethodTypeDesc.of(CD_long, CD_Object.arrayType(), CD_int, CD_Object, MAP_STORAGE),
+            MemberKind.STATIC_METHOD);
+
+    /// The metered twins of the operations generated code calls once per element (milestone 8 design MT6): each
+    /// accounts the VM's size, then does what its unmetered twin does.
+    public static final RuntimeMember COLUMN_STORAGE_APPEND_SLOT_METERED = storageMethod("appendSlotMetered", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_INSERT_SLOT_METERED =
+            storageMethod("insertSlotMetered", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_AT_METERED =
+            storageMethod("removeAtMetered", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_MARKED_METERED =
+            storageMethod("removeMarkedMetered", CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_SWAP_REMOVE_METERED =
+            storageMethod("swapRemoveMetered", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_LAST_METERED = storageMethod("removeLastMetered", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_CHECK_UNPINNED_METERED =
+            storageMethod("checkUnpinnedMetered", CD_void);
+
+    public static final RuntimeMember FUNCTION_SLOT_NEW_VALUE_METERED = new RuntimeMember(
+            FUNCTION_SLOT, "newValueMetered", MethodTypeDesc.of(FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember MAP_STORAGE_APPEND_ENTRY_METERED = mapMethod("appendEntryMetered", CD_void);
+
+    public static final RuntimeMember MAP_STORAGE_REMOVE_ENTRY_METERED =
+            mapMethod("removeEntryMetered", CD_void, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_REFERENCE_METERED =
+            functionValueMethod("initReferenceMetered", CD_void, CD_int, CD_Object);
+
+    /// The metered twins of the creations generated code calls, which charge the new storage's scalars (milestone 8
+    /// design 4.3).
+    public static final RuntimeMember COLUMN_STORAGE_CREATE_METERED = new RuntimeMember(
+            COLUMN_STORAGE,
+            "createMetered",
+            MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_SHAPE, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember MAP_STORAGE_CREATE_METERED = new RuntimeMember(
+            MAP_STORAGE,
+            "createMetered",
+            MethodTypeDesc.of(MAP_STORAGE, COLUMN_SHAPE, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    /// The members whose work grows with their strings (milestone 8 design 4.3), or that create strings (AL2), each
+    /// of which has a metered entry point, [#chargedEntry(RuntimeMember)]: string operations, parsing and the text
+    /// forms.
+    private static final List<RuntimeMember> CHARGED_STRING_WORK = List.of(
+            TEXT_FORM_OF_I32,
+            TEXT_FORM_OF_F32,
+            STRINGS_CONCAT,
+            STRING_EQUALS,
+            STRING_COMPARE_TO,
+            STRING_STARTS_WITH,
+            STRING_ENDS_WITH,
+            STRING_INDEX_OF,
+            STRINGS_SUBSTRING,
+            STRINGS_CONTAINS,
+            STRINGS_TRIM,
+            STRINGS_EQUALS_NULLABLE,
+            STRINGS_INTERPOLATE_2,
+            STRINGS_INTERPOLATE_3,
+            STRINGS_INTERPOLATE_4,
+            STRINGS_INTERPOLATE_ARRAY,
+            TEXT_FORMS_QUOTED,
+            TEXT_FORMS_LIST,
+            TEXT_FORMS_MAP,
+            NUMBERS_PARSE_I32,
+            NUMBERS_PARSE_F32);
+
+    /// Each member that has a metered twin, followed by its twin.
+    private static final List<RuntimeMember> METERED_TWINS = Stream.concat(
+                    CHARGED_STRING_WORK.stream().flatMap(member -> Stream.of(member, chargedEntry(member))),
+                    Stream.of(
+                            COLUMN_STORAGE_CREATE,
+                            COLUMN_STORAGE_CREATE_METERED,
+                            MAP_STORAGE_CREATE,
+                            MAP_STORAGE_CREATE_METERED,
+                            COLUMN_STORAGE_APPEND_SLOT,
+                            COLUMN_STORAGE_APPEND_SLOT_METERED,
+                            COLUMN_STORAGE_INSERT_SLOT,
+                            COLUMN_STORAGE_INSERT_SLOT_METERED,
+                            COLUMN_STORAGE_REMOVE_AT,
+                            COLUMN_STORAGE_REMOVE_AT_METERED,
+                            COLUMN_STORAGE_SWAP_REMOVE,
+                            COLUMN_STORAGE_SWAP_REMOVE_METERED,
+                            COLUMN_STORAGE_REMOVE_LAST,
+                            COLUMN_STORAGE_REMOVE_LAST_METERED,
+                            COLUMN_STORAGE_REMOVE_MARKED,
+                            COLUMN_STORAGE_REMOVE_MARKED_METERED,
+                            COLUMN_STORAGE_CHECK_UNPINNED,
+                            COLUMN_STORAGE_CHECK_UNPINNED_METERED,
+                            FUNCTION_SLOT_NEW_VALUE,
+                            FUNCTION_SLOT_NEW_VALUE_METERED,
+                            MAP_STORAGE_APPEND_ENTRY,
+                            MAP_STORAGE_APPEND_ENTRY_METERED,
+                            MAP_STORAGE_REMOVE_ENTRY,
+                            MAP_STORAGE_REMOVE_ENTRY_METERED,
+                            FUNCTION_VALUE_INIT_REFERENCE,
+                            FUNCTION_VALUE_INIT_REFERENCE_METERED))
+            .toList();
+
+    private static final List<RuntimeMember> METER_MEMBERS = List.of(
+            METER_ENTER,
+            METER_LEAVE,
+            METER_CHARGE,
+            METER_CHUNK,
+            METER_CHARGE_ITERATIONS,
+            METER_SET_STRING,
+            METER_SET_REFERENCE,
+            COLUMN_STORAGE_STORE_REFERENCE,
+            MAP_STORAGE_STORE_REFERENCE,
+            METER_CHANGE,
+            METER_REFERENCE_BYTES,
+            COLUMN_STORAGE_REFERENCE_CHANGE,
+            MAP_STORAGE_REFERENCE_CHANGE,
+            COLUMN_STORAGE_APPEND_SLOT_METERED,
+            COLUMN_STORAGE_INSERT_SLOT_METERED,
+            COLUMN_STORAGE_REMOVE_AT_METERED,
+            COLUMN_STORAGE_SWAP_REMOVE_METERED,
+            COLUMN_STORAGE_REMOVE_LAST_METERED,
+            COLUMN_STORAGE_REMOVE_MARKED_METERED,
+            COLUMN_STORAGE_CHECK_UNPINNED_METERED,
+            FUNCTION_SLOT_NEW_VALUE_METERED,
+            MAP_STORAGE_APPEND_ENTRY_METERED,
+            MAP_STORAGE_REMOVE_ENTRY_METERED,
+            FUNCTION_VALUE_INIT_REFERENCE_METERED,
+            COLUMN_STORAGE_CREATE_METERED,
+            MAP_STORAGE_CREATE_METERED);
+
+    private static final List<RuntimeMember> METERED_MEMBERS = Stream.concat(
+                    METER_MEMBERS.stream(), CHARGED_STRING_WORK.stream().map(CompilerRuntime::chargedEntry))
+            .toList();
 
     private static final List<RuntimeMember> EVENT_BRIDGE_MEMBERS = List.of(
             EVENT_REGISTRY_SNAPSHOT,
@@ -1004,7 +1208,10 @@ public final class CompilerRuntime {
             OPERAND_CLASSES.stream().map(CompilerRuntime::describe).collect(Collectors.toUnmodifiableSet());
 
     private static final Map<String, Class<?>> LOADABLE_CLASSES_BY_NAME = Stream.of(
-                    OPERAND_CLASSES.stream(), BOOTSTRAP_ONLY_CLASSES.stream(), VERIFIER_ONLY_CLASSES.stream())
+                    OPERAND_CLASSES.stream(),
+                    Stream.<Class<?>>of(Meter.class),
+                    BOOTSTRAP_ONLY_CLASSES.stream(),
+                    VERIFIER_ONLY_CLASSES.stream())
             .flatMap(Function.identity())
             .collect(Collectors.toUnmodifiableMap(Class::getName, Function.identity()));
 
@@ -1042,6 +1249,20 @@ public final class CompilerRuntime {
     private static RuntimeMember javaConversion(String name, ClassDesc result, ClassDesc parameter) {
         return new RuntimeMember(
                 JAVA_CONVERSIONS, name, MethodTypeDesc.of(result, parameter), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the metered entry point of `member`, an operation whose work grows with its strings (milestone 8
+    /// design 4.3): a static method named after it with the suffix `Metered`, of `Strings` for a method of [String]
+    /// and of `member`'s class otherwise, that takes `member`'s receiver if it has one, its parameters, then
+    /// the meter.
+    private static RuntimeMember chargedEntry(RuntimeMember member) {
+        var instance = member.kind() == MemberKind.INSTANCE_METHOD;
+        var type = instance ? member.type().insertParameterTypes(0, member.owner()) : member.type();
+        return new RuntimeMember(
+                instance ? STRINGS : member.owner(),
+                member.name() + "Metered",
+                type.insertParameterTypes(type.parameterCount(), METER),
+                MemberKind.STATIC_METHOD);
     }
 
     /// Returns the `get` method of the cell class `cell`, whose value has the JVM type `valueType`.
@@ -1114,6 +1335,19 @@ public final class CompilerRuntime {
                 .filter(member -> member.owner().equals(owner) && member.name().equals(name))
                 .filter(member -> member.type().descriptorString().equals(type.descriptorString()))
                 .findFirst();
+    }
+
+    /// Returns the metered twin of `member` (milestone 8 design MT6), which a metered compile calls in its place,
+    /// or `member` itself if it has none.
+    public static RuntimeMember meteredTwin(RuntimeMember member) {
+        var index = METERED_TWINS.indexOf(member);
+        return index >= 0 && index % 2 == 0 ? METERED_TWINS.get(index + 1) : member;
+    }
+
+    /// Returns the members only a metered compile may call (milestone 8 plan refinement 5): the meter's, the
+    /// metered stores and the metered twins.
+    public static List<RuntimeMember> meterMembers() {
+        return METERED_MEMBERS;
     }
 
     /// Returns the members only the event bridge unit may call (milestone 6 design 9.5, 12).

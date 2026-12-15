@@ -45,7 +45,7 @@ final class ArithmeticEmitter {
         switch (binary.operator()) {
             case I32_DIVIDE -> emitTrappingHelper(binary, CompilerRuntime.INTEGER_DIVIDE);
             case I32_REMAINDER -> emitTrappingHelper(binary, CompilerRuntime.INTEGER_REMAINDER);
-            case STRING_CONCATENATE -> RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.STRINGS_CONCAT);
+            case STRING_CONCATENATE -> RuntimeReferences.invokeRuntime(context, CompilerRuntime.STRINGS_CONCAT);
             default -> throw new IllegalArgumentException("not an arithmetic operator: " + binary.operator());
         }
     }

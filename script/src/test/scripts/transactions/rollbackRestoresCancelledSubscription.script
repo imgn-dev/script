@@ -1,0 +1,24 @@
+// setup: transactional
+// A subscription a rolled-back transaction cancelled is active again, holding what its handler captured: the
+// transaction held the handler, so the list the handler shares with a variable was copied when the variable
+// changed, and the runner finds the VM saving the bytes it saved before the transaction.
+// expect: heard [1, 2]
+// expect: items [1, 2, 3]
+var items = [1, 2];
+fn listen() -> Subscription {
+    let captured = items;
+    return events.tick.subscribe(fn(dt: f32) => print("heard ${captured}"));
+}
+var handle = listen();
+export global fn stop() {
+    handle.cancel();
+    items.add(3);
+    events.tick.raise(1.0);
+    print("items ${items}");
+    let zero = items.length - items.length;
+    print("${1 / zero}"); // expect trap: integer division by zero
+}
+// snippet: void
+events.tick.raise(0.5);
+// snippet: void
+stop();

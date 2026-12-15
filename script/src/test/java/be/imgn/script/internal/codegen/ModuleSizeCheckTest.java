@@ -444,7 +444,10 @@ class ModuleSizeCheckTest {
         text.append("        return t + ws.length + rows[0].length + made(1).a;\n    };\n");
         text.append("    let m = fn(x: i32) => fn() => x + ws[0].a + rows.length;\n");
         text.append("    return l() + m(1)();\n}\n");
-        for (var settings : List.of(CompilerSettings.PRODUCTION, CompilerSettings.PRODUCTION.withBorrowChecks())) {
+        for (var settings : List.of(
+                CompilerSettings.PRODUCTION,
+                CompilerSettings.PRODUCTION.withBorrowChecks(),
+                CompilerSettings.PRODUCTION.withMetering(true))) {
             var result =
                     Compiler.compile(Source.of("lambdas.script", text.toString()), "test", GlobalScope.EMPTY, settings);
             assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
@@ -464,8 +467,8 @@ class ModuleSizeCheckTest {
         assertThat(measure.estimate()).isGreaterThanOrEqualTo(measure.real());
     }
 
-    /// Every function of the script suite that compiles without an engine but the events [#SUITE_SCOPE]
-    /// declares, with and without the borrow checker: the estimate the check weighs it by, with the `return`
+    /// Every function of the script suite that compiles without an engine but the events [#SUITE_SCOPE] declares,
+    /// with and without the borrow checker, and metered: the estimate the check weighs it by, with the `return`
     /// that may end it, must cover its real code (plan amendment 85), a declared handler's too.
     @Test
     void theEstimateCoversTheRealCodeOfEveryFunctionOfTheScriptSuite() throws IOException {
@@ -507,7 +510,8 @@ class ModuleSizeCheckTest {
                         var real = method.findAttribute(Attributes.code())
                                 .orElseThrow()
                                 .codeLength();
-                        var estimate = ModuleSizeCheck.estimateOf(function).shortJumpBytes();
+                        var estimate = ModuleSizeCheck.estimateOf(function, settings.metered())
+                                .shortJumpBytes();
                         assertThat(estimate + CodeSizeEstimate.RETURN_BYTES)
                                 .as("%s %s", name, methodName)
                                 .isGreaterThanOrEqualTo(real);

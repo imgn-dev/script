@@ -1,0 +1,6 @@
+// An endless `while` loop traps once its chunks of iterations exceed the execution budget, at the loop's head.
+// setup: limits executionBudget=10000
+var count = 0;
+while true { // expect trap: execution budget exceeded (limit 10000 steps)
+    count = count + 1;
+}

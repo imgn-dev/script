@@ -147,7 +147,7 @@ public final class AdapterUnits {
         var javaClasses = engineState.javaClasses();
         var mapped = mappingOf(functionalInterface, javaClasses);
         var adapter =
-                engineState.adapterOf(functionalInterface, _ -> generate(functionalInterface, mapped, javaClasses));
+                engineState.adapterOf(functionalInterface, _ -> generate(functionalInterface, mapped, engineState));
         return new JavaAdapter(
                 functionalInterface,
                 entryOf(adapter, functionalInterface, mapped.method(), mapped.type(), registers, entryState));
@@ -193,11 +193,13 @@ public final class AdapterUnits {
         throw new IllegalStateException(functionalInterface.getName() + " is not a host functional interface");
     }
 
-    /// Generates, audits and defines the adapter unit of `functionalInterface`, whose mapping is `mapped`, and
-    /// returns its adapter, of type `(FunctionValue, ReturnRegisters, P...)R`.
-    private static MethodHandle generate(Class<?> functionalInterface, Mapping.Mapped mapped, JavaClasses javaClasses) {
+    /// Generates, audits and defines the adapter unit of `functionalInterface`, whose mapping is `mapped`, for the
+    /// engine `engineState`, and returns its adapter, of type `(FunctionValue, ReturnRegisters, P...)R`.
+    private static MethodHandle generate(Class<?> functionalInterface, Mapping.Mapped mapped, EngineState engineState) {
+        var javaClasses = engineState.javaClasses();
         var method = mapped.method();
         var classBytes = AdapterEmitter.emit(CLASS_NAME, method, mapped.type(), javaClasses);
+        engineState.captureUnit(unitNameOf(functionalInterface), classBytes);
         var violations = SandboxAudit.violations(classBytes, javaClasses);
         if (!violations.isEmpty()) {
             throw new IllegalStateException(

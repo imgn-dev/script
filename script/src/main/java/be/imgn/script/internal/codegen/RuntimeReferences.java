@@ -12,6 +12,7 @@ import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
+import org.jspecify.annotations.Nullable;
 
 /// Emits references to the compiler runtime, always through the members [CompilerRuntime] lists, so that generated
 /// code cannot reference anything else by accident.
@@ -227,5 +228,27 @@ final class RuntimeReferences {
         if (member.kind() != expectedKind) {
             throw new IllegalArgumentException(member + " is not a " + expectedKind);
         }
+    }
+
+    /// Emits the call of `member`, its operands on the stack, in a unit whose linkage list is `meter` in a metered
+    /// compile, `null` in an unmetered one: a metered compile calls `member`'s metered twin instead, if it has one
+    /// (milestone 8 design MT6, 4.3), after pushing the meter when the twin takes it.
+    static void invokeRuntime(CodeBuilder code, RuntimeMember member, @Nullable LinkageTable meter) {
+        var called = meter == null ? member : CompilerRuntime.meteredTwin(member);
+        var parameters = called.type().parameterList();
+        if (meter != null && !parameters.isEmpty() && parameters.getLast().equals(CompilerRuntime.METER)) {
+            MeterEmitter.loadMeter(code, meter);
+        }
+        if (called.kind() == CompilerRuntime.MemberKind.INSTANCE_METHOD) {
+            invokeVirtual(code, called);
+        } else {
+            invokeStatic(code, called);
+        }
+    }
+
+    /// Emits the call of `member` as [#invokeRuntime(CodeBuilder, RuntimeMember, LinkageTable)] does, in the
+    /// method `context` emits.
+    static void invokeRuntime(EmissionContext context, RuntimeMember member) {
+        invokeRuntime(context.code(), member, context.metering() == null ? null : context.linkage());
     }
 }

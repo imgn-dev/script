@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -21,7 +20,9 @@ import org.openjdk.jmh.annotations.Warmup;
 /// - **dispatch**: ten capture-free lambdas, against a Java loop over a `List<IntBinaryOperator>` of ten
 ///   lambdas whose results it adds to a field;
 /// - **dispatchMortal**, reported: ten lambdas that each capture an `i32`, so that each subscription holds a
-///   mortal function value, against the same Java loop.
+///   mortal function value, against the same Java loop;
+/// - **dispatchMany**, reported: a thousand handlers with empty bodies, of a third event, so that the
+///   dispatcher's own cost per handler is not hidden behind the handlers' bodies.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -58,11 +59,23 @@ public class EventBenchmark {
             }
 
             subscribeMortal();
+
+            fn subscribeMany() {
+                var index = 0;
+                while index < 1000 {
+                    events.many.subscribe(fn(a, b) => {});
+                    index += 1;
+                }
+            }
+
+            subscribeMany();
             """;
 
     private final Raise dispatch;
 
     private final Raise dispatchMortal;
+
+    private final Raise dispatchMany;
 
     private final List<IntBinaryOperator> handlers = List.of(
             (a, b) -> a,
@@ -85,13 +98,15 @@ public class EventBenchmark {
 
     /// Loads the script, whose initialiser subscribes the handlers.
     public EventBenchmark() {
-        var engine = Engine.builder()
+        var engine = Scripts.builder()
                 .declareEvent("hit", ScriptType.I32, ScriptType.I32)
                 .declareEvent("struck", ScriptType.I32, ScriptType.I32)
+                .declareEvent("many", ScriptType.I32, ScriptType.I32)
                 .build();
         var vm = Scripts.loaded(engine, "handlers", SCRIPT);
         dispatch = vm.event("hit", Raise.class);
         dispatchMortal = vm.event("struck", Raise.class);
+        dispatchMany = vm.event("many", Raise.class);
     }
 
     /// The host's raise of the event with ten capture-free handlers.
@@ -104,6 +119,12 @@ public class EventBenchmark {
     @Benchmark
     public void scriptDispatchMortal() {
         dispatchMortal.raise(left, right);
+    }
+
+    /// The host's raise of the event with a thousand empty handlers, reported.
+    @Benchmark
+    public void scriptDispatchMany() {
+        dispatchMany.raise(left, right);
     }
 
     /// The same ten handlers as Java lambdas, called in a loop.

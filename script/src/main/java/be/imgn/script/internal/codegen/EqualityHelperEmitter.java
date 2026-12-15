@@ -50,6 +50,7 @@ final class EqualityHelperEmitter {
     }
 
     void emit() {
+        unit.enterDepth(code, type);
         var left = code.parameterSlot(0);
         var right = code.parameterSlot(1);
         emitNullTests(left, right);
@@ -73,10 +74,10 @@ final class EqualityHelperEmitter {
             emitElements(length, leftColumns, rightColumns);
         }
         code.iconst_1();
-        code.ireturn();
+        unit.emitReturn(code, type, TypeKind.INT);
         code.labelBinding(differs);
         code.iconst_0();
-        code.ireturn();
+        unit.emitReturn(code, type, TypeKind.INT);
     }
 
     /// Emits the tests of a `null` storage, which only the unused slots of variants hold, equal only to `null`.
@@ -87,7 +88,7 @@ final class EqualityHelperEmitter {
         code.aload(right);
         code.ifnonnull(differs);
         code.iconst_1();
-        code.ireturn();
+        unit.emitReturn(code, type, TypeKind.INT);
         code.labelBinding(leftPresent);
         code.aload(right);
         code.ifnull(differs);
@@ -99,10 +100,12 @@ final class EqualityHelperEmitter {
         var end = code.newLabel();
         code.iconst_0();
         code.istore(index);
+        var chunks = unit.startChunks(code);
         var loop = code.newBoundLabel();
         code.iload(index);
         code.iload(length);
         code.if_icmpge(end);
+        HelperUnit.count(code, chunks);
         var positions = HoistedColumns.positions(0, leftColumns.size());
         new Comparison(new Side(leftColumns, index), new Side(rightColumns, index))
                 .compare(type.elementType(), positions);
@@ -127,6 +130,7 @@ final class EqualityHelperEmitter {
         code.istore(count);
         code.iconst_0();
         code.istore(entry);
+        var chunks = unit.startChunks(code);
         var loop = code.newBoundLabel();
         var next = code.newLabel();
         var end = code.newLabel();
@@ -138,6 +142,7 @@ final class EqualityHelperEmitter {
         code.baload();
         // Stack: whether the entry was removed.
         code.ifne(next);
+        HelperUnit.count(code, chunks);
         emitFind(map, right, leftColumns, entry);
         code.istore(found);
         code.iload(found);
@@ -254,7 +259,7 @@ final class EqualityHelperEmitter {
             } else if (NullableType.nonNullBase(scalarType) == BuiltinType.STRING) {
                 left.columns().loadReference(code, position, left.entry(), ConstantDescs.CD_String);
                 right.columns().loadReference(code, position, right.entry(), ConstantDescs.CD_String);
-                RuntimeReferences.invokeStatic(code, CompilerRuntime.STRINGS_EQUALS_NULLABLE);
+                RuntimeReferences.invokeRuntime(code, CompilerRuntime.STRINGS_EQUALS_NULLABLE, unit.meter());
                 code.ifeq(differs);
             } else if (left.columns().kindOf(position) == ColumnKind.REFERENCE) {
                 loadBoth(position);

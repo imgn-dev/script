@@ -1,0 +1,17 @@
+// A metered map rebuilds its index, in entry order, whenever its length crosses a power of two (milestone 8 design
+// EB5), which is charged `3 × cap / 16` steps. Adding and removing the same key at a map of 4,096 entries crosses one
+// both ways: each round rebuilds an index of 16,384 slots, then one of 8,192 (2,304 steps), so 100 rounds, which
+// would fit in a budget of 100,000 steps without the rebuilds, trap.
+// setup: metered
+var values: Map<i32, i32> = [:];
+for i in 0..4096 {
+    values[i] = i;
+}
+export global fn cross(rounds: i32) {
+    for i in 0..rounds {
+        values[-1] = i; values.remove(-1); // expect trap: execution budget exceeded (limit 100000 steps)
+    }
+}
+// snippet: void
+// setup: limits executionBudget=100000
+cross(100);

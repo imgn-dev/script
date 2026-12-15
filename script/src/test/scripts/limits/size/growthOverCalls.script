@@ -1,0 +1,24 @@
+// The VM size bounds the live data over many calls, though each call adds little: each module's installation is a
+// call that grows the list of `store`. The list's cell (8 bytes) and the list (a header of 64 + 24 bytes, and 4 per
+// element) make 1000 bytes with 226 elements: the call that reaches the maximum exactly runs, and the next list,
+// even a temporary one, traps.
+// module: store
+// setup: limits maxVmSize=1000
+var items: List<i32> = [];
+export fn grow(n: i32) -> i32 {
+    for i in 0..n {
+        items.add(i);
+    }
+    return items.length;
+}
+// module: first
+import store;
+print(store.grow(100)); // expect: 100
+// module: second
+import store;
+print(store.grow(100)); // expect: 200
+// module: third
+import store;
+print(store.grow(26)); // expect: 226
+// module: fourth
+print([1].length); // expect trap: vm size exceeded (limit 1000 bytes)

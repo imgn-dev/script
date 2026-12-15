@@ -46,6 +46,7 @@ final class TextHelperEmitter {
     }
 
     void emit() {
+        unit.enterDepth(code, type);
         var storage = code.parameterSlot(0);
         var length = code.allocateLocal(TypeKind.INT);
         code.aload(storage);
@@ -57,7 +58,7 @@ final class TextHelperEmitter {
         } else {
             emitElements(length, columns);
         }
-        code.areturn();
+        unit.emitReturn(code, type, TypeKind.REFERENCE);
     }
 
     /// Emits the texts of the elements of an array or a list of `length` elements, joined.
@@ -67,10 +68,12 @@ final class TextHelperEmitter {
         var end = code.newLabel();
         code.iconst_0();
         code.istore(index);
+        var chunks = unit.startChunks(code);
         var loop = code.newBoundLabel();
         code.iload(index);
         code.iload(length);
         code.if_icmpge(end);
+        HelperUnit.count(code, chunks);
         code.aload(texts);
         code.iload(index);
         emitText(type.elementType(), HoistedColumns.positions(0, columns.size()), columns, index);
@@ -80,7 +83,7 @@ final class TextHelperEmitter {
         code.goto_(loop);
         code.labelBinding(end);
         code.aload(texts);
-        RuntimeReferences.invokeStatic(code, CompilerRuntime.TEXT_FORMS_LIST);
+        RuntimeReferences.invokeRuntime(code, CompilerRuntime.TEXT_FORMS_LIST, unit.meter());
     }
 
     /// Emits the texts of the keys and values of the live entries of a map of `length` entries, in insertion order,
@@ -102,6 +105,7 @@ final class TextHelperEmitter {
         code.istore(entry);
         code.iconst_0();
         code.istore(written);
+        var chunks = unit.startChunks(code);
         var loop = code.newBoundLabel();
         var next = code.newLabel();
         var end = code.newLabel();
@@ -113,6 +117,7 @@ final class TextHelperEmitter {
         code.baload();
         // Stack: whether the entry was removed.
         code.ifne(next);
+        HelperUnit.count(code, chunks);
         var keyCount = unit.columnsOf(map).keyColumns();
         emitStore(keys, written, map.keyType(), HoistedColumns.positions(0, keyCount), columns, entry);
         emitStore(values, written, map.valueType(), HoistedColumns.positions(keyCount, columns.size()), columns, entry);
@@ -123,7 +128,7 @@ final class TextHelperEmitter {
         code.labelBinding(end);
         code.aload(keys);
         code.aload(values);
-        RuntimeReferences.invokeStatic(code, CompilerRuntime.TEXT_FORMS_MAP);
+        RuntimeReferences.invokeRuntime(code, CompilerRuntime.TEXT_FORMS_MAP, unit.meter());
     }
 
     /// Emits a new `String[]` of `length` texts into a local of its own; returns the local.
@@ -165,7 +170,7 @@ final class TextHelperEmitter {
     private void emitScalarText(Type scalarType, int position, HoistedColumns columns, int entry) {
         if (NullableType.nonNullBase(scalarType) == BuiltinType.STRING) {
             columns.loadReference(code, position, entry, ConstantDescs.CD_String);
-            RuntimeReferences.invokeStatic(code, CompilerRuntime.TEXT_FORMS_QUOTED);
+            RuntimeReferences.invokeRuntime(code, CompilerRuntime.TEXT_FORMS_QUOTED, unit.meter());
             return;
         }
         columns.load(code, position, entry);
@@ -211,7 +216,7 @@ final class TextHelperEmitter {
             // Stack: texts, texts, piece, its text.
             code.aastore();
         }
-        RuntimeReferences.invokeStatic(code, CompilerRuntime.STRINGS_INTERPOLATE_ARRAY);
+        RuntimeReferences.invokeRuntime(code, CompilerRuntime.STRINGS_INTERPOLATE_ARRAY, unit.meter());
     }
 
     /// Returns the text of piece `piece`, an even one, of a built-in struct's text form of `pieceCount` pieces.

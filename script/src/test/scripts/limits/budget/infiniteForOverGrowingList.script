@@ -1,0 +1,8 @@
+// A loop that grows the list it walks never reaches its end, and traps.
+// setup: limits executionBudget=100000
+var numbers: List<i32> = [0];
+var index = 0;
+while index < numbers.length { // expect trap: execution budget exceeded (limit 100000 steps)
+    numbers.add(index);
+    index += 1;
+}

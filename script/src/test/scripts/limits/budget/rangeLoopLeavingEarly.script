@@ -1,0 +1,19 @@
+// A range loop whose body can leave it early is charged in chunks of the iterations it runs instead of all at
+// once: this one, which would leave at an iteration it never reaches, runs its chunks of 1, 2 and 4 iterations,
+// then traps at the chunk of 8. It prints the iterations that ran:
+// expect: 1
+// expect: 2
+// expect: 3
+// expect: 4
+// expect: 5
+// expect: 6
+// expect: 7
+// setup: limits executionBudget=10
+var count = 0;
+for i in 0..i32.max { // expect trap: execution budget exceeded (limit 10 steps)
+    if i < 0 {
+        break;
+    }
+    count += 1;
+    print(count);
+}

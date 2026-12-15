@@ -1,12 +1,17 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.codegen.MeterEmitter.Chunks;
+import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.LoopJumps;
 import be.imgn.script.internal.semantics.LoopTarget;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.util.HashMap;
 import java.util.List;
@@ -32,6 +37,16 @@ final class EmissionContext {
     private final CollectionHelpers collectionHelpers;
     private final Map<LoopTarget, LoopLabels> loopLabels = new HashMap<>();
 
+    /// The metering of the unit in a metered compile; `null` in an unmetered one.
+    private final @Nullable MeteringPlan metering;
+
+    /// The depth weight of the method if it is metered, which each return gives back; 0 otherwise.
+    private int meteredDepth;
+
+    /// Whether the return being emitted gave back the depth already: from the `leave` before the register writes of
+    /// a compound value, which nothing but local loads and constants may follow (milestone 4 design 7.4).
+    private boolean leaveEmitted;
+
     /// The columns that the collection loops being emitted hoisted, by the local holding their storage. Only looked
     /// up, never iterated.
     private final Map<LocalVariable, Map<BoundExpression.ColumnAccess, Integer>> hoistedColumns = new HashMap<>();
@@ -48,6 +63,7 @@ final class EmissionContext {
         this.linkage = shared.linkage();
         this.descriptors = shared.descriptors();
         this.collectionHelpers = shared.collectionHelpers();
+        this.metering = shared.metering();
     }
 
     CodeBuilder code() {
@@ -77,6 +93,57 @@ final class EmissionContext {
     /// Returns the helpers of the unit's collection types, shared by all its methods.
     CollectionHelpers collectionHelpers() {
         return collectionHelpers;
+    }
+
+    /// Returns the metering of the unit in a metered compile, `null` in an unmetered one.
+    @Nullable
+    MeteringPlan metering() {
+        return metering;
+    }
+
+    /// Emits the entry of a metered method (milestone 8 design 4.2): charges `weight` steps and `depth` units of
+    /// depth, which each return of the method gives back.
+    void enterMeter(int weight, int depth) {
+        MeterEmitter.emitEnter(code, linkage, weight, depth);
+        meteredDepth = depth;
+    }
+
+    /// Emits, in a metered method, the `leave` of the return being emitted, unless it gave back its depth already.
+    void leaveMeter() {
+        if (meteredDepth > 0 && !leaveEmitted) {
+            MeterEmitter.emitLeave(code, linkage, meteredDepth);
+            leaveEmitted = true;
+        }
+    }
+
+    /// Records that the return being emitted is complete: the next one gives back the depth again.
+    void returned() {
+        leaveEmitted = false;
+    }
+
+    /// Emits the charge of `branch`, an arm of an `if` statement or of a `match`, at its head, if it is heavy.
+    void chargeBranch(BoundBlock branch) {
+        if (metering != null && metering.isHeavy(branch)) {
+            MeterEmitter.emitCharge(code, linkage, metering.branchWeight(branch));
+        }
+    }
+
+    /// Emits, in a metered compile, the charge of the iterations of `loop` (design EB2), before it starts: one
+    /// charge of all of them when `iterations`, which pushes their number as a `long`, is given and the body cannot
+    /// leave the loop early, then returns `null`; otherwise the start of its chunks, in two locals of the innermost
+    /// block, which it returns. Returns `null` in an unmetered compile.
+    @Nullable
+    Chunks chargeLoop(BoundStatement.Looping loop, BoundBlock body, @Nullable Runnable iterations) {
+        if (metering == null) {
+            return null;
+        }
+        if (iterations != null && !LoopJumps.leavesEarly(body)) {
+            MeterEmitter.emitChargeIterations(code, linkage, iterations, metering.loopWeight(loop));
+            return null;
+        }
+        var left = slots.reserve(TypeKind.INT);
+        var chunk = slots.reserve(TypeKind.INT);
+        return MeterEmitter.startChunks(code, linkage, left, chunk, metering.loopWeight(loop));
     }
 
     LocalSlots slots() {

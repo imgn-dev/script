@@ -11,12 +11,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntUnaryOperator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
+@ParameterizedClass
+@EnumSource(Metering.class)
 class VmTest {
 
+    private final Metering metering;
+
     private final List<String> printed = new ArrayList<>();
-    private final Engine engine = Engine.create();
-    private final Vm vm = engine.newVm(printed::add);
+    private final Engine engine;
+    private final Vm vm;
+
+    VmTest(Metering metering) {
+        this.metering = metering;
+        engine = metering.builder().build();
+        vm = engine.newVm(printed::add);
+    }
 
     @Test
     void loadingAModuleRunsItsStatementsAndPrintsThroughTheSink() {
@@ -195,13 +207,19 @@ class VmTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("deep.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
-        assertThat(trap.getMessage()).isEqualTo("call depth exceeded");
-        assertThat(trap.getCause()).isInstanceOf(StackOverflowError.class);
         assertThat(trap.moduleName()).isEqualTo("deep");
         assertThat(trap.scriptStackTrace()).first().isEqualTo(new ScriptStackFrame("deep", "deep.script", "down", 1));
-        // Its Java stack trace is the overflow's, which holds the script frames.
-        assertThat(trap.getStackTrace())
-                .isEqualTo(requireNonNull(trap.getCause()).getStackTrace());
+        if (metering == Metering.METERED) {
+            // A metered engine counts the depth, and traps before the stack overflows (milestone 8 design 5).
+            assertThat(trap.getMessage()).isEqualTo("call depth exceeded (limit 4096 units)");
+            assertThat(trap.getCause()).isNull();
+        } else {
+            assertThat(trap.getMessage()).isEqualTo("call depth exceeded");
+            assertThat(trap.getCause()).isInstanceOf(StackOverflowError.class);
+            // Its Java stack trace is the overflow's, which holds the script frames.
+            assertThat(trap.getStackTrace())
+                    .isEqualTo(requireNonNull(trap.getCause()).getStackTrace());
+        }
         // The VM stays usable.
         vm.load(Source.of("after.script", "print(1);"));
         assertThat(printed).containsExactly("1");
@@ -306,7 +324,7 @@ class VmTest {
     @Test
     void argumentsAreChecked() {
         assertThatThrownBy(() -> vm.load(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Engine.create().newVm(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> metering.builder().build().newVm(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> Source.of(null, "")).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> Source.of("a", null)).isInstanceOf(NullPointerException.class);
     }

@@ -1,5 +1,7 @@
 package be.imgn.script.internal.runtime.support;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import java.lang.invoke.MethodHandle;
@@ -42,6 +44,10 @@ public final class FunctionSlot {
     /// Where the value given this poison slot was popped; `null` for a slot that is not a poison slot.
     private final @Nullable Throwable poppedAt;
 
+    /// The meter of the VM whose installation made the slot, `null` in an unmetered VM or for a slot whose values
+    /// have no captures (milestone 8 design AL6): how its values reach the VM's size.
+    private final @Nullable Meter meter;
+
     /// The installation's immortal value, created by the first [#immortalValue()].
     private @Nullable FunctionValue immortalValue;
 
@@ -59,25 +65,38 @@ public final class FunctionSlot {
     /// Whether the slot was retired: its target traps with `function unavailable`.
     private boolean retired;
 
+    /// The index of its identity's module (milestone 8 design ED1, plan refinement 17), written where the identity
+    /// is, [ModuleIndex#NONE] once the slot is retired or for a function of no module; a dispatch charges a handler
+    /// of this slot to it, and skips the handler while that module is disabled.
+    private int moduleIndex;
+
+    /// The holder of the index of the module that publishes the path, for the slot of a global path's value,
+    /// whose code is the publisher's of the moment; `null` for any other slot, and once the slot is retired.
+    private @Nullable ModuleIndex pathIndex;
+
     /// Creates the slot of the function `identity`, whose values have captures of `layout` and whose calls
     /// invoke `target`.
     ///
     /// @throws IllegalArgumentException if `target`'s first parameter is not a [FunctionValue]
     public FunctionSlot(FunctionIdentity identity, CaptureLayout layout, MethodHandle target) {
         requireTakesValueFirst(target);
-        this(identity, layout, target, null);
+        this(identity, layout, target, null, null, ModuleIndex.NONE);
     }
 
     private FunctionSlot(
             FunctionIdentity identity,
             CaptureLayout layout,
             @Nullable MethodHandle target,
-            @Nullable Throwable poppedAt) {
+            @Nullable Throwable poppedAt,
+            @Nullable Meter meter,
+            int moduleIndex) {
         this.identity = identity;
         this.layout = layout;
         this.target = target;
         this.callee = target;
         this.poppedAt = poppedAt;
+        this.meter = meter;
+        this.moduleIndex = moduleIndex;
     }
 
     /// Returns the slot of the function `identity`, whose values have captures of `layout`, before its target
@@ -85,7 +104,21 @@ public final class FunctionSlot {
     /// function's method, and is linked ([#link(MethodHandle)]) once it does, before any of the unit's code
     /// runs.
     public static FunctionSlot unlinked(FunctionIdentity identity, CaptureLayout layout) {
-        return new FunctionSlot(identity, layout, null, null);
+        return new FunctionSlot(identity, layout, null, null, null, ModuleIndex.NONE);
+    }
+
+    /// Returns the slot of the function `identity` as [#unlinked(FunctionIdentity, CaptureLayout)] does, in the VM
+    /// metered by `meter`, `null` if it is unmetered: its values with captures are mortal, and their bytes count in
+    /// the VM's size (milestone 8 design VS3).
+    public static FunctionSlot unlinked(FunctionIdentity identity, CaptureLayout layout, @Nullable Meter meter) {
+        return new FunctionSlot(identity, layout, null, null, meter, ModuleIndex.NONE);
+    }
+
+    /// Returns the slot of the function `identity` as [#unlinked(FunctionIdentity, CaptureLayout, Meter)] does, of
+    /// the module whose index is `moduleIndex` (milestone 8 design ED1).
+    public static FunctionSlot unlinked(
+            FunctionIdentity identity, CaptureLayout layout, @Nullable Meter meter, int moduleIndex) {
+        return new FunctionSlot(identity, layout, null, null, meter, moduleIndex);
     }
 
     /// Links an [unlinked][#unlinked] slot to its target.
@@ -143,17 +176,38 @@ public final class FunctionSlot {
     }
 
     /// Returns a new value of this slot, with neutral captures that generated code then writes with the `init`
-    /// methods of [FunctionValue] (design F4): mortal with one holder if its layout has a counted capture,
-    /// immortal otherwise (F3).
+    /// methods of [FunctionValue] (design F4): mortal with one holder if its layout has a counted capture, or, in a
+    /// metered VM, any capture, immortal otherwise (F3, milestone 8 design VS3). In a metered VM, the value's
+    /// bytes are added to the VM's size first if it is mortal, trapping with `vm size exceeded` if they do not
+    /// fit.
     public FunctionValue newValue() {
+        var holders = holdersOfNewValue();
+        if (meter != null && holders == 1) {
+            meter.grow(FunctionValue.valueBytes(layout));
+        }
         RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
-        return new FunctionValue(this, holdersOfNewValue());
+        return new FunctionValue(this, holders);
+    }
+
+    /// The metered twin of [#newValue()] that generated code calls (milestone 8 design AL2): charges the value's
+    /// bytes against the allocation budget first. A restore's values are the host's work, not charged.
+    public FunctionValue newValueMetered() {
+        requireNonNull(meter, "the meter of a metered VM").allocate(FunctionValue.valueBytes(layout));
+        return newValue();
     }
 
     /// Returns the holders a new heap value of this slot starts with: one if it is mortal, or those of an
-    /// immortal value (F3).
+    /// immortal value (F3). In a metered VM, every value with captures is mortal, so that its captures leave the
+    /// VM's size when it dies (milestone 8 design VS3).
     int holdersOfNewValue() {
-        return layout.hasCountedCaptures() ? 1 : Counted.IMMORTAL_HOLDERS;
+        var mortal = layout.hasCountedCaptures() || (meter != null && !layout.isEmpty());
+        return mortal ? 1 : Counted.IMMORTAL_HOLDERS;
+    }
+
+    /// Returns the meter of the slot's VM, `null` in an unmetered VM.
+    @Nullable
+    Meter meter() {
+        return meter;
     }
 
     /// Returns the installation's immortal value of this slot (design 2.2, F3): the value of a named function,
@@ -217,6 +271,8 @@ public final class FunctionSlot {
         target = createUnavailableTarget(target().type(), moduleName);
         callee = null;
         retired = true;
+        moduleIndex = ModuleIndex.NONE;
+        pathIndex = null;
     }
 
     /// Makes this slot, which a reload keeps, the slot of the function `newIdentity`, whose calls invoke
@@ -239,17 +295,22 @@ public final class FunctionSlot {
     }
 
     /// Gives this slot back the identity `formerIdentity`, the target `formerTarget`, which calls
-    /// `formerCallee`, and the retirement `formerlyRetired` it had before a reload changed it, which the reload's
+    /// `formerCallee`, the retirement `formerlyRetired` and the module index `formerIndex` and path holder
+    /// `formerPathIndex` it had before a reload changed it (milestone 8 plan refinement 17), which the reload's
     /// rollback undoes (milestone 7 design 11.5). For the runtime.
     public void reinstate(
             FunctionIdentity formerIdentity,
             MethodHandle formerTarget,
             @Nullable Object formerCallee,
-            boolean formerlyRetired) {
+            boolean formerlyRetired,
+            int formerIndex,
+            @Nullable ModuleIndex formerPathIndex) {
         identity = formerIdentity;
         target = formerTarget;
         callee = formerCallee;
         retired = formerlyRetired;
+        moduleIndex = formerIndex;
+        pathIndex = formerPathIndex;
     }
 
     /// Links an [unlinked][#unlinked] slot as a retired one (milestone 7 design B5): a restored unavailable value's,
@@ -263,6 +324,44 @@ public final class FunctionSlot {
         }
         target = createUnavailableTarget(type, moduleName);
         retired = true;
+        moduleIndex = ModuleIndex.NONE;
+    }
+
+    /// Links an [unlinked][#unlinked] slot of a global path's value to `target`, which calls the path's call site,
+    /// and to `publisher`, the holder of the index of the module that publishes the path (milestone 8 plan
+    /// refinement 17), which the path's entry keeps up to date. For the runtime.
+    ///
+    /// @throws IllegalStateException if the slot is linked already
+    public void linkPath(MethodHandle target, ModuleIndex publisher) {
+        link(target);
+        pathIndex = publisher;
+    }
+
+    /// Returns the index of the module whose code a call through the slot runs (milestone 8 design ED1): the
+    /// publisher's of the moment for a path's value, its identity's module's otherwise, [ModuleIndex#NONE] once the
+    /// slot is retired or for a function of no module.
+    public int moduleIndex() {
+        var path = pathIndex;
+        return path != null ? path.value() : moduleIndex;
+    }
+
+    /// Returns the path holder [#linkPath] gave the slot, `null` if none; for a reload's journal.
+    public @Nullable ModuleIndex pathIndex() {
+        return pathIndex;
+    }
+
+    /// Returns the index of the slot's own module, without the path's; for a reload's journal.
+    public int ownModuleIndex() {
+        return moduleIndex;
+    }
+
+    /// Makes `newTarget`, of the type of the current target, the slot's target, and returns the target it replaces:
+    /// what disabling and enabling its module do (milestone 8 design FI3). The identity, callee and retirement
+    /// stay. For the runtime.
+    public MethodHandle replaceTarget(MethodHandle newTarget) {
+        var former = target();
+        target = newTarget;
+        return former;
     }
 
     /// Returns what the slot's target calls, for the checks of tests: the target itself, or the method handle
@@ -290,7 +389,7 @@ public final class FunctionSlot {
             poisoning = createPoisonTarget(target().type());
             poisonTarget = poisoning;
         }
-        return new FunctionSlot(identity, layout, poisoning, poppedAt);
+        return new FunctionSlot(identity, layout, poisoning, poppedAt, meter, moduleIndex);
     }
 
     /// Returns where the value given this poison slot was popped; `null` for a slot that is not a poison slot.
@@ -308,12 +407,23 @@ public final class FunctionSlot {
         return createUnavailableTarget(type, moduleName);
     }
 
+    /// Returns a method handle of type `type` that traps with `module disabled`, naming the module `moduleName`:
+    /// the target of a slot or call site of a module the host disabled (milestone 8 design FI3). For the runtime.
+    public static MethodHandle disabledTarget(MethodType type, String moduleName) {
+        return createTrapTarget(type, moduleName, "moduleDisabled");
+    }
+
     private static MethodHandle createUnavailableTarget(MethodType type, String moduleName) {
+        return createTrapTarget(type, moduleName, "functionUnavailable");
+    }
+
+    /// Returns a method handle of type `type` that throws the trap the method `trapMethod` of [Traps] makes for the
+    /// module `moduleName`.
+    private static MethodHandle createTrapTarget(MethodType type, String moduleName, String trapMethod) {
         MethodHandle trapOf;
         try {
             trapOf = MethodHandles.lookup()
-                    .findStatic(
-                            Traps.class, "functionUnavailable", MethodType.methodType(ScriptTrap.class, String.class));
+                    .findStatic(Traps.class, trapMethod, MethodType.methodType(ScriptTrap.class, String.class));
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("the trap of retired function slots cannot be found", exception);
         }

@@ -1,0 +1,8 @@
+// `removeWhere` on a large list runs its predicate once per element, a metered call each, and its finishing pass is
+// charged before it starts: on a list of 100,000 elements it traps at the call.
+// setup: limits executionBudget=100000
+var small = List.filled(100, 1);
+small.removeWhere(fn(x) => x > 0);
+print(small.length); // expect: 0
+var numbers = List.filled(100000, 1);
+numbers.removeWhere(fn(x) => x > 0); // expect trap: execution budget exceeded (limit 100000 steps)

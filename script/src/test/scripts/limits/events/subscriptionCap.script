@@ -1,0 +1,11 @@
+// A module owns at most `maxSubscriptions` active subscriptions: the subscribe past the cap traps `too many
+// subscriptions`, and a declared handler takes none of them.
+// setup: limits maxSubscriptions=2
+on tick(dt) { print("declared"); }
+var first = events.tick.subscribe(fn(dt: f32) { print("first"); });
+var second = events.tick.subscribe(fn(dt: f32) { print("second"); });
+export global fn subscribeThird() {
+    let third = events.tick.subscribe(fn(dt: f32) { print("third"); }); // expect trap: too many subscriptions (limit 2)
+}
+// snippet: void
+subscribeThird();

@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
@@ -88,7 +87,7 @@ public class LambdaBenchmark {
 
     /// Loads the script and fills the Java weights as the script fills its own.
     public LambdaBenchmark() {
-        var vm = Scripts.loaded(Engine.create(), "lambdas", SCRIPT);
+        var vm = Scripts.loaded(Scripts.builder().build(), "lambdas", SCRIPT);
         scoped = vm.function("lambdas", "scoped", Weighting.class);
         create = vm.function("lambdas", "create", IntUnaryOperator.class);
         for (var i = 0; i < COUNT; i++) {

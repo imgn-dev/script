@@ -1,15 +1,19 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.layout.ColumnKind;
 import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.patterns.DecisionTree;
+import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
 import be.imgn.script.internal.semantics.BuiltinFunction;
+import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.LoopTarget;
 import be.imgn.script.internal.semantics.MapType;
+import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import java.util.ArrayDeque;
@@ -64,6 +68,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
 
     /// The `return` that ends a method, besides the code of its statements.
     static final int RETURN_BYTES = 1;
+
+    /// The code a metered method adds at its entry and its last return (milestone 8 design 4.2): `enter` (the
+    /// meter's linkage constant, two constants of at most three bytes each, `invokevirtual`) and a `leave`.
+    static final int METERED_METHOD_BYTES = 12 + 9;
 
     /// A long jump's bytes over a short one's: eight bytes for three, at most.
     private static final int LONG_JUMP_NUMERATOR = 8;
@@ -253,6 +261,28 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// and its `tableswitch`, at most 20 bytes besides its entries (four bytes each, counted with the leaves).
     private static final int SHARED_GUARD_BYTES = 24;
 
+    /// A `leave` before a return, or a `charge` at the head of a heavy branch, in a metered method: the meter's
+    /// linkage constant, a constant of at most three bytes, and `invokevirtual`.
+    private static final int METER_CALL_BYTES = 9;
+
+    /// What a store of a metered method adds where its value may count in the size (milestone 8 design VS2): the
+    /// meter's
+    /// linkage constant before a cell's setter, or the storage pushed again and an `invokestatic` in place of the
+    /// array store, counted besides; taken for every such store.
+    private static final int METERED_STORE_BYTES = 3;
+
+    /// What a cell whose value may count in the size adds to a store of several scalars that checks its change
+    /// of the VM's size once (milestone 8 design 9), besides the load of its source: the cell's
+    /// linkage constant, its `get`, two calls of `Meter.referenceBytes`, `lsub` and `ladd`.
+    private static final int WHOLE_STORE_CELL_BYTES = LINKAGE_READ_BYTES + 3 * INVOKE_BYTES + 2 * ONE_BYTE;
+
+    /// What a loop adds in a metered method: the start of its chunks (`iconst_0`, `istore`, twice, 10 bytes) and
+    /// the count at each iteration (`iinc`, `iload`, `ifge`, the meter's linkage constant, `iload`, a constant,
+    /// `invokevirtual`, `dup`, `istore`, `iconst_1`, `isub`, `istore`, 37 bytes), every local access wide. A loop
+    /// charged once before it starts adds less: the meter, its iterations (at most two loads and five arithmetic
+    /// instructions), its weight and `invokevirtual`, 22 bytes.
+    private static final int METERED_LOOP_BYTES = 10 + 37;
+
     /// Returns the estimate of the code of `statement`, in a method whose local slots are not known: every
     /// local access is taken as wide.
     static CodeSizeEstimate of(BoundStatement statement) {
@@ -262,11 +292,27 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// Returns the estimate of the code of `statement`, in a method that uses at most `localSlots` local slots:
     /// when they all fit in a one-byte index, no local access is wide.
     static CodeSizeEstimate of(BoundStatement statement, long localSlots) {
+        return of(statement, localSlots, false);
+    }
+
+    /// Returns the estimate of the code of `statement`, in a method whose local slots are not known, metered if
+    /// `metered`: every local access is taken as wide.
+    static CodeSizeEstimate of(BoundStatement statement, boolean metered) {
+        return of(statement, Long.MAX_VALUE, metered);
+    }
+
+    /// Returns the estimate of the code of `statement`, in a method that uses at most `localSlots` local slots,
+    /// metered if `metered` (milestone 8 design 4.2). In an unmetered method whose slots all fit in a one-byte
+    /// index, no local access is wide; a metered method's every access is taken as wide, since its loops take slots
+    /// that `localSlots` does not count.
+    static CodeSizeEstimate of(BoundStatement statement, long localSlots, boolean metered) {
         var pool = CleanupHandlerEmitter.countedLocalsOf(statement).size();
-        var weigher = new Weigher(localSlots <= NARROW_LOCAL_SLOTS, pool);
+        var weigher = new Weigher(!metered && localSlots <= NARROW_LOCAL_SLOTS, pool, metered);
         new BoundTreeWalker(weigher::weighStatement, weigher::weighExpression).walk(statement);
+        var methodBytes = metered ? METERED_METHOD_BYTES : 0;
         return new CodeSizeEstimate(
-                Math.toIntExact(weigher.jumpFreeBytes + weigher.poolBytes()), Math.toIntExact(weigher.otherBytes));
+                Math.toIntExact(weigher.jumpFreeBytes + weigher.poolBytes() + methodBytes),
+                Math.toIntExact(weigher.otherBytes));
     }
 
     /// Returns the estimate of this code followed by `other`'s.
@@ -318,6 +364,47 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             case BoundStatement.LoweredMatch match -> matchBytes(match);
             default -> BYTES_PER_NODE;
         };
+    }
+
+    /// Returns whether `expression` calls a runtime member whose work grows with its strings, which a metered
+    /// compile calls through its metered entry point (milestone 8 design 4.3): any operator on strings, and a call
+    /// of a built-in whose member has one.
+    private static boolean chargesStringWork(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.Binary binary ->
+                NullableType.nonNullBase(binary.left().type()) == BuiltinType.STRING;
+            case BoundExpression.BuiltinCall call ->
+                switch (call.function().compilation()) {
+                    case BuiltinFunction.Helper(var member) ->
+                        !CompilerRuntime.meteredTwin(member).equals(member);
+                    case BuiltinFunction.ArrayHelper(var member) ->
+                        !CompilerRuntime.meteredTwin(member).equals(member);
+                    case BuiltinFunction.CompoundHelper(var member) ->
+                        !CompilerRuntime.meteredTwin(member).equals(member);
+                    default -> false;
+                };
+            default -> false;
+        };
+    }
+
+    /// Returns how many comparisons of strings the decision tree of `match` emits: one per literal of a switch on
+    /// strings, two per range test.
+    private static long stringComparisons(BoundStatement.LoweredMatch match) {
+        var comparisons = 0L;
+        Deque<DecisionTree> pending = new ArrayDeque<>();
+        pending.push(match.tree());
+        while (!pending.isEmpty()) {
+            var tree = pending.pop();
+            if (tree instanceof DecisionTree.StringSwitch stringSwitch) {
+                comparisons += stringSwitch.cases().size();
+            } else if (tree instanceof DecisionTree.StringRangeTest) {
+                comparisons += 2;
+            }
+            for (var child : tree.children()) {
+                pending.push(child);
+            }
+        }
+        return comparisons;
     }
 
     /// Returns the bytes a lowered `match` emits beyond the nodes of its guards and blocks: the code of each node of
@@ -443,6 +530,9 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         /// The counted slots of the method's pool.
         private final int pool;
 
+        /// Whether the method is metered.
+        private final boolean metered;
+
         private long jumpFreeBytes;
         private long otherBytes;
 
@@ -460,7 +550,8 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         /// the loop, before its jumps. Only looked up, never iterated.
         private final IdentityHashMap<LoopTarget, Integer> releasedByJumps = new IdentityHashMap<>();
 
-        Weigher(boolean narrowLocals, int pool) {
+        Weigher(boolean narrowLocals, int pool, boolean metered) {
+            this.metered = metered;
             this.localBytes = narrowLocals ? NARROW_LOCAL_ACCESS_BYTES : LOCAL_ACCESS_BYTES;
             this.incrementBytes = narrowLocals ? NARROW_INCREMENT_BYTES : WIDE_INCREMENT_BYTES;
             this.pool = pool;
@@ -514,20 +605,45 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         private void weighCellWriteOrOther(BoundStatement statement) {
             switch (statement) {
                 case BoundStatement.ModuleVariableAssignment assignment -> {
-                    jumpFreeBytes += CELL_WRITE_BYTES;
+                    jumpFreeBytes += cellWriteBytes();
                     weighOperand(assignment.value());
                 }
                 case BoundStatement.GlobalVariableAssignment assignment -> {
-                    jumpFreeBytes += CELL_WRITE_BYTES;
+                    jumpFreeBytes += cellWriteBytes();
                     weighOperand(assignment.value());
                 }
+                case BoundStatement.LoweredMatch match
+                when metered -> {
+                    // The charge of each arm and of the block of a failed match, which only a heavy one emits, and
+                    // the meter each comparison of a string takes (milestone 8 design 4.3).
+                    otherBytes += genericBytes(match)
+                            + (long) METER_CALL_BYTES * (match.arms().size() + 1)
+                            + (long) LINKAGE_READ_BYTES * stringComparisons(match);
+                }
+                case BoundStatement.ModuleVariableDeclaration declaration
+                when metered -> otherBytes += genericBytes(declaration) + METERED_STORE_BYTES;
                 default -> otherBytes += genericBytes(statement);
             }
         }
 
+        /// Returns the bytes of the store of one scalar in a cell, with the meter of a metered method.
+        private int cellWriteBytes() {
+            return metered ? CELL_WRITE_BYTES + METERED_STORE_BYTES : CELL_WRITE_BYTES;
+        }
+
         private void weighScalarAssignment(BoundStatement.ScalarAssignment assignment) {
+            var cells = 0;
             for (var target : assignment.targets()) {
-                jumpFreeBytes += target instanceof ScalarPlace.LocalPlace ? localBytes : CELL_WRITE_BYTES;
+                jumpFreeBytes += target instanceof ScalarPlace.LocalPlace ? localBytes : cellWriteBytes();
+                cells += target instanceof ScalarPlace.LocalPlace ? 0 : 1;
+            }
+            if (metered && cells > 1) {
+                // A store into cells whose values may count in the size checks its change of the VM's size once
+                // (milestone 8
+                // design 9): each source through a local of its own, and what each cell's old and new values count.
+                jumpFreeBytes += 2L * localBytes * assignment.targets().size()
+                        + (long) cells * (WHOLE_STORE_CELL_BYTES + localBytes)
+                        + METER_CALL_BYTES;
             }
             assignment.sources().forEach(this::weighOperand);
         }
@@ -541,6 +657,20 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             pending.push(write.value());
             pending.push(write.index());
             pushStorage(write.storage(), isHoisted ? 0 : 1, pending);
+            if (metered && write.column().kind() == ColumnKind.REFERENCE) {
+                // The storage pushed again for `storeReference`; and, for a store of several scalars that checks
+                // its change of the VM's size once (milestone 8 design 9), the write's operands once more, the call
+                // of `referenceChange`, the sum and the meter's `change`.
+                jumpFreeBytes += METERED_STORE_BYTES
+                        + columnBytes(write.column(), isHoisted)
+                        + INVOKE_BYTES
+                        + ONE_BYTE
+                        + METER_CALL_BYTES;
+                pushStorage(write.storage(), 1, pending);
+                pushStorage(write.storage(), isHoisted ? 1 : 2, pending);
+                pending.push(write.value());
+                pending.push(write.index());
+            }
             weighOperands(pending);
         }
 
@@ -557,6 +687,11 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
 
         /// Weighs an `if` statement: each arm's condition, then its `ifeq` and the `goto` after its block.
         private void weighIf(BoundStatement.If ifStatement) {
+            if (metered) {
+                // The charge of each arm, which only a heavy one emits.
+                var branches = ifStatement.arms().size() + (ifStatement.elseBlock() == null ? 0 : 1);
+                otherBytes += (long) METER_CALL_BYTES * branches;
+            }
             for (var arm : ifStatement.arms()) {
                 otherBytes += JUMP_BYTES + JUMP_BYTES;
                 if (arm.condition() instanceof BoundCondition.BooleanCondition condition) {
@@ -567,6 +702,9 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
 
         /// Weighs a loop besides its body, and records what its jumps release.
         private void weighLooping(BoundStatement.Looping looping) {
+            if (metered) {
+                otherBytes += METERED_LOOP_BYTES;
+            }
             releasedByJumps.put(
                     looping.target(),
                     CleanupHandlerEmitter.countedLocalsLeftBy(looping).size());
@@ -634,6 +772,9 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             switch (jump) {
                 case BoundStatement.Return returnStatement -> {
                     jumpFreeBytes += ONE_BYTE;
+                    if (metered) {
+                        jumpFreeBytes += METER_CALL_BYTES;
+                    }
                     var value = returnStatement.value();
                     if (value != null) {
                         weighOperand(value);
@@ -644,6 +785,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         }
 
         void weighExpression(BoundExpression expression) {
+            if (metered && chargesStringWork(expression)) {
+                // The meter that the metered entry point of its runtime call takes (milestone 8 design 4.3).
+                jumpFreeBytes += LINKAGE_READ_BYTES;
+            }
             var pendingVisits = weighed.getOrDefault(expression, 0);
             if (pendingVisits > 0) {
                 weighed.put(expression, pendingVisits - 1);

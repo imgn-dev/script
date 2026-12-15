@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime.support;
 
+import be.imgn.script.internal.runtime.VmCounts;
 import org.jspecify.annotations.Nullable;
 
 /// What every counted object shares (milestone 6 design 3, 10.2): the storages of collections and the function
@@ -20,9 +21,16 @@ public abstract sealed class Counted permits Storage, FunctionValue {
     /// The holders of an immortal object (R7, F3).
     static final int IMMORTAL_HOLDERS = Integer.MAX_VALUE;
 
+    /// The [#frozenBytes()] of a frozen copy not measured yet.
+    private static final long UNMEASURED = -1;
+
     private int holders;
     private int version;
     private @Nullable Counted next;
+
+    /// The bytes this object counts per reference in a VM's size if it is a frozen copy (milestone 8 design VS1,
+    /// VS3): its deep size, [#UNMEASURED] until first needed; 0 for every object that is no frozen copy.
+    private long frozenBytes;
 
     Counted(int holders) {
         this.holders = holders;
@@ -43,6 +51,37 @@ public abstract sealed class Counted permits Storage, FunctionValue {
     final void advanceVersion() {
         version++;
     }
+
+    /// Makes this object a frozen copy (milestone 6 design 5.2), or the immortal storage a load builds for one: an
+    /// immortal object that holds data, which a VM's size counts per reference by its deep size (milestone 8
+    /// design VS3).
+    final void markFrozen() {
+        frozenBytes = UNMEASURED;
+    }
+
+    /// Returns whether this object is a frozen copy ([#markFrozen()]).
+    public final boolean isFrozen() {
+        return frozenBytes != 0;
+    }
+
+    /// Returns the deep size of this frozen copy (milestone 8 design VS1): the bytes of every frozen copy it
+    /// reaches, itself included, each once, measured when first needed; a frozen copy never changes. 0 for an
+    /// object that is no frozen copy.
+    public final long frozenBytes() {
+        if (frozenBytes == UNMEASURED) {
+            frozenBytes = VmCounts.deepSize(this);
+        }
+        return frozenBytes;
+    }
+
+    /// Returns the bytes of this object in the model of a VM's size (milestone 8 design VS1): its own, its
+    /// elements' or captures', and what each of their references counts ([Meter#referenceBytes(Object)]): a
+    /// string's bytes, a frozen copy's deep size; not the mortal counted objects it holds, which count their own.
+    public abstract long sizeBytes();
+
+    /// Returns the bytes of this object as [#sizeBytes()] does, except the frozen copies it references: what a
+    /// frozen copy adds to the deep size of one that reaches it, which counts each frozen copy once.
+    public abstract long ownBytes();
 
     final @Nullable Counted next() {
         return next;

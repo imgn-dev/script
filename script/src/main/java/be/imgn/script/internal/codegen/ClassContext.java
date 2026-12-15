@@ -3,6 +3,7 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.syntax.SourceText;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
+import org.jspecify.annotations.Nullable;
 
 /// What every method of the class being generated shares.
 ///
@@ -12,13 +13,16 @@ import java.lang.constant.ClassDesc;
 /// @param linkage the unit's linkage list, numbered across all its methods
 /// @param descriptors the method types of the module's functions
 /// @param collectionHelpers the helpers of the collection types the unit uses, numbered across all its methods
+/// @param metering the metering of the unit in a metered compile (milestone 8 design 4.2); `null` in an
+/// unmetered one
 record ClassContext(
         String moduleName,
         SourceText source,
         ClassDesc moduleClass,
         LinkageTable linkage,
         MethodDescriptors descriptors,
-        CollectionHelpers collectionHelpers) {
+        CollectionHelpers collectionHelpers,
+        @Nullable MeteringPlan metering) {
 
     /// Returns the emission context of a new method whose code `code` builds; its locals start at slot 0, since every
     /// method is static.

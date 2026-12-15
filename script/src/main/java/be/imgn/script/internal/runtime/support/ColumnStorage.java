@@ -1,5 +1,8 @@
 package be.imgn.script.internal.runtime.support;
 
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.script.ScriptTrap;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
@@ -19,11 +22,11 @@ public final class ColumnStorage extends Storage {
     /// The largest length and capacity: the largest array the JVM allocates (design 4.3).
     static final int MAXIMUM_LENGTH = Integer.MAX_VALUE - 8;
 
-    /// The capacity a list grows to when it is smaller.
-    private static final int FIRST_CAPACITY = 8;
-
     /// How many times larger a full list grows.
     private static final int GROWTH_FACTOR = 2;
+
+    /// A metered VM's list shrinks once at most this fraction of its capacity is used (milestone 8 design AL1).
+    private static final int SPARSE_FRACTION = 4;
 
     /// The shift that gives the word of [#marks] holding an index's mark: a `long` holds 2^6 marks.
     private static final int WORD_SHIFT = 6;
@@ -60,7 +63,8 @@ public final class ColumnStorage extends Storage {
     /// Returns a new storage of shape `shape` with `length` neutral elements and exactly that capacity, held once:
     /// the owned value of a literal or `filled`, whose elements generated code writes before storing it anywhere.
     /// Traps with `invalid argument` for a negative length, and with `collection too large` for a length above the
-    /// maximum (design 4.3), before allocating anything.
+    /// maximum (design 4.3), before allocating anything; in a metered VM, adds its bytes to the VM's size first,
+    /// trapping with `vm size exceeded` if they do not fit.
     public static ColumnStorage create(ColumnShape shape, int length) {
         if (length < 0) {
             throw Traps.invalidArgument();
@@ -68,8 +72,28 @@ public final class ColumnStorage extends Storage {
         if (length > maximumLength()) {
             throw Traps.collectionTooLarge();
         }
+        var meter = shape.meter();
+        if (meter != null) {
+            meter.grow(shape.headerBytes() + (long) shape.rowBytes() * length);
+        }
         var columns = Columns.allocate(shape, length);
         return new ColumnStorage(shape, columns, length, length, 1);
+    }
+
+    /// The metered twin of [#create(ColumnShape, int)] that generated code calls (milestone 8 design 4.3, AL2,
+    /// AL7): traps with `collection too large` if the length is above the limits' longest collection, then charges
+    /// the new storage's scalars, `length × columns / 16` steps, and its bytes, before creating it. The runtime's
+    /// creations, a restore's, are the host's work, not charged.
+    public static ColumnStorage createMetered(ColumnShape shape, int length) {
+        if (length >= 0) {
+            var meter = requireNonNull(shape.meter(), "the meter of a metered VM");
+            meter.checkCollectionLength(length);
+            if (length <= maximumLength()) {
+                meter.chargeWork((long) length * shape.columnCount());
+                meter.allocate(creationBytes(shape, length));
+            }
+        }
+        return create(shape, length);
     }
 
     /// Returns a new immortal empty storage of shape `shape` (design 2.4): the storage of an empty literal, one
@@ -112,6 +136,7 @@ public final class ColumnStorage extends Storage {
     }
 
     /// Returns the number of elements.
+    @Override
     public int length() {
         return length;
     }
@@ -188,6 +213,12 @@ public final class ColumnStorage extends Storage {
     @Override
     ColumnStorage copy() {
         RuntimeHooks.reach(RuntimeHooks.COPY);
+        var meter = shape().meter();
+        if (meter != null) {
+            meter.chargeWork((long) length * shape().columnCount());
+            meter.allocate(creationBytes(shape(), length));
+            meter.grow(sizeBytes());
+        }
         var copy = unretainedCopy();
         retainCountedEntries(copy.columns, length);
         return copy;
@@ -195,8 +226,10 @@ public final class ColumnStorage extends Storage {
 
     @Override
     ColumnStorage unretainedCopy() {
-        var copiedColumns = Columns.allocate(shape(), capacity);
-        var copy = new ColumnStorage(shape(), copiedColumns, length, capacity, 1);
+        // A metered VM's copy has the capacity its length needs, whatever the source's history (design AL1).
+        var copiedCapacity = shape().meter() == null ? capacity : cap(length);
+        var copiedColumns = Columns.allocate(shape(), copiedCapacity);
+        var copy = new ColumnStorage(shape(), copiedColumns, length, copiedCapacity, 1);
         columns.copyInto(copiedColumns, length);
         return copy;
     }
@@ -236,6 +269,10 @@ public final class ColumnStorage extends Storage {
     public void fill() {
         if (length == 0) {
             return;
+        }
+        var meter = shape().meter();
+        if (meter != null) {
+            growForCopies(meter);
         }
         columns.fillFromFirst(length);
         var shape = shape();
@@ -299,15 +336,173 @@ public final class ColumnStorage extends Storage {
         length = last;
     }
 
+    /// The metered twin of [#appendSlot()] (milestone 8 design MT6, VS2): adds the new element's row and strings
+    /// to the VM's size, trapping with `vm size exceeded` before it is published if they do not fit.
+    public void appendSlotMetered() {
+        growForSlot();
+        length++;
+    }
+
+    /// The metered twin of [#insertSlot(int)], which charges the shift of the later elements (milestone 8 design
+    /// 4.3) and adds the new element's bytes as [#appendSlotMetered()] does.
+    public void insertSlotMetered(int index) {
+        requireUnpinned();
+        chargeShift(length - index);
+        growForSlot();
+        insertSlot(index);
+    }
+
+    /// Charges the shift of `moved` elements by one place (milestone 8 design 4.3), before it, releasing what the
+    /// element at entry `length` holds if it traps, as [#growForSlot()] does.
+    private void chargeShift(int moved) {
+        try {
+            meter().chargeWork((long) moved * shape().columnCount());
+        } catch (ScriptTrap trap) {
+            releaseCountedEntries(columns, length, length + 1);
+            columns.neutraliseRange(length, length + 1);
+            throw trap;
+        }
+    }
+
+    /// Checks the new length against the limits' longest collection, charges the addition's bytes (design AL2,
+    /// AL7) and adds the bytes of the element generated code wrote at entry `length` to the VM's size. If one
+    /// traps, releases what the element holds and makes the entry neutral before the trap leaves, since no reader
+    /// and no release would reach an entry beyond the length: the trap changes nothing (design VS4).
+    private void growForSlot() {
+        try {
+            var meter = meter();
+            meter.checkCollectionLength(length + 1L);
+            meter.allocate(rowsBytes(Meter.ROWS_PER_ADDITION));
+            meter.grow(entryBytes(length));
+        } catch (ScriptTrap trap) {
+            releaseCountedEntries(columns, length, length + 1);
+            columns.neutraliseRange(length, length + 1);
+            throw trap;
+        }
+    }
+
+    /// Adds the bytes of the copies of element 0 [#fill()] makes to the VM's size. If they do not fit, clears the
+    /// counted references of element 0 before the trap leaves: the storage does not count them yet, and the frame
+    /// that owns them releases them, as it releases the storage (design VS4).
+    private void growForCopies(Meter meter) {
+        try {
+            meter.grow((length - 1) * (entryBytes(0) - shape().rowBytes()));
+        } catch (ScriptTrap trap) {
+            var shape = shape();
+            for (var index = 0; index < shape.countedColumnCount(); index++) {
+                columns.reference(shape.countedColumn(index))[0] = null;
+            }
+            throw trap;
+        }
+    }
+
+    /// The metered twin of [#removeAt(int)]: charges the shift of the later elements (milestone 8 design 4.3) and
+    /// the removal's bytes (AL2), takes the element's row and strings from the VM's size, and shrinks the columns
+    /// if they became sparse (AL1).
+    public void removeAtMetered(int index) {
+        requireUnpinned();
+        var bytes = entryBytes(checkIndex(index));
+        meter().chargeWork((long) (length - 1 - index) * shape().columnCount());
+        meter().allocate(rowsBytes(Meter.ROWS_PER_REMOVAL));
+        removeAt(index);
+        meter().shrink(bytes);
+        shrinkIfSparse();
+    }
+
+    /// The metered twin of [#swapRemove(int)]: charges the removal's bytes, takes the element's row and strings
+    /// from the VM's size, and shrinks the columns if they became sparse.
+    public void swapRemoveMetered(int index) {
+        requireUnpinned();
+        var bytes = entryBytes(checkIndex(index));
+        meter().allocate(rowsBytes(Meter.ROWS_PER_REMOVAL));
+        swapRemove(index);
+        meter().shrink(bytes);
+        shrinkIfSparse();
+    }
+
+    /// The metered twin of [#removeLast()]: charges the removal's bytes, takes the element's row and strings from
+    /// the VM's size, and shrinks the columns if they became sparse.
+    public void removeLastMetered() {
+        requireUnpinned();
+        if (length == 0) {
+            throw Traps.indexOutOfBounds();
+        }
+        var bytes = entryBytes(length - 1);
+        meter().allocate(rowsBytes(Meter.ROWS_PER_REMOVAL));
+        removeLast();
+        meter().shrink(bytes);
+        shrinkIfSparse();
+    }
+
+    /// Replaces the columns of a metered VM's storage by ones of half the capacity when a removal left at most a
+    /// quarter of it used, above the first capacity (milestone 8 design AL1); the removals that led here prepaid
+    /// the allocation (AL3).
+    private void shrinkIfSparse() {
+        if (capacity > FIRST_CAPACITY && length <= capacity / SPARSE_FRACTION) {
+            replaceColumns(capacity / GROWTH_FACTOR);
+        }
+    }
+
+    /// Replaces the columns by new ones of `newCapacity` entries, at least the length, holding the elements, and
+    /// drops the scratch of `removeWhere` and `sortBy`, which was made for the old columns (design AL1).
+    private void replaceColumns(int newCapacity) {
+        var replaced = Columns.allocate(shape(), newCapacity);
+        columns.copyInto(replaced, length);
+        columns = replaced;
+        capacity = newCapacity;
+        dropScratch();
+    }
+
+    /// Drops the scratch of `removeWhere` and `sortBy`.
+    private void dropScratch() {
+        marks = null;
+        intKeys = null;
+        floatKeys = null;
+        stringKeys = null;
+        writtenKeys = null;
+    }
+
+    /// Stores `value` at entry `index` of `column`, a reference column of `storage`, in a metered VM (design VS2):
+    /// the metered twin of the array store. A published element's store replaces what the old and the new reference
+    /// count in the VM's size ([Meter#referenceBytes(Object)]: a string, a frozen copy), trapping with `vm size
+    /// exceeded` before the store if they do not fit; an element being written beyond the length is counted when it
+    /// is published.
+    public static void storeReference(
+            @Nullable Object[] column, int index, @Nullable Object value, ColumnStorage storage) {
+        storage.meter().change(referenceChange(column, index, value, storage));
+        column[index] = value;
+    }
+
+    /// Returns the change of the VM's size that storing `value` at entry `index` of `column`, a reference column of
+    /// `storage`, makes in a metered VM (design VS2): what the new reference counts less what the old one counts
+    /// for a published element, 0 for an element being written beyond the length, which is counted when it is
+    /// published. Generated code sums the changes of a store of several scalars and checks them once, before its
+    /// first write (design 9).
+    public static long referenceChange(
+            @Nullable Object[] column, int index, @Nullable Object value, ColumnStorage storage) {
+        return index < storage.length ? Meter.referenceBytes(value) - Meter.referenceBytes(column[index]) : 0;
+    }
+
     /// Removes every element, releasing the counted objects they held (R6), without shrinking the capacity
     /// (design 4.3). The length becomes 0 first, so that an `Error` in a release leaves the remaining entries
     /// beyond the length, where no count includes them: counts too high, never too low (R8).
     public void clear() {
         requireUnpinned();
         var oldLength = length;
+        var meter = shape().meter();
+        if (meter != null) {
+            meter.allocate(rowsBytes(Meter.ROWS_PER_CLEAR));
+            meter.shrink(sizeBytes() - shape().headerBytes());
+        }
         length = 0;
         releaseCountedEntries(columns, oldLength);
         columns.neutraliseReferences(0, oldLength);
+        if (meter != null && (long) capacity * shape().rowBytes() > Meter.KEPT_COLUMN_BYTES) {
+            // A metered VM keeps no capacity its state cannot count, small columns excepted (design AL1).
+            columns = shape().emptyColumns();
+            capacity = 0;
+            dropScratch();
+        }
     }
 
     /// Traps with `collection is borrowed` if the storage is lent, or with `collection modified during iteration`
@@ -315,6 +510,24 @@ public final class ColumnStorage extends Storage {
     /// resolved, before they run any script code (milestone 6 design 4.2, step 2).
     public void checkUnpinned() {
         requireUnpinned();
+    }
+
+    /// The metered twin of [#checkUnpinned()]: charges the scratch of the `removeWhere` or `sortBy` that begins,
+    /// `240 + 48 × length` bytes, before its first pass allocates any (milestone 8 design AL2).
+    public void checkUnpinnedMetered() {
+        requireUnpinned();
+        meter().allocate(scratchBytes());
+    }
+
+    /// Returns the bytes a sort or a `removeWhere` of this storage charges for its scratch (design AL2).
+    private long scratchBytes() {
+        return Meter.SCRATCH_BYTES + (long) Meter.SCRATCH_BYTES_PER_ELEMENT * length;
+    }
+
+    /// Returns the length of the scratch arrays of `removeWhere` and `sortBy`: the capacity, or `cap(length)` in a
+    /// metered VM, whose scratch follows the length (design AL1).
+    private int scratchLength() {
+        return shape().meter() == null ? capacity : cap(length);
     }
 
     /// Writes the mark of element `index`, `removed` or not, for [#removeMarked()] (milestone 6 design 4.2, step
@@ -325,7 +538,7 @@ public final class ColumnStorage extends Storage {
         var words = marks;
         if (words == null || (long) words.length * MARKS_PER_WORD < length) {
             RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
-            words = new long[(capacity + MARKS_PER_WORD - 1) >>> WORD_SHIFT];
+            words = new long[(scratchLength() + MARKS_PER_WORD - 1) >>> WORD_SHIFT];
             marks = words;
         }
         var word = index >>> WORD_SHIFT;
@@ -354,10 +567,40 @@ public final class ColumnStorage extends Storage {
                 kept++;
             }
         }
+        var meter = shape().meter();
+        if (meter != null) {
+            meter.shrink(entriesBytes(kept, oldLength));
+        }
         length = kept;
         releaseCountedEntries(columns, kept, oldLength);
         columns.neutraliseRange(kept, oldLength);
         return oldLength - kept;
+    }
+
+    /// The metered twin of [#removeMarked()] that generated code calls (milestone 8 design 4.3): charges the
+    /// finishing pass, `length × columns / 16` steps, and the bytes of the removals (AL2) before it starts, once
+    /// the storage is known to be unpinned, then shrinks the columns if they became sparse (AL1).
+    public int removeMarkedMetered() {
+        requireUnpinned();
+        var words = marks;
+        if (words != null && length > 0) {
+            meter().chargeWork((long) length * shape().columnCount());
+            meter().allocate(rowsBytes((long) Meter.ROWS_PER_REMOVAL * markedCount(words)));
+        }
+        var removed = removeMarked();
+        shrinkIfSparse();
+        return removed;
+    }
+
+    /// Returns how many of the elements are marked in `words`.
+    private int markedCount(long[] words) {
+        var count = 0;
+        for (var index = 0; index < length; index++) {
+            if ((words[index >>> WORD_SHIFT] & (1L << index)) != 0) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /// Writes the `i32` key of element `index` for [#sortByKeys(boolean)] (milestone 6 design 4.2): `sortBy`'s
@@ -366,7 +609,7 @@ public final class ColumnStorage extends Storage {
         var keys = intKeys;
         if (keys == null || keys.length < length) {
             RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
-            keys = new int[capacity];
+            keys = new int[scratchLength()];
             intKeys = keys;
         }
         keys[index] = key;
@@ -378,7 +621,7 @@ public final class ColumnStorage extends Storage {
         var keys = floatKeys;
         if (keys == null || keys.length < length) {
             RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
-            keys = new float[capacity];
+            keys = new float[scratchLength()];
             floatKeys = keys;
         }
         keys[index] = key;
@@ -390,7 +633,7 @@ public final class ColumnStorage extends Storage {
         var keys = stringKeys;
         if (keys == null || keys.length < length) {
             RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
-            keys = new Object[capacity];
+            keys = new Object[scratchLength()];
             stringKeys = keys;
         }
         keys[index] = key;
@@ -420,6 +663,11 @@ public final class ColumnStorage extends Storage {
     public void sortElements(boolean descending) {
         requireUnpinned();
         if (length > 1) {
+            // A metered VM charges a sort's scratch before it is allocated (milestone 8 design AL2).
+            var meter = shape().meter();
+            if (meter != null) {
+                meter.allocate(scratchBytes());
+            }
             permuteBy(elementColumn(), descending);
         }
     }
@@ -436,12 +684,34 @@ public final class ColumnStorage extends Storage {
         return columns.reference(0);
     }
 
-    /// Orders the elements by `keys` and permutes every column into that order.
+    /// Orders the elements by `keys` and permutes every column into that order. In a metered VM, charges first
+    /// the sort's `n × ceil(log2 n)` comparisons, each weighing one step more per 16 units of the longest string
+    /// key, and the permutation's scalars (milestone 8 design 4.3).
     private void permuteBy(Object keys, boolean descending) {
         var shape = shape();
+        var meter = shape.meter();
+        if (meter != null) {
+            var comparisons = (long) length * (Integer.SIZE - Integer.numberOfLeadingZeros(length - 1));
+            meter.chargeIterations(comparisons, 1 + longestKey(keys) / Meter.UNITS_PER_STEP);
+            meter.chargeWork((long) length * shape.columnCount());
+        }
         var order = shape.sortOrder(length);
         KeySort.sort(keys, descending, order, shape.sortScratch(), length);
         columns.permute(order, length);
+        if (meter != null) {
+            shape.dropLongSortArrays();
+        }
+    }
+
+    /// Returns the length of the longest of the first `length` keys if they are strings, 0 otherwise.
+    private int longestKey(Object keys) {
+        var longest = 0;
+        if (keys instanceof Object[] strings) {
+            for (var index = 0; index < length; index++) {
+                longest = Math.max(longest, ((String) strings[index]).length());
+            }
+        }
+        return longest;
     }
 
     /// Retains `storage`, which a store is about to put into a counted reference (R1), and returns what to store:

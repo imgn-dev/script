@@ -14,9 +14,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Design 10 through `vm.restore`: the four phases, positions and dispatch order, the installation counter, the
 /// refusals of SP1 and SP3, a save restored into two VMs at once, and a failed restore that leaves the VM unusable.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class RestoreTest {
 
     private static final String UNUSABLE = "this VM's restore failed; create a new VM";
@@ -26,12 +30,18 @@ class RestoreTest {
     private static final String DEFINITIONS_LOCKED =
             "the VM's modules and definitions cannot change during a restore or reload";
 
-    private static final Engine ENGINE = builder().build();
+    private final Metering metering;
+    private final Engine engine;
 
     private final List<String> printed = new ArrayList<>();
 
-    private static Engine.Builder builder() {
-        return Engine.builder()
+    RestoreTest(Metering metering) {
+        this.metering = metering;
+        engine = builder().build();
+    }
+
+    private Engine.Builder builder() {
+        return metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareClass(CallbackFixtures.IntCheck.class)
                 .declareClass(SaveFixtures.CheckBox.class)
@@ -64,12 +74,12 @@ class RestoreTest {
 
     @Test
     void onlyTheInitialisersOfNewVariablesRunInDeclarationOrder() {
-        var bytes = saveOf(ENGINE, source("m", """
+        var bytes = saveOf(engine, source("m", """
                 var kept = 5;
                 print("old statement");
                 export fn show() -> string { return "${kept}"; }
                 """));
-        var vm = restored(ENGINE, bytes, source("m", """
+        var vm = restored(engine, bytes, source("m", """
                 fn noted(text: string, value: i32) -> i32 { print(text); return value; }
                 var first = noted("first", 1);
                 var kept = noted("kept", 6);
@@ -83,8 +93,8 @@ class RestoreTest {
 
     @Test
     void aNewModuleRunsItsWholeInitialiser() {
-        var bytes = saveOf(ENGINE, source("m", "export var n = 3;"));
-        var vm = restored(ENGINE, bytes, source("m", "export var n = 4;"), source("extra", """
+        var bytes = saveOf(engine, source("m", "export var n = 3;"));
+        var vm = restored(engine, bytes, source("m", "export var n = 4;"), source("extra", """
                 import m;
                 var copy = m.n;
                 print("extra sees ${copy}");
@@ -99,11 +109,11 @@ class RestoreTest {
     @Test
     void aLaterModulesHandlerDoesNotRunDuringAnEarlierModulesInitialiser() {
         var bytes = saveOf(
-                ENGINE,
+                engine,
                 source("p", "var a = 1;"),
                 source("q", "var b = 2;\non tick(n: i32) { print(\"q old ${n}\"); }"));
         var vm = restored(
-                ENGINE,
+                engine,
                 bytes,
                 source("p", "var a = 1;\nvar raised = raise();\nfn raise() -> i32 { events.tick.raise(7); return 0; }"),
                 source("q", """
@@ -126,10 +136,10 @@ class RestoreTest {
                 "o",
                 "let os = events.tick.subscribe(fn(n: i32) => print(\"o\"));\non tick(n: i32) { print(\"o.on\"); }");
         var bytes = saveOf(
-                ENGINE,
+                engine,
                 source("m", "let s1 = events.tick.subscribe(fn(n: i32) => print(\"m.s1\"));\non tick(n: i32) {}"),
                 other);
-        var vm = restored(ENGINE, bytes, source("m", """
+        var vm = restored(engine, bytes, source("m", """
                         let s1 = events.tick.subscribe(fn(n: i32) => print("m.s1"));
                         let s2 = events.tick.subscribe(fn(n: i32) => print("m.s2"));
                         on tick(n: i32) { print("m.on v2"); }
@@ -145,7 +155,7 @@ class RestoreTest {
 
     @Test
     void positionsAndDispatchOrderFollowTheSavedModules() {
-        var engine = ENGINE;
+        var engine = this.engine;
         var original = engine.newVm(_ -> {});
         original.load(source("late", "on tick(n: i32) { print(\"late ${n}\"); }"));
         original.load(source("early", """
@@ -195,7 +205,7 @@ class RestoreTest {
                 var third = first;
                 export fn more() { third = events.tick.subscribe(fn(n: i32) => print("third ${n}")); }
                 """;
-        var vm = restored(ENGINE, saveOf(ENGINE, source("m", text)), source("m", text));
+        var vm = restored(engine, saveOf(engine, source("m", text)), source("m", text));
         vm.call("m", "more");
         vm.raise("tick", 1);
         assertThat(printed).containsExactly("first 1", "second 1", "third 1");
@@ -204,10 +214,10 @@ class RestoreTest {
 
     @Test
     void aVmInWhichAModuleWasEverInstalledIsRefused() {
-        var bytes = saveOf(ENGINE, source("m", "var n = 1;"));
-        var vm = ENGINE.newVm(_ -> {});
+        var bytes = saveOf(engine, source("m", "var n = 1;"));
+        var vm = engine.newVm(_ -> {});
         vm.load(source("other", "var x = 1;"));
-        var modules = ENGINE.compileAll(List.of(source("m", "var n = 1;")), vm.definitions());
+        var modules = engine.compileAll(List.of(source("m", "var n = 1;")), vm.definitions());
         assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), modules))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("restore needs a VM in which no module was ever installed");
@@ -216,9 +226,9 @@ class RestoreTest {
 
     @Test
     void aModuleOfAnotherEngineIsRefused() {
-        var bytes = saveOf(ENGINE, source("m", "var n = 1;"));
+        var bytes = saveOf(engine, source("m", "var n = 1;"));
         var other = builder().build();
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         var modules = other.compileAll(
                 List.of(source("m", "var n = 1;")), other.newVm(_ -> {}).definitions());
         assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), modules))
@@ -230,10 +240,10 @@ class RestoreTest {
     /// mismatch; the VM stays usable, and a later restore succeeds.
     @Test
     void aFailureOfPhaseOneLeavesTheVmUsable() {
-        var bytes = saveOf(ENGINE, source("m", "var n = 1;"));
-        var vm = ENGINE.newVm(printed::add);
+        var bytes = saveOf(engine, source("m", "var n = 1;"));
+        var vm = engine.newVm(printed::add);
         vm.defineVariable("gold", ScriptType.I32, 1);
-        var compiling = ENGINE.newVm(_ -> {});
+        var compiling = engine.newVm(_ -> {});
         compiling.defineVariable("gold", ScriptType.STRING, "");
         compiling.defineVariable("silver", ScriptType.I32, 2);
         var stale = compiling.loadAll(List.of(
@@ -244,11 +254,11 @@ class RestoreTest {
                 .satisfies(exception -> assertThat(
                                 String.valueOf(exception.getMessage()).lines())
                         .hasSize(2));
-        var renamed = ENGINE.compileAll(List.of(source("m", "var count = 1;")), vm.definitions());
+        var renamed = engine.compileAll(List.of(source("m", "var count = 1;")), vm.definitions());
         assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), renamed)).isInstanceOf(StateMismatchException.class);
         assertThat(vm.evaluate("gold + 1")).isEqualTo(2);
         VmInvariants.check(vm);
-        vm.restore(SavedVm.parse(bytes), ENGINE.compileAll(List.of(source("m", "var n = 1;")), vm.definitions()));
+        vm.restore(SavedVm.parse(bytes), engine.compileAll(List.of(source("m", "var n = 1;")), vm.definitions()));
         VmInvariants.check(vm);
     }
 
@@ -256,10 +266,10 @@ class RestoreTest {
     /// invalid, whatever the migration, and the VM stays usable.
     @Test
     void aFieldlessStructTheEngineDoesNotDeclareIsInvalid() {
-        var saving = Engine.builder().declareStruct(SaveFixtures.Marker.class).build();
+        var saving = metering.builder().declareStruct(SaveFixtures.Marker.class).build();
         var bytes = saveOf(saving, source("m", "var markers = [Marker {}, Marker {}];"));
-        var vm = ENGINE.newVm(_ -> {});
-        var modules = ENGINE.compileAll(List.of(source("m", "var markers: List<i32> = [];")), vm.definitions());
+        var vm = engine.newVm(_ -> {});
+        var modules = engine.compileAll(List.of(source("m", "var markers: List<i32> = [];")), vm.definitions());
         assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), modules, _ -> Resolution.drop()))
                 .isInstanceOf(InvalidSaveException.class)
                 .hasMessageContaining(
@@ -275,8 +285,8 @@ class RestoreTest {
     /// SP1: a restore from inside a call into the VM is refused, and changes nothing.
     @Test
     void aRestoreDuringACallIsRefused() {
-        var bytes = saveOf(ENGINE, source("m", "var n = 1;"));
-        var vm = ENGINE.newVm(_ -> {});
+        var bytes = saveOf(engine, source("m", "var n = 1;"));
+        var vm = engine.newVm(_ -> {});
         var failure = new ArrayList<String>();
         vm.defineFunction("attempt", Runnable.class, () -> {
             try {
@@ -294,7 +304,7 @@ class RestoreTest {
     void aCodecReadingTheSaveCannotUseTheVm() {
         var refusals = new ArrayList<String>();
         var holder = new Vm[1];
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareCodec("item", SaveFixtures.Item.class, new ValueCodec<SaveFixtures.Item>() {
                     @Override
@@ -333,10 +343,10 @@ class RestoreTest {
     /// run.
     @Test
     void anInitialiserCannotChangeTheVmsDefinitions() {
-        var bytes = saveOf(ENGINE, source("m", "var n = 1;"));
+        var bytes = saveOf(engine, source("m", "var n = 1;"));
         var refusals = new ArrayList<String>();
         var vm = restored(
-                ENGINE,
+                engine,
                 bytes,
                 host -> host.defineFunction("meddle", Runnable.class, () -> {
                     for (Runnable attempt : List.<Runnable>of(
@@ -362,7 +372,7 @@ class RestoreTest {
     /// it, the one later in the saved order is in force, whatever the order of the list.
     @Test
     void theReplacementInForceIsRestored() {
-        var original = ENGINE.newVm(_ -> {});
+        var original = engine.newVm(_ -> {});
         var waves = original.load(source("waves", "export global fn spawnWave(size: i32) -> i32 { return size; }"));
         original.permitReplacement("spawnWave", "first");
         var first =
@@ -372,7 +382,7 @@ class RestoreTest {
                 original.load(source("second", "export global fn spawnWave(size: i32) -> i32 { return size * 100; }"));
         var bytes = original.save();
 
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         vm.restore(SavedVm.parse(bytes), List.of(waves, second, first));
         VmInvariants.check(vm);
         assertThat(vm.definingModule("spawnWave")).contains("second");
@@ -383,19 +393,19 @@ class RestoreTest {
     /// Design 10.1: a module new to the save needs the restoring VM's permission to replace a function.
     @Test
     void aModuleNewToTheSaveNeedsPermissionToReplace() {
-        var original = ENGINE.newVm(_ -> {});
+        var original = engine.newVm(_ -> {});
         var waves = original.load(source("waves", "export global fn spawnWave(size: i32) -> i32 { return size; }"));
         var bytes = original.save();
         original.permitReplacement("spawnWave", "added");
         var added =
                 original.load(source("added", "export global fn spawnWave(size: i32) -> i32 { return size * 10; }"));
 
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), List.of(waves, added)))
                 .isInstanceOf(DefinitionsChangedException.class)
                 .hasMessageContaining("'spawnWave'");
         VmInvariants.check(vm);
-        assertThat(vm.save()).isEqualTo(ENGINE.newVm(_ -> {}).save());
+        assertThat(vm.save()).isEqualTo(engine.newVm(_ -> {}).save());
     }
 
     /// Design 13.2: one parsed save restored into two VMs on their own threads.
@@ -406,14 +416,14 @@ class RestoreTest {
                 var total = 0;
                 export fn add(n: i32) -> i32 { total += n; return total + items.length; }
                 """;
-        var original = ENGINE.newVm(_ -> {});
+        var original = engine.newVm(_ -> {});
         original.load(source("m", text));
         original.call("m", "add", 10);
         var save = SavedVm.parse(original.save());
         try (var executor = Executors.newFixedThreadPool(2)) {
             Callable<Object> task = () -> {
-                var vm = ENGINE.newVm(_ -> {});
-                vm.restore(save, ENGINE.compileAll(List.of(source("m", text)), vm.definitions()));
+                var vm = engine.newVm(_ -> {});
+                vm.restore(save, engine.compileAll(List.of(source("m", text)), vm.definitions()));
                 VmInvariants.check(vm);
                 return vm.call("m", "add", 1);
             };
@@ -428,7 +438,7 @@ class RestoreTest {
     /// included, refuses.
     @Test
     void aTrapInAnInitialiserLeavesTheVmUnusable() {
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .declareClass(CallbackFixtures.IntCheck.class)
                 .declareClass(SaveFixtures.CheckBox.class)
                 .declareHostArray("speeds", ScriptType.F32)

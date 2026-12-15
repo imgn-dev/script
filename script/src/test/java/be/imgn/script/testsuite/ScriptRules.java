@@ -4,6 +4,7 @@ import be.imgn.script.Diagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedTrapOwner;
 import java.util.HashSet;
 import java.util.List;
 
@@ -23,6 +24,13 @@ final class ScriptRules {
             throw new TestScriptException("a test can expect at most one trap");
         }
         script.expectedTrap().ifPresent(trap -> validateTrap(script, trap));
+        validateTrapOwner(script);
+        if (script.expectations().stream()
+                        .filter(Expectation.ExpectedFaults.class::isInstance)
+                        .count()
+                > 1) {
+            throw new TestScriptException("a test can expect fault counts at most once");
+        }
         validateInstallTraps(script);
         validateLoadTogether(script);
         validateOutputBeforeErrors(script);
@@ -40,6 +48,20 @@ final class ScriptRules {
         if (outputAfterTrap) {
             throw new TestScriptException(
                     "nothing can be printed after the expected trap on line " + trap.commentLine());
+        }
+    }
+
+    /// A file names at most one owner of its trap's budget, and only when it expects a trap.
+    private static void validateTrapOwner(TestScript script) {
+        var owners = script.expectations().stream()
+                .filter(ExpectedTrapOwner.class::isInstance)
+                .toList();
+        if (owners.size() > 1) {
+            throw new TestScriptException("a test can expect at most one trap owner");
+        }
+        if (!owners.isEmpty() && script.expectedTrap().isEmpty()) {
+            throw new TestScriptException(
+                    "line " + owners.getFirst().commentLine() + ": a trap owner needs an expected trap");
         }
     }
 

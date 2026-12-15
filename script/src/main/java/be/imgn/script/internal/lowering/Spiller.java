@@ -262,14 +262,16 @@ final class Spiller {
         var step = lowerStatements(loop.step());
         var condition = loop.condition();
         if (condition == null || !NeedyNodes.contains(condition)) {
-            return new BoundStatement.Loop(loop.target(), condition, body, step, loop.completesNormally(), loop.span());
+            return new BoundStatement.Loop(
+                    loop.target(), condition, body, step, loop.range(), loop.completesNormally(), loop.span());
         }
         var spilled = spill(condition, true);
         var statements = new ArrayList<>(spilled.statements());
         statements.add(breakUnless(spilled.residual(), loop));
         statements.addAll(body.statements());
         var testedBody = new BoundBlock(statements, body.value(), body.completesNormally(), body.span());
-        return new BoundStatement.Loop(loop.target(), null, testedBody, step, loop.completesNormally(), loop.span());
+        return new BoundStatement.Loop(
+                loop.target(), null, testedBody, step, loop.range(), loop.completesNormally(), loop.span());
     }
 
     /// Returns `if !condition { break; }`, leaving `loop`, with the span of the condition.

@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.io.Serial;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -64,7 +63,7 @@ public class ResultBenchmark {
 
     /// Declares [Blender], then loads the script, which calls it.
     public ResultBenchmark() {
-        var engine = Engine.builder()
+        var engine = Scripts.builder()
                 .declareClass(Blender.class, blender -> blender.mapException("checkedMix", BlendException.class))
                 .build();
         var vm = Scripts.loaded(engine, "results", SCRIPT);

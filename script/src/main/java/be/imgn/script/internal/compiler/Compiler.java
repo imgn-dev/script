@@ -72,7 +72,7 @@ public final class Compiler {
         }
         var structRecords = globals.javaClasses().structRecords();
         var loweredModule = Lowerer.lower(boundModule, structRecords, settings);
-        if (!ModuleSizeCheck.check(loweredModule, globals.javaClasses(), diagnostics)) {
+        if (!ModuleSizeCheck.check(loweredModule, globals.javaClasses(), settings.metered(), diagnostics)) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
         var layouts = layoutsOf(boundModule);
@@ -81,7 +81,7 @@ public final class Compiler {
                 moduleName,
                 source.name(),
                 diagnostics,
-                () -> ModuleClassEmitter.emit(loweredModule, globals.javaClasses()),
+                () -> ModuleClassEmitter.emit(loweredModule, globals.javaClasses(), settings.metered()),
                 new UnitFacts(
                         boundModule.dependencies(),
                         exportedFunctionsOf(boundModule, structRecords),
@@ -118,14 +118,14 @@ public final class Compiler {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }
         var loweredSnippet = Lowerer.lower(boundSnippet, settings);
-        if (!ModuleSizeCheck.check(loweredSnippet, globals.javaClasses(), diagnostics)) {
+        if (!ModuleSizeCheck.check(loweredSnippet, globals.javaClasses(), settings.metered(), diagnostics)) {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }
         return generate(
                 unitName,
                 source.name(),
                 diagnostics,
-                () -> SnippetClassEmitter.emit(loweredSnippet, globals.javaClasses()),
+                () -> SnippetClassEmitter.emit(loweredSnippet, globals.javaClasses(), settings.metered()),
                 new UnitFacts(
                         boundSnippet.dependencies(),
                         List.of(),

@@ -1,0 +1,28 @@
+// While a module is disabled, another one subscribes and cancels handlers: the disabled module's handlers stay
+// skipped, whatever the registry's array becomes, and come back when it is enabled.
+// module: lib
+on tick(dt) { print("lib"); }
+// module: user
+var handles: List<Subscription> = [];
+export global fn join() {
+    handles.add(events.tick.subscribe(fn(dt: f32) { print("joined"); }));
+}
+export global fn leave() {
+    handles[0].cancel();
+    handles.removeAt(0);
+}
+// setup: disable lib
+// snippet: void
+join();
+// snippet: void
+join();
+// snippet: void
+leave();
+// snippet: void
+events.tick.raise(1.0);
+// expect: joined
+// setup: enable lib
+// snippet: void
+events.tick.raise(1.0);
+// expect: lib
+// expect: joined

@@ -1,0 +1,28 @@
+// setup: transactional
+// setup: seed 2026
+// A transaction that ends normally commits: every write its call made stays, in variables, nested collections,
+// subscriptions and the generator, and later transactions see them.
+var rows = [[1], [2]];
+var heard = 0;
+var handles: List<Subscription> = [];
+export global fn change() -> i32 {
+    rows[0].add(5);
+    rows.add(rows[1]);
+    handles.add(events.tick.subscribe(fn(dt: f32) { heard += 1; }));
+    return random.range(0, 1000);
+}
+export global fn describe() -> string {
+    return "${rows} ${heard} ${handles.length}";
+}
+// snippet: i32
+change() // expect: 332
+// snippet: void
+events.tick.raise(1.0);
+// snippet: string
+describe() // expect: [[1, 5], [2], [2]] 1 1
+// snippet: i32
+change() // expect: 213
+// snippet: void
+events.tick.raise(1.0);
+// snippet: string
+describe() // expect: [[1, 5, 5], [2], [2], [2]] 3 2

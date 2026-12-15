@@ -1,0 +1,7 @@
+// A function that Java calls back, and that hands itself to Java again, recurses through a host entry each time:
+// each counts its frames, and the recursion traps on the counted call depth.
+// setup: limits callDepth=600
+fn again() {
+    Callbacks.runNow(again); // expect trap: call depth exceeded (limit 600 units)
+}
+again();

@@ -214,8 +214,14 @@ final class MatchEmitter {
                 trees.add(new PendingTree(label, caseTree));
             }
             var literals = List.copyOf(stringSwitch.cases().keySet());
-            ValueTestEmitter.emitStringSwitch(code, slotAt(stringSwitch.occurrence()), literals, caseLabels, otherwise);
+            ValueTestEmitter.emitStringSwitch(
+                    code, slotAt(stringSwitch.occurrence()), literals, caseLabels, otherwise, meter());
             scheduleInOrder(trees);
+        }
+
+        /// Returns the unit's linkage list in a metered compile, which holds the meter; `null` in an unmetered one.
+        private @Nullable LinkageTable meter() {
+            return context.metering() == null ? null : context.linkage();
         }
 
         private void emitStringRangeTest(DecisionTree.StringRangeTest rangeTest) {
@@ -226,7 +232,8 @@ final class MatchEmitter {
                     rangeTest.low(),
                     rangeTest.high(),
                     rangeTest.inclusive(),
-                    outside);
+                    outside,
+                    meter());
             branch(rangeTest.inside(), outside, rangeTest.outside());
         }
 
@@ -493,6 +500,7 @@ final class MatchEmitter {
         /// Emits an arm's body, in whose block its bindings are in scope, or the block of a failed match.
         private void emitTargetBlock(TargetBlock target) {
             if (target.arm() < 0) {
+                context.chargeBranch(target.block());
                 controlFlow.emitBlock(target.block());
                 return;
             }
@@ -503,6 +511,7 @@ final class MatchEmitter {
                     slots.startScope(scalar);
                 }
             }
+            context.chargeBranch(target.block());
             controlFlow.emitBlock(target.block());
             slots.exitBlock();
         }

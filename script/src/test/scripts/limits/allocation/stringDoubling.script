@@ -1,0 +1,10 @@
+// A concatenation is charged the bytes of its result, 48 and 2 per UTF-16 unit, before building it: a string that
+// doubles at each iteration traps once its copies pass the allocation budget, long before it could fill the
+// memory.
+// setup: limits allocationBudget=1000000
+var text = "x";
+var i = 0;
+while i < 40 {
+    text = text + text; // expect trap: allocation budget exceeded (limit 1000000 bytes)
+    i += 1;
+}

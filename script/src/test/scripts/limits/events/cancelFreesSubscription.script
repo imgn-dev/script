@@ -1,0 +1,13 @@
+// A cancelled subscription no longer counts toward its module's cap: the next subscribe succeeds.
+// setup: limits maxSubscriptions=2
+var first = events.tick.subscribe(fn(dt: f32) { print("first"); });
+var second = events.tick.subscribe(fn(dt: f32) { print("second"); });
+export global fn replaceFirst() {
+    first.cancel();
+    first = events.tick.subscribe(fn(dt: f32) { print("third"); });
+}
+// snippet: void
+replaceFirst();
+events.tick.raise(1.0);
+// expect: second
+// expect: third

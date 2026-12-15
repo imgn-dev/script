@@ -59,18 +59,21 @@
   empty, and no storage is reachable from itself; a failure names the file and the storage's path from a root. A file
   whose ordinary trap left the counts dirty fails too (`VmInvariants.countsDirty`): only an `Error` or `call depth
   exceeded` may. After such a call, `holders` is checked never to be below its recount, and the next host call
-  recounts. The fixture host function `invariants.check()`, which programs call between statements, runs the same
-  checks mid-call: `holders` at least the recount from the roots (counted locals are invisible to it), `pins` and
-  `lends` equal to what the pin stack holds. Every engine `TestEngines` builds compiles with the **borrow checker**
-  (3.4; `ApiAccess.Factory.enableBorrowChecks`), so the whole suite runs checked: a borrowed reference whose storage
-  changed or was released before its last use, or an owned one no longer held, throws an `AssertionError` naming both
-  lines. Production engines compile without it, and their code contains none of its calls. A `// setup: hostarray
-  NAME: TYPE = [(v1, v2, ...), ...]` directive declares a host array on the file's own engine (after its structs) and
-  binds it before the section that follows to new arrays holding the listed elements, each a parenthesised list of its
-  scalars in column order (bare values for a scalar element type); the fixture record `Particle(Position position,
-  Position velocity, boolean alive)` and the fixture functions `hostArrays.setLength(i32)`, `hostArrays.rebind()` and
-  `hostArrays.setX(i32, f32)` act on every host array the file binds (`BoundHostArrays`), the first two reporting the
-  host's `IllegalStateException` as a `java exception` trap under a pin or a loan.
+  recounts. *(M8)* In a metered VM with exact counts, it also checks that the VM size the meter accounted equals
+  the size the walk finds (5.7), which the suite's metered run (`LimitSweepTest`) checks after every file and every
+  injected trap, `VmSizeOracleTest` after every call through each place that stores data. The fixture host function
+  `invariants.check()`, which programs call between statements, runs the same checks mid-call: `holders` at least the
+  recount from the roots (counted locals are invisible to it), `pins` and `lends` equal to what the pin stack holds.
+  Every engine `TestEngines` builds compiles with the **borrow checker** (3.4; `ApiAccess.Factory.enableBorrowChecks`),
+  so the whole suite runs checked: a borrowed reference whose storage changed or was released before its last use, or an
+  owned one no longer held, throws an `AssertionError` naming both lines. Production engines compile without it, and
+  their code contains none of its calls. A `// setup: hostarray NAME: TYPE = [(v1, v2, ...), ...]` directive declares a
+  host array on the file's own engine (after its structs) and binds it before the section that follows to new arrays
+  holding the listed elements, each a parenthesised list of its scalars in column order (bare values for a scalar
+  element type); the fixture record `Particle(Position position, Position velocity, boolean alive)` and the fixture
+  functions `hostArrays.setLength(i32)`, `hostArrays.rebind()` and `hostArrays.setX(i32, f32)` act on every host array
+  the file binds (`BoundHostArrays`), the first two reporting the host's `IllegalStateException` as a `java exception`
+  trap under a pin or a loan.
 - *(M5)* **Java tests of collections.** `RuntimeHooks`, a main-code class off the allowlist whose static field is `null`
   in production (one null test per hook point), holds per-thread test hooks: copy counts, injected `Error`s, and
   test-only maxima for a list's length and a map's size, so that concurrent test classes never affect each other.
@@ -171,5 +174,30 @@
   fixture codecs of these tests, since scripts cannot register codecs. **The script suite** saves its VM at the end of
   every file, restores the save into a new VM with the same modules and host bindings, checks it and saves it again,
   requiring the same bytes; a file opts out with `// setup: no round trip: <reason>` (the suite's README lists them).
-- **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4), `ParticlesExampleTest` (M5) and
-  `EventsExampleTest` (M6) compare the turrets, particles and events examples' output with their transcripts.
+- *(M8)* **Metering.** Files with `// setup: metered` or `// setup: limits ...` run on a metered engine, and the
+  `limits/` directory holds the adversarial files of each limit. `LimitSweepTest` runs every suite file once more
+  metered, under `NONE` and the file's own limits, with its own expectations, and audits every class with
+  `MeteringAudit` (test code): a metered method calls `Meter.enter` first and `Meter.leave` before each return, every
+  loop calls `Meter.chunk` or is charged by `Meter.chargeIterations` right before it starts, its weights cover its code at one step per 256 bytes, and every method on a cycle or
+  reachable other than by a direct call is metered. `ScriptSuiteTest` checks every class the unmetered suite compiles
+  against a committed digest of milestone 7's (`src/test/resources/classes/unmetered.sha256`, written only by a full
+  build with `-Dclasses.digest.output`, never regenerated), so metering changes no unmetered byte. `MeterTest`,
+  `MeteringPlanTest`, `MeteringAuditTest`, `MeteringSwitchTest` and `ResourceLimitsTest` test the parts, and
+  `WarmUpCoverageTest` runs its probe in both modes.
+  The sweep then reruns each file with a trap injected at the first and the last charge of each site (a class-file
+  offset) of the execution budget and of the depth: a test meter, which `RuntimeHooks` gives the VMs of the run,
+  forces the meter's own check there; after each, the VM keeps its invariants, round-trips its save with equal
+  bytes, and a host call into each module runs with limits off. The default build reruns every site of the files
+  under `limits/`, `transactions/`, `faults/`, `events/` and `traps/` and every eighth site of the others;
+  `-Dlimits.sweep=full` reruns them all. Fifteen Java test classes (reload, restore, saves, events, host calls,
+  host arrays, snippets, background compilation, threads and the VM) run in both modes through the `Metering`
+  fixture, the metered one under `ResourceLimits.DEFAULT`.
+  `VmSizeOracleTest` checks the accounted size against the walk through every place that stores data,
+  `RuntimeChargeAuditTest` that every runtime member whose work grows with its operands is charged or bounded,
+  `DeterminismTest` that charges are the same across reloads, saves and an interpreted JVM, `CallDepthStackTest`
+  that every call path is charged at least 1.25 times the stack it takes, and `AllocationBoundTest` that a warmed
+  call allocates at most what it was charged plus 4,096 bytes, over adversarial shapes of script code
+  (milestone 8 design AL5).
+- **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4), `ParticlesExampleTest` (M5),
+  `EventsExampleTest` (M6) and `ModsExampleTest` (M8) compare the turrets, particles, events and mods examples' output
+  with their transcripts.

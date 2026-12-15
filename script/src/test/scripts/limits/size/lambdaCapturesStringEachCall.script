@@ -1,0 +1,13 @@
+// Each lambda that captures a string counts while it lives, with its capture: 96 bytes and 8 per capture, the
+// string's 48 and 2 per character, and the list's 8 for its element. With the variable's cell and the list's header
+// (8 + 64 + 24 bytes), three lambdas capturing "ab" make 96 + 3 × 164 = 588 bytes; a fourth traps as it is made.
+// setup: limits maxVmSize=588
+var makers: List<fn() -> string> = [];
+print(add("ab")); // expect: 1
+print(add("ab")); // expect: 2
+print(add("ab")); // expect: 3
+add("ab");
+fn add(text: string) -> i32 {
+    makers.add(fn() => text); // expect trap: vm size exceeded (limit 588 bytes)
+    return makers.length;
+}

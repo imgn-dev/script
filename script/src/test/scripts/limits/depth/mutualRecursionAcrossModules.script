@@ -1,0 +1,15 @@
+// Two modules recurse through each other: `echo` calls the export of `relay` through its call site, which calls back
+// through the lambda `echo` gives it. Each call counts its adapter frames, and the recursion traps on the counted
+// call depth.
+// setup: limits callDepth=300
+// module: relay
+export fn bounce(next: fn(i32) -> i32, n: i32) -> i32 {
+    return next(n + 1); // expect trap: call depth exceeded (limit 300 units)
+}
+
+// module: echo
+import relay;
+fn back(n: i32) -> i32 {
+    return relay.bounce(fn(m: i32) => back(m), n);
+}
+print(back(0));

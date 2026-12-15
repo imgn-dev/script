@@ -1,4 +1,4 @@
-## 9. Collections *(M5)*
+## 9. Collections *(M5; members that take a function M6; saves M7; limits M8)*
 
 Arrays, lists and maps hold many values of one type. They are **values**, as structs are: assigning one, storing it
 or passing it never lets two places share it (9.5). An array or list of structs or sum types is stored as **columns**,
@@ -424,7 +424,10 @@ elements.
   allocate a storage of exactly their length; `add`, `insert` and a map insertion that find their storage full double
   it; a copy allocates a storage of the same capacity (of the length, for a host array); a text form allocates its
   strings. Removals and `clear` never shrink a storage. Capacity is not part of a value: no member shows it, and it
-  decides only when an allocation happens, never a result.
+  decides only when an allocation happens, never a result. *(M8)* In a metered engine, a storage's capacity follows
+  its length instead, so that what it holds stays within what its allocation budget charged (15): a copy allocates
+  the capacity its length needs, a removal that leaves a quarter of the capacity used halves it, and `clear` drops
+  any storage of more than 256 bytes; a sort's shared scratch is kept only up to 4,096 elements.
 - *(M7)* **Saves.** A collection is saved with the VM as its length and its elements, a map as its entries in insertion
   order, each storage once however many variables, elements and captures share it, so a restored VM shares and copies
   exactly as the saved one did ([design 5.13](../design/05-13-serialization-and-hot-reload.md)). Capacities and removed
@@ -445,9 +448,22 @@ elements.
   3.4 times as long as a hand-written compaction of Java arrays, since it moves each kept element column by column
   through the runtime; and `sort()` of an `Array<i32>`, a stable merge sort, about twice as long as `Arrays.sort` of an
   `int[]`.
+- *(M8)* **Runtime work under limits.** In a metered engine (15), what a collection's members do in proportion to
+  its length is charged to the execution budget before they start, one step per 16 elements (counting each field of
+  a struct element): `filled`, a literal and a copy charge their elements, `insert` and the removals the elements they
+  shift, `sort` and `sortBy` their `n × ceil(log2 n)` comparisons (more for long string keys) and the reordering,
+  `removeWhere` its last pass, and the text form its result. Such a member traps before it changes anything. A map
+  lookup is charged the slots it probes and the string keys it compares; a metered map lays out its index from its
+  live keys alone, rebuilding it in insertion order each time its length crosses a power of two (8, 16, 32...),
+  which is charged too, so a lookup probes the same slots and costs the same after removals, a save and restore or a
+  reload as in the map built afresh from its entries, on every machine ([design
+  4.2](../design/04-data-layout.md)). An unmetered engine charges nothing and keeps the faster layout of M5.
 - **Maximum length.** A collection holds at most `2147483639` elements (`Integer.MAX_VALUE - 8`, the largest array
   the JVM allocates), a map at most 2^29 entries; going beyond traps with `collection too large`. Long before that,
-  an allocation the JVM's heap cannot satisfy reaches the host as an `OutOfMemoryError` until M8 caps collection sizes.
+  an allocation the JVM's heap cannot satisfy reaches the host as an `OutOfMemoryError`. *(M8)* A metered engine's
+  VM can cap the length lower (15): `filled`, a literal, an addition or an insertion that would pass the cap traps with
+  `collection too large` before it changes anything, and the allocation budget and the VM size bound the heap a
+  script takes.
 - **Function size.** The compiler bounds the code of a function (`module is too large to compile`, E0209) by an
   estimate of at most about 1.4 times the real code of collection code: a function reaches the limit at about 30 to
   50 KiB of real code, such as 295 `for var` loops, or 229 repetitions of a pair of statements writing fields of list

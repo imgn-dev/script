@@ -1,0 +1,10 @@
+// Subscribing and cancelling copy the event's array of entries, which is charged one step per 16 entries before
+// copying: thousands of subscriptions cost a quadratic number of steps, and the storm traps at a subscription.
+// setup: limits executionBudget=200000
+var handles: List<Subscription> = [];
+for i in 0..5000 {
+    handles.add(events.tick.subscribe(fn(dt) => print("tick"))); // expect trap: execution budget exceeded (limit 200000 steps)
+    if i % 2 == 0 {
+        handles[i / 2].cancel();
+    }
+}

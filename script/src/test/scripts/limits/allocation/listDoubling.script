@@ -1,0 +1,13 @@
+// Each element added to a list is charged four times its row (16 bytes for an `i32`), which prepays the doubling of
+// its columns: a list that doubles every round traps once its additions pass the allocation budget, its columns
+// never more than twice what was charged.
+// setup: limits allocationBudget=100000
+var items = [1];
+var round = 0;
+while round < 30 {
+    let count = items.length;
+    for i in 0..count {
+        items.add(i); // expect trap: allocation budget exceeded (limit 100000 bytes)
+    }
+    round += 1;
+}

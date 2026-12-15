@@ -1,4 +1,4 @@
-### 3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4, collections M5)*
+### 3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4, collections M5, metering M8)*
 
 Translates the lowered tree with `java.lang.classfile`. The emitter is organised by script construct
 (`emitBinaryArithmetic`, `emitPrintCall`, `emitStringConcatenation`...), each method commenting the operand stack where
@@ -208,8 +208,10 @@ absent key reserves an entry and writes the key's columns; the caller writes the
 at most 127 scalars) and never return through the registers. They have no line numbers: a trap inside one (a `toString`
 that traps) is reported at the line of the expression that called it, and `ScriptStacks` leaves frames of `$find$`,
 `$slot$`, `$equals$` and `$text$` methods out. `$equals$n` and `$text$n` call the helper of a nested collection type, so
-they recurse as deep as the data; such recursion ends, as any script recursion does, in a stack overflow that the host
-entry turns into `call depth exceeded` (5.6). The frames the JVM keeps of a deep `==` would all be helpers', without a
+they recurse as deep as the data. In a metered engine, each charges its frame to the call depth at its entry and gives
+it back before each return (`HelperUnit.enterDepth`, 5.7), so deep data traps `call depth exceeded` at the line of the
+expression, an ordinary trap; unmetered, such recursion ends, as any script recursion does, in a stack overflow that
+the host entry turns into `call depth exceeded` (5.6). The frames the JVM keeps of a deep `==` would all be helpers', without a
 line, so each call of `$equals$n` is covered by a handler of `StackOverflowError` whose code is `invokestatic
 Overflows.trap`, `athrow` (`CollectionEmitter.emitOverflowHandler`, the one shape of such a handler the audit admits,
 5.4): the trap is made in the comparison's frame, at its line. Runtime code never recurses over data.
@@ -335,3 +337,24 @@ limit the Class-File API still rejects into `E0209`. Code is limited to 256 leve
 compiles the deepest accepted programs on a 512 KiB thread stack. *(M4)* A member access, call or construction counts as
 a level around the postfix operators and arguments before it (`vec3(…).x` nests its arguments two levels deep), since
 binding a member access on a construction or vector constructor recurses twice per such level.
+
+*(M8)* **Metered emission.** A metered engine (5.7) compiles every module and snippet with the meter's charges;
+`MeteringPlan` decides, per unit, which functions check the meter at their entry (those on a cycle of the unit's direct
+calls, those reached other than by a direct call, and those over 256 steps) and the weight of each charge point, and
+`MeterEmitter` emits them: `Meter.enter(weight, depth)` first in a metered function, an initialiser part and a snippet,
+`Meter.leave(depth)` before each of their returns (before the register writes of a compound return), `Meter.charge` at
+the head of a heavy `if` arm, `else` block or `match` arm, before a range or collection loop that cannot leave early
+(no `break` or `return` out of it) `Meter.chargeIterations` with its iterations, and in every other loop, the loops of
+the generated helpers included, a countdown of two `int` locals after the loop's test that calls `Meter.chunk` when it
+runs out. Weights come
+from `CodeSizeEstimate`, at one step per 256 bytes, plus the weights of the folded functions a region calls. The
+`depth` of `Meter.enter` is the unit's **depth weight** (5.7): its frame by `FrameSizeEstimate`, in units of 128 bytes,
+the deepest chain of folded functions it calls, and 3 units for a function reached through a value, a slot or a call
+site; the metering audit checks each frame against the class file's `max_locals + max_stack`. For the
+VM size (5.7), `CollectionEmitter.emitRuntimeCall` calls the metered twin of each per-element operation
+(`CompilerRuntime.meteredTwin`), a store into a reference column that may hold a string pushes the storage again and
+calls its class's `storeReference` instead of the array store, and `VariableEmitter` stores into a `StringCell`, or a
+`ReferenceCell` that may hold a string, through `Meter.setString` or `Meter.setReference`. In a
+metered compile `CodeSizeEstimate` and `ModuleSizeCheck` count the metering code, its locals and its constants, so
+`E0209` holds for metered code too. An unmetered engine emits the same bytes as before metering existed, which the
+digest of the suite's classes checks (6).

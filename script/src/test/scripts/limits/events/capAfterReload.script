@@ -1,0 +1,15 @@
+// A reload keeps a module's count: at the cap, the subscribe of its new variable's initialiser traps, and the
+// reload is rolled back.
+// module: listeners
+// setup: limits maxSubscriptions=2
+var first = events.tick.subscribe(fn(dt: f32) { print("first"); });
+var second = events.tick.subscribe(fn(dt: f32) { print("second"); });
+// reload: listeners
+// expect reload error: too many subscriptions (limit 2)
+var first = events.tick.subscribe(fn(dt: f32) { print("first"); });
+var second = events.tick.subscribe(fn(dt: f32) { print("second"); });
+var third = events.tick.subscribe(fn(dt: f32) { print("third"); });
+// snippet: void
+events.tick.raise(1.0);
+// expect: first
+// expect: second

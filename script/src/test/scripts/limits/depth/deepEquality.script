@@ -1,0 +1,12 @@
+// '==' on recursive data recurses through the helpers that compare nested collections, which count their frames:
+// past the counted call depth, it traps on the line of the comparison, the helpers having no line of their own. The
+// counted twin of `collections/equality/deepRecursiveData`.
+// setup: limits callDepth=300
+struct N { v: i32, kids: List<N> }
+var n = N { v: 0, kids: [] };
+var i = 0;
+while i < 2000 {
+    n = N { v: i, kids: [n] };
+    i += 1;
+}
+print(n == n); // expect trap: call depth exceeded (limit 300 units)

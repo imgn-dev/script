@@ -1,5 +1,6 @@
 package be.imgn.script.internal.vm;
 
+import be.imgn.script.internal.runtime.support.ModuleIndex;
 import java.lang.invoke.MutableCallSite;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,8 +33,14 @@ public final class GlobalEntry {
     private final Set<String> dependants = new LinkedHashSet<>();
     private @Nullable String retiredBy;
 
-    GlobalEntry(DefinitionRecord record, @Nullable Object cell, @Nullable MutableCallSite callSite) {
+    /// The index of the module that publishes the path (milestone 8 plan refinement 17), written with the record,
+    /// [ModuleIndex#NONE] for a host definition or once retired; the slot of the path's value holds it.
+    private final ModuleIndex publisherIndex;
+
+    GlobalEntry(
+            DefinitionRecord record, @Nullable Object cell, @Nullable MutableCallSite callSite, int publisherIndex) {
         this.record = record;
+        this.publisherIndex = new ModuleIndex(publisherIndex);
         this.cell = cell;
         this.scalarCells = List.of();
         this.structBridge = null;
@@ -47,6 +54,7 @@ public final class GlobalEntry {
         this.scalarCells = List.copyOf(scalarCells);
         this.structBridge = structBridge;
         this.callSite = null;
+        this.publisherIndex = new ModuleIndex(ModuleIndex.NONE);
     }
 
     public DefinitionRecord record() {
@@ -91,8 +99,20 @@ public final class GlobalEntry {
 
     /// Makes `newRecord`, the same definition with another owner (milestone 6 design 7.3) or with the signature
     /// a reload's new version states (milestone 7 design 11.2), this entry's record.
-    void replaceRecord(DefinitionRecord newRecord) {
+    void replaceRecord(DefinitionRecord newRecord, int newPublisherIndex) {
         record = newRecord;
+        publisherIndex.set(newPublisherIndex);
+    }
+
+    /// Returns the holder of the index of the module that publishes the path (milestone 8 plan refinement 17),
+    /// which the slot of the path's value reads.
+    public ModuleIndex publisherIndex() {
+        return publisherIndex;
+    }
+
+    /// Returns whether the definition is a function, which has a call site.
+    public boolean isFunction() {
+        return callSite != null;
     }
 
     /// Returns whether an incompatible redefinition has replaced this definition, or a reload changed or removed
@@ -111,6 +131,7 @@ public final class GlobalEntry {
     void retire(String cause) {
         retiredBy = cause;
         structBridge = null;
+        publisherIndex.set(ModuleIndex.NONE);
     }
 
     /// Returns the names of the modules, installed or installing, that depend on this definition, in the order they
@@ -122,7 +143,7 @@ public final class GlobalEntry {
     /// Returns what of this entry may change: its record, bridge, retirement and dependants, which a reload's
     /// journal records (milestone 7 design 11.5).
     State state() {
-        return new State(record, structBridge, retiredBy, List.copyOf(dependants));
+        return new State(record, structBridge, retiredBy, List.copyOf(dependants), publisherIndex.value());
     }
 
     /// Puts back `former`, what [#state()] returned before a reload changed this entry.
@@ -130,6 +151,7 @@ public final class GlobalEntry {
         record = former.record();
         structBridge = former.structBridge();
         retiredBy = former.retiredBy();
+        publisherIndex.set(former.publisherIndex());
         dependants.clear();
         dependants.addAll(former.dependants());
     }
@@ -149,9 +171,11 @@ public final class GlobalEntry {
     ///     retired
     /// @param retiredBy what retired it, `null` while it is live
     /// @param dependants the modules that depend on it, in the order they registered
+    /// @param publisherIndex the index of the module that publishes it
     record State(
             DefinitionRecord record,
             @Nullable StructBridge structBridge,
             @Nullable String retiredBy,
-            List<String> dependants) {}
+            List<String> dependants,
+            int publisherIndex) {}
 }

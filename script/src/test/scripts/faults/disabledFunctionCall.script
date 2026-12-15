@@ -1,0 +1,9 @@
+// A call of a disabled module's function traps with `module disabled` at the call, naming the module; the
+// module's own state is untouched.
+// module: lib
+export global fn answer() -> i32 { return 42; }
+// snippet: i32
+answer() // expect: 42
+// setup: disable lib
+// snippet: i32
+answer() // expect trap: module disabled

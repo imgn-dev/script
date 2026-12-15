@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -80,7 +79,7 @@ public class ModuleVariableBenchmark {
 
     /// Loads the script.
     public ModuleVariableBenchmark() {
-        advance = Scripts.loaded(Engine.create(), "moving", SCRIPT).function("moving", "advance", Loop.class);
+        advance = Scripts.loaded(Scripts.builder().build(), "moving", SCRIPT).function("moving", "advance", Loop.class);
     }
 
     /// The script loop on `vec3` module variables.

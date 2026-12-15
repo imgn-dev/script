@@ -12,14 +12,26 @@ import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Snippets through the public API (milestone 2 design 6, 13): handles of each result type, `evaluate`, relinking
 /// after redefinitions, and compiled snippets installed into VMs.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class SnippetsTest {
 
+    private final Metering metering;
+
     private final List<String> printed = new ArrayList<>();
-    private final Engine engine = Engine.create();
-    private final Vm vm = engine.newVm(printed::add);
+    private final Engine engine;
+    private final Vm vm;
+
+    SnippetsTest(Metering metering) {
+        this.metering = metering;
+        engine = metering.builder().build();
+        vm = engine.newVm(printed::add);
+    }
 
     @Test
     void handlesOfEachResultTypeReturnTheSnippetsResultUnboxed() {
@@ -60,7 +72,7 @@ class SnippetsTest {
 
     @Test
     void aSnippetSeesTheEnginesDefinitions() {
-        var engineWithDefinitions = Engine.builder()
+        var engineWithDefinitions = metering.builder()
                 .defineConstant("rules.maxLevel", ScriptType.I32, 20)
                 .build();
         var vmOfEngine = engineWithDefinitions.newVm(_ -> {});
@@ -231,7 +243,7 @@ class SnippetsTest {
     @Test
     void aCompiledSnippetIsRejectedByAnotherEnginesVm() {
         var compiled = engine.compileSnippet("1", ScriptType.I32, vm.definitions());
-        var foreignVm = Engine.create().newVm(_ -> {});
+        var foreignVm = metering.builder().build().newVm(_ -> {});
 
         assertThatThrownBy(() -> foreignVm.snippet(compiled, IntSupplier.class))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -264,7 +276,7 @@ class SnippetsTest {
 
     @Test
     void compileSnippetRejectsASnapshotOfAnotherEnginesVm() {
-        var foreignDefinitions = Engine.create().newVm(_ -> {}).definitions();
+        var foreignDefinitions = metering.builder().build().newVm(_ -> {}).definitions();
 
         assertThatThrownBy(() -> engine.compileSnippet("1", ScriptType.I32, foreignDefinitions))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -284,7 +296,7 @@ class SnippetsTest {
 
     @Test
     void snippetsOfADeclaredClassReturnItsObjects() {
-        var arena = Engine.builder().declareClass(Hero.class).build();
+        var arena = metering.builder().declareClass(Hero.class).build();
         var arenaVm = arena.newVm(printed::add);
         var hero = new Hero();
         arenaVm.defineVariable("champion", ScriptType.of(Hero.class), hero);
@@ -299,7 +311,7 @@ class SnippetsTest {
 
     @Test
     void aSnippetCompiledForADeclaredClassOrItsNullableTypeInstallsIntoAHandleReturningTheClass() {
-        var arena = Engine.builder().declareClass(Hero.class).build();
+        var arena = metering.builder().declareClass(Hero.class).build();
         var arenaVm = arena.newVm(printed::add);
         var hero = new Hero();
         arenaVm.defineVariable("champion", ScriptType.of(Hero.class), hero);
@@ -335,7 +347,7 @@ class SnippetsTest {
     /// 8.3), from a handle and from a snippet the engine compiled.
     @Test
     void aSnippetOfARecordTypeReturnsTheRecord() {
-        var mapping = Engine.builder().mapRecord(Position.class, "vec3").build();
+        var mapping = metering.builder().mapRecord(Position.class, "vec3").build();
         var mappingVm = mapping.newVm(printed::add);
         mappingVm.defineVariable("scale", ScriptType.F32, 2f);
         var text = "vec3(1.0, 2.0, 3.0) * scale";

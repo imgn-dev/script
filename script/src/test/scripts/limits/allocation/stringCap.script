@@ -1,0 +1,7 @@
+// No string a script makes is longer than the longest string the limits allow: a string that doubles at each
+// iteration traps at the concatenation that would make 1,280 units.
+// setup: limits maxStringLength=1000
+var text = "0123456789";
+for i in 0..12 {
+    text = text + text; // expect trap: string too large (limit 1000 units)
+}

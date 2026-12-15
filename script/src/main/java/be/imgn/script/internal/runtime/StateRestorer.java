@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -68,17 +69,17 @@ final class StateRestorer {
     List<Mismatch> restore() {
         var prepared = prepare();
         var completed = false;
-        entryState.setDefinitionsLocked(true);
+        entryState.setDefinitionsLocked(HostEntryState.Lock.RESTORE);
         try {
             var restored = attach(prepared);
             if (initialise(prepared, restored)) {
                 UninitialisedReads.check(runtime);
             }
             runtime.commitRestore(prepared.highestInstallation());
-            entryState.recountIfDirty();
+            entryState.settle();
             completed = true;
         } finally {
-            entryState.setDefinitionsLocked(false);
+            entryState.setDefinitionsLocked(null);
             if (!completed) {
                 entryState.markFailed(FAILED);
             }
@@ -93,11 +94,38 @@ final class StateRestorer {
             requireCurrentDefinitions();
             var slots = runtime.restoreSlots();
             var state = StateMatcher.decode(bytes, modules, slots, migration);
+            requireSubscriptionsWithinCap(state);
             var installations = installationsOf(state);
             var initialisers = UninitialisedReads.initialisersOf(state, this::schemaOf, "restore");
             return new Prepared(slots, state, installations, initialisers, installations.size());
         } finally {
             entryState.setExclusive(false);
+        }
+    }
+
+    /// Checks, in a metered VM, that no module of `state` owns more active subscriptions than the VM's limits allow
+    /// (milestone 8 design AL7), the migration's resolutions applied, before anything changes.
+    ///
+    /// @throws IllegalStateException naming the first such module, in the order of the save's registries
+    private void requireSubscriptionsWithinCap(DetachedState state) {
+        var cap = runtime.events().subscriptionCounts().cap();
+        if (runtime.meter() == null || cap == Integer.MAX_VALUE) {
+            return;
+        }
+        // Iterated in insertion order: the first module to pass the cap, in the order of the save's registries.
+        var owned = new LinkedHashMap<String, Integer>();
+        for (var registry : state.registries()) {
+            for (var subscription : registry.subscriptions()) {
+                if (!subscription.isCancelled()) {
+                    owned.merge(subscription.owner(), 1, Integer::sum);
+                }
+            }
+        }
+        for (var module : owned.entrySet()) {
+            if (module.getValue() > cap) {
+                throw new IllegalStateException("the save's module '" + module.getKey() + "' owns " + module.getValue()
+                        + " subscriptions, more than maxSubscriptions " + cap);
+            }
         }
     }
 
@@ -182,6 +210,9 @@ final class StateRestorer {
             for (var subscription : registry.subscriptions()) {
                 eventRegistry.continueAfter(subscription);
                 runtime.pendingSubscriptions().add(subscription);
+                if (!subscription.isCancelled()) {
+                    runtime.events().subscriptionCounts().activated(subscription.ownerIndex());
+                }
             }
         }
         entryState.recount();

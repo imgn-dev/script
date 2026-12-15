@@ -1,4 +1,4 @@
-### 5.13 Serialization and hot reload *(M7)*
+### 5.13 Serialization and hot reload *(M7, M8)*
 
 A VM's state outlives the VM and its code. `vm.save()` writes it in a binary format of the project's own,
 deterministic, compact, versioned and safe to read from an untrusted source; `vm.restore` puts it into a new VM with
@@ -296,7 +296,11 @@ name (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`) and it
 
 #### 5.13.4 Writing
 
-`vm.save()` (on the VM's thread, SP1) makes two passes over the state, both with explicit work lists:
+`vm.save()` (on the VM's thread, SP1) makes two passes over the state, both with explicit work lists. *(M8)* The
+roots come from `VmRoots`, the one enumeration of the VM's roots, which the recount (4.3), the save, a reload's
+journal and transactions (5.6) all read: each installed module's cells, derived from its state schema, the host
+variables' cells, the event registries with their entries, the restored subscriptions not listed yet, the generator
+and the host arrays (those opted into saving for the save).
 
 1. **Walk.** From the roots in the order of `ROOTS`, each value is visited as a sequence with its static type (a
    cell's declared type, an element's from its storage's type, a capture's from its lambda's logical captures). A
@@ -713,14 +717,18 @@ anything. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
    module the save lists may replace a function without the VM's permission; its replacement is checked against the
    definitions as they will be once the modules before it in the list are installed. What the migration's `resolve`
    throws, and an `Error` a converter throws, propagates as it is, the VM unchanged and usable; an exception a
-   converter throws rejects its value instead (`ValueRejected`).
+   converter throws rejects its value instead (`ValueRejected`). *(M8)* In a metered VM, once the save is decoded, a module that
+   owns more active subscriptions in it than `maxSubscriptions` refuses the restore (`IllegalStateException`: `the
+   save's module 'm' owns N subscriptions, more than maxSubscriptions C`), the VM unchanged and usable.
 2. **Switch**: install the modules in list order **without running their initialisers**: define units, link, create
    cells, register dependants, reserve and publish their new paths, each module's interface joining the definitions with
    them, so that a snippet compiled in phase 3 finds the fingerprint of every publication it uses (plan amendment 145);
    then make the modules' replacements in installation order, so that of two modules that replaced one function, the one
    later in the saved order is in force, as in the saved VM; write the restored values into the cells, the saved host
    variables and the host arrays; restore the generator; then recount (V8), the restored subscriptions phase 3 registers
-   counted as roots, so that every script of phase 3 runs on exact counts. No script or host code runs.
+   counted as roots, so that every script of phase 3 runs on exact counts. No script or host code runs. *(M8)* The
+   loaded active subscriptions are added to their owners' subscription counts here, so that an initialiser of phase 3
+   that subscribes meets the cap as the saved VM would have.
 3. **Initialise**, module by module in list order: run the module's new variables' initialisers in declaration order, or
    a new module's whole initialiser, through a host entry; then add the module's declared handlers and its restored
    subscriptions to the registries at their saved positions. So a handler never runs before its own module's new
@@ -991,6 +999,7 @@ threads.
 | an initialiser uses a variable whose initialiser has not run, or leaves a `null` in the state where its type allows none | `IllegalStateException` naming the variable and the initialiser, or the path (5.13.9), after the rollback or with the VM unusable |
 | the migration's `resolve` throws, or a converter throws an `Error` | that throwable as it is, the VM unchanged            |
 | a call through an unavailable or retired function                | the `function unavailable` trap                        |
+| a metered restore whose module owns more subscriptions than `maxSubscriptions` | `IllegalStateException`, in phase 1: the VM unchanged and usable (M8, AL7) |
 
 No diagnostic or trap is new: E0304 also covers a cycle through an installed importer of a replaced module (HR1), and
 `function unavailable` also covers a value bound or loaded unavailable and a slot or call site a reload retired

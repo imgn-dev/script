@@ -1,0 +1,10 @@
+// Changing a copy of a list allocates the copy, charged as a creation of its length before allocating: each copy of
+// a list of 100,000 `i32` is charged 1,572,952 bytes, and the loop traps at its fifth copy.
+// setup: limits allocationBudget=8000000
+let big = List.filled(100000, 1);
+var total = 0;
+for i in 0..100 {
+    var copy = big;
+    copy.add(i); // expect trap: allocation budget exceeded (limit 8000000 bytes)
+    total += copy.length;
+}

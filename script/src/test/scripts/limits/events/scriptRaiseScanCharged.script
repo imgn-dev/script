@@ -1,0 +1,25 @@
+// A script raise is charged one step per 16 entries it scans, even when every handler is skipped: the 1,000
+// subscriptions of a disabled module make 2,000 raises cost more than the budget, which they fit without them.
+// module: subscribers
+// setup: limits executionBudget=100000
+var subscriptions: List<Subscription> = [];
+fn subscribeAll() -> i32 {
+    var i = 0;
+    while i < 1000 {
+        subscriptions.add(events.tick.subscribe(fn(dt: f32) { print("never"); }));
+        i += 1;
+    }
+    return i;
+}
+var subscribed = subscribeAll();
+// module: raiser
+export global fn raiseMany() {
+    var i = 0;
+    while i < 2000 {
+        events.tick.raise(1.0); // expect trap: execution budget exceeded (limit 100000 steps)
+        i += 1;
+    }
+}
+// setup: disable subscribers
+// snippet: void
+raiseMany();

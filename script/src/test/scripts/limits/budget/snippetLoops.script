@@ -1,0 +1,7 @@
+// A snippet's loops are charged like a module's.
+// snippet: void
+// setup: limits executionBudget=10000
+var n = 0;
+while n >= 0 { // expect trap: execution budget exceeded (limit 10000 steps)
+    n = (n + 1) % 1000;
+}

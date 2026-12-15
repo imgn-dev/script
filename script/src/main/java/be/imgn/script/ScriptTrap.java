@@ -3,6 +3,8 @@ package be.imgn.script;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import java.io.Serial;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
 import org.jspecify.annotations.Nullable;
 
 /// A runtime fault in script code, such as an integer division by zero. A trap ends the current call from the host
@@ -20,6 +22,9 @@ public final class ScriptTrap extends RuntimeException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /// The value of [#limit] of a trap no limit raised.
+    private static final long NO_LIMIT = -1;
+
     private final TrapKind kind;
 
     /// The script frames, innermost first. Records are not serializable, so the field is transient, and `null` in a
@@ -27,6 +32,34 @@ public final class ScriptTrap extends RuntimeException {
     private final transient @Nullable List<ScriptStackFrame> scriptStackTrace;
 
     private final String moduleName;
+
+    /// The configured value of the limit that raised the trap, or [#NO_LIMIT] for a trap no limit raised.
+    private final long limit;
+
+    /// The module the budget of the call was granted to, when a budget trap was reported in another module's
+    /// code; `null` otherwise.
+    private final @Nullable String budgetOwner;
+
+    /// Whether the trap was counted as a fault of a module (milestone 8 design FI1), so that it is counted once,
+    /// where it first leaves script control, whatever entries and dispatchers it crosses later.
+    private transient boolean counted;
+
+    /// The VM whose event dispatch last reported the trap as a handler's (milestone 8 design ED4), `null` before
+    /// any did: a trap is charged and counted toward a dispatch's allowance once per VM it reaches, unless it
+    /// comes back to a VM after another.
+    private transient @Nullable Object reportedBy;
+
+    /// The module that owns the subscription whose handler threw the trap in a dispatch (design TR5), `null` for a
+    /// trap no dispatch reported.
+    private @Nullable String subscriber;
+
+    /// The index, in the VM whose dispatch noted it, of the module whose handler a budget or VM-size trap left
+    /// first (design FI1), the module its fault counts against; 0 for none. Only the counting VM reads it.
+    private transient int faultModule;
+
+    /// The handler traps of the dispatch that threw this trap that were reported but not kept as suppressed
+    /// exceptions (design ED4).
+    private int omittedTraps;
 
     ScriptTrap(TrapKind kind) {
         this(kind, (Throwable) null);
@@ -40,6 +73,8 @@ public final class ScriptTrap extends RuntimeException {
         this.kind = kind;
         this.scriptStackTrace = ScriptStacks.scriptFrames(getStackTrace());
         this.moduleName = moduleName;
+        this.limit = NO_LIMIT;
+        this.budgetOwner = null;
     }
 
     /// Creates a trap caused by `cause`, a JVM error raised where the fault happened, such as a stack overflow: the
@@ -64,6 +99,123 @@ public final class ScriptTrap extends RuntimeException {
         var frames = ScriptStacks.scriptFrames(getStackTrace());
         this.scriptStackTrace = frames;
         this.moduleName = frames.isEmpty() ? "" : frames.getFirst().moduleName();
+        this.limit = NO_LIMIT;
+        this.budgetOwner = null;
+    }
+
+    /// Creates the trap of a resource limit of the VM, `limit` being its configured value, whose message names it
+    /// (milestone 8 design TR1), and whose script frames come from the stack where it is created. `owner` is the
+    /// module the call's budget was granted to, `null` for none or for a limit other than a budget.
+    ScriptTrap(TrapKind kind, long limit, @Nullable String owner) {
+        super(limitMessage(kind, limit));
+        this.kind = kind;
+        var frames = ScriptStacks.scriptFrames(getStackTrace());
+        this.scriptStackTrace = frames;
+        this.moduleName = frames.isEmpty() ? "" : frames.getFirst().moduleName();
+        this.limit = limit;
+        this.budgetOwner = owner == null || owner.equals(moduleName) ? null : owner;
+    }
+
+    private static String limitMessage(TrapKind kind, long limit) {
+        if (kind == TrapKind.TOO_MANY_SUBSCRIPTIONS) {
+            return kind.description() + " (limit " + limit + ")";
+        }
+        var unit = switch (kind) {
+            case EXECUTION_BUDGET_EXCEEDED -> "steps";
+            case VM_SIZE_EXCEEDED, ALLOCATION_BUDGET_EXCEEDED -> "bytes";
+            case COLLECTION_TOO_LARGE -> "elements";
+            default -> "units";
+        };
+        return kind.description() + " (limit " + limit + " " + unit + ")";
+    }
+
+    /// Returns the configured value of the resource limit that raised this trap ([ResourceLimits]): the execution
+    /// budget of an [TrapKind#EXECUTION_BUDGET_EXCEEDED] trap, the call depth of a
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap that a metered engine counted, the maximum size of a
+    /// [TrapKind#VM_SIZE_EXCEEDED] trap, and the allocation budget, the longest collection or the longest string
+    /// of an [TrapKind#ALLOCATION_BUDGET_EXCEEDED], a [TrapKind#COLLECTION_TOO_LARGE] or a
+    /// [TrapKind#STRING_TOO_LARGE] trap that a metered engine raised.
+    ///
+    /// @return the limit, or an empty value for a trap no limit raised, such as a data fault or a stack overflow
+    /// @since 0.1.0
+    public OptionalLong limit() {
+        return limit == NO_LIMIT ? OptionalLong.empty() : OptionalLong.of(limit);
+    }
+
+    /// Returns the module the call's budget was granted to, for an [TrapKind#EXECUTION_BUDGET_EXCEEDED],
+    /// [TrapKind#ALLOCATION_BUDGET_EXCEEDED] or [TrapKind#VM_SIZE_EXCEEDED] trap reported in another module's code:
+    /// a budget is spent by the whole call, so the module whose code was running ([#moduleName()]) may be an
+    /// innocent library that a greedy caller called, and [Vm#faultCount(String)] counts the trap against this
+    /// module instead, unless the trap left an event handler, whose module it counts against. The budget of a call
+    /// of a function is granted to the function's module, that of a module's installation to the module; a
+    /// snippet's call has none. In an event dispatch that grants shares, a handler's budget is its module's share,
+    /// granted to the module of the handler's function, or to the subscriber once that function is retired.
+    ///
+    /// @return the module the budget was granted to, or an empty value if it is the module at fault, if the call's
+    ///     budget was granted to no module, or for any other trap
+    /// @since 0.1.0
+    public Optional<String> budgetOwner() {
+        return Optional.ofNullable(budgetOwner);
+    }
+
+    /// Marks the trap counted as a fault (milestone 8 design FI1), and returns whether it was not counted before.
+    boolean markCounted() {
+        var first = !counted;
+        counted = true;
+        return first;
+    }
+
+    /// Marks the trap reported by an event dispatch of the VM `vm` (milestone 8 design ED4), and returns whether no
+    /// dispatch of that VM reported it last.
+    boolean markReported(Object vm) {
+        var first = !vm.equals(reportedBy);
+        reportedBy = vm;
+        return first;
+    }
+
+    /// Names `module` as the subscriber of the handler that threw the trap, unless one is named already (TR5).
+    void noteSubscriber(String module) {
+        if (subscriber == null) {
+            subscriber = module;
+        }
+    }
+
+    /// Notes the module of index `index` as the one whose handler the trap left, unless one is noted already: the
+    /// innermost handler is the code that spent the budget (FI1).
+    void noteFaultModule(int index) {
+        if (faultModule == 0) {
+            faultModule = index;
+        }
+    }
+
+    /// Returns the index of the module whose handler the trap left first, 0 for none (FI1).
+    int faultModule() {
+        return faultModule;
+    }
+
+    /// Adds `count` to [#omittedTraps()] (ED4).
+    void addOmittedTraps(int count) {
+        omittedTraps += count;
+    }
+
+    /// Returns the module that owns the subscription, or declares the handler, whose call threw this trap in an
+    /// event dispatch (language 12.3): it may differ from the module whose function the handler is, which a
+    /// subscription of another module's function runs on, and from [#moduleName()], the module whose code trapped.
+    ///
+    /// @return the subscribing module, or an empty value for a trap no handler threw in a dispatch
+    /// @since 0.1.0
+    public Optional<String> subscriber() {
+        return Optional.ofNullable(subscriber);
+    }
+
+    /// Returns how many handler traps of the dispatch that threw this trap were reported but not kept: a dispatch
+    /// without a listener keeps its first trap and at most 63 later ones as suppressed exceptions of it (language
+    /// 12.5), and counts the others here.
+    ///
+    /// @return the traps the dispatch omitted, 0 for a trap that is not a dispatch's first, or that omitted none
+    /// @since 0.1.0
+    public int omittedTraps() {
+        return omittedTraps;
     }
 
     /// Returns the kind of fault.

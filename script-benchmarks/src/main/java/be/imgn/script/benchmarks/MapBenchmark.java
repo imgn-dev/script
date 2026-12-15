@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -128,7 +127,7 @@ public class MapBenchmark {
 
     /// Loads the script and fills the Java maps as the script's.
     public MapBenchmark() {
-        var vm = Scripts.loaded(Engine.create(), "maps", SCRIPT);
+        var vm = Scripts.loaded(Scripts.builder().build(), "maps", SCRIPT);
         lookupInt = vm.function("maps", "lookupInt", Count.class);
         lookupString = vm.function("maps", "lookupString", Total.class);
         lookupStruct = vm.function("maps", "lookupStruct", Count.class);

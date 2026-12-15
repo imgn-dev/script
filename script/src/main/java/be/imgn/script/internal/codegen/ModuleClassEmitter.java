@@ -73,13 +73,22 @@ public final class ModuleClassEmitter {
     /// @throws IllegalStateException if the code of `module` has dead code, which lowering should have removed
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
     public static EmittedModule emit(BoundModule module, JavaClasses javaClasses) {
+        return emit(module, javaClasses, false);
+    }
+
+    /// Returns the class of `module`, compiled for an engine declaring `javaClasses`, metered if `metered`
+    /// (milestone 8 design 4.2), and its linkage list.
+    ///
+    /// @throws IllegalStateException if the code of `module` has dead code, which lowering should have removed
+    /// @throws IllegalArgumentException if the class exceeds a JVM limit
+    public static EmittedModule emit(BoundModule module, JavaClasses javaClasses, boolean metered) {
         var className = classNameOf(module.moduleName());
         var linkage = new LinkageTable();
         var classBytes = build(
                 className,
                 "module '" + module.moduleName() + "'",
                 javaClasses,
-                classBuilder -> emitClass(classBuilder, module, linkage));
+                classBuilder -> emitClass(classBuilder, module, linkage, metered));
         return new EmittedModule(
                 new GeneratedClass(className, classBytes), linkage.requests(), linkage.valueCallTypes());
     }
@@ -117,7 +126,8 @@ public final class ModuleClassEmitter {
                 ClassFile.DeadCodeOption.KEEP_DEAD_CODE);
     }
 
-    private static void emitClass(ClassBuilder classBuilder, BoundModule module, LinkageTable linkage) {
+    private static void emitClass(
+            ClassBuilder classBuilder, BoundModule module, LinkageTable linkage, boolean metered) {
         classBuilder
                 .withVersion(ClassFile.JAVA_25_VERSION, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
@@ -130,7 +140,8 @@ public final class ModuleClassEmitter {
                 moduleClass,
                 linkage,
                 new MethodDescriptors(layouts),
-                new CollectionHelpers(layouts));
+                new CollectionHelpers(layouts),
+                metered ? new MeteringPlan(module.functions(), module.statements()) : null);
         for (var function : module.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
             var symbol = function.symbol();
@@ -151,12 +162,12 @@ public final class ModuleClassEmitter {
         }
         emitInitializer(classBuilder, classContext, module);
         // The helpers come last: the unit's methods number the map types they use.
-        classContext.collectionHelpers().emitAll(classBuilder, moduleClass, classContext.descriptors());
+        classContext.collectionHelpers().emitAll(classBuilder, classContext);
     }
 
     /// Emits the module initialiser `$initialize`.
     private static void emitInitializer(ClassBuilder classBuilder, ClassContext classContext, BoundModule module) {
-        var statementGroups = ModuleSizeCheck.splitIntoMethods(module.statements());
+        var statementGroups = ModuleSizeCheck.splitIntoMethods(module.statements(), classContext.metering() != null);
         if (statementGroups.size() == 1) {
             emitInitializerPart(
                     classBuilder, classContext, ScriptStacks.INITIALIZER_METHOD_NAME, statementGroups.getFirst());
@@ -202,11 +213,19 @@ public final class ModuleClassEmitter {
         classBuilder.withMethodBody(methodName, INITIALIZER_TYPE, PUBLIC_STATIC, code -> {
             var context = classContext.newMethodContext(code);
             var statementEmitter = new StatementEmitter(context);
+            var metering = classContext.metering();
+            if (metering != null) {
+                if (!statements.isEmpty()) {
+                    context.markLine(statements.getFirst().span());
+                }
+                context.enterMeter(metering.entryWeight(statements), metering.depthWeight(statements));
+            }
             context.slots().enterBlock();
             CleanupHandlerEmitter.emit(context, statements, () -> {
                 statements.forEach(statementEmitter::emit);
                 // After a statement that cannot complete, such as `while true { }`, a return could never run.
                 if (statements.stream().allMatch(BoundStatement::completesNormally)) {
+                    context.leaveMeter();
                     code.return_();
                 }
             });

@@ -32,14 +32,32 @@ global`), its use by other modules, snippets and the host, and the conflicts of 
 `globalscope/replacement/` for a module replacing a function the host permits it to; `events/` for events, with
 `handlers/` for declared handlers: their form, parameters, place and body, `dispatch/` for raises and the order
 handlers run in, nested and recursive raises included, `traps/` for handler traps under each policy of the host's
-listener and what a trap leaves pinned or borrowed, and `subscriptions/` for subscriptions: the `Subscription` type and
+listener and what a trap leaves pinned or borrowed, and the allowance of 8 reported traps per module and dispatch, and
+`subscriptions/` for subscriptions: the `Subscription` type and
 its rules, `subscribe` and `cancel`, their order among declared handlers, the changes a handler makes during a
 dispatch, and the subscriptions of a failed installation), `saves/` for saves and restores in the middle of a
 file (`// setup: save and restore`): values of every kind, sharing, subscriptions, the generator, host arrays and
 fixture objects, one behaviour per file, and `evolution/` for restores of changed code (`// restore:`): one file per
 kind of mismatch, its report when unresolved and the effect of each answer; `reload/` for reloads of modules in the
 running VM (`// reload:`): batches, additions, rollback, handlers, retired functions and cycles, with `evolution/`
-for one file per kind of mismatch a reload meets.
+for one file per kind of mismatch a reload meets; `limits/` for the resource limits of a metered
+engine, one directory per limit: `budget/` for the execution budget, its charges at entries, heavy branches and every
+kind of loop, the line its traps are reported at, and the charges of runtime work: string operations, searches,
+creations, copies, shifts, sorts, `removeWhere`, subscriptions and the metered map index (colliding keys, rebuilds,
+removals inside a cluster), each with data large enough that only its charge stops it;
+`size/` for the VM size: what each place that holds data adds
+and takes back, growth over many calls, and the trap's point; `depth/` for the call depth: recursion through every
+call path, the counted twins of the `StackOverflowError` fallback's files at the same lines, and the depth a call
+gives back; `events/` for event dispatch under limits: the subscription cap and what frees or keeps a
+subscription, a script raise's scan and budget trap, and storms of trapping handlers (a host raise's per-module shares,
+which no suite file can make, are `FaultIsolationTest`'s); `allocation/` for the allocation budget and the caps:
+the byte charges of growth, strings, creations,
+copies, maps and sort scratch, a cleared list's copies, kept substrings against the VM size, and the longest collection
+and string, checked before anything is built; `transactions/` for transactional calls
+(`// setup: transactional`): what a rollback restores, through every kind of holder, what a commit keeps, and what a
+rollback does not undo; `faults/` for fault counts and disabled modules (`// setup: disable`, `// expect faults:`): every
+way into a disabled module's code, its skipped handlers, its readable data, and which traps count, once, against
+which module.
 A file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword), because
 the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
@@ -60,6 +78,7 @@ must therefore not start with those words, nor with `reload:` or `restore:`.
 | `// expect warning W0001: message`         | the same for a warning, optionally with `at line:column`                   |
 | `// expect trap: integer division by zero` | the program traps with this description, and the innermost script frame is on the comment's line |
 | `// expect install trap: ...`             | the installation of the comment's module section traps with this description, the innermost script frame on the comment's line; the file goes on (see below) |
+| `// expect trap owner: NAME`              | the expected trap's `budgetOwner()` is the module `NAME`, the module its call's budget was granted to (see below) |
 | `// module: name`                          | starts a new module section (see below)                                    |
 | `// setup: load together`                  | the file's module sections load as one batch, in dependency order (see below) |
 | `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `f32`, `bool`, `string`, `void` and `any`, or a fixture record (see below) |
@@ -71,6 +90,11 @@ must therefore not start with those words, nor with `reload:` or `restore:`.
 | `// setup: seed N`                        | the host seeds the VM's random generator (`vm.random().seed(N)`), `N` a decimal `long` |
 | `// setup: permit replacement PATH by MODULE` | the host permits the module `MODULE` to replace the function at `PATH` (`vm.permitReplacement`) (see below) |
 | `// setup: event traps continue` or `stop` | the host sets a listener of event handler traps that prints each and returns, or rethrows it (see below) |
+| `// setup: disable NAME` or `enable NAME` | the host disables or enables the module `NAME` (`vm.disableModule`, `vm.enableModule`); a restore enables every module, so a round trip binds neither again |
+| `// expect faults: NAME=N ...`         | at the end of the file, each module named has the fault count `N` (`vm.faultCount`); at most one per file |
+| `// setup: metered`                       | the file runs on a metered engine (see below) |
+| `// setup: limits NAME=VALUE ...` or `none` | the host sets the VM's limits, the components named and the others unlimited (see below) |
+| `// setup: transactional`                 | each snippet section runs in a transaction of its own (`vm.transaction`); a trap rolls it back (see below) |
 | `// setup: hostarray PATH: TYPE = [...]` | the file's engine declares a host array, which the host binds to new arrays holding the elements (see below) |
 | `// setup: class CLASS OPTIONS`           | the file's engine declares the fixture class with these options (see below) |
 | `// setup: struct RECORD [as NAME]`       | the file's engine declares the fixture record as a struct, under its simple name or `NAME` (see below) |
@@ -288,6 +312,34 @@ test. The fixtures are:
 to replace the function at `PATH` (`vm.permitReplacement`) when it runs, as the other global directives do
 (above), so that a module section after it may publish a function of the same type at that path (`export global
 fn`), which replaces it. A malformed directive fails the test, and so does a refused permission.
+
+**Metering and limits.** `// setup: metered`, before every section and all code, runs the file on a metered engine
+(milestone 8 design MS1): the metered standard engine, or a metered engine of its own when the file has class
+directives. `// setup: limits NAME=VALUE ...` sets the VM's limits (`vm.setLimits`) when it runs, as the other global
+directives do, from the next call from the host: the components named take their values, positive decimals that fit the
+component (`executionBudget=10000 callDepth=64 maxVmSize=4096`, and `allocationBudget`, `maxCollectionLength`,
+`maxStringLength` and `maxSubscriptions`), and the others are unlimited, as in
+`ResourceLimits.NONE`; `// setup: limits none` sets `NONE`. A file with a limits directive runs metered. The host sets
+`NONE` on every VM of a metered file before it runs, so a metered file without limits behaves as an unmetered one. An
+unknown component, a value that is not positive or does not fit, or a second metered directive fails the test. The
+classes of metered files are checked by `MeteringAudit`, not by the digest of the unmetered suite's classes, and
+`LimitSweepTest` runs every file metered once more, its own limits included. `DeterminismTest` checks that the charges
+of the files under `limits/` and of the first file of each directory (every file with `-Dlimits.sweep=full`) are the
+same in an interpreted child JVM, after a save and restore before each snippet, and after a reload of the modules before
+the snippets. `// expect trap owner: NAME`, in a file that expects a trap, checks that the trap's `budgetOwner()` is
+`NAME`: the module of the function the outermost host entry called, or the module whose initialiser it ran, when that
+differs from the module the trap is reported in (milestone 8 design TR2); a trap whose owner is empty fails it. At most
+one per file.
+
+**Transactions.** `// setup: transactional`, before every section, every other setup directive and all code, runs
+each snippet section of the file in a transaction of its own (`vm.transaction`, milestone 8 design 10), its setup
+directives outside it: module sections are loaded outside any transaction, since a transaction refuses loads. When a
+snippet section traps, the transaction rolls the VM's state back, and the runner checks that the VM then saves the
+bytes it saved before the section (Java objects and subscriptions by identity, as a reload's round trip does) and keeps
+its invariants. Since nothing runs after an expected trap, the work is in exported functions that snippet sections
+call, and the output of a file whose trap ends it comes first, as `expect:` lines before the module sections. A
+second transactional directive fails the test. `LimitSweepTest`'s transactional leg runs every file with snippet
+sections this way too.
 
 **Event traps.** `// setup: event traps continue` has the host set a listener of the traps of event handlers
 (`vm.setEventTrapListener`, milestone 6 design 9.5) when it runs, as the other global directives do (above), which

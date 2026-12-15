@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -51,7 +50,7 @@ public class BridgeBenchmark {
 
     /// Maps [Vec3] to `vec3`, then loads the script.
     public BridgeBenchmark() {
-        var engine = Engine.builder().mapRecord(Vec3.class, "vec3").build();
+        var engine = Scripts.builder().mapRecord(Vec3.class, "vec3").build();
         var vm = Scripts.loaded(engine, "bridges", SCRIPT);
         records = vm.function("bridges", "shift", Shift.class);
         floats = vm.function("bridges", "shiftFloats", FloatShift.class);

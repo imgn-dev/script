@@ -6,11 +6,13 @@ import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundSnippet;
+import be.imgn.script.internal.semantics.BoundStatement;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.attribute.SourceFileAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.util.List;
 
 /// Generates the class of a snippet (milestone 2 design 6.2): a public final class `script.$snippet` with no
 /// fields and no constructor, whose public static method `$snippet` runs the snippet and returns its result, or
@@ -28,26 +30,42 @@ public final class SnippetClassEmitter {
     /// @throws IllegalStateException if the code of `snippet` has dead code, which lowering should have removed
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
     public static EmittedModule emit(BoundSnippet snippet, JavaClasses javaClasses) {
+        return emit(snippet, javaClasses, false);
+    }
+
+    /// Returns the class of `snippet`, compiled for an engine declaring `javaClasses`, metered if `metered`
+    /// (milestone 8 design 4.2), and its linkage list.
+    ///
+    /// @throws IllegalStateException if the code of `snippet` has dead code, which lowering should have removed
+    /// @throws IllegalArgumentException if the class exceeds a JVM limit
+    public static EmittedModule emit(BoundSnippet snippet, JavaClasses javaClasses, boolean metered) {
         var linkage = new LinkageTable();
         var classBytes = ModuleClassEmitter.build(
-                CLASS_NAME, "a snippet", javaClasses, classBuilder -> emitClass(classBuilder, snippet, linkage));
+                CLASS_NAME,
+                "a snippet",
+                javaClasses,
+                classBuilder -> emitClass(classBuilder, snippet, linkage, metered));
         return new EmittedModule(
                 new GeneratedClass(CLASS_NAME, classBytes), linkage.requests(), linkage.valueCallTypes());
     }
 
-    private static void emitClass(ClassBuilder classBuilder, BoundSnippet snippet, LinkageTable linkage) {
+    private static void emitClass(
+            ClassBuilder classBuilder, BoundSnippet snippet, LinkageTable linkage, boolean metered) {
         classBuilder
                 .withVersion(ClassFile.JAVA_25_VERSION, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(snippet.source().name()));
         var layouts = new Layouts();
+        // The body as the metering plan sees it: the unit's code that no function holds.
+        var bodyCode = List.<BoundStatement>of(new BoundStatement.BlockStatement(snippet.body()));
         var classContext = new ClassContext(
                 ScriptStacks.SNIPPET_NAME,
                 snippet.source(),
                 ClassDesc.of(CLASS_NAME),
                 linkage,
                 new MethodDescriptors(layouts),
-                new CollectionHelpers(layouts));
+                new CollectionHelpers(layouts),
+                metered ? new MeteringPlan(snippet.functions(), bodyCode) : null);
         for (var function : snippet.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
         }
@@ -58,16 +76,21 @@ public final class SnippetClassEmitter {
                     var context = classContext.newMethodContext(code);
                     // The first instruction gets the snippet's first line, so that every frame of the method has one.
                     context.markLine(body.span());
+                    var metering = classContext.metering();
+                    if (metering != null) {
+                        context.enterMeter(metering.entryWeight(bodyCode), metering.depthWeight(bodyCode));
+                    }
                     context.slots().enterBlock();
                     CleanupHandlerEmitter.emit(context, body, () -> {
                         new StatementEmitter(context).controlFlow().emitBlock(body);
                         // A body that cannot complete normally, such as `while true { }`, needs no return.
                         if (body.completesNormally()) {
+                            context.leaveMeter();
                             code.return_(JvmTypes.typeKindOf(snippet.resultType()));
                         }
                     });
                     context.slots().exitBlock();
                 });
-        classContext.collectionHelpers().emitAll(classBuilder, classContext.moduleClass(), classContext.descriptors());
+        classContext.collectionHelpers().emitAll(classBuilder, classContext);
     }
 }

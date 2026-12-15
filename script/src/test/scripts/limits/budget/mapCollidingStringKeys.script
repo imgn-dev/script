@@ -1,0 +1,18 @@
+// "Aa" and "BB" have the same hash code, so the 1,024 keys made of ten of them all collide: each insertion probes the
+// cluster of every key before it, and compares their strings. The probes and the comparisons are charged, and the
+// insertions trap long before their quadratic work is done.
+// setup: limits executionBudget=200000
+var keys: List<string> = [""];
+for _ in 0..10 {
+    var longer: List<string> = [];
+    for key in keys {
+        longer.add(key + "Aa");
+        longer.add(key + "BB");
+    }
+    keys = longer;
+}
+print(keys.length); // expect: 1024
+var counts: Map<string, i32> = [:];
+for key in keys {
+    counts[key] = 1; // expect trap: execution budget exceeded (limit 200000 steps)
+}

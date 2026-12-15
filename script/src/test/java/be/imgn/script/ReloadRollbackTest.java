@@ -16,6 +16,8 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Milestone 7 design 11.5: a reload that fails after its first phase leaves the VM as it was. A test hook
 /// fails the reload after each change its switch makes ([RuntimeHooks#RELOAD_SWITCH]), in phases 2 to 4, and
@@ -27,16 +29,9 @@ import org.junit.jupiter.api.Test;
 /// existed before stay, one whose handler the round trip rebuilt included (S6, R2-S2); and the same reload then
 /// succeeds, giving the save of a VM in which it never failed. What the reload's new code handed out meanwhile
 /// traps or is refused, and what the design leaves undone is shown, one test each.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class ReloadRollbackTest {
-
-    private static final Engine ENGINE = Engine.builder()
-            .declareEvent("hit", ScriptType.I32)
-            .declareClass(CallbackFixtures.Callback.class)
-            .declareClass(CallbackFixtures.IntCheck.class)
-            .declareClass(CallbackFixtures.Keeper.class)
-            .declareHostArray("cells", ScriptType.I32)
-            .saveHostArray("cells")
-            .build();
 
     private static final String UNAVAILABLE = "function unavailable";
 
@@ -111,27 +106,37 @@ class ReloadRollbackTest {
             export fn read() -> i32 { return seen; }
             """;
 
-    private static final List<CompiledModule> MODULES;
+    private final Engine engine;
 
-    private static final List<CompiledModule> RELOAD;
+    private final List<CompiledModule> modules;
+
+    private final List<CompiledModule> reload;
 
     /// What [Scenario#exercise()] gives in a VM that never reloaded.
-    private static final List<String> EXERCISED;
+    private final List<String> exercised;
 
     /// The save of a VM that was exercised, then reloaded.
-    private static final byte[] RELOADED;
+    private final byte[] reloaded;
 
-    static {
-        var scratch = ENGINE.newVm(_ -> {});
+    ReloadRollbackTest(Metering metering) {
+        engine = metering.builder()
+                .declareEvent("hit", ScriptType.I32)
+                .declareClass(CallbackFixtures.Callback.class)
+                .declareClass(CallbackFixtures.IntCheck.class)
+                .declareClass(CallbackFixtures.Keeper.class)
+                .declareHostArray("cells", ScriptType.I32)
+                .saveHostArray("cells")
+                .build();
+        var scratch = engine.newVm(_ -> {});
         defineHost(scratch, new CallbackFixtures.Keeper(), () -> 1);
-        MODULES = scratch.loadAll(List.of(Source.of("lib.script", LIB), Source.of("user.script", USER)));
+        modules = scratch.loadAll(List.of(Source.of("lib.script", LIB), Source.of("user.script", USER)));
         scratch.permitReplacement("roll", "extra");
-        RELOAD = ENGINE.compileReload(
+        reload = engine.compileReload(
                 List.of(Source.of("lib.script", NEW_LIB), Source.of("extra.script", EXTRA)), scratch.definitions());
         var control = new Scenario();
-        EXERCISED = control.exercise();
+        exercised = control.exercise();
         control.reload();
-        RELOADED = control.vm.save();
+        reloaded = control.vm.save();
     }
 
     @AfterEach
@@ -243,7 +248,7 @@ class ReloadRollbackTest {
     /// fails leaves them as they were, the slots of its functions and lambdas included.
     @Test
     void aFailedMatchLeavesTheLinksOfAModuleOutsideTheBatchAsTheyWere() {
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         vm.loadAll(List.of(
                 Source.of(
                         "keep.script",
@@ -416,10 +421,10 @@ class ReloadRollbackTest {
         List<Runnable> changes = List.of(
                 () -> vm.load(Source.of("other.script", "var x = 1;")),
                 () -> vm.loadAll(List.of(Source.of("other.script", "var x = 1;"))),
-                () -> vm.install(MODULES.getFirst()),
-                () -> vm.installReload(RELOAD, Migration.DEFAULT),
+                () -> vm.install(modules.getFirst()),
+                () -> vm.installReload(reload, Migration.DEFAULT),
                 () -> vm.reload(List.of(Source.of("other.script", "var x = 1;"))),
-                () -> vm.restore(save, MODULES),
+                () -> vm.restore(save, modules),
                 () -> vm.defineVariable("silver", ScriptType.I32, 1),
                 () -> vm.defineReadOnlyVariable("copper", ScriptType.I32, 1),
                 () -> vm.defineConstant("tin", ScriptType.I32, 1),
@@ -464,7 +469,7 @@ class ReloadRollbackTest {
     }
 
     /// Returns the number of changes the switch of the scenario's reload makes.
-    private static int changesOfTheReload() {
+    private int changesOfTheReload() {
         var counting = new FaultAt(0);
         var scenario = new Scenario();
         RuntimeHooks.install(counting);
@@ -479,18 +484,19 @@ class ReloadRollbackTest {
     /// Runs `reload`, which must throw a `type`, in `scenario`, then checks that the reload was rolled back, as
     /// the class comment says, once what the new initialisers printed is cleared (design 11.5), and that the
     /// scenario's reload then succeeds.
-    private static void assertRolledBack(
+    private void assertRolledBack(
             Scenario scenario, ThrowingCallable reload, Class<? extends Throwable> type, String context) {
         var before = new Before(scenario.vm);
 
         assertThatThrownBy(reload).as(context).isInstanceOf(type);
 
         before.assertSameIn(scenario.vm);
+        VmInvariants.check(scenario.vm);
         scenario.printed.clear();
-        assertThat(scenario.exercise()).as(context).isEqualTo(EXERCISED);
+        assertThat(scenario.exercise()).as(context).isEqualTo(exercised);
         scenario.probed = () -> 1;
         scenario.reload();
-        assertThat(scenario.vm.save()).as("reloaded after " + context).isEqualTo(RELOADED);
+        assertThat(scenario.vm.save()).as("reloaded after " + context).isEqualTo(reloaded);
     }
 
     /// Returns the scenario's reload run with `hook` installed.
@@ -514,7 +520,7 @@ class ReloadRollbackTest {
     /// A VM with the scenario's modules installed and the handles of every kind its host took: `vm.function`
     /// handles, snippet handles (one taking a global path as a value), a cached `vm.evaluate` text,
     /// [GlobalVariable] handles, and functions Java holds, frozen copies among them.
-    private static final class Scenario {
+    private final class Scenario {
 
         private final List<String> printed = new ArrayList<>();
         private final CallbackFixtures.Keeper keeper = new CallbackFixtures.Keeper();
@@ -533,10 +539,10 @@ class ReloadRollbackTest {
         private final GlobalVariable gold;
 
         Scenario() {
-            vm = ENGINE.newVm(printed::add);
+            vm = engine.newVm(printed::add);
             defineHost(vm, keeper, () -> probed.getAsInt());
             vm.hostArray("cells").bind(cells.length, (Object) cells);
-            MODULES.forEach(vm::install);
+            modules.forEach(vm::install);
             vm.permitReplacement("roll", "extra");
             vm.call("lib", "arm");
             vm.call("user", "arm");
@@ -574,7 +580,7 @@ class ReloadRollbackTest {
         }
 
         List<Mismatch> reload() {
-            return vm.installReload(RELOAD, Migration.DEFAULT);
+            return vm.installReload(reload, Migration.DEFAULT);
         }
     }
 

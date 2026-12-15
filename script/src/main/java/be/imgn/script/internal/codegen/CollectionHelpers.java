@@ -77,10 +77,12 @@ final class CollectionHelpers {
         return requested.size();
     }
 
-    /// Adds to `classBuilder`, the class `moduleClass` whose functions have the method types `descriptors`, every
-    /// helper requested, by the number of its type, then in the order of [CollectionHelper].
-    void emitAll(ClassBuilder classBuilder, ClassDesc moduleClass, MethodDescriptors descriptors) {
-        var unit = new HelperUnit(this, layouts, moduleClass, descriptors);
+    /// Adds to `classBuilder`, the class `classContext` describes, every helper requested, by the number of its
+    /// type, then in the order of [CollectionHelper]; in a metered compile, their loops charge the meter.
+    void emitAll(ClassBuilder classBuilder, ClassContext classContext) {
+        var moduleClass = classContext.moduleClass();
+        var meter = classContext.metering() == null ? null : classContext.linkage();
+        var unit = new HelperUnit(this, layouts, moduleClass, classContext.descriptors(), meter);
         for (var type : types) {
             for (var helper : CollectionHelper.values()) {
                 if (requested.contains(new Request(helper, type))) {

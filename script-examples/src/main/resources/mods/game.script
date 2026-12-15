@@ -1,0 +1,24 @@
+// The game's own module: its treasury and its shop. Mods reach the treasury through `addGold`.
+var gold = 0;
+var inventory: List<string> = [];
+var prices = [30, 50, 80];
+
+export fn addGold(amount: i32) {
+    gold += amount;
+}
+
+export fn treasury() -> i32 {
+    return gold;
+}
+
+export fn items() -> i32 {
+    return inventory.length;
+}
+
+// Buys the first `count` items of the shop, paying as it goes: a count past the shop's items traps halfway.
+export fn buy(count: i32) {
+    for i in 0..count {
+        gold -= prices[i];
+        inventory.add("item ${i}");
+    }
+}

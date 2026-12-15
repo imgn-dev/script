@@ -1,13 +1,12 @@
 package be.imgn.script.internal.runtime;
 
-import be.imgn.script.internal.runtime.support.EventRegistry;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.ModuleIndex;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.save.SavedFunction;
 import be.imgn.script.internal.vm.Cells;
-import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.GlobalState;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MutableCallSite;
@@ -36,9 +35,9 @@ final class ReloadJournal {
     private final VmRuntime runtime;
     private final GlobalState.Mark definitions;
     private final Map<String, FunctionValue> pathValues;
-    private final List<RegistryState> registries;
+    private final List<VmRoots.RecordedRegistry> registries;
     private final long generatorState;
-    private final List<CellValue> hostVariables;
+    private final List<VmRoots.RecordedCell> hostVariables;
     private final List<Entry> entries = new ArrayList<>();
 
     /// Records the VM-wide holders of `runtime`, whose switch is about to begin.
@@ -46,21 +45,10 @@ final class ReloadJournal {
         this.runtime = runtime;
         this.definitions = runtime.globals().mark();
         this.pathValues = runtime.pathValuesCopy();
-        this.registries = new ArrayList<>();
-        for (var registry : runtime.events().registries()) {
-            registries.add(new RegistryState(registry));
-        }
-        this.generatorState = runtime.random().state();
-        this.hostVariables = new ArrayList<>();
-        for (var entry : runtime.globals().writableHostVariables()) {
-            for (var cell : cellsOf(entry)) {
-                hostVariables.add(new CellValue(cell, Cells.get(cell)));
-            }
-        }
-    }
-
-    private static List<Object> cellsOf(GlobalEntry entry) {
-        return entry.scalarCells().isEmpty() ? List.of(entry.cell()) : entry.scalarCells();
+        var roots = runtime.roots();
+        this.registries = VmRoots.RecordedRegistry.allOf(roots);
+        this.generatorState = roots.generator().state();
+        this.hostVariables = VmRoots.RecordedCell.hostVariablesOf(roots);
     }
 
     // Entries, recorded before each change.
@@ -72,7 +60,14 @@ final class ReloadJournal {
 
     /// Records the identity, target and retirement of `slot`, which is about to be rebound or retired.
     void slot(FunctionSlot slot) {
-        entries.add(new SlotState(slot, slot.identity(), slot.target(), slot.callee(), slot.isRetired()));
+        entries.add(new SlotState(
+                slot,
+                slot.identity(),
+                slot.target(),
+                slot.callee(),
+                slot.isRetired(),
+                slot.ownModuleIndex(),
+                slot.pathIndex()));
     }
 
     /// Records the description kept of the retired slot `slot`, if any, which is about to be replaced.
@@ -117,7 +112,7 @@ final class ReloadJournal {
         runtime.reinstatePathValues(pathValues);
         reinstateRegistries();
         runtime.random().restoreState(generatorState);
-        hostVariables.forEach(variable -> variable.undo(runtime));
+        hostVariables.forEach(VmRoots.RecordedCell::writeBack);
         retire(created);
         runtime.globals().invalidateRedefinitionSwitchPoint();
         // Releases the new state. The old state's counts are exact already: the round trip rebuilt every mortal
@@ -131,9 +126,7 @@ final class ReloadJournal {
     /// cancelled meanwhile (design 11.5's documented exceptions): this withdraws the subscriptions made since
     /// the journal began, which only the new code's holders, dropped with it, can reach.
     private void reinstateRegistries() {
-        for (var state : registries) {
-            state.registry.reinstate(state.entries, state.subscriptions);
-        }
+        registries.forEach(VmRoots.RecordedRegistry::reinstate);
     }
 
     /// Makes what the reload created trap with `function unavailable`: the slots of the new code, and the script
@@ -161,23 +154,6 @@ final class ReloadJournal {
     ///     versions they replace, each with the module its trap names
     record Created(List<FunctionSlot> slots, Map<MutableCallSite, String> callSites) {}
 
-    /// A registry as the journal recorded it.
-    private static final class RegistryState {
-
-        private final EventRegistry registry;
-
-        /// The registry's array, never changed: the registry replaces it.
-        private final Subscription[] entries;
-
-        private final long subscriptions;
-
-        RegistryState(EventRegistry registry) {
-            this.registry = registry;
-            this.entries = registry.snapshot();
-            this.subscriptions = registry.subscriptionCount();
-        }
-    }
-
     /// A change the switch made, which the rollback undoes.
     private sealed interface Entry {
 
@@ -198,11 +174,14 @@ final class ReloadJournal {
             FunctionIdentity identity,
             MethodHandle target,
             @Nullable Object callee,
-            boolean retired) implements Entry {
+            boolean retired,
+            int moduleIndex,
+            @Nullable ModuleIndex pathIndex)
+            implements Entry {
 
         @Override
         public void undo(VmRuntime runtime) {
-            slot.reinstate(identity, target, callee, retired);
+            slot.reinstate(identity, target, callee, retired, moduleIndex, pathIndex);
         }
     }
 

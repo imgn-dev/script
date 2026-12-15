@@ -1,0 +1,8 @@
+// An initialiser that would take the VM over its maximum traps its module's installation, which leaves nothing
+// behind: the next module still has the whole maximum.
+// module: big
+// setup: limits maxVmSize=200
+var numbers = List.filled(100, 1); // expect install trap: vm size exceeded (limit 200 bytes)
+// module: small
+var numbers = List.filled(10, 1);
+print(numbers.length); // expect: 10

@@ -1,0 +1,17 @@
+// Without a listener, a raise over 4,096 trapping handlers of one module leaves with the first trap: the
+// module's allowance of 8 traps per dispatch skips the others.
+var subscriptions: List<Subscription> = [];
+fn subscribeAll() -> i32 {
+    var i = 0;
+    while i < 4096 {
+        subscriptions.add(events.tick.subscribe(fn(dt: f32) {
+            print("${1 / i32(dt - dt)}"); // expect trap: integer division by zero
+        }));
+        i += 1;
+    }
+    return i;
+}
+var subscribed = subscribeAll();
+// snippet: void
+events.tick.raise(1.0);
+// expect faults: trapStorm=8

@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -58,7 +57,7 @@ public class WideStructBenchmark {
 
     /// Loads the script.
     public WideStructBenchmark() {
-        copies = Scripts.loaded(Engine.create(), "wide", SCRIPT).function("wide", "copies", Loop.class);
+        copies = Scripts.loaded(Scripts.builder().build(), "wide", SCRIPT).function("wide", "copies", Loop.class);
     }
 
     /// The script loop.

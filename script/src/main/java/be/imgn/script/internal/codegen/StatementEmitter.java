@@ -1,10 +1,12 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.classfile.TypeKind;
+import java.util.List;
 
 /// Emits statements. Each statement starts a new line-number entry, so stack traces and debuggers see script lines.
 ///
@@ -31,6 +33,25 @@ final class StatementEmitter {
 
     ControlFlowEmitter controlFlow() {
         return controlFlow;
+    }
+
+    /// Emits `statements`, a block's, in order; in a metered compile, the writes of one store of a compound value
+    /// into an element as one ([CollectionEmitter#emitWholeElementStore(List)]), so that a `vm size exceeded` trap
+    /// leaves the element as it was (milestone 8 design 9).
+    void emitAll(List<BoundStatement> statements) {
+        var collections = expressions.collections();
+        var index = 0;
+        while (index < statements.size()) {
+            var writes = collections.wholeElementStore(statements, index);
+            if (writes.isEmpty()) {
+                emit(statements.get(index));
+                index++;
+            } else {
+                context.markLine(writes.getFirst().span());
+                collections.emitWholeElementStore(writes);
+                index += writes.size();
+            }
+        }
     }
 
     void emit(BoundStatement statement) {
@@ -91,7 +112,11 @@ final class StatementEmitter {
     private void emitLowered(BoundStatement.Lowered lowered) {
         switch (lowered) {
             case BoundStatement.ScalarAssignment assignment -> emitScalarAssignment(assignment);
-            case BoundStatement.RegisterWrite write -> expressions.registers().emitWrite(write);
+            case BoundStatement.RegisterWrite write -> {
+                // A metered method gives back its depth before the first register write of the value it returns.
+                context.leaveMeter();
+                expressions.registers().emitWrite(write);
+            }
             case BoundStatement.LoweredMatch match -> matches.emit(match);
             case BoundStatement.MaterialisedCall call -> expressions.java().emitMaterialised(call);
             case BoundStatement.ColumnWrite write -> expressions.collections().emitColumnWrite(write);
@@ -103,6 +128,10 @@ final class StatementEmitter {
     /// to right, each after the cell it goes to when its target is a module or global variable's, then each is
     /// stored into its target, last first, so that no source reads a target already written.
     private void emitScalarAssignment(BoundStatement.ScalarAssignment assignment) {
+        if (accountedTargets(assignment) > 1) {
+            emitWholeScalarAssignment(assignment);
+            return;
+        }
         var targets = assignment.targets();
         var sources = assignment.sources();
         for (var index = 0; index < targets.size(); index++) {
@@ -133,9 +162,69 @@ final class StatementEmitter {
         }
     }
 
+    /// Emits, in a metered compile, the assignment of a compound value two or more of whose scalars go to cells
+    /// whose value may count in the size (milestone 8 design 9): every source evaluated into a local of its own,
+    /// left to right, then the change of the VM's size the store makes, summed over those cells and checked once,
+    /// then every scalar stored, so that a `vm size exceeded` trap leaves every target as it was.
+    private void emitWholeScalarAssignment(BoundStatement.ScalarAssignment assignment) {
+        var code = context.code();
+        var variables = expressions.variables();
+        var targets = assignment.targets();
+        var held = new int[targets.size()];
+        var kinds = new TypeKind[targets.size()];
+        for (var index = 0; index < targets.size(); index++) {
+            var source = assignment.sources().get(index);
+            expressions.emit(source);
+            kinds[index] = JvmTypes.typeKindOf(source.type());
+            held[index] = context.slots().reserve(kinds[index]);
+            code.storeLocal(kinds[index], held[index]);
+        }
+        MeterEmitter.loadMeter(code, context.linkage());
+        var summed = false;
+        for (var index = 0; index < targets.size(); index++) {
+            if (variables.accountsSize(targets.get(index))) {
+                code.aload(held[index]);
+                RuntimeReferences.invokeStatic(code, CompilerRuntime.METER_REFERENCE_BYTES);
+                variables.readCell(targets.get(index));
+                RuntimeReferences.invokeStatic(code, CompilerRuntime.METER_REFERENCE_BYTES);
+                // Stack: meter, [sum,] new bytes, old bytes -> meter, [sum,] change.
+                code.lsub();
+                if (summed) {
+                    code.ladd();
+                }
+                summed = true;
+            }
+        }
+        // Stack: meter, the store's change of the VM's size.
+        RuntimeReferences.invokeVirtual(code, CompilerRuntime.METER_CHANGE);
+        for (var index = 0; index < targets.size(); index++) {
+            var target = targets.get(index);
+            if (target instanceof ScalarPlace.LocalPlace(var variable)) {
+                code.loadLocal(kinds[index], held[index]);
+                code.storeLocal(kinds[index], context.slots().slotOf(variable));
+            } else {
+                variables.loadCellOf(target);
+                code.loadLocal(kinds[index], held[index]);
+                variables.storeInLoadedCellChecked(target);
+            }
+        }
+    }
+
+    /// Returns how many targets of `assignment` are cells whose store changes the VM's size, none in an unmetered
+    /// compile.
+    private int accountedTargets(BoundStatement.ScalarAssignment assignment) {
+        var accounted = 0;
+        for (var target : assignment.targets()) {
+            if (expressions.variables().accountsSize(target)) {
+                accounted++;
+            }
+        }
+        return accounted;
+    }
+
     private void emitBranching(BoundStatement.Branching branching) {
         switch (branching) {
-            case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.If ifStatement -> controlFlow.emitIfStatement(ifStatement);
             case BoundStatement.MatchStatement match -> throw notLowered(match);
         }
     }

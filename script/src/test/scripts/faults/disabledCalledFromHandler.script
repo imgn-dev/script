@@ -1,0 +1,15 @@
+// An enabled handler that calls a disabled module traps with `module disabled`: an ordinary handler trap,
+// reported to the listener, the dispatch going on, and counted against no module.
+// setup: event traps continue
+// expect faults: lib=0 caller=0
+// module: lib
+export fn answer() -> i32 { return 42; }
+// module: caller
+import lib;
+on tick(dt) { print(lib.answer()); }
+on tick(dt) { print("after"); }
+// setup: disable lib
+// snippet: void
+events.tick.raise(1.0);
+// expect: event tick: module disabled (module caller, line 9)
+// expect: after

@@ -433,7 +433,7 @@ final class FunctionMembers {
             inner.add(new BoundStatement.Break(target, span));
         }
         var once = new BoundBlock(inner, null, false, span);
-        statements.add(new BoundStatement.Loop(target, null, once, List.of(), true, span));
+        statements.add(new BoundStatement.Loop(target, null, once, List.of(), null, true, span));
         return RuntimeCalls.read(result, span);
     }
 

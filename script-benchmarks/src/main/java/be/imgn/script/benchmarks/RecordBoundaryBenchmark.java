@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -52,7 +51,7 @@ public class RecordBoundaryBenchmark {
 
     /// Maps [Vec3] to `vec3` and declares [BoundaryHost], then loads the script, which calls it.
     public RecordBoundaryBenchmark() {
-        var engine = Engine.builder()
+        var engine = Scripts.builder()
                 .mapRecord(Vec3.class, "vec3")
                 .declareClass(BoundaryHost.class)
                 .build();

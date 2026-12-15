@@ -12,9 +12,11 @@ import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /// The storage of arrays and lists (milestone 5 design 4.2, 4.3) and its counting (design 2.3, 2.4).
@@ -842,6 +844,74 @@ class ColumnStorageTest {
         assertTrap(storage::checkNotLent, TrapKind.COLLECTION_BORROWED);
         pinStack.unwindTo(0);
         storage.checkNotLent();
+    }
+
+    /// A metered VM's list has the capacity AL1 gives it (milestone 8 design AL1): its length at creation,
+    /// `cap(length)` in a copy, doubled by growth, halved by a removal that leaves a quarter used, and none after a
+    /// `clear()` of columns over 256 bytes, while small columns are kept. Catches a capacity kept by history.
+    @Test
+    void aMeteredListsCapacityFollowsItsLength() {
+        var shape = new ColumnShape("I//i32", new Meter());
+        var list = ColumnStorage.createMetered(shape, 3);
+        assertThat(list.capacity()).isEqualTo(3);
+        addInts(list, 97);
+        assertThat(list.capacity()).isEqualTo(128);
+        while (list.length() > 20) {
+            list.removeLastMetered();
+        }
+        assertThat(list.capacity()).isEqualTo(64);
+        assertThat(list.detach().capacity()).isEqualTo(32);
+        addInts(list, 60);
+        assertThat(list.capacity()).isEqualTo(128);
+        list.clear();
+        assertThat(list.capacity()).isZero();
+        addInts(list, 10);
+        assertThat(list.capacity()).isEqualTo(16);
+        list.clear();
+        assertThat(list.capacity()).isEqualTo(16);
+    }
+
+    /// After any sequence of creations, additions, removals, copies and clears, a metered VM's list keeps columns of
+    /// at most `max(256, (4 × length + 8) × row)` bytes (milestone 8 design AL1): random sequences, seeded.
+    @Test
+    void aMeteredListsColumnsStayWithinTheBoundOfItsLength() {
+        var shape = new ColumnShape("I//i32", new Meter());
+        var random = new Random(8);
+        var list = ColumnStorage.createMetered(shape, random.nextInt(100));
+        for (var step = 0; step < 20_000; step++) {
+            var operation = random.nextInt(10);
+            if (operation < 4) {
+                addInts(list, 1 + random.nextInt(40));
+            } else if (operation < 8 && list.length() > 0) {
+                removeOne(list, random.nextInt(3), random.nextInt(list.length()));
+            } else if (operation == 8) {
+                list = list.detach();
+            } else if (random.nextInt(10) == 0) {
+                list.clear();
+            }
+            var bound = Math.max(256, (4L * list.length() + 8) * shape.rowBytes());
+            assertThat((long) list.capacity() * shape.rowBytes())
+                    .as("columns after step %d, length %d", step, list.length())
+                    .isLessThanOrEqualTo(bound);
+        }
+    }
+
+    /// Adds `count` elements to `list`, a metered VM's list of `i32`, as generated code does.
+    private static void addInts(ColumnStorage list, int count) {
+        for (var index = 0; index < count; index++) {
+            list.reserveSlot();
+            list.intColumn(0)[list.length()] = index;
+            list.appendSlotMetered();
+        }
+    }
+
+    /// Removes element `index` of `list`, a metered VM's list, in one of three ways, chosen by `way`.
+    private static void removeOne(ColumnStorage list, int way, int index) {
+        switch (way) {
+            case 0 -> list.removeAtMetered(index);
+            case 1 -> list.swapRemoveMetered(index);
+            default -> list.removeLastMetered();
+        }
     }
 
     private static void assertTrap(Runnable operation) {

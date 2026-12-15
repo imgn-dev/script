@@ -68,7 +68,7 @@ final class ComparisonEmitter {
             emitBranchingComparison(branching);
         } else if (stringOrdering != null) {
             // Stack: left, right -> their order by UTF-16 code unit, below, at or above zero.
-            RuntimeReferences.invokeVirtual(context.code(), CompilerRuntime.STRING_COMPARE_TO);
+            RuntimeReferences.invokeRuntime(context, CompilerRuntime.STRING_COMPARE_TO);
             emitBranchingComparison(new BranchingComparison(null, stringOrdering));
         } else if (isNullableStringEquality(comparison.operator())) {
             emitNullableStringEquality(comparison.operator() == BoundBinaryOperator.NULLABLE_STRING_NOT_EQUAL);
@@ -101,7 +101,7 @@ final class ComparisonEmitter {
 
     private void emitNullableStringEquality(boolean negate) {
         // Stack: left, right -> 1 if both are null or have the same content, else 0.
-        RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.STRINGS_EQUALS_NULLABLE);
+        RuntimeReferences.invokeRuntime(context, CompilerRuntime.STRINGS_EQUALS_NULLABLE);
         if (negate) {
             // Flip the 0/1 result.
             context.code().iconst_1().ixor();
@@ -128,7 +128,7 @@ final class ComparisonEmitter {
 
     private void emitStringEquality(boolean negate) {
         // Stack: left, right -> 1 if the strings have the same content, else 0. The left operand is never null.
-        RuntimeReferences.invokeVirtual(context.code(), CompilerRuntime.STRING_EQUALS);
+        RuntimeReferences.invokeRuntime(context, CompilerRuntime.STRING_EQUALS);
         if (negate) {
             // Flip the 0/1 result.
             context.code().iconst_1().ixor();

@@ -1,0 +1,20 @@
+// A script function that Java calls back during a call runs on the call's budget, not a budget of its own: each
+// callback fits the budget alone, but three of them in one call exhaust it, and the third traps. The trap is in
+// the callback, so the output it follows is expected first.
+// expect: 400
+// expect: 800
+// setup: limits executionBudget=1200
+var total = 0;
+fn work() {
+    var i = 0;
+    while i < 400 { // expect trap: execution budget exceeded (limit 1200 steps)
+        total += 1;
+        i += 1;
+    }
+}
+Callbacks.runNow(work);
+print(total);
+Callbacks.runNow(work);
+print(total);
+Callbacks.runNow(work);
+print(total);

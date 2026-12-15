@@ -30,6 +30,11 @@ record InstalledPublications(InstalledModule module) implements PublicationLinks
     }
 
     @Override
+    public int moduleIndex() {
+        return module.links().moduleIndex();
+    }
+
+    @Override
     public @Nullable Object variableCell(ModuleExport.VariableExport variable) {
         return Layouts.isCompound(variable.type()) ? null : module.links().cell(variable.name());
     }

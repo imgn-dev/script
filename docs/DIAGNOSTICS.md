@@ -343,7 +343,10 @@ the snippet needs more than 65535 local slots`. The estimate is an upper bound, 
 collection code at most about 1.4 times it, so a function holds about 30 to 50 KiB of real code, such as 295 `for var`
 loops, or 229 repetitions of a pair of statements that index several collections each
 ([language 9.8](language/09-collections.md)); split such a function into smaller ones. Tested from Java
-(`CompilerLimitsTest`), since its script would be megabytes.
+(`CompilerLimitsTest`), since its script would be megabytes. *(M8)* An engine built with metering adds the meter's
+checks to the functions that need them, every loop and every heavy branch, and counts them, its locals and its constants in the estimate, so a
+function within a few percent of the limit can compile unmetered and get `E0209` from a metered engine only;
+`ModuleSizeCheckTest` checks the metered estimate against the real code of every function of the script suite.
 
 ### E0210
 

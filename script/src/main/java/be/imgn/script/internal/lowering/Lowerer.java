@@ -559,7 +559,7 @@ public final class Lowerer {
                 var completesNormally = whileLoop.completesNormally()
                         && (condition != null || LoopJumps.breaksOut(body, whileLoop.target()));
                 yield new BoundStatement.Loop(
-                        whileLoop.target(), condition, body, List.of(), completesNormally, whileLoop.span());
+                        whileLoop.target(), condition, body, List.of(), null, completesNormally, whileLoop.span());
             }
             case BoundStatement.For forLoop -> lowerFor(forLoop);
             case BoundStatement.CollectionFor forLoop -> lowerCollectionFor(forLoop);
@@ -599,7 +599,8 @@ public final class Lowerer {
                     null,
                     true,
                     span);
-            var loop = new BoundStatement.Loop(target, null, body, List.of(leaveAtEnd, increment), true, span);
+            var range = new BoundStatement.LoopRange(variable, end, true);
+            var loop = new BoundStatement.Loop(target, null, body, List.of(leaveAtEnd, increment), range, true, span);
             statements.add(new BoundStatement.If(
                     List.of(new BoundIfArm(
                             operation(BoundBinaryOperator.I32_LESS_OR_EQUAL, variable, endValue, span),
@@ -609,7 +610,8 @@ public final class Lowerer {
                     span));
         } else {
             var condition = operation(BoundBinaryOperator.I32_LESS, variable, endValue, span);
-            statements.add(new BoundStatement.Loop(target, condition, body, List.of(increment), true, span));
+            var range = new BoundStatement.LoopRange(variable, end, false);
+            statements.add(new BoundStatement.Loop(target, condition, body, List.of(increment), range, true, span));
         }
         return new BoundStatement.BlockStatement(new BoundBlock(statements, null, true, span));
     }

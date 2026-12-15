@@ -7,7 +7,8 @@ import org.jspecify.annotations.Nullable;
 /// The test hooks of the runtime's counting code (milestone 5 design 13, plan refinement 5): the points where a test
 /// counts the copies of storages, or injects a JVM `Error` to check that every sequence leaves storages consistent and
 /// counts never too low (design 2.3, R8); and a smaller maximum length of arrays and lists (design 4.3) and number of
-/// entries of maps (4.4), which a test reaches without allocating gigabytes.
+/// entries of maps (4.4), which a test reaches without allocating gigabytes; and the meter of a new metered VM, which
+/// the limit sweep replaces with its own (milestone 8 design 16.2).
 ///
 /// In production no hook is ever installed: each hook point costs one test of a static field that stays `null`.
 /// Tests install a hook for their own thread only, so that test classes running concurrently never see each other's
@@ -52,6 +53,10 @@ public final class RuntimeHooks {
     /// Reached when the rollback of a failed reload begins, before it changes anything, so that a test fails the
     /// rollback itself.
     public static final String RELOAD_ROLLBACK = "reload rollback";
+
+    /// Reached when the rollback of a transaction begins, before it changes anything (milestone 8 design TX8), so
+    /// that a test fails the rollback itself.
+    public static final String TRANSACTION_ROLLBACK = "transaction rollback";
 
     /// Reached for the work of a save, a restore and the round trip of a reload (milestone 7 design 4.3, FMT5,
     /// 5.13 "Bounded cost"), so that a test bounds that work by the size of the save rather than by the time it
@@ -130,6 +135,16 @@ public final class RuntimeHooks {
         return hook == null ? standard : hook.maximumMapEntries(standard);
     }
 
+    /// Returns the meter of a new VM of a metered engine: a new [Meter], unless the current thread's hook makes
+    /// another (the limit sweep's, milestone 8 design 16.2).
+    public static Meter newMeter() {
+        if (hooksByThread == null) {
+            return new Meter();
+        }
+        var hook = hookOfCurrentThread();
+        return hook == null ? new Meter() : hook.newMeter();
+    }
+
     private static void reachInstalled(String point) {
         var hook = hookOfCurrentThread();
         if (hook != null) {
@@ -170,6 +185,12 @@ public final class RuntimeHooks {
         /// Returns the maximum number of entries of a map for the thread: `standard` unless the test sets another.
         default int maximumMapEntries(int standard) {
             return standard;
+        }
+
+        /// Returns the meter of a new VM of a metered engine that the thread creates: a new [Meter] unless the test
+        /// makes another.
+        default Meter newMeter() {
+            return new Meter();
         }
     }
 }

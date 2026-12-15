@@ -1,0 +1,8 @@
+// A sort is charged its scratch, 240 bytes and 48 per element, before it allocates any: sorting 1,000 `i32` fits
+// the budget, and sorting 100,000 traps at the call, though their list fitted.
+// setup: limits allocationBudget=3000000
+var small = List.filled(1000, 3);
+small.sort();
+print(small.length); // expect: 1000
+var numbers = List.filled(100000, 3);
+numbers.sort(); // expect trap: allocation budget exceeded (limit 3000000 bytes)

@@ -6,7 +6,9 @@ import be.imgn.script.internal.save.SaveConfiguration;
 import java.lang.invoke.MethodHandle;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /// What an engine shares with every VM created from it (design 1.1): its settings, the internal settings of its
 /// compilations, its global definitions, the Java classes it declares, its cache of compiled snippets (design
@@ -30,6 +32,10 @@ public final class EngineState {
 
     private final SaveConfiguration saveConfiguration;
 
+    /// Where the engine passes the bytes of each adapter unit it generates, by unit name, for the digest of the
+    /// test suite's classes; `null` for none.
+    private final @Nullable BiConsumer<String, byte[]> unitSink;
+
     /// Creates the state of an engine.
     ///
     /// @param snippetCacheCapacity how many snippets the engine's cache, and each VM's cache, keep; positive
@@ -44,7 +50,14 @@ public final class EngineState {
             JavaClasses javaClasses,
             CompilerSettings compilerSettings,
             Map<String, MethodHandle> eventRaisers) {
-        this(snippetCacheCapacity, definitions, javaClasses, compilerSettings, eventRaisers, SaveConfiguration.NONE);
+        this(
+                snippetCacheCapacity,
+                definitions,
+                javaClasses,
+                compilerSettings,
+                eventRaisers,
+                SaveConfiguration.NONE,
+                null);
     }
 
     /// Creates the state of an engine.
@@ -56,14 +69,18 @@ public final class EngineState {
     ///     background compilations
     /// @param eventRaisers the raiser of each event the engine declares, by path (milestone 6 design 9.5)
     /// @param saveConfiguration its codecs and the host arrays it opts into saves (milestone 7 design 8)
+    /// @param unitSink where the engine passes the bytes of each adapter unit it generates, by unit name; `null`
+    ///     for none
     public EngineState(
             int snippetCacheCapacity,
             EngineDefinitions definitions,
             JavaClasses javaClasses,
             CompilerSettings compilerSettings,
             Map<String, MethodHandle> eventRaisers,
-            SaveConfiguration saveConfiguration) {
+            SaveConfiguration saveConfiguration,
+            @Nullable BiConsumer<String, byte[]> unitSink) {
         this.saveConfiguration = saveConfiguration;
+        this.unitSink = unitSink;
         this.snippetCacheCapacity = snippetCacheCapacity;
         this.definitions = definitions;
         this.javaClasses = javaClasses;
@@ -105,6 +122,14 @@ public final class EngineState {
     /// Returns its codecs and the host arrays it opts into saves (milestone 7 design 8).
     public SaveConfiguration saveConfiguration() {
         return saveConfiguration;
+    }
+
+    /// Passes `classBytes`, the class of the engine's unit `unitName`, to the sink of the test suite's digest, if
+    /// the engine has one.
+    public void captureUnit(String unitName, byte[] classBytes) {
+        if (unitSink != null) {
+            unitSink.accept(unitName, classBytes);
+        }
     }
 
     /// Returns the raiser of the event `path` (milestone 6 design 9.5), `(EventRegistry, P...)V`.

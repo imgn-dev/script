@@ -4,9 +4,11 @@ import be.imgn.script.Diagnostic;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedTrapOwner;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -23,6 +25,8 @@ final class OutcomeComparison {
         compareInstallTraps(script, outcome, mismatches);
         compareBatches(script, outcome, mismatches);
         compareTrap(script.expectedTrap().orElse(null), outcome.trap(), mismatches);
+        compareTrapOwner(script.expectedTrapOwner().orElse(null), outcome.trap(), mismatches);
+        compareFaults(script.expectedFaults().orElse(null), outcome.faultCounts(), mismatches);
         return mismatches;
     }
 
@@ -86,6 +90,34 @@ final class OutcomeComparison {
             mismatches.add("expected trap at line " + expectedTrap.commentLine() + ": " + expectedTrap.description()
                     + ", but it trapped at line " + trapLine(actual) + ": " + actual.getMessage());
         }
+    }
+
+    /// Compares the owner of the budget a trap names (`budgetOwner()`) with the one the file expects, if any.
+    private static void compareTrapOwner(
+            @Nullable ExpectedTrapOwner expected, @Nullable ScriptTrap actual, List<String> mismatches) {
+        if (expected == null || actual == null) {
+            return;
+        }
+        var owner = actual.budgetOwner().orElse("none");
+        if (!owner.equals(expected.owner())) {
+            mismatches.add("expected trap owner at line " + expected.commentLine() + ": " + expected.owner()
+                    + ", but the trap names " + owner);
+        }
+    }
+
+    /// Compares the fault counts the file expects at its end with the modules' counts (milestone 8 design 16.1).
+    private static void compareFaults(
+            Expectation.@Nullable ExpectedFaults expected, Map<String, Long> actual, List<String> mismatches) {
+        if (expected == null) {
+            return;
+        }
+        expected.counts().forEach((module, count) -> {
+            var found = actual.get(module);
+            if (!count.equals(found)) {
+                mismatches.add("expected faults at line " + expected.commentLine() + ": " + module + "=" + count
+                        + ", but " + (found == null ? "it is not installed" : "its count is " + found));
+            }
+        });
     }
 
     /// Compares the install trap each module section expects with the trap its installation raised, by module.

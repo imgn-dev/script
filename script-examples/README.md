@@ -242,6 +242,32 @@ turn, restores it and plays on, and checks that every such game prints and saves
 does; that the patched module takes the saved inventory under its new name, which the default migration refuses; and
 that the reload keeps the state and runs the new handler.
 
+## The mods example
+
+A game runs mods written by its players. A mod may be broken or hostile, so the game runs them under resource
+limits: no mod can freeze the game or exhaust its memory, and a mod that keeps failing is turned off.
+
+- [`ModsExample`](src/main/java/be/imgn/script/examples/mods/ModsExample.java) is the host. It builds a **metered
+  engine** (`Engine.Builder.metering(true)`), whose scripts are compiled with the checks that limits need, and gives
+  it the **limits** of each call (`ResourceLimits`): an execution budget, an allocation budget and a maximum size of
+  the VM. A call that passes one ends in a `ScriptTrap` naming it, and the VM stays usable.
+- It loads the game's own module, [`game.script`](src/main/resources/mods/game.script), and three mods that handle
+  the event `tick`: [`bounty.script`](src/main/resources/mods/bounty.script) pays 10 gold per tick;
+  [`forever.script`](src/main/resources/mods/forever.script) loops forever; and
+  [`hoarder.script`](src/main/resources/mods/hoarder.script) keeps every coin it makes in a list that grows without
+  bound.
+- Each tick, the host **raises** `tick`. A raise from the host gives each module's handlers a **share** of the
+  budgets of their own, so `forever` traps with `execution budget exceeded` and `hoarder` with `allocation budget
+  exceeded`, while `bounty` is paid. The **event trap listener** reports each trap.
+- The VM **counts the faults** of each module (`vm.faultCount`). After three, the host **disables** the mod
+  (`vm.disableModule`): its handlers are skipped from then on.
+- Last, the game buys more items than its shop sells in a **transactional call** (`vm.transaction`): the call traps
+  after it has paid for the shop's three items, and the transaction puts the treasury and the inventory back as they
+  were.
+
+`ModsExampleTest` runs the example and compares the story with
+[`transcript.txt`](src/test/resources/be/imgn/script/examples/mods/transcript.txt).
+
 ## Running an example
 
 From the repository's root:
@@ -254,7 +280,7 @@ java -cp script/target/classes:script-examples/target/classes be.imgn.script.exa
 The argument is the seed of the VM's random generator (42 without one): with the seed 1, Brom fails the persuasion
 check and the elder pays no bonus.
 
-The guards, turrets, particles, events and saves examples need JSpecify at run time (see the guards example), here
+The guards, turrets, particles, events, saves and mods examples need JSpecify at run time (see the guards example), here
 from the local Maven repository:
 
 ```
@@ -268,4 +294,6 @@ java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/reposito
     be.imgn.script.examples.events.EventsExample
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
     be.imgn.script.examples.saves.SavesExample
+java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
+    be.imgn.script.examples.mods.ModsExample
 ```

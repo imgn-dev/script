@@ -2,6 +2,7 @@ package be.imgn.script.internal.vm;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.runtime.support.ModuleIndex;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.CallableSignature;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
@@ -537,15 +538,16 @@ public final class GlobalState {
     public void refreshPublication(String path, Signature signature) {
         var entry = entryOf(path);
         var refreshed = entry.record().withSignature(signature);
-        entry.replaceRecord(refreshed);
+        entry.replaceRecord(refreshed, entry.publisherIndex().value());
         table.replace(refreshed);
     }
 
-    /// Makes the module `moduleName`, of a reload's batch, the owner of the function at `path`, which it replaces
+    /// Makes the module `moduleName`, of a reload's batch and of index `moduleIndex`, the owner of the function at
+    /// `path`, which it replaces
     /// with the host's permission, its call site then calling `target`, as an installation does once its
     /// initialiser returned (milestone 6 design 7.3).
-    public void replaceFunction(String path, String moduleName, MethodHandle target) {
-        globalPublications.replace(path, moduleName, target);
+    public void replaceFunction(String path, String moduleName, int moduleIndex, MethodHandle target) {
+        globalPublications.replace(path, moduleName, moduleIndex, target);
     }
 
     /// Returns the cell of the variable a unit's linkage entry names; the unit was validated against the current
@@ -619,7 +621,7 @@ public final class GlobalState {
         var cell = signature instanceof VariableSignature variable ? Cells.newCell(variable.type()) : null;
         var callSite =
                 signature instanceof FunctionSignature function ? new MutableCallSite(function.methodType()) : null;
-        var entry = new GlobalEntry(record, cell, callSite);
+        var entry = new GlobalEntry(record, cell, callSite, ModuleIndex.NONE);
         entries.put(path, entry);
         return entry;
     }

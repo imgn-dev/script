@@ -129,4 +129,20 @@ public final class Numbers {
     private static boolean isAsciiDigit(char character) {
         return character >= '0' && character <= '9';
     }
+
+    /// The metered entry point of [#parseI32(ReturnRegisters, String)] (milestone 8 design 4.3): charges the text's
+    /// length before parsing it.
+    public static int parseI32Metered(ReturnRegisters registers, String text, Meter meter) {
+        meter.chargeWork(text.length());
+        return parseI32(registers, text);
+    }
+
+    /// The metered entry point of [#parseF32(ReturnRegisters, String)]: charges the text's length before parsing
+    /// it, and the bytes of the JDK's copies of the text while it parses it, as for a string built (milestone 8
+    /// design AL2).
+    public static int parseF32Metered(ReturnRegisters registers, String text, Meter meter) {
+        meter.chargeWork(text.length());
+        meter.allocate(Meter.builtStringAllocation(text.length()));
+        return parseF32(registers, text);
+    }
 }

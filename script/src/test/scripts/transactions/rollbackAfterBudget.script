@@ -1,0 +1,21 @@
+// setup: transactional
+// A call that runs out of its transaction's budget is rolled back like any trapping call: the writes it made
+// before the trap are undone, which the runner checks by comparing the VM's saved bytes. The transaction is one
+// call with one share, so two calls that each fit the budget fit it, while the loop that does not traps.
+// expect: 300
+var total = 0;
+var seen: List<i32> = [];
+export global fn work(rounds: i32) -> i32 {
+    var i = 0;
+    while i < rounds { // expect trap: execution budget exceeded (limit 20000 steps)
+        total += i;
+        seen.add(i);
+        i += 1;
+    }
+    return seen.length;
+}
+// snippet: i32
+// setup: limits executionBudget=20000
+work(100) + work(100)
+// snippet: i32
+work(100000)

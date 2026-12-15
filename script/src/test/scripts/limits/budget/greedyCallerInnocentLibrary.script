@@ -1,0 +1,15 @@
+// A library function that runs out of the budget of its caller's call is reported in the library, where the
+// budget ran out, and the trap names the caller's module as the owner of the budget.
+// module: library
+export fn count(n: i32) -> i32 {
+    var i = 0;
+    while i < n { // expect trap: execution budget exceeded (limit 10000 steps)
+        i += 1;
+    }
+    return i;
+}
+// module: greedy
+// setup: limits executionBudget=10000
+import library;
+print(library.count(1000000));
+// expect trap owner: greedy

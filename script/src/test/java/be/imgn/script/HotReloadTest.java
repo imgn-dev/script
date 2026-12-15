@@ -12,30 +12,39 @@ import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Milestone 7 design 11: `vm.reload` and `installReload` replace and add modules in a live VM. After every
 /// successful reload the VM's invariants hold ([VmInvariants#checkAfterReload(Vm, VmInvariants.Slots)], the
 /// slots of before the reload included), and its save restores into a new VM with the current code and saves
 /// again to the same bytes.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class HotReloadTest {
 
-    private static final Engine ENGINE = Engine.builder()
-            .declareEvent("hit", ScriptType.I32)
-            .declareClass(CallbackFixtures.Callback.class)
-            .declareClass(CallbackFixtures.IntCheck.class)
-            .declareClass(CallbackFixtures.Keeper.class)
-            .mapRecord(CallbackFixtures.Spot.class, "vec3")
-            .build();
+    private final Engine engine;
 
     private final List<String> printed = new ArrayList<>();
     private final CallbackFixtures.Keeper keeper = new CallbackFixtures.Keeper();
-    private final Vm vm = newVm(printed);
+    private final Vm vm;
 
     /// The current source of each module, by name, in position order.
     private final Map<String, String> current = new LinkedHashMap<>();
 
+    HotReloadTest(Metering metering) {
+        engine = metering.builder()
+                .declareEvent("hit", ScriptType.I32)
+                .declareClass(CallbackFixtures.Callback.class)
+                .declareClass(CallbackFixtures.IntCheck.class)
+                .declareClass(CallbackFixtures.Keeper.class)
+                .mapRecord(CallbackFixtures.Spot.class, "vec3")
+                .build();
+        vm = newVm(printed);
+    }
+
     private Vm newVm(List<String> output) {
-        var newVm = ENGINE.newVm(output::add);
+        var newVm = engine.newVm(output::add);
         newVm.defineReadOnlyVariable("host.keeper", ScriptType.of(CallbackFixtures.Keeper.class), keeper);
         newVm.defineVariable("gold", ScriptType.I32, 1);
         newVm.defineVariable("player.name", ScriptType.STRING, "host");
@@ -85,7 +94,7 @@ class HotReloadTest {
         var restored = newVm(new ArrayList<>());
         restored.restore(
                 SavedVm.parse(bytes),
-                ENGINE.compileAll(sourcesOf(current.values().toArray(String[]::new)), restored.definitions()));
+                engine.compileAll(sourcesOf(current.values().toArray(String[]::new)), restored.definitions()));
         VmInvariants.check(restored);
         assertThat(restored.save()).as("the save of the reloaded VM, restored").isEqualTo(bytes);
     }
@@ -354,8 +363,8 @@ class HotReloadTest {
 
     @Test
     void installRefusesAModuleCompiledForAReloadAndTheReverse() {
-        var forReload = ENGINE.compileReload(sourcesOf("m: var x = 1;"), vm.definitions());
-        var plain = ENGINE.compileAll(sourcesOf("m: var x = 1;"), vm.definitions());
+        var forReload = engine.compileReload(sourcesOf("m: var x = 1;"), vm.definitions());
+        var plain = engine.compileAll(sourcesOf("m: var x = 1;"), vm.definitions());
 
         assertThatThrownBy(() -> vm.install(forReload.getFirst()))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -387,7 +396,7 @@ class HotReloadTest {
     void anImportCycleThroughAnInstalledModuleIsE0304() {
         load("a: export fn f() -> i32 { return 1; }", "b: import a;\nexport fn g() -> i32 { return a.f(); }");
 
-        assertThatThrownBy(() -> ENGINE.compileReload(
+        assertThatThrownBy(() -> engine.compileReload(
                         sourcesOf("a: import b;\nexport fn f() -> i32 { return 1; }"), vm.definitions()))
                 .isInstanceOfSatisfying(
                         CompilationException.class,
@@ -444,7 +453,7 @@ class HotReloadTest {
 
         var report = restored.restore(
                 SavedVm.parse(vm.save()),
-                ENGINE.compileAll(sourcesOf(current.values().toArray(String[]::new)), restored.definitions()),
+                engine.compileAll(sourcesOf(current.values().toArray(String[]::new)), restored.definitions()),
                 _ -> Resolution.fail());
 
         assertThat(report).isEmpty();
@@ -665,7 +674,7 @@ class HotReloadTest {
         var compiled = new ArrayList<CompiledModule>();
         var thread = Thread.ofPlatform()
                 .start(() -> compiled.addAll(
-                        ENGINE.compileReload(sourcesOf("m: export fn f() -> i32 { return 2; }"), definitions)));
+                        engine.compileReload(sourcesOf("m: export fn f() -> i32 { return 2; }"), definitions)));
         thread.join();
 
         vm.installReload(compiled, Migration.DEFAULT);

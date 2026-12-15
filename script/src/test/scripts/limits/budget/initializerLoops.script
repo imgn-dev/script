@@ -1,0 +1,14 @@
+// A module's initialiser is charged against the budget of its installation: an endless loop at the top level
+// traps the installation, and the file goes on with the next module.
+// module: endless
+// setup: limits executionBudget=10000
+var n = 0;
+while true { // expect install trap: execution budget exceeded (limit 10000 steps)
+    n += 1;
+}
+// module: bounded
+var m = 0;
+while m < 100 {
+    m += 1;
+}
+print(m); // expect: 100

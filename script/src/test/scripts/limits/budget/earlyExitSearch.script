@@ -1,0 +1,21 @@
+// A search that returns at the third element of a long list is charged for the iterations it ran: its loop's
+// chunks of 1 and 2 iterations, not the whole list. The budget is just above twice the call's steps.
+var items: List<i32> = [];
+var i = 0;
+while i < 100000 {
+    items.add(i);
+    i += 1;
+}
+export global fn find(target: i32) -> i32 {
+    var index = 0;
+    while index < items.length {
+        if items[index] == target {
+            return index;
+        }
+        index += 1;
+    }
+    return -1;
+}
+// snippet: i32
+// setup: limits executionBudget=16
+find(2) // expect: 2

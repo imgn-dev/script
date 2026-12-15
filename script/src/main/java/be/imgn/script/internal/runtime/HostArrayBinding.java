@@ -3,10 +3,13 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.HostColumn;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.save.evolution.DetachedState;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.reflect.Array;
+import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// One host array of a VM (milestone 5 design 6): the storage the VM holds for it, with its permanent pin, and the
 /// arrays the host bound to it, which [#bind(int, Object[])] and [#setLength(int)] check before they change anything
@@ -21,11 +24,11 @@ public final class HostArrayBinding {
     /// The arrays bound, in column order; empty arrays until the host binds its own.
     private Object[] arrays;
 
-    HostArrayBinding(HostArraySignature signature, HostArrayBindings vmBindings) {
+    HostArrayBinding(HostArraySignature signature, HostArrayBindings vmBindings, @Nullable Meter meter) {
         var layout = HostArrays.layoutOf(signature);
         this.signature = signature;
         this.columns = layout.columns();
-        this.storage = ColumnStorage.createHostArray(new ColumnShape(layout.descriptor()));
+        this.storage = ColumnStorage.createHostArray(new ColumnShape(layout.descriptor(), meter));
         this.vmBindings = vmBindings;
         this.arrays = emptyArrays(columns);
     }
@@ -112,6 +115,20 @@ public final class HostArrayBinding {
         checkLength(newLength, arrays);
         requireNotHeld();
         storage.setHostLength(newLength);
+    }
+
+    /// Returns a copy of the first [#length()] elements of each bound array, by column, which
+    /// [#restoreContents(int, List)] writes back: what a transaction records of a host array the engine opts into
+    /// saves (milestone 8 design TX3).
+    List<DetachedState.HostColumnValues> contents() {
+        var length = length();
+        var contents = new ArrayList<DetachedState.HostColumnValues>();
+        for (var index = 0; index < arrays.length; index++) {
+            var copy = Array.newInstance(arrays[index].getClass().componentType(), length);
+            System.arraycopy(arrays[index], 0, copy, 0, length);
+            contents.add(new DetachedState.HostColumnValues(columns.get(index).name(), copy));
+        }
+        return contents;
     }
 
     /// Writes the saved contents of the host array into the arrays the host bound, `newLength` elements of each of

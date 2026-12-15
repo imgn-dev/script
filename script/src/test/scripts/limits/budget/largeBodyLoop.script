@@ -1,0 +1,25 @@
+// A loop whose body weighs several steps traps at the iteration its weight predicts: its chunks of 1, 2 and 4
+// iterations fit the budget, and the chunk of 8 that starts at the eighth iteration does not. A `while` loop, so
+// that only the body's weight decides. It prints the iterations that ran:
+// expect: 1
+// expect: 2
+// expect: 3
+// expect: 4
+// expect: 5
+// expect: 6
+// expect: 7
+// setup: limits executionBudget=40
+var count = 0;
+var n = 0;
+while true { // expect trap: execution budget exceeded (limit 40 steps)
+    n += 1;
+    print(n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+}

@@ -42,7 +42,8 @@ final class LambdaEmitter {
             RuntimeReferences.invokeVirtual(context.code(), CompilerRuntime.PIN_STACK_PUSH_SCOPED);
         } else {
             RuntimeReferences.loadFunctionSlot(context, request);
-            RuntimeReferences.invokeVirtual(context.code(), CompilerRuntime.FUNCTION_SLOT_NEW_VALUE);
+            // A metered compile calls the metered twin, which charges the value's bytes (milestone 8 design AL2).
+            RuntimeReferences.invokeRuntime(context, CompilerRuntime.FUNCTION_SLOT_NEW_VALUE);
         }
     }
 

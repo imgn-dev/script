@@ -1,0 +1,21 @@
+// Removals from a metered map leave nothing behind in its index (milestone 8 design EB5): the 64 keys `a × 65,536 + a`
+// all start probing at the same slot, and once the first 31 are removed, a lookup of the others probes no further
+// than in the index a fresh build of the 33 left makes. `DeterminismTest` saves and restores the VM before the
+// snippet, which builds the index afresh, and checks that the lookups charge the same.
+// setup: metered
+var values: Map<i32, i32> = [:];
+for a in 0..64 {
+    values[a * 65536 + a] = a;
+}
+for a in 0..31 {
+    values.remove(a * 65536 + a);
+}
+export global fn sum() -> i32 {
+    var total = 0;
+    for a in 31..64 {
+        total += values[a * 65536 + a];
+    }
+    return total;
+}
+// snippet: i32
+sum() // expect: 1551

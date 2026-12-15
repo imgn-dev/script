@@ -8,7 +8,7 @@ import java.util.function.LongUnaryOperator;
 /// Measures what the current thread allocates, with `com.sun.management.ThreadMXBean.getThreadAllocatedBytes`,
 /// found reflectively since the tests' module reads neither `java.management` nor `jdk.management` (as
 /// `AllocationProbe` does), and called through a method handle, which boxes nothing.
-final class AllocationMeter {
+public final class AllocationMeter {
 
     private static final LongUnaryOperator COUNTER = counter();
 
@@ -31,7 +31,7 @@ final class AllocationMeter {
     }
 
     /// Returns the bytes the current thread allocated so far.
-    static long allocatedBytes() {
+    public static long allocatedBytes() {
         return COUNTER.applyAsLong(Thread.currentThread().threadId());
     }
 }

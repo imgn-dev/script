@@ -1,0 +1,8 @@
+// A host entry's own callee, here the module's initialiser, that exceeds the budget at its entry has no script
+// frame below it to report the trap at: it is reported at the callee's first statement.
+// setup: limits executionBudget=1
+fn helper() -> i32 {
+    return 1;
+}
+
+print(helper()); // expect trap: execution budget exceeded (limit 1 steps)

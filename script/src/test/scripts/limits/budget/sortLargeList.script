@@ -1,0 +1,8 @@
+// A sort is charged its comparisons, `n × ceil(log2 n)`, and its permutation, before it starts: sorting a list of
+// 20,000 `i32` (300,000 comparisons) traps at the call, while sorting 1,000 of them fits.
+// setup: limits executionBudget=100000
+var small = List.filled(1000, 3);
+small.sort();
+print(small.length); // expect: 1000
+var numbers = List.filled(20000, 3);
+numbers.sort(); // expect trap: execution budget exceeded (limit 100000 steps)

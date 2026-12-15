@@ -155,9 +155,9 @@ public final class LinkageSnapshot {
     private static void addRegistries(VmRuntime runtime, List<Holder> holders) {
         for (var registry : runtime.events().registries()) {
             var name = "registry " + registry.path();
-            holders.add(identity(name, registry.snapshot()));
+            holders.add(identity(name, registry.entries()));
             holders.add(value(name + " subscriptions", registry.subscriptionCount()));
-            for (var entry : registry.snapshot()) {
+            for (var entry : registry.entries()) {
                 holders.add(identity(name + " handler of " + entry.owner(), entry.value()));
             }
         }

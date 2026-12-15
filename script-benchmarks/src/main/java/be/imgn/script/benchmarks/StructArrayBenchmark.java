@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.Vm;
@@ -215,7 +214,7 @@ public class StructArrayBenchmark {
     /// Loads the script, binds the host array of `hostUpdate` to its columns, and fills the Java arrays with what the
     /// script's collections hold.
     public StructArrayBenchmark() {
-        var engine = Engine.builder()
+        var engine = Scripts.builder()
                 .mapRecord(Vec3.class, "vec3")
                 .declareStruct(Swarming.class)
                 .declareHostArray("swarm", ScriptType.of(Swarming.class))

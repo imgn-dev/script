@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.Source;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -70,7 +69,7 @@ public class HostFunctionBenchmark {
     /// Defines the host functions, then loads the script, which calls them.
     public HostFunctionBenchmark() {
         var mix = mixHandle();
-        var engine = Engine.builder().defineFunction("engine.mix", mix).build();
+        var engine = Scripts.builder().defineFunction("engine.mix", mix).build();
         var vm = engine.newVm(_ -> {});
         vm.defineFunction("vm.mix", mix);
         vm.defineFunction("vm.mixLambda", IntBinaryOperator.class, HostFunctionBenchmark::mix);

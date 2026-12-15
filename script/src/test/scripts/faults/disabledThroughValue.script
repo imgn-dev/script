@@ -1,0 +1,15 @@
+// A function value of a disabled module, held by another module, traps at the call through it.
+// expect: 4
+// module: lib
+export fn twice(x: i32) -> i32 { return x * 2; }
+// module: user
+import lib;
+var doubling = lib.twice;
+export global fn apply(x: i32) -> i32 {
+    return doubling(x); // expect trap: module disabled
+}
+// snippet: i32
+apply(2)
+// setup: disable lib
+// snippet: i32
+apply(3)

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 
 /// Emits the tests of a decision tree on `f32` and `string` values (milestone 4 design 7.7), each on a value held in
 /// a local slot.
@@ -80,12 +81,18 @@ final class ValueTestEmitter {
 
     /// Emits the switch on the non-null `string` in local slot `slot` over `literals`: it jumps to the label of
     /// `caseLabels` at the index of the literal equal to the value. When none is, it jumps to `otherwise` or falls
-    /// through, so the caller binds `otherwise` right after this code.
+    /// through, so the caller binds `otherwise` right after this code. In a metered compile, `meter` is the unit's
+    /// linkage list, and each comparison charges its work (milestone 8 design 4.3).
     static void emitStringSwitch(
-            CodeBuilder code, int slot, List<String> literals, List<Label> caseLabels, Label otherwise) {
+            CodeBuilder code,
+            int slot,
+            List<String> literals,
+            List<Label> caseLabels,
+            Label otherwise,
+            @Nullable LinkageTable meter) {
         if (literals.size() <= MOST_LITERALS_WITHOUT_HASH) {
             for (var index = 0; index < literals.size(); index++) {
-                emitStringEquals(code, slot, literals.get(index), caseLabels.get(index));
+                emitStringEquals(code, slot, literals.get(index), caseLabels.get(index), meter);
             }
             return;
         }
@@ -105,7 +112,7 @@ final class ValueTestEmitter {
         for (var bucketIndex = 0; bucketIndex < bucketList.size(); bucketIndex++) {
             code.labelBinding(bucketLabels.get(bucketIndex));
             for (var literalIndex : bucketList.get(bucketIndex)) {
-                emitStringEquals(code, slot, literals.get(literalIndex), caseLabels.get(literalIndex));
+                emitStringEquals(code, slot, literals.get(literalIndex), caseLabels.get(literalIndex), meter);
             }
             code.goto_(otherwise);
         }
@@ -123,26 +130,35 @@ final class ValueTestEmitter {
     }
 
     /// Jumps to `equal` when the `string` in local slot `slot` has the content of `literal`.
-    private static void emitStringEquals(CodeBuilder code, int slot, String literal, Label equal) {
+    private static void emitStringEquals(
+            CodeBuilder code, int slot, String literal, Label equal, @Nullable LinkageTable meter) {
         code.loadConstant(literal);
         code.aload(slot);
         // Stack: literal, value -> whether they have the same content.
-        RuntimeReferences.invokeVirtual(code, CompilerRuntime.STRING_EQUALS);
+        RuntimeReferences.invokeRuntime(code, CompilerRuntime.STRING_EQUALS, meter);
         code.ifne(equal);
     }
 
     /// Tests that the non-null `string` in local slot `slot` lies from `low` to `high`, by `String.compareTo`;
     /// `high` included when `inclusive` says so. It falls through when it does, and jumps to `outside` when not.
-    static void emitStringRange(CodeBuilder code, int slot, String low, String high, boolean inclusive, Label outside) {
+    /// In a metered compile, `meter` is the unit's linkage list, and each comparison charges its work.
+    static void emitStringRange(
+            CodeBuilder code,
+            int slot,
+            String low,
+            String high,
+            boolean inclusive,
+            Label outside,
+            @Nullable LinkageTable meter) {
         code.aload(slot);
         code.loadConstant(low);
         // Stack: value, low -> below zero when the value comes before low.
-        RuntimeReferences.invokeVirtual(code, CompilerRuntime.STRING_COMPARE_TO);
+        RuntimeReferences.invokeRuntime(code, CompilerRuntime.STRING_COMPARE_TO, meter);
         code.iflt(outside);
         code.aload(slot);
         code.loadConstant(high);
         // Stack: value, high -> above zero when the value comes after high.
-        RuntimeReferences.invokeVirtual(code, CompilerRuntime.STRING_COMPARE_TO);
+        RuntimeReferences.invokeRuntime(code, CompilerRuntime.STRING_COMPARE_TO, meter);
         if (inclusive) {
             code.ifgt(outside);
         } else {

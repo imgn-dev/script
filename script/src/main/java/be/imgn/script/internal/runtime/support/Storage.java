@@ -21,6 +21,9 @@ import org.jspecify.annotations.Nullable;
 /// loader).
 public abstract sealed class Storage extends Counted permits ColumnStorage, MapStorage {
 
+    /// The capacity a storage grows to when it is smaller, the first step of the growth sequence.
+    static final int FIRST_CAPACITY = 8;
+
     private final ColumnShape shape;
     private int pins;
     private int lends;
@@ -43,6 +46,9 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
     /// including the removed ones, which [#isLive(int)] tells apart.
     public abstract int entryCount();
 
+    /// Returns the number of elements of an array or a list, or of entries of a map, removed ones excepted.
+    public abstract int length();
+
     /// Returns whether entry `entry`, below [#entryCount()], holds an element or a map entry: always for an array
     /// or a list, unless removed for a map.
     public abstract boolean isLive(int entry);
@@ -54,6 +60,93 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
     /// written but unpublished (R8). Called by the recount, after it counted the references of the published
     /// entries only.
     public abstract void neutraliseBeyondLength();
+
+    /// Returns the bytes this storage holds in the model of the VM's size (milestone 8 design VS1): its header,
+    /// a row per element or live map entry, and what each reference its live entries hold counts
+    /// ([Meter#referenceBytes(Object)]: a string, a frozen copy). For the runtime.
+    @Override
+    public final long sizeBytes() {
+        // A row per live entry at once, so that a storage without reference columns is sized in constant time.
+        var bytes = shape.headerBytes() + (long) shape.rowBytes() * length();
+        for (var column = 0; column < shape.referenceColumns(); column++) {
+            var references = referenceColumn(column);
+            for (var entry = 0; entry < entryCount(); entry++) {
+                if (isLive(entry)) {
+                    bytes += Meter.referenceBytes(references[entry]);
+                }
+            }
+        }
+        return bytes;
+    }
+
+    @Override
+    public final long ownBytes() {
+        var bytes = shape.headerBytes() + (long) shape.rowBytes() * length();
+        for (var column = 0; column < shape.referenceColumns(); column++) {
+            var references = referenceColumn(column);
+            for (var entry = 0; entry < entryCount(); entry++) {
+                if (isLive(entry)) {
+                    bytes += Meter.stringBytes(references[entry]);
+                }
+            }
+        }
+        return bytes;
+    }
+
+    /// Returns the bytes entry `entry` holds in the model of the VM's size: its row and what each of its references
+    /// counts. An entry being published or removed counts this much.
+    final long entryBytes(int entry) {
+        var bytes = (long) shape.rowBytes();
+        for (var column = 0; column < shape.referenceColumns(); column++) {
+            bytes += Meter.referenceBytes(referenceColumn(column)[entry]);
+        }
+        return bytes;
+    }
+
+    /// Returns the bytes of the live entries from `from` to `to - 1`, as [#entryBytes(int)] counts each.
+    final long entriesBytes(int from, int to) {
+        var bytes = 0L;
+        for (var entry = from; entry < to; entry++) {
+            if (isLive(entry)) {
+                bytes += entryBytes(entry);
+            }
+        }
+        return bytes;
+    }
+
+    /// Returns `cap(count)` (milestone 8 design AL1): the smallest step of the growth sequence, 8, 16, 32 and so on
+    /// up to the largest length, that is at least `count`.
+    static int cap(int count) {
+        if (count <= FIRST_CAPACITY) {
+            return FIRST_CAPACITY;
+        }
+        var step = Integer.highestOneBit(count - 1);
+        return step > Integer.MAX_VALUE / 2 ? ColumnStorage.MAXIMUM_LENGTH : step << 1;
+    }
+
+    /// Returns the bytes a creation or a copy of `length` elements or entries charges against the allocation
+    /// budget for a storage of `shape` (design AL2): the header, the storage's objects
+    /// ([Meter#STORAGE_OBJECT_BYTES]), and [Meter#ROWS_PER_CREATED_ROW] rows per row of `cap(length)`.
+    static long creationBytes(ColumnShape shape, int length) {
+        return shape.headerBytes()
+                + Meter.STORAGE_OBJECT_BYTES
+                + (long) Meter.ROWS_PER_CREATED_ROW * cap(length) * shape.rowBytes();
+    }
+
+    /// Returns the bytes `rows` rows charge against the allocation budget.
+    final long rowsBytes(long rows) {
+        return rows * shape.rowBytes();
+    }
+
+    /// Returns the meter of the storage's VM, which a metered twin, called only by the code of a metered engine,
+    /// reaches through the shape (milestone 8 design AL6).
+    final Meter meter() {
+        var meter = shape.meter();
+        if (meter == null) {
+            throw new IllegalStateException("a metered operation on a storage of an unmetered VM");
+        }
+        return meter;
+    }
 
     /// Returns a copy of this storage, held once, with the same capacity, each counted entry retained for it.
     abstract Storage copy();
@@ -95,9 +188,11 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
     }
 
     /// Makes a storage a load builds immortal, as its save says (milestone 7 design 4.5): saved storages keep
-    /// their immortal flag, which decides copies. For the runtime.
+    /// their immortal flag, which decides copies. Such a storage is a frozen copy, the only immortal storage a save
+    /// holds, which a VM's size counts by its deep size (milestone 8 design VS3). For the runtime.
     public final void makeLoadedImmortal() {
         makeImmortal();
+        markFrozen();
     }
 
     /// Returns whether the storage is an installation's immortal empty storage (R7), the storage of an empty
@@ -247,9 +342,14 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
     }
 
     /// Removes one holder from each counted object the live entries of this storage hold, this storage having
-    /// no holder left.
+    /// no holder left, and, in a metered VM,
+    /// takes its bytes from the VM's size.
     @Override
     final @Nullable Counted releaseHeld(@Nullable Counted pending) {
+        var meter = shape.meter();
+        if (meter != null) {
+            meter.shrink(sizeBytes());
+        }
         var chain = pending;
         for (var index = 0; index < shape.countedColumnCount(); index++) {
             var column = referenceColumn(shape.countedColumn(index));
@@ -270,8 +370,15 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
     @Override
     final Storage frozenShell() {
         RuntimeHooks.reach(RuntimeHooks.FREEZE);
+        // The copy of a freezing for Java (milestone 8 design 4.3, AL2), charged like any copy.
+        var meter = shape.meter();
+        if (meter != null) {
+            meter.chargeWork((long) length() * shape.columnCount());
+            meter.allocate(creationBytes(shape, length()));
+        }
         var copy = unretainedCopy();
         copy.makeImmortal();
+        copy.markFrozen();
         return copy;
     }
 

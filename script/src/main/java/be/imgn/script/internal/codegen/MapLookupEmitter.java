@@ -10,6 +10,7 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import org.jspecify.annotations.Nullable;
 
 /// Emits the lookup helpers of a map type (milestone 5 design 4.4, 5.3), which [CollectionHelpers] names: `$find$n`,
 /// which returns the entry of a key or `-1`, and `$slot$n`, which also reserves an entry holding the key when it is
@@ -24,18 +25,31 @@ import java.lang.constant.MethodTypeDesc;
 ///             && each key column at entry is identical to its scalar: return entry
 ///     slot = storage.nextSlot(slot); goto probe
 /// ```
+///
+/// In a metered compile, `$find$n` counts the slots it moves on in a local, `probes`, and before each return
+/// charges them once (milestone 8 design 4.3, EB5), `probes / 16` steps with `meter.charge` when there are at
+/// least 16: the constant part of a lookup is charged with the code that calls it, by its loop's iterations or
+/// its weight, and the branch keeps the common lookup, which probes a few slots, as small as the JIT needs to
+/// inline it. Linear probing ends at the key or at an empty slot, and the index has at least twice as many
+/// slots as entries, so the loop is bounded by the index, which the VM size bounds; the string keys it compares
+/// charge their own work.
 final class MapLookupEmitter {
 
     /// The multiplier of the key hash (design 4.4).
     private static final int HASH_MULTIPLIER = 31;
+
+    /// The shift that divides the probes of a metered lookup by the 16 a step covers (milestone 8 design EB1).
+    private static final int PROBE_STEP_SHIFT = 4;
 
     /// The mask that reads a tag column's byte without its sign.
     private static final int TAG_MASK = 0xFF;
 
     private MapLookupEmitter() {}
 
-    /// Emits `$find$n`: hashes the key, then probes the index (design 4.4).
-    static void emitFind(CodeBuilder code, Key key) {
+    /// Emits `$find$n`: hashes the key, then probes the index (design 4.4), charging the probes in a metered
+    /// compile.
+    static void emitFind(CodeBuilder code, Key key, HelperUnit unit) {
+        var meter = unit.meter();
         var hash = code.allocateLocal(TypeKind.INT);
         var index = code.allocateLocal(TypeKind.REFERENCE);
         var hashes = code.allocateLocal(TypeKind.REFERENCE);
@@ -54,6 +68,7 @@ final class MapLookupEmitter {
         code.iload(hash);
         RuntimeReferences.invokeVirtual(code, CompilerRuntime.MAP_STORAGE_FIRST_SLOT);
         code.istore(slot);
+        var probes = meter == null ? -1 : zeroLocal(code);
         var probe = code.newBoundLabel();
         var next = code.newLabel();
         var absent = code.newLabel();
@@ -78,19 +93,57 @@ final class MapLookupEmitter {
         // Stack: whether the entry was removed: its slot is a tombstone.
         code.ifne(next);
         for (var position = 0; position < key.columns().columns().size(); position++) {
-            emitKeyTest(code, key, position, entry, next);
+            emitKeyTest(code, key, position, entry, next, meter);
         }
+        emitProbeCharge(code, meter, probes);
         code.iload(entry);
         code.ireturn();
         code.labelBinding(next);
+        emitNextProbe(code, slot, probes, probe);
+        code.labelBinding(absent);
+        emitProbeCharge(code, meter, probes);
+        code.iconst_m1();
+        code.ireturn();
+    }
+
+    /// Emits the move of `$find$n` to the slot after local `slot`, counting it in local `probes` in a metered
+    /// compile (`probes` not -1), and the jump back to `probe`.
+    private static void emitNextProbe(CodeBuilder code, int slot, int probes, Label probe) {
+        if (probes >= 0) {
+            code.iinc(probes, 1);
+        }
         code.aload(storage(code));
         code.iload(slot);
         RuntimeReferences.invokeVirtual(code, CompilerRuntime.MAP_STORAGE_NEXT_SLOT);
         code.istore(slot);
         code.goto_(probe);
-        code.labelBinding(absent);
-        code.iconst_m1();
-        code.ireturn();
+    }
+
+    /// Stores 0 into a new `int` local, and returns that local.
+    private static int zeroLocal(CodeBuilder code) {
+        var local = code.allocateLocal(TypeKind.INT);
+        code.iconst_0();
+        code.istore(local);
+        return local;
+    }
+
+    /// Emits, in a metered compile (`meter` the unit's linkage list), the charge of the probes of `$find$n` as it
+    /// leaves the loop, `probes` slots after its first: `meter.charge(probes / 16)` if `probes` is at least 16.
+    private static void emitProbeCharge(CodeBuilder code, @Nullable LinkageTable meter, int probes) {
+        if (meter == null) {
+            return;
+        }
+        var cheap = code.newLabel();
+        code.iload(probes);
+        code.loadConstant(1 << PROBE_STEP_SHIFT);
+        code.if_icmplt(cheap);
+        MeterEmitter.loadMeter(code, meter);
+        code.iload(probes);
+        code.loadConstant(PROBE_STEP_SHIFT);
+        code.iushr();
+        // Stack: the meter, the steps of the probes.
+        RuntimeReferences.invokeVirtual(code, CompilerRuntime.METER_CHARGE);
+        code.labelBinding(cheap);
     }
 
     /// Returns whether the key has a `string` scalar. Only then does a probe compare the entry's hash before the key
@@ -165,8 +218,10 @@ final class MapLookupEmitter {
     }
 
     /// Emits the test of key scalar `position` against key column `position` at `entry`: jumps to `differs` unless
-    /// they are identical (design 4.4).
-    private static void emitKeyTest(CodeBuilder code, Key key, int position, int entry, Label differs) {
+    /// they are identical (design 4.4). A metered compile (`meter` the unit's linkage list) charges a string
+    /// comparison's work.
+    private static void emitKeyTest(
+            CodeBuilder code, Key key, int position, int entry, Label differs, @Nullable LinkageTable meter) {
         var column = key.columns().columns().get(position);
         emitColumn(code, column);
         code.iload(entry);
@@ -187,7 +242,7 @@ final class MapLookupEmitter {
             case REFERENCE -> {
                 code.checkcast(ConstantDescs.CD_String);
                 loadScalar(code, key, position);
-                RuntimeReferences.invokeStatic(code, CompilerRuntime.STRINGS_EQUALS_NULLABLE);
+                RuntimeReferences.invokeRuntime(code, CompilerRuntime.STRINGS_EQUALS_NULLABLE, meter);
                 code.ifeq(differs);
             }
             default -> {

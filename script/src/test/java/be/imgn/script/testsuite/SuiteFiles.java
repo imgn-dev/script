@@ -14,6 +14,10 @@ final class SuiteFiles {
     static final String SCRIPT_EXTENSION = ".script";
     static final String README = "README.md";
 
+    /// The resource of the classes that run every suite file ([ScriptSuiteTest], [LimitSweepTest]): the files
+    /// change the static fields of the fixture classes, so no two such classes run at once.
+    static final String SUITE_RUN = "the static state of the fixture classes";
+
     private static final String SUITE_ROOT_PROPERTY = "script.suite.root";
     private static final String DOCS_ROOT_PROPERTY = "script.docs.root";
 

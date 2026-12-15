@@ -1,0 +1,16 @@
+// A subscription of another module whose handler is a disabled module's function is skipped too: the code it
+// would run is the disabled module's.
+// module: lib
+export fn heard(dt: f32) { print("lib heard"); }
+// module: listener
+import lib;
+var subscription = events.tick.subscribe(lib.heard);
+on tick(dt) { print("listener"); }
+// snippet: void
+events.tick.raise(1.0);
+// expect: listener
+// expect: lib heard
+// setup: disable lib
+// snippet: void
+events.tick.raise(1.0);
+// expect: listener

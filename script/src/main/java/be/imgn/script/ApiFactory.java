@@ -5,6 +5,7 @@ import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.save.evolution.Answer;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -30,6 +31,41 @@ final class ApiFactory implements ApiAccess.Factory {
     @Override
     public ScriptTrap newScriptTrapAtCaller(TrapKind kind, Throwable cause) {
         return new ScriptTrap(kind, cause, true);
+    }
+
+    @Override
+    public ScriptTrap newLimitTrap(TrapKind kind, long limit, @Nullable String owner) {
+        return new ScriptTrap(kind, limit, owner);
+    }
+
+    @Override
+    public boolean markCounted(ScriptTrap trap) {
+        return trap.markCounted();
+    }
+
+    @Override
+    public boolean markReported(ScriptTrap trap, Object vm) {
+        return trap.markReported(vm);
+    }
+
+    @Override
+    public void noteSubscriber(ScriptTrap trap, String module) {
+        trap.noteSubscriber(module);
+    }
+
+    @Override
+    public void noteFaultModule(ScriptTrap trap, int index) {
+        trap.noteFaultModule(index);
+    }
+
+    @Override
+    public int faultModule(ScriptTrap trap) {
+        return trap.faultModule();
+    }
+
+    @Override
+    public void addOmittedTraps(ScriptTrap trap, int count) {
+        trap.addOmittedTraps(count);
     }
 
     @Override
@@ -91,6 +127,11 @@ final class ApiFactory implements ApiAccess.Factory {
     @Override
     public void disableAliasWriteCheck(Engine.Builder builder) {
         builder.disableAliasWriteCheck();
+    }
+
+    @Override
+    public void captureUnits(Engine.Builder builder, BiConsumer<String, byte[]> sink) {
+        builder.captureUnits(sink);
     }
 
     @Override

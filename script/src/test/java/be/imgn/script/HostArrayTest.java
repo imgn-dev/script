@@ -3,29 +3,44 @@ package be.imgn.script;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.script.HostArrayFixtures.Cell;
+import be.imgn.script.HostArrayFixtures.FloatSupplier;
+import be.imgn.script.HostArrayFixtures.Hollow;
+import be.imgn.script.HostArrayFixtures.Labelled;
+import be.imgn.script.HostArrayFixtures.MaybeMoving;
+import be.imgn.script.HostArrayFixtures.Nothing;
+import be.imgn.script.HostArrayFixtures.Owned;
+import be.imgn.script.HostArrayFixtures.Owner;
+import be.imgn.script.HostArrayFixtures.Particle;
+import be.imgn.script.HostArrayFixtures.Vector;
 import be.imgn.script.internal.runtime.VmInvariants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Host arrays (milestone 5 design 6): declared on the engine, bound per VM to the host's primitive arrays, and read
-/// and written in place by scripts. Public, so that the records nested in it can be declared.
-public class HostArrayTest {
+/// and written in place by scripts. The records and the class its engines declare are in [HostArrayFixtures].
+@ParameterizedClass
+@EnumSource(Metering.class)
+class HostArrayTest {
+
+    private final Metering metering;
 
     private final List<String> printed = new ArrayList<>();
 
-    /// Creates the test; public, as the class is.
-    public HostArrayTest() {}
+    HostArrayTest(Metering metering) {
+        this.metering = metering;
+    }
 
     // The checks of a declaration (design 6.1).
 
     @Test
     void theColumnsOfAScalarElementTypeAreOneValueColumn() {
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .declareHostArray("counts", ScriptType.I32)
                 .declareHostArray("speeds", ScriptType.F32)
                 .declareHostArray("flags", ScriptType.BOOL)
@@ -69,8 +84,8 @@ public class HostArrayTest {
         assertRefusedComponent(Nothing.class, "its element is the struct 'Nothing', whose record has no components");
     }
 
-    private static void assertRefusedComponent(Class<? extends Record> record, String reason) {
-        var builder = Engine.builder()
+    private void assertRefusedComponent(Class<? extends Record> record, String reason) {
+        var builder = metering.builder()
                 .declareClass(Owner.class)
                 .declareStruct(Vector.class)
                 .declareStruct(Nothing.class);
@@ -86,7 +101,7 @@ public class HostArrayTest {
 
     @Test
     void anElementTypeThatIsNoScalarNorStructRecordIsRefusedAtOnce() {
-        var builder = Engine.builder().declareClass(Owner.class).declareStruct(Vector.class);
+        var builder = metering.builder().declareClass(Owner.class).declareStruct(Vector.class);
 
         for (var type : List.of(
                 ScriptType.STRING,
@@ -105,7 +120,7 @@ public class HostArrayTest {
     @Test
     @SuppressWarnings("NullAway")
     void theNameFollowsTheRulesOfEngineDefinitions() {
-        var builder = Engine.builder().defineConstant("limit", ScriptType.I32, 3);
+        var builder = metering.builder().defineConstant("limit", ScriptType.I32, 3);
 
         assertThatThrownBy(() -> builder.declareHostArray(null, ScriptType.I32))
                 .isExactlyInstanceOf(NullPointerException.class);
@@ -448,60 +463,20 @@ public class HostArrayTest {
         return scalarEngine().newVm(printed::add);
     }
 
-    private static Engine scalarEngine() {
-        return Engine.builder()
+    private Engine scalarEngine() {
+        return metering.builder()
                 .declareHostArray("speeds", ScriptType.F32)
                 .declareHostArray("weights", ScriptType.F32)
                 .build();
     }
 
     private Vm particleVm() {
-        return Engine.builder()
+        return metering.builder()
                 .declareStruct(Vector.class)
                 .declareStruct(Cell.class)
                 .declareStruct(Particle.class)
                 .declareHostArray("particles", ScriptType.of(Particle.class))
                 .build()
                 .newVm(printed::add);
-    }
-
-    /// A snippet that returns an `f32`.
-    @FunctionalInterface
-    public interface FloatSupplier {
-
-        /// Runs the snippet.
-        float get();
-    }
-
-    /// A 2D vector.
-    public record Vector(float x, float y) {}
-
-    /// A record with an `int` and a `boolean`.
-    public record Cell(int count, boolean lit) {}
-
-    /// The element type of the host array `particles`.
-    public record Particle(Vector position, Vector velocity, boolean alive, Cell cell) {}
-
-    /// A record with a string component.
-    public record Labelled(String label, int value) {}
-
-    /// A record with a component of a declared class.
-    public record Owned(Owner owner) {}
-
-    /// A record with a nullable record component.
-    @NullMarked
-    public record MaybeMoving(Vector position, @Nullable Vector velocity) {}
-
-    /// A record without components.
-    public record Nothing() {}
-
-    /// A record with a component without components.
-    public record Hollow(Nothing nothing, int value) {}
-
-    /// A declared class.
-    public static final class Owner {
-
-        /// Creates an owner.
-        public Owner() {}
     }
 }

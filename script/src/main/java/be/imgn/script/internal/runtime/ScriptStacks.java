@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptStackFrame;
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.semantics.OverloadableOperator;
 import java.util.ArrayList;
 import java.util.List;
@@ -81,22 +82,40 @@ public final class ScriptStacks {
     /// What joins a type's name and its method's in the name of the method's static method.
     private static final char TYPE_SEPARATOR = '$';
 
+    /// The meter, whose check at a function's entry reports its faults at the call (milestone 8 design TR4).
+    private static final String METER_CLASS_NAME = Meter.class.getName();
+
+    private static final String METER_ENTRY = "enter";
+
     private ScriptStacks() {}
 
     /// Returns the script frames of `stackTrace`, innermost first. The frame of an exported function's host bridge
     /// `f$host` (milestone 4 design 8.3) is left out when it called `f`, whose own frame already shows the
     /// function; it shows as `f` when the bridge itself raised the trap, through a record's accessor or
-    /// constructor. The frames of collection helpers are left out too (milestone 5 design 5.3).
+    /// constructor. The frames of collection helpers are left out too (milestone 5 design 5.3). A fault raised in
+    /// the meter's entry check of a function, a counted limit or a stack overflow there, is reported at the call
+    /// (milestone 8 design TR4): the frame of the function entering is left out when a script frame lies below it.
     public static List<ScriptStackFrame> scriptFrames(StackTraceElement[] stackTrace) {
         var frames = new ArrayList<ScriptStackFrame>();
+        var entering = false;
         for (var index = 0; index < stackTrace.length; index++) {
             var element = stackTrace[index];
+            entering |= frames.isEmpty() && isMeterEntry(element);
             var callsItsFunction = index > 0 && isBridgeCalling(element, stackTrace[index - 1]);
             if (isScriptFrame(element) && !callsItsFunction && !isHelperMethod(element.getMethodName())) {
                 frames.add(toScriptFrame(element));
             }
         }
+        if (entering && frames.size() > 1) {
+            frames.removeFirst();
+        }
         return List.copyOf(frames);
+    }
+
+    /// Returns whether `element` is the frame of the meter's check at a function's entry.
+    private static boolean isMeterEntry(StackTraceElement element) {
+        return element.getClassName().equals(METER_CLASS_NAME)
+                && element.getMethodName().equals(METER_ENTRY);
     }
 
     /// Returns whether `element` is the frame of a host bridge `f$host` and `callee`, the frame it called, is the

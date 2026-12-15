@@ -70,8 +70,19 @@ public final class ModuleSizeCheck {
     /// Pool entries every module class needs regardless of its statements (class names, runtime members...).
     private static final int FIXED_CONSTANT_ENTRIES = 100;
 
+    /// Pool entries of the meter in a metered unit (milestone 8 design 4.2): its class and name, its dynamic
+    /// constant with its name-and-type, name and descriptor, and the members only a metered compile calls (its
+    /// charging methods, the metered stores and twins), each a method reference, a name-and-type, a name and a
+    /// descriptor.
+    private static final int METER_ENTRIES =
+            2 + 4 + CompilerRuntime.meterMembers().size() * 4;
+
     /// Pool entries of one initialiser part: its name, its name-and-type and its method reference.
     private static final int ENTRIES_PER_METHOD = 3;
+
+    /// Pool entries a metered method may add besides [#METER_ENTRIES]: the constants of its entry's weights, and
+    /// the entries of the initialiser part it may be when metering code splits the initialiser further.
+    private static final int METERED_ENTRIES_PER_METHOD = 2 + ENTRIES_PER_METHOD;
 
     /// Pool entries of a function's method, or of a module variable's initialiser method: its name, its descriptor, its
     /// name-and-type and its method reference.
@@ -163,18 +174,19 @@ public final class ModuleSizeCheck {
     private ModuleSizeCheck() {}
 
     /// Reports statements and modules that cannot fit in a class file, compiled for an engine whose declared
-    /// classes are `javaClasses`; returns whether the module fits.
-    public static boolean check(BoundModule module, JavaClasses javaClasses, DiagnosticBag diagnostics) {
+    /// classes are `javaClasses`, metered if `metered` (milestone 8 design 4.2); returns whether the module fits.
+    public static boolean check(
+            BoundModule module, JavaClasses javaClasses, boolean metered, DiagnosticBag diagnostics) {
         var fits = true;
         for (var statement : module.statements()) {
-            if (!CodeSizeEstimate.of(statement).fitsInOneMethod()) {
+            if (!CodeSizeEstimate.of(statement, metered).fitsInOneMethod()) {
                 diagnostics.report(
                         DiagnosticCode.MODULE_TOO_LARGE, statement.span(), "this statement generates too much code");
                 fits = false;
             }
         }
         for (var function : module.functions()) {
-            var reason = whyTooLarge(function);
+            var reason = whyTooLarge(function, metered);
             if (reason != null) {
                 diagnostics.report(
                         DiagnosticCode.MODULE_TOO_LARGE, function.symbol().nameSpan(), reason);
@@ -184,7 +196,8 @@ public final class ModuleSizeCheck {
         return fits
                 && checkConstants(
                         rootsOf(module),
-                        estimateConstantPoolEntries(module, javaClasses),
+                        Math.toIntExact(
+                                estimateConstantPoolEntries(module, javaClasses) + meterEntries(module, metered)),
                         SourceSpan.emptyAt(0),
                         diagnostics);
     }
@@ -192,9 +205,10 @@ public final class ModuleSizeCheck {
     /// Reports a snippet that cannot fit in a class file (milestone 2 design 6.2, plan amendment 26): its
     /// method is estimated like a function's, and the diagnostics are at the snippet's start, and each method
     /// of its direct lambdas as a function (milestone 6 design 2.2); returns whether it fits.
-    public static boolean check(BoundSnippet snippet, JavaClasses javaClasses, DiagnosticBag diagnostics) {
+    public static boolean check(
+            BoundSnippet snippet, JavaClasses javaClasses, boolean metered, DiagnosticBag diagnostics) {
         for (var function : snippet.functions()) {
-            var reason = whyTooLarge(function);
+            var reason = whyTooLarge(function, metered);
             if (reason != null) {
                 diagnostics.report(
                         DiagnosticCode.MODULE_TOO_LARGE, function.symbol().nameSpan(), reason);
@@ -203,37 +217,46 @@ public final class ModuleSizeCheck {
         }
         var body = bodyOf(snippet);
         var start = SourceSpan.emptyAt(snippet.body().span().start());
-        var slots = localSlots(List.of(), body);
+        var slots = localSlots(List.of(), body, metered);
         if (slots > MAXIMUM_LOCAL_SLOTS) {
             var reason = "the snippet needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, reason);
             return false;
         }
-        if (!CodeSizeEstimate.of(body, peakSlots(List.of(), body)).fitsInOneMethod()) {
+        if (!CodeSizeEstimate.of(body, peakSlots(List.of(), body), metered).fitsInOneMethod()) {
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, "the snippet generates too much code");
             return false;
         }
-        return checkConstants(rootsOf(snippet), estimateConstantPoolEntries(snippet, javaClasses), start, diagnostics);
+        var entries = Math.toIntExact(estimateConstantPoolEntries(snippet, javaClasses)
+                + (metered
+                        ? meterEntries(rootsOf(snippet), 1 + snippet.functions().size())
+                        : 0));
+        return checkConstants(rootsOf(snippet), entries, start, diagnostics);
     }
 
     /// Returns why the method of `function` cannot fit in a class file, or `null` if it can: too many local slots
     /// (milestone 4 design 7.11), or too much code.
-    private static @Nullable String whyTooLarge(BoundFunction function) {
+    private static @Nullable String whyTooLarge(BoundFunction function, boolean metered) {
         var method = describe(function);
         var body = bodyOf(function);
-        if (localSlots(function.parameters(), body) > MAXIMUM_LOCAL_SLOTS) {
+        if (localSlots(function.parameters(), body, metered) > MAXIMUM_LOCAL_SLOTS) {
             return method + " needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
         }
-        if (!estimateOf(function).fitsInOneMethod()) {
+        if (!estimateOf(function, metered).fitsInOneMethod()) {
             return method + " generates too much code";
         }
         return null;
     }
 
-    /// Returns the estimate of the code of the method of `function`.
+    /// Returns the estimate of the code of the unmetered method of `function`.
     static CodeSizeEstimate estimateOf(BoundFunction function) {
+        return estimateOf(function, false);
+    }
+
+    /// Returns the estimate of the code of the method of `function`, metered if `metered`.
+    static CodeSizeEstimate estimateOf(BoundFunction function, boolean metered) {
         var body = bodyOf(function);
-        return CodeSizeEstimate.of(body, peakSlots(function.parameters(), body));
+        return CodeSizeEstimate.of(body, peakSlots(function.parameters(), body), metered);
     }
 
     /// Returns how a diagnostic names the method of `function`: `function 'f'`; `this statement` for the
@@ -250,14 +273,30 @@ public final class ModuleSizeCheck {
 
     /// Returns the local slots a method with `parameters` and the code `body` uses at most: one per scalar local it
     /// declares, as if none were ever free again. That overestimates only a method whose code is too large anyway:
-    /// every local is stored at least once, by an instruction of at least one byte.
-    private static long localSlots(List<LocalVariable> parameters, BoundStatement body) {
+    /// every local is stored at least once, by an instruction of at least one byte. In a metered method, each loop
+    /// adds the two locals of its chunks (milestone 8 design 4.2), and each assignment of a compound value the
+    /// locals its sources may go through, two per scalar (design 9).
+    static long localSlots(List<LocalVariable> parameters, BoundStatement body, boolean metered) {
         var slots = new long[] {0};
         for (var parameter : parameters) {
             slots[0] += slotSize(parameter);
         }
-        new BoundTreeWalker(statement -> slots[0] += declaredSlots(statement), expression -> {}).walk(body);
+        new BoundTreeWalker(
+                        statement -> slots[0] += declaredSlots(statement) + (metered ? meteredSlots(statement) : 0),
+                        expression -> {})
+                .walk(body);
         return slots[0];
+    }
+
+    /// Returns the local slots `statement` adds in a metered method besides those it declares: the two of a loop's
+    /// chunks, and those the sources of an assignment of a compound value may go through.
+    private static int meteredSlots(BoundStatement statement) {
+        if (statement instanceof BoundStatement.Looping) {
+            return 2;
+        }
+        return statement instanceof BoundStatement.ScalarAssignment assignment
+                ? 2 * assignment.targets().size()
+                : 0;
     }
 
     /// Returns the most local slots the method with `parameters` and the code `body` uses at once, as the code
@@ -338,14 +377,20 @@ public final class ModuleSizeCheck {
         return true;
     }
 
-    /// Splits the statements into groups that each fit in one method with short jumps, but for a statement too large
-    /// for that, which gets a method of its own.
+    /// Splits the statements into groups that each fit in one unmetered method, as
+    /// [#splitIntoMethods(List, boolean)] does.
     static List<List<BoundStatement>> splitIntoMethods(List<BoundStatement> statements) {
+        return splitIntoMethods(statements, false);
+    }
+
+    /// Splits the statements into groups that each fit in one method with short jumps, metered if `metered`, but
+    /// for a statement too large for that, which gets a method of its own.
+    static List<List<BoundStatement>> splitIntoMethods(List<BoundStatement> statements, boolean metered) {
         var groups = new ArrayList<List<BoundStatement>>();
         var currentGroup = new ArrayList<BoundStatement>();
         var currentBytes = CodeSizeEstimate.RETURN_BYTES;
         for (var statement : statements) {
-            var statementBytes = estimateBytes(statement);
+            var statementBytes = CodeSizeEstimate.of(statement, metered).shortJumpBytes();
             var groupIsFull = currentBytes + statementBytes > CodeSizeEstimate.SHORT_JUMP_CODE_LIMIT
                     || currentGroup.size() == MAXIMUM_STATEMENTS_PER_METHOD;
             if (groupIsFull && !currentGroup.isEmpty()) {
@@ -364,6 +409,36 @@ public final class ModuleSizeCheck {
     /// that is at most 32767 bytes.
     static int estimateBytes(BoundStatement statement) {
         return CodeSizeEstimate.of(statement).shortJumpBytes();
+    }
+
+    /// Returns the constant-pool entries that metering adds to the class of `module` when `metered`, none
+    /// otherwise.
+    private static long meterEntries(BoundModule module, boolean metered) {
+        if (!metered) {
+            return 0;
+        }
+        var methods = module.functions().size()
+                + splitIntoMethods(module.statements(), true).size();
+        return meterEntries(rootsOf(module), methods);
+    }
+
+    /// Returns the constant-pool entries that metering adds to a unit whose code is `roots` and that has `methods`
+    /// methods: the meter's, those of each method, and the constant of the weight of each charge point.
+    private static long meterEntries(List<BoundStatement> roots, int methods) {
+        var entries = new long[] {METER_ENTRIES + (long) METERED_ENTRIES_PER_METHOD * methods};
+        var walker = new BoundTreeWalker(statement -> entries[0] += chargePoints(statement), expression -> {});
+        roots.forEach(walker::walk);
+        return entries[0];
+    }
+
+    /// Returns how many charges, each with a constant, `statement` itself may emit in a metered method.
+    private static int chargePoints(BoundStatement statement) {
+        return switch (statement) {
+            case BoundStatement.Looping _, BoundStatement.Return _ -> 1;
+            case BoundStatement.If ifStatement -> ifStatement.arms().size() + 1;
+            case BoundStatement.LoweredMatch match -> match.arms().size() + 1;
+            default -> 0;
+        };
     }
 
     /// Returns the estimated number of constant-pool entries of the class of `module`, compiled for an engine whose

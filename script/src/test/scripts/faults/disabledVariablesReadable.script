@@ -1,0 +1,10 @@
+// A disabled module's variables are data, not code: other modules and snippets still read them.
+// module: waves
+export global var waveNumber = 3;
+// module: ui
+export global fn shownWave() -> i32 { return waveNumber * 10; }
+// setup: disable waves
+// snippet: i32
+waveNumber // expect: 3
+// snippet: i32
+shownWave() // expect: 30

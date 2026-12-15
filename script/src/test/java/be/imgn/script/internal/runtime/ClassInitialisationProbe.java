@@ -7,6 +7,7 @@ import be.imgn.script.Engine;
 import be.imgn.script.EventTrapListener;
 import be.imgn.script.GlobalVariable;
 import be.imgn.script.HostArray;
+import be.imgn.script.ResourceLimits;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
@@ -597,6 +598,110 @@ public final class ClassInitialisationProbe {
             """;
 
     /// A module that gives `host.keeper` a function to keep, then traps.
+    /// The module of the metered paths (milestone 8 plan, step 1), the counterpart of the metered warm-up's.
+    private static final String METERED_MODULE = """
+            var total = 0;
+            var held: string? = null;
+            struct Person { first: string, last: string }
+            var person = Person { first: "c", last: "d" };
+            var people = [Person { first: "c", last: "d" }];
+            var peopleById: Map<i32, Person> = [2: Person { first: "c", last: "d" }];
+            var texts: List<string> = [];
+            var labels: Map<string, string> = [:];
+            var makers: List<fn() -> string> = [];
+            fn grow(k: i32) -> i32 {
+                held = "g${k}";
+                texts.add("e");
+                texts.insert(0, "f");
+                texts[0] = "g";
+                texts.removeAt(0);
+                texts.add("h");
+                texts.swapRemove(0);
+                texts.removeLast();
+                labels["j${k}"] = "w";
+                labels.remove("j${k}");
+                let tag = "n${k}";
+                makers.add(fn() => tag);
+                makers.clear();
+                texts = List.filled(k, "y");
+                // warm-up: metered-whole-store
+                person = Person { first: tag, last: "" };
+                people[0] = person;
+                peopleById[2] = person;
+                return texts.length;
+            }
+            fn charged(k: i32) -> i32 {
+                var words = ["${k}b ".trim(), "ab".substring(0, 1), "c" + "${k}"];
+                if words[0].contains("b") && words[1].startsWith("a") && words[1].endsWith("a") && words[1] < words[2] {
+                    words.sort();
+                }
+                words.removeWhere(fn(w) => w.length > 5);
+                var counts: Map<string, i32> = [:];
+                for i in 0..9 {
+                    counts["${i}"] = i;
+                }
+                let gone = match counts.remove("0") { Some(v) => v, None => 0 };
+                var copy = words;
+                copy.add("${words}");
+                let at = match "abc".indexOf("c") { Some(i) => i, None => 0 };
+                return words.length + counts.length + copy.length + gone + at;
+            }
+            fn work(k: i32) -> i32 {
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                return total;
+            }
+            // warm-up: metered-entry
+            export fn down(n: i32) -> i32 {
+                if n > 0 {
+                    return down(n - 1) + 1;
+                }
+                return 0;
+            }
+            export fn loops(k: i32) -> i32 {
+                var sum = 0;
+                // warm-up: metered-branch
+                if k > 1 {
+                    sum = work(k) + work(k + 1) + work(k + 2);
+                }
+                // warm-up: metered-loop
+                while sum < 3 {
+                    sum += 1;
+                }
+                // warm-up: metered-range-loop
+                for i in 0..k {
+                    sum += i;
+                }
+                // warm-up: metered-collection-loop
+                let numbers = [k, k + 2];
+                for n in numbers {
+                    sum += n;
+                }
+                // warm-up: metered-map-loop
+                let named = [3: "c", 4: "d"];
+                for key, name in named {
+                    sum += key;
+                }
+                // warm-up: metered-helper-loop
+                if numbers == [k, k + 2] && named[4] == "d" {
+                    print(" ");
+                }
+                // warm-up: metered-runtime-work
+                sum += charged(k);
+                // warm-up: metered-size
+                sum += grow(k);
+                return sum;
+            }
+            export fn spin(first: i32) -> i32 {
+                var n = first;
+                while true {
+                    n += 1;
+                }
+            }
+            """;
+
     private static final String FAILING_MODULE = """
             host.keeper.keepAction(fn() => print("never"));
             print(1 / (host.bonus - 1));
@@ -728,8 +833,13 @@ public final class ClassInitialisationProbe {
     private ClassInitialisationProbe() {}
 
     public static void main(String[] arguments) {
+        var metered = isMetered(arguments);
         var printed = new ArrayList<String>();
+        // A metered engine counts no call depth here: `deep` runs every path 256 frames deep, more units than the
+        // default allows; the metered paths set their own limits, and trap on the call depth there.
         var engine = Engine.builder()
+                .metering(metered)
+                .limits(metered ? ResourceLimits.DEFAULT.withCallDepth(Integer.MAX_VALUE) : ResourceLimits.NONE)
                 .defineFunction("shared.scale", Scale.class, ClassInitialisationProbe::scale)
                 .declareClass(Token.class)
                 .declareClass(ProbeGadget.Refusal.class)
@@ -781,6 +891,7 @@ public final class ClassInitialisationProbe {
         var results = new ArrayList<Object>();
         results.add(module.applyAsInt(0));
         results.add(deep.applyAsInt(0, 0));
+        var meteredPaths = loadMetered(vm, metered);
         // Scripts cannot create a generator; they use the VM's, created with the VM.
         var random = new DeterministicRandom(0);
         var registers = new ReturnRegisters();
@@ -816,8 +927,26 @@ public final class ClassInitialisationProbe {
                 strings(results, s, t);
             }
         }
+        meteredPaths.run(vm, results);
         var _ = End.mark(results.size() + printed.size());
         checkPaths(printed, outcomes, callbacks.snippetResults, callbacks.refusals);
+    }
+
+    /// Returns whether the probe runs a metered engine: its argument is `metered`.
+    private static boolean isMetered(String[] arguments) {
+        return arguments.length > 0 && arguments[0].equals("metered");
+    }
+
+    /// Loads the module of the metered paths into `vm` if `metered`, and returns its functions, none if not.
+    private static MeteredPaths loadMetered(Vm vm, boolean metered) {
+        if (!metered) {
+            return new MeteredPaths(null, null, null);
+        }
+        vm.load(Source.of("metered.script", METERED_MODULE));
+        return new MeteredPaths(
+                vm.function("metered", "loops", IntUnaryOperator.class),
+                vm.function("metered", "down", IntUnaryOperator.class),
+                vm.function("metered", "spin", IntUnaryOperator.class));
     }
 
     private static void defineGlobals(Vm vm, Callbacks callbacks) {
@@ -1437,6 +1566,40 @@ public final class ClassInitialisationProbe {
         static int mark(int count) {
             results += count;
             return results;
+        }
+    }
+
+    /// The functions of the metered paths, `null` when the engine is not metered.
+    private record MeteredPaths(
+            @Nullable IntUnaryOperator loops,
+            @Nullable IntUnaryOperator down,
+            @Nullable IntUnaryOperator spin) {
+
+        /// Runs each metered path, if any: the charges, then a trap of each limit the meter counts.
+        void run(Vm vm, List<Object> results) {
+            if (loops == null || down == null || spin == null) {
+                return;
+            }
+            results.add(loops.applyAsInt(4));
+            results.add(down.applyAsInt(4));
+            // warm-up: budget-trap
+            vm.setLimits(ResourceLimits.DEFAULT.withExecutionBudget(500));
+            results.add(trapOf(spin, 1));
+            // warm-up: depth-trap
+            // Past a host entry's 12 units, so that the trap is raised in script code, at a recursive call.
+            vm.setLimits(ResourceLimits.DEFAULT.withCallDepth(40));
+            results.add(trapOf(down, 40));
+            // warm-up: size-trap
+            vm.setLimits(ResourceLimits.DEFAULT.withMaxVmSize(1));
+            results.add(trapOf(loops, 3));
+        }
+
+        private static Object trapOf(IntUnaryOperator function, int argument) {
+            try {
+                return function.applyAsInt(argument);
+            } catch (ScriptTrap trap) {
+                return List.of(trap.getMessage(), trap.limit(), trap.budgetOwner(), trap.scriptStackTrace());
+            }
         }
     }
 }

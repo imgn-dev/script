@@ -1,0 +1,12 @@
+// The text form of recursive data recurses through the text helper and `toString`, which count their frames: past
+// the counted call depth, it traps in the innermost `toString`. The counted twin of `collections/text/deepData`.
+// setup: limits callDepth=300
+struct Node {
+    children: List<Node>,
+    fn toString(self) -> string { return "${self.children}"; } // expect trap: call depth exceeded (limit 300 units)
+}
+var node = Node { children: [] };
+for i in 0..2000 {
+    node = Node { children: [node] };
+}
+print([node]);

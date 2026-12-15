@@ -6,6 +6,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import org.jspecify.annotations.Nullable;
 
 /// The one way the host enters script code (design 5.3): a module initialiser, an exported function called from
 /// Java (a typed entry point or a boxed call), a snippet handle and an evaluation. A host entry turns a
@@ -29,6 +30,16 @@ final class HostEntry {
 
     private static final MethodHandle EXIT;
 
+    /// The entry and exit of a metered VM's host entries, which unmetered entries do not reach (milestone 8 design
+    /// MT6).
+    private static final MethodHandle ENTER_METERED;
+
+    private static final MethodHandle EXIT_METERED;
+
+    /// The entry of a metered VM's host raise, which lets its dispatch grant per-module shares (milestone 8 design
+    /// ED2).
+    private static final MethodHandle ENTER_RAISE;
+
     private static final MethodHandle ABANDON;
 
     static {
@@ -38,8 +49,14 @@ final class HostEntry {
                     CallDepth.class, "trap", MethodType.methodType(ScriptTrap.class, StackOverflowError.class));
             ENTER = lookup.findVirtual(HostEntryState.class, "enter", MethodType.methodType(int.class));
             EXIT = lookup.findVirtual(HostEntryState.class, "exit", MethodType.methodType(void.class));
+            ENTER_METERED = lookup.findVirtual(
+                    HostEntryState.class, "enterMetered", MethodType.methodType(int.class, String.class));
+            EXIT_METERED = lookup.findVirtual(HostEntryState.class, "exitMetered", MethodType.methodType(void.class));
+            ENTER_RAISE = lookup.findVirtual(HostEntryState.class, "enterRaise", MethodType.methodType(int.class));
             ABANDON = lookup.findVirtual(
-                    HostEntryState.class, "abandon", MethodType.methodType(void.class, Throwable.class, int.class));
+                    HostEntryState.class,
+                    "abandonEntry",
+                    MethodType.methodType(void.class, Throwable.class, int.class));
         } catch (ReflectiveOperationException exception) {
             throw new ExceptionInInitializerError(exception);
         }
@@ -49,8 +66,30 @@ final class HostEntry {
 
     /// Returns `target` wrapped as a host entry into the VM whose state is `state`: of the same type, it throws the
     /// `call depth exceeded` trap where `target` throws a [StackOverflowError], and handles every throwable that
-    /// leaves it as the class comment says before it rethrows it.
+    /// leaves it as the class comment says before it rethrows it. The call's budget goes to no module.
     static MethodHandle wrap(MethodHandle target, HostEntryState state) {
+        return wrap(target, state, (String) null);
+    }
+
+    /// Returns `target` wrapped as [#wrap(MethodHandle, HostEntryState)] does, the budget of a call it begins
+    /// granted to the module `owner`, `null` for none (milestone 8 design TR2).
+    static MethodHandle wrap(MethodHandle target, HostEntryState state, @Nullable String owner) {
+        var enter = state.meter() == null
+                ? ENTER.bindTo(state)
+                : MethodHandles.insertArguments(ENTER_METERED, 0, state, owner);
+        return wrapEntering(target, state, enter);
+    }
+
+    /// Returns `target`, a host raise's dispatch, wrapped as [#wrap(MethodHandle, HostEntryState)] does; in a
+    /// metered VM, an outermost raise, or one a transaction's action makes directly, grants a share to each module
+    /// whose handlers it runs (milestone 8 design ED1, ED2).
+    static MethodHandle wrapRaise(MethodHandle target, HostEntryState state) {
+        return wrapEntering(target, state, (state.meter() == null ? ENTER : ENTER_RAISE).bindTo(state));
+    }
+
+    /// Returns `target` wrapped as [#wrap(MethodHandle, HostEntryState)] does, entering through `enter`, `()I`,
+    /// which returns the pin stack's depth.
+    private static MethodHandle wrapEntering(MethodHandle target, HostEntryState state, MethodHandle enter) {
         var type = target.type();
         var trap = MethodHandles.filterReturnValue(
                 CALL_DEPTH_TRAP, MethodHandles.throwException(type.returnType(), ScriptTrap.class));
@@ -63,7 +102,7 @@ final class HostEntry {
         var guarded = MethodHandles.catchException(withDepth, Throwable.class, throwableHandler);
         var exiting = MethodHandles.tryFinally(guarded, exitCleanup(state, type.returnType()));
         // (A...)R: enters, passing the depth enter() returns to the rest.
-        return MethodHandles.foldArguments(exiting, ENTER.bindTo(state));
+        return MethodHandles.foldArguments(exiting, enter);
     }
 
     /// Returns the handler `(Throwable, int)R` that abandons the entry, the `int` being the pin stack's depth on entry,
@@ -80,7 +119,7 @@ final class HostEntry {
     /// Returns the cleanup of [MethodHandles#tryFinally], which runs however the entry ends: it counts the entry as
     /// left and passes the result on, `(Throwable)V` for a `void` entry, `(Throwable, R)R` otherwise.
     private static MethodHandle exitCleanup(HostEntryState state, Class<?> returnType) {
-        var exit = EXIT.bindTo(state);
+        var exit = (state.meter() == null ? EXIT : EXIT_METERED).bindTo(state);
         if (returnType == void.class) {
             return MethodHandles.dropArguments(exit, 0, Throwable.class);
         }
@@ -95,7 +134,8 @@ final class HostEntry {
     static void runInitializer(ScriptClassLoader loader, String moduleName, HostEntryState state) {
         // A Runnable proxy lets the initialiser run without the engine's Java code catching Throwable, as invoking a
         // MethodHandle directly would require. A ScriptTrap propagates unchanged.
-        MethodHandleProxies.asInterfaceInstance(Runnable.class, wrap(findInitializer(loader, moduleName), state))
+        MethodHandleProxies.asInterfaceInstance(
+                        Runnable.class, wrap(findInitializer(loader, moduleName), state, moduleName))
                 .run();
     }
 

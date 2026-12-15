@@ -1,0 +1,18 @@
+// setup: transactional
+// setup: seed 2026
+// A rolled-back transaction rewinds the VM's random generator: the runner checks that the VM saves the bytes it
+// saved before, the generator's state included. The draws of the committed transaction stay drawn.
+// expect: 332
+export global fn draw(fail: bool) -> i32 {
+    let first = random.range(0, 1000);
+    let second = random.range(0, 1000);
+    if fail {
+        let zero = first - first;
+        return second / zero; // expect trap: integer division by zero
+    }
+    return first;
+}
+// snippet: i32
+draw(false)
+// snippet: i32
+draw(true)

@@ -1,0 +1,5 @@
+// Recursion that never ends traps on the counted call depth before the stack runs out: the counted twin of
+// `traps/runawayRecursion`, at the same line.
+// setup: limits callDepth=300
+fn down(n: i32) -> i32 { return down(n + 1) + 1; } // expect trap: call depth exceeded (limit 300 units)
+print(down(0));

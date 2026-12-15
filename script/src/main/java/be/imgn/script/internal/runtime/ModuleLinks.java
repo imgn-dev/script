@@ -4,6 +4,7 @@ import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandle;
@@ -37,15 +38,30 @@ final class ModuleLinks {
     private final Map<String, MutableCallSite> callSites = new HashMap<>();
     private final Map<FunctionIdentity, FunctionSlot> lambdaSlots = new LinkedHashMap<>();
 
+    /// The VM's meter, which the lambda slots take (milestone 8 design AL6); `null` in an unmetered VM.
+    private final @Nullable Meter meter;
+
+    /// The index of the module in the VM (milestone 8 design ED1), which the slots of its functions carry;
+    /// [ModuleIndex#NONE] for a snippet's links.
+    private final int moduleIndex;
+
     /// The class loader of the module's unit, set once the unit is defined.
     private @Nullable ScriptClassLoader loader;
 
     /// A lookup with private access to the module class, made the first time a method is looked up.
     private MethodHandles.@Nullable Lookup lookup;
 
-    /// Creates the links of an installation of the module `moduleName`, whose unit is not defined yet.
-    ModuleLinks(String moduleName) {
+    /// Creates the links of an installation of the module `moduleName`, whose index in the VM is `moduleIndex`,
+    /// whose unit is not defined yet, in a VM metered by `meter`, `null` if it is unmetered.
+    ModuleLinks(String moduleName, @Nullable Meter meter, int moduleIndex) {
         this.moduleName = moduleName;
+        this.meter = meter;
+        this.moduleIndex = moduleIndex;
+    }
+
+    /// Returns the index of the module in the VM (milestone 8 design ED1).
+    int moduleIndex() {
+        return moduleIndex;
     }
 
     String moduleName() {
@@ -84,7 +100,8 @@ final class ModuleLinks {
     FunctionValue ownValue(FunctionIdentity identity) {
         return values.computeIfAbsent(
                 identity,
-                _ -> FunctionSlot.unlinked(identity, CaptureLayout.none()).immortalValue());
+                _ -> FunctionSlot.unlinked(identity, CaptureLayout.none(), null, moduleIndex)
+                        .immortalValue());
     }
 
     /// Returns the slot of the lambda `identity` of the module, whose values have captures laid out as `layout`,
@@ -94,7 +111,8 @@ final class ModuleLinks {
     /// @throws IllegalStateException if the slot exists with another layout, which a restore that matched the
     ///     lambda's captures never causes
     FunctionSlot lambdaSlot(FunctionIdentity identity, CaptureLayout layout) {
-        var slot = lambdaSlots.computeIfAbsent(identity, _ -> FunctionSlot.unlinked(identity, layout));
+        var slot =
+                lambdaSlots.computeIfAbsent(identity, _ -> FunctionSlot.unlinked(identity, layout, meter, moduleIndex));
         if (!slot.layout().sameAs(layout)) {
             throw new IllegalStateException("the slot of " + identity.displayText() + " has another capture layout");
         }

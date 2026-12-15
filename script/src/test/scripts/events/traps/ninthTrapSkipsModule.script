@@ -1,0 +1,28 @@
+// Each raise reports at most 8 traps of one module: its ninth trapping handler and its later handlers are skipped,
+// in both modes, while another module's handlers run.
+// setup: event traps continue
+// module: noisy
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("${1 / i32(dt - dt)}"); }
+on tick(dt) { print("noisy"); }
+// module: calm
+on tick(dt) { print("calm"); }
+// snippet: void
+events.tick.raise(1.0);
+// expect: event tick: integer division by zero (module noisy, line 5)
+// expect: event tick: integer division by zero (module noisy, line 6)
+// expect: event tick: integer division by zero (module noisy, line 7)
+// expect: event tick: integer division by zero (module noisy, line 8)
+// expect: event tick: integer division by zero (module noisy, line 9)
+// expect: event tick: integer division by zero (module noisy, line 10)
+// expect: event tick: integer division by zero (module noisy, line 11)
+// expect: event tick: integer division by zero (module noisy, line 12)
+// expect: calm
+// expect faults: noisy=8 calm=0

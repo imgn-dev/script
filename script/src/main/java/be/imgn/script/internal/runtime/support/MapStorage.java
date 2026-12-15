@@ -1,5 +1,8 @@
 package be.imgn.script.internal.runtime.support;
 
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.script.ScriptTrap;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
@@ -18,6 +21,16 @@ import org.jspecify.annotations.Nullable;
 /// when the entries are full, an insertion compacts them if at least half are removed, or if any is and the
 /// capacity is the maximum, and otherwise grows them, rebuilding the index from `hashes` either way.
 ///
+/// **The index of a metered map** (milestone 8 design EB5) is a function of its live keys, so that its probes,
+/// and their charges, are the same before and after a save and a restore: it has `2 × cap(length)` slots
+/// ([#cap(int)]), whatever the capacity, and is rebuilt from the live entries in entry order when `cap(length)`
+/// changes, a rebuild charged `3 × cap(length) / 16` steps; a removal deletes its key's slot by backward shift
+/// (Knuth's Algorithm R), which leaves the index as if the key had never been inserted, instead of a tombstone.
+/// So the index is always the one inserting the live keys in entry order into an empty index of that size
+/// builds, which is what a restore builds. The metered twins ([#appendEntryMetered()],
+/// [#removeEntryMetered(int)]) keep it so; the other methods size it by the mode, through one null test of the
+/// meter next to the allocation.
+///
 /// Every method follows R8's order: it allocates everything before it changes anything, and a new entry's columns
 /// are written by generated code before the call that publishes it. Entries beyond the entry count, and removed
 /// ones, hold neutral values (design 4.1). Every method that changes the length traps before any change while the
@@ -35,17 +48,21 @@ public final class MapStorage extends Storage {
     /// The most entries a map holds: half the largest index, 2^30 slots (design 4.4).
     static final int MAXIMUM_ENTRIES = 1 << 29;
 
-    /// The capacity a map grows to when it is smaller.
-    private static final int FIRST_CAPACITY = 8;
-
     /// How many times larger full entries grow, and how many index slots there are at least per entry.
     private static final int GROWTH_FACTOR = 2;
+
+    /// A metered VM's map shrinks once at most this fraction of its capacity is live (milestone 8 design AL1).
+    private static final int SPARSE_FRACTION = 4;
 
     /// The shift that mixes a hash's high bits into its low ones before they choose a slot.
     private static final int HASH_SPREAD_SHIFT = 16;
 
     /// The entry number of an empty index slot.
     private static final int EMPTY_SLOT = -1;
+
+    /// The units of work a metered map's index rebuild costs per entry of `cap(length)`: its two slots per entry,
+    /// and the hash each reads (milestone 8 design EB5).
+    private static final long REBUILD_UNITS_PER_SLOT = 3;
 
     private Columns columns;
     private int[] hashes;
@@ -55,13 +72,13 @@ public final class MapStorage extends Storage {
     private int length;
     private int capacity;
 
-    private MapStorage(ColumnShape shape, Columns columns, int capacity, int holders) {
+    private MapStorage(ColumnShape shape, Columns columns, int capacity, int[] index, int holders) {
         super(shape, holders);
         this.columns = columns;
         this.capacity = capacity;
         this.hashes = new int[capacity];
         this.removed = new boolean[capacity];
-        this.index = emptyIndex(capacity);
+        this.index = index;
     }
 
     /// Returns a new map of shape `shape` without entries, with room for `capacity` of them, held once: the owned
@@ -75,15 +92,35 @@ public final class MapStorage extends Storage {
         if (capacity > maximumEntries()) {
             throw Traps.collectionTooLarge();
         }
+        var meter = shape.meter();
+        if (meter != null) {
+            meter.grow(shape.headerBytes());
+        }
         var columns = Columns.allocate(shape, capacity);
-        return new MapStorage(shape, columns, capacity, 1);
+        return new MapStorage(shape, columns, capacity, emptyIndex(meter == null ? capacity : FIRST_CAPACITY), 1);
+    }
+
+    /// The metered twin of [#create(ColumnShape, int)] that generated code calls (milestone 8 design 4.3, AL2,
+    /// AL7): traps with `collection too large` if the capacity is above the limits' longest collection, then
+    /// charges the new map's scalars, `capacity × columns / 16` steps, and its bytes, before creating it. The
+    /// runtime's creations, a restore's, are the host's work, not charged.
+    public static MapStorage createMetered(ColumnShape shape, int capacity) {
+        if (capacity >= 0) {
+            var meter = requireNonNull(shape.meter(), "the meter of a metered VM");
+            meter.checkCollectionLength(capacity);
+            if (capacity <= maximumEntries()) {
+                meter.chargeWork((long) capacity * shape.columnCount());
+                meter.allocate(creationBytes(shape, capacity));
+            }
+        }
+        return create(shape, capacity);
     }
 
     /// Returns a new immortal empty map of shape `shape` (design 2.4): the storage of `[:]`, one per entry
     /// layout per installed unit. It is an empty constant ([#isEmptyConstant()]).
     public static MapStorage createEmpty(ColumnShape shape) {
         var columns = Columns.allocate(shape, 0);
-        var storage = new MapStorage(shape, columns, 0, 1);
+        var storage = new MapStorage(shape, columns, 0, emptyIndex(0), 1);
         storage.makeEmptyConstant();
         return storage;
     }
@@ -94,12 +131,23 @@ public final class MapStorage extends Storage {
         return RuntimeHooks.maximumMapEntries(MAXIMUM_ENTRIES);
     }
 
-    /// Returns an index of the size `capacity` entries need, every slot empty.
+    /// Returns an index of the size `capacity` entries need, every slot empty: `2 × cap(length)` slots for a
+    /// metered map's `cap(length)`, which is a power of two.
     private static int[] emptyIndex(int capacity) {
+        return emptyIndexOf(indexSize(capacity));
+    }
+
+    /// Returns the smallest power of two at least twice `capacity`.
+    private static int indexSize(int capacity) {
         var size = 1;
         while (size < (long) capacity * GROWTH_FACTOR) {
             size *= GROWTH_FACTOR;
         }
+        return size;
+    }
+
+    /// Returns an index of `size` slots, every slot empty.
+    private static int[] emptyIndexOf(int size) {
         RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
         var slots = new int[size];
         Arrays.fill(slots, EMPTY_SLOT);
@@ -107,6 +155,7 @@ public final class MapStorage extends Storage {
     }
 
     /// Returns the number of entries, removed ones excepted: the map's length.
+    @Override
     public int length() {
         return length;
     }
@@ -267,15 +316,24 @@ public final class MapStorage extends Storage {
     @Override
     MapStorage copy() {
         RuntimeHooks.reach(RuntimeHooks.COPY);
+        var meter = shape().meter();
+        if (meter != null) {
+            meter.chargeWork((long) length * shape().columnCount());
+            meter.allocate(creationBytes(shape(), length));
+            meter.grow(sizeBytes());
+        }
         var copy = unretainedCopy();
-        retainCountedEntries(copy.columns, entryCount);
+        copy.retainCountedEntries(copy.columns, copy.entryCount);
         return copy;
     }
 
     @Override
     MapStorage unretainedCopy() {
+        if (shape().meter() != null) {
+            return compactedCopy(cap(length));
+        }
         var copiedColumns = Columns.allocate(shape(), capacity);
-        var copy = new MapStorage(shape(), copiedColumns, capacity, 1);
+        var copy = new MapStorage(shape(), copiedColumns, capacity, emptyIndexOf(index.length), 1);
         columns.copyInto(copiedColumns, entryCount);
         System.arraycopy(hashes, 0, copy.hashes, 0, entryCount);
         System.arraycopy(removed, 0, copy.removed, 0, entryCount);
@@ -283,6 +341,31 @@ public final class MapStorage extends Storage {
         copy.entryCount = entryCount;
         copy.length = length;
         return copy;
+    }
+
+    /// Returns a metered VM's copy of this map with `copiedCapacity` entries, at least the length (milestone 8
+    /// design AL1): the live entries in order, without the removed ones, and the index of `2 × cap(length)` slots
+    /// they build (EB5).
+    private MapStorage compactedCopy(int copiedCapacity) {
+        var copy = new MapStorage(
+                shape(), Columns.allocate(shape(), copiedCapacity), copiedCapacity, emptyIndex(cap(length)), 1);
+        copyLiveEntriesInto(copy);
+        copy.indexEntries();
+        return copy;
+    }
+
+    /// Copies the live entries, in order, to the first entries of `target`, which has none and room for them.
+    private void copyLiveEntriesInto(MapStorage target) {
+        var live = 0;
+        for (var entry = 0; entry < entryCount; entry++) {
+            if (!removed[entry]) {
+                columns.copyEntryInto(target.columns, entry, live);
+                target.hashes[live] = hashes[entry];
+                live++;
+            }
+        }
+        target.entryCount = live;
+        target.length = live;
     }
 
     /// Makes room for a new entry of key hash `hash`, without changing what a reader sees: compacts the entries
@@ -314,10 +397,10 @@ public final class MapStorage extends Storage {
         return removedCount * GROWTH_FACTOR >= entryCount || capacity >= maximumEntries();
     }
 
-    /// Moves the live entries down over the removed ones, keeping their order, and rebuilds the index. Only the
-    /// new index is allocated, before anything changes (R8).
+    /// Moves the live entries down over the removed ones, keeping their order, and rebuilds the index, of
+    /// `2 × cap(length)` slots for a metered map. Only the new index is allocated, before anything changes (R8).
     private void compact() {
-        var rebuilt = emptyIndex(capacity);
+        var rebuilt = shape().meter() == null ? emptyIndex(capacity) : emptyIndex(cap(length));
         var live = 0;
         for (var entry = 0; entry < entryCount; entry++) {
             if (!removed[entry]) {
@@ -338,6 +421,7 @@ public final class MapStorage extends Storage {
 
     /// Replaces the entries and the index with new ones of the next capacity: 8 when smaller, otherwise twice the
     /// capacity, at most the maximum; traps with `collection too large` if the capacity is the maximum already.
+    /// A metered map keeps its index, whose size follows its length and whose entry numbers do not change.
     /// Everything is allocated before anything changes (R8).
     private void grow() {
         var maximum = maximumEntries();
@@ -350,16 +434,18 @@ public final class MapStorage extends Storage {
         RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
         var grownHashes = new int[grownCapacity];
         var grownRemoved = new boolean[grownCapacity];
-        var grownIndex = emptyIndex(grownCapacity);
+        var grownIndex = shape().meter() == null ? emptyIndex(grownCapacity) : null;
         columns.copyInto(grownColumns, entryCount);
         System.arraycopy(hashes, 0, grownHashes, 0, entryCount);
         System.arraycopy(removed, 0, grownRemoved, 0, entryCount);
         columns = grownColumns;
         hashes = grownHashes;
         removed = grownRemoved;
-        index = grownIndex;
         capacity = grownCapacity;
-        indexEntries();
+        if (grownIndex != null) {
+            index = grownIndex;
+            indexEntries();
+        }
     }
 
     /// Writes the slot of each live entry into the index, which is empty: removed entries need no tombstone in a
@@ -384,17 +470,22 @@ public final class MapStorage extends Storage {
 
     /// Publishes the first `count` entries of a map a load built (milestone 7 design V9, plan refinement 5): their
     /// columns and hashes written, and `loadedIndex`, from [#loadingIndex(int)] for this map's capacity, holding
-    /// the slot of each, as [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] wrote it. For the
+    /// the slot of each, as [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] wrote it. A metered map
+    /// then rebuilds its index at `2 × cap(count)` slots, in entry order (milestone 8 design EB5). For the
     /// runtime.
     ///
-    /// @throws IllegalArgumentException if `count` is above the capacity or the index is not of this map's size
+    /// @throws IllegalArgumentException if `count` is above the capacity or the index is not of the capacity's size
     public void publishLoadedEntries(int[] loadedIndex, int count) {
-        if (count > capacity || loadedIndex.length != index.length) {
+        if (count > capacity || loadedIndex.length != indexSize(capacity)) {
             throw new IllegalArgumentException("a loaded index that does not fit the map's capacity");
         }
-        index = loadedIndex;
+        var metered = shape().meter() != null;
+        index = metered ? emptyIndex(cap(count)) : loadedIndex;
         entryCount = count;
         length = count;
+        if (metered) {
+            indexEntries();
+        }
     }
 
     /// Publishes the entry generated code wrote at entry [#entryCount()], after [#reserveEntry(int)]: its index
@@ -422,20 +513,164 @@ public final class MapStorage extends Storage {
         length--;
     }
 
+    /// The metered twin of [#appendEntry()] (milestone 8 design MT6, VS2, EB5): when the new length changes
+    /// `cap(length)`, charges the index's rebuild; adds the new entry's row and strings, its key's and its value's,
+    /// to the VM's size; traps with `execution budget exceeded` or `vm size exceeded` before the entry is published
+    /// if they do not fit; then rebuilds the index if its size changes, and publishes the entry.
+    public void appendEntryMetered() {
+        var rebuilds = cap(length + 1) != cap(length);
+        var meter = meter();
+        try {
+            meter.checkCollectionLength(length + 1L);
+            if (rebuilds) {
+                meter.chargeWork(REBUILD_UNITS_PER_SLOT * cap(length + 1));
+            }
+            meter.allocate(rowsBytes(Meter.ROWS_PER_ADDITION));
+            meter.grow(entryBytes(entryCount));
+        } catch (ScriptTrap trap) {
+            // No reader and no release would reach the entry beyond the entry count: the trap changes nothing.
+            releaseCountedEntries(columns, entryCount, entryCount + 1);
+            columns.neutralise(entryCount);
+            throw trap;
+        }
+        if (rebuilds) {
+            index = emptyIndex(cap(length + 1));
+            indexEntries();
+        }
+        appendEntry();
+    }
+
+    /// The metered twin of [#removeEntry(int)] (milestone 8 design EB5): charges the work on the index, then
+    /// removes the entry, deleting its slot by backward shift, or rebuilding the index when the new length changes
+    /// `cap(length)`, and takes the entry's row and strings from the VM's size. The shift moves up to the rest of
+    /// the slot's cluster, which it charges: the lookup that found the entry charged the probes up to its slot.
+    public void removeEntryMetered(int entry) {
+        requireUnpinned();
+        if (entry < 0) {
+            return;
+        }
+        var meter = meter();
+        var bytes = entryBytes(entry);
+        var slot = slotOf(entry);
+        var rebuilds = cap(length - 1) != cap(length);
+        meter.chargeWork(rebuilds ? REBUILD_UNITS_PER_SLOT * cap(length - 1) : clusterAfter(slot));
+        meter.allocate(rowsBytes(Meter.ROWS_PER_REMOVAL));
+        var rebuilt = rebuilds ? emptyIndex(cap(length - 1)) : null;
+        removeEntry(entry);
+        if (rebuilt == null) {
+            deleteSlot(slot);
+        } else {
+            index = rebuilt;
+            indexEntries();
+        }
+        meter.shrink(bytes);
+        shrinkIfSparse();
+    }
+
+    /// Compacts a metered VM's map into entries of half the capacity when a removal left at most a quarter of it
+    /// used, above the first capacity (milestone 8 design AL1): its live entries in order, and the index they build
+    /// (EB5); the removals that led here prepaid the allocation (AL3).
+    private void shrinkIfSparse() {
+        if (capacity > FIRST_CAPACITY && length <= capacity / SPARSE_FRACTION) {
+            var shrunk = compactedCopy(capacity / GROWTH_FACTOR);
+            columns = shrunk.columns;
+            hashes = shrunk.hashes;
+            removed = shrunk.removed;
+            index = shrunk.index;
+            entryCount = shrunk.entryCount;
+            capacity = shrunk.capacity;
+        }
+    }
+
+    /// Returns the slot of `entry`, a live entry.
+    private int slotOf(int entry) {
+        var slot = firstSlot(hashes[entry]);
+        while (index[slot] != entry) {
+            slot = nextSlot(slot);
+        }
+        return slot;
+    }
+
+    /// Returns how many slots after `slot` are taken before the next empty one.
+    private int clusterAfter(int slot) {
+        var taken = 0;
+        for (var next = nextSlot(slot); index[next] != EMPTY_SLOT; next = nextSlot(next)) {
+            taken++;
+        }
+        return taken;
+    }
+
+    /// Empties `hole`, the slot of a removed entry, by backward shift (Knuth's Algorithm R, *The Art of Computer
+    /// Programming* vol. 3, 6.4): each later entry of the cluster whose first slot does not lie cyclically after
+    /// the hole moves into it, and its own slot becomes the hole, until an empty slot ends the cluster. The index
+    /// is then the one its other keys build when inserted in the same order.
+    private void deleteSlot(int hole) {
+        var mask = index.length - 1;
+        var empty = hole;
+        for (var slot = nextSlot(hole); index[slot] != EMPTY_SLOT; slot = nextSlot(slot)) {
+            var entry = index[slot];
+            if (((slot - firstSlot(hashes[entry])) & mask) >= ((slot - empty) & mask)) {
+                index[empty] = entry;
+                empty = slot;
+            }
+        }
+        index[empty] = EMPTY_SLOT;
+    }
+
+    /// Stores `value` at entry `entry` of `column`, a reference column of `storage`, in a metered VM (design VS2):
+    /// the metered twin of the array store. A published entry's store replaces what the old and the new reference
+    /// count in the VM's size ([Meter#referenceBytes(Object)]: a string, a frozen copy), trapping with `vm size
+    /// exceeded` before the store if they do not fit; an entry being written beyond the entry count is counted when
+    /// it is published.
+    public static void storeReference(
+            @Nullable Object[] column, int entry, @Nullable Object value, MapStorage storage) {
+        storage.meter().change(referenceChange(column, entry, value, storage));
+        column[entry] = value;
+    }
+
+    /// Returns the change of the VM's size that storing `value` at entry `entry` of `column`, a reference column of
+    /// `storage`, makes in a metered VM (design VS2): what the new reference counts less what the old one counts
+    /// for a published entry, 0 for an entry being written beyond the entry count, which is counted when it is
+    /// published. Generated code sums the changes of a store of several scalars and checks them once, before its
+    /// first write (design 9).
+    public static long referenceChange(
+            @Nullable Object[] column, int entry, @Nullable Object value, MapStorage storage) {
+        return entry < storage.entryCount ? Meter.referenceBytes(value) - Meter.referenceBytes(column[entry]) : 0;
+    }
+
     /// Removes every entry, releasing the counted objects they held (R6), without shrinking the capacity. The
     /// counts become 0 and the index empty first, so that an `Error` in a release leaves the remaining entries
     /// beyond the entry count, where neither a count nor a lookup reaches them: counts too high, never too low
     /// (R8).
     public void clear() {
         requireUnpinned();
+        var meter = shape().meter();
+        if (meter != null) {
+            meter.allocate(rowsBytes(Meter.ROWS_PER_CLEAR));
+        }
+        var emptied = meter == null ? null : emptyIndex(FIRST_CAPACITY);
+        if (meter != null) {
+            meter.shrink(sizeBytes() - shape().headerBytes());
+        }
         var oldCount = entryCount;
         entryCount = 0;
         length = 0;
-        Arrays.fill(index, EMPTY_SLOT);
+        if (emptied == null) {
+            Arrays.fill(index, EMPTY_SLOT);
+        } else {
+            index = emptied;
+        }
         releaseCountedEntries(columns, oldCount);
         columns.neutraliseRange(0, oldCount);
         Arrays.fill(hashes, 0, oldCount, 0);
         Arrays.fill(removed, 0, oldCount, false);
+        if (meter != null && (long) capacity * shape().rowBytes() > Meter.KEPT_COLUMN_BYTES) {
+            // A metered VM keeps no capacity its state cannot count, small columns excepted (design AL1).
+            columns = shape().emptyColumns();
+            hashes = new int[0];
+            removed = new boolean[0];
+            capacity = 0;
+        }
     }
 
     /// Retains `storage`, which a store is about to put into a counted reference (R1), and returns what to store:

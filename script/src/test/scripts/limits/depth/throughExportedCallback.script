@@ -1,0 +1,14 @@
+// An exported function given as a callback to another module's export, which calls it back, recurses through that
+// module's call site and its own value; the recursion traps on the counted call depth.
+// setup: limits callDepth=300
+// module: runner
+export fn run(step: fn(i32) -> i32, n: i32) -> i32 {
+    return step(n + 1);
+}
+
+// module: walker
+import runner;
+export fn step(n: i32) -> i32 {
+    return runner.run(step, n); // expect trap: call depth exceeded (limit 300 units)
+}
+print(step(0));

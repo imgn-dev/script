@@ -1,0 +1,19 @@
+// The length of an interpolation is checked against the longest string before the string is built: the one that
+// would pass it traps, and the variable it was to be stored in keeps its value.
+// module: texts
+// setup: limits maxStringLength=1000
+var text = "<>";
+export fn update(change: fn(string) -> string) {
+    text = change(text);
+}
+export fn length() -> i32 {
+    return text.length;
+}
+// module: widening
+import texts;
+for i in 0..10 {
+    texts.update(fn(t) => "<${t}0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789>"); // expect install trap: string too large (limit 1000 units)
+}
+// module: reader
+import texts;
+print(texts.length()); // expect: 920

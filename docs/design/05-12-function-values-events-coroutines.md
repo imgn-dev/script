@@ -1,4 +1,4 @@
-### 5.12 Function values, events, coroutines *(M6, M7, M10)*
+### 5.12 Function values, events, coroutines *(M6, M7, M8, M10)*
 
 **Function values are VM data, not generated objects** *(M6)*. A function value is an instance of the runtime
 library's final class `FunctionValue`: its **function slot** (`FunctionSlot`, VM-owned, one per function identity per
@@ -36,9 +36,10 @@ subscribes it, hands it to Java) **retains** it, which copies it to the heap at 
 pinned storage; a callee that stores it several times makes one copy per store. So the brief's case never allocates,
 without compiling the callee once per lambda. A lambda written in a snippet, or passed to a host function, a Java
 method, `subscribe`, a collection member that stores it, a construction or a literal, is not scoped. A heap value is
-immortal when its capture layout holds no counted scalar, and mortal otherwise. Under the borrow checker, the arena
-takes a fresh object per push and gives a popped one a **poison slot**, whose target throws an `AssertionError` naming
-the function and the line of the pop, so a scoped value used after its call fails at once (6).
+immortal when its capture layout holds no counted scalar, and mortal otherwise. *(M8)* In a metered VM, every value with
+captures is mortal (5.7). Under the borrow checker, the arena takes a fresh object per push and gives a popped one a
+**poison slot**, whose target throws an `AssertionError` naming the function and the line of the pop, so a scoped value
+used after its call fails at once (6).
 
 **Speed** *(M6)*. A call through a value is an `invokeExact` of a method handle that is not a constant, which HotSpot
 does not inline: 3.8 ns through one value against 0.33 ns for a Java lambda that C2 inlines, and 5.4 ns through one of
@@ -116,21 +117,54 @@ sets its handler to the handler's rebuilt value, and replaces the reloaded modul
 at the modules' positions (5.13.10).
 
 **Dispatch** *(M6)*. The engine's **event bridge unit** (5.3), generated when the engine is built, has one dispatch
-method per event, of its scalarised parameter types, and one host-facing method per event with record parameters,
-which reads their components before any handler runs. A dispatch reads the registry's array once, a snapshot, and for
-each entry: skips it if cancelled; records the pin stack's depth and protects the entry's function value; calls the
-value's target with `invokeExact`; on a `ScriptTrap`, unwinds the pin stack to the recorded depth, clears the
-reference return registers and applies the VM's trap policy (5.6); then unwinds to the depth, which undoes the
-protection and, being idempotent, does nothing after a trap. The loop has a handler for `ScriptTrap` only, and the
-per-trap work is in the registry's runtime methods, which only this unit may call (5.4). The order is the modules' in
-the order their installations began, then each module's declared handlers in declaration order, then its
-subscriptions in subscription order. A handler subscribed during a dispatch first runs at the next raise, a nested one
-included; one cancelled runs no more, in this dispatch and every enclosing one; a raise from a handler is a nested
-dispatch with its own snapshot. Scripts raise through an event linkage entry: an `invokedynamic` of a per-VM call site
-bound to the event's registry and wrapped with the exception mapping of host functions, whose target, for an event
-with record parameters, is its host-facing method, since a script passes a struct argument as its primary record. The
-host raises through `Vm.event`, an implementation of its interface over the dispatcher wrapped as a host entry, or the
-boxed `Vm.raise`.
+method per event, of its scalarised parameter types, and one host-facing method per event with record parameters, which
+reads their components before any handler runs. A dispatch reads the registry's array once, a snapshot, and for each
+entry: skips it if cancelled; records the pin stack's depth and protects the entry's function value; calls the value's
+target with `invokeExact`; on a `ScriptTrap`, unwinds the pin stack to the recorded depth, clears the reference return
+registers and applies the VM's trap policy (5.6); then unwinds to the depth, which undoes the protection and, being
+idempotent, does nothing after a trap. The loop has a handler for `ScriptTrap` only, and the per-trap work is in the
+registry's runtime methods, which only this unit may call (5.4). The order is the modules' in the order their
+installations began, then each module's declared handlers in declaration order, then its subscriptions in subscription
+order. A handler subscribed during a dispatch first runs at the next raise, a nested one included; one cancelled runs no
+more, in this dispatch and every enclosing one; a raise from a handler is a nested dispatch with its own snapshot.
+*(M8)* A dispatch keeps a record on the VM's `DispatchStack` when it needs one: from `snapshot` in a metered VM, from
+its first handler trap in an unmetered one, so that an unmetered dispatch in which nothing goes wrong keeps none. In a
+metered VM `snapshot` charges the dispatch's 10 units of call depth (a depth trap there leaves no record) and pushes the
+depth after that charge, with the nesting of host entries it began in; `trapped` restores the meter's depth to it
+before the trap policy runs, so a handler that traps deep leaves the depth where the dispatch found it, and pops it if
+the policy throws; the dispatch ends with the instance call `registry.finish(first)`, which pops the record, gives the
+10 units back and throws the first trap kept. Another throwable leaves without `finish`, and the host entry it reaches
+pops the records of the dispatches begun inside it. *(M8)* `activeValue` reads each entry's live value, which is its
+value while the VM is unmetered and the registry's attention count is 0, `null` otherwise, and notes the entry's index
+in its registry, one `int` per handler: the bridge gives `trapped` neither the entry nor its value, so the trap path
+finds the entry by that index in the array the dispatch loops over (kept, with the values of entries removed meanwhile,
+when a handler replaces it), and a dispatch that begins while another of the same registry calls a handler saves that
+one's index on the stack. The attention count is the number of disabled modules plus the registry's running records
+that blocked a module; when it is not 0, or always in a metered VM, `activeValue` looks further: it skips an entry
+whose subscribing module or whose function's module is disabled, by the module's flag in the `DispatchStack`'s table,
+and, in any dispatch, the entries of a module blocked in it (its share spent, or its allowance of 8 reported traps
+used); a change of the count sets the entries' live values, so a module disabled during a dispatch loses its remaining
+handlers. In a metered VM a dispatch that grants shares (a host raise that is the outermost call, or one a
+transaction's action makes directly: the grant flag of `HostEntryState.enterRaise`) runs each module's handlers on a
+share of their own, keyed by the module of the handler's function, or by the subscriber once it is retired:
+`activeValue` switches to it, keeping what is left of the share it leaves, and the record's end resumes the call's
+budget. `trapped` counts the fault,
+then charges the trap 8,192 steps and 2,048 bytes and one of the module's allowance if no dispatch of this VM reported
+it yet, blocking the module when its share is spent or its allowance used; in a dispatch without shares, a budget trap
+whose budget is spent leaves at once with the earlier traps suppressed. Without a listener the record keeps the first
+trap and 63 suppressed ones, and `finish` adds the count of the others to the first's `omittedTraps()`; the listener
+runs on a share of its own.
+**Module indices.** Each installation of a module takes a fresh index, dense and never given twice (a reload keeps
+its modules' indices, a restore gives each module it builds a fresh one); `ModuleIndex.NONE`, 0, is no module's. A
+`FunctionSlot` carries its identity's module index, `NONE` once retired or made unavailable, and a slot of a
+published path reads its publisher's through the path's `ModuleIndex` holder, which the `GlobalEntry` rewrites at each
+replacement and a rolled-back reload restores; each subscription carries its owner's index. The dispatcher counts a
+handler's trap once (milestone 8 design FI1), against the module it names, or, for `function unavailable` through a
+slot whose index is `NONE`, against the subscriber. Scripts raise through an event linkage entry: an `invokedynamic` of a per-VM
+call site bound to the event's registry and wrapped with the exception mapping of host functions, whose target, for an
+event with record parameters, is its host-facing method, since a script passes a struct argument as its primary record.
+The host raises through `Vm.event`, an implementation of its interface over the dispatcher wrapped as a host entry, or
+the boxed `Vm.raise`.
 
 **Coroutines (M10).** Coroutines are lowered to state machines: a coroutine's locals live in a VM-owned frame object
 (runtime storage for its scalars), a resume method switches on the state index, and `wait` saves the state and

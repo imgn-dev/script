@@ -1,0 +1,28 @@
+// A listener that returns lets the raise go on, but each raise reports at most 8 traps of one module: its
+// later handlers, of 4,096, are skipped, and another module's handler runs.
+// setup: event traps continue
+// module: storm
+var subscriptions: List<Subscription> = [];
+fn subscribeAll() -> i32 {
+    var i = 0;
+    while i < 4096 {
+        subscriptions.add(events.tick.subscribe(fn(dt: f32) { print("${1 / i32(dt - dt)}"); }));
+        i += 1;
+    }
+    return i;
+}
+var subscribed = subscribeAll();
+// module: calm
+on tick(dt) { print("calm"); }
+// snippet: void
+events.tick.raise(1.0);
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: event tick: integer division by zero (module storm, line 9)
+// expect: calm
+// expect faults: storm=8 calm=0

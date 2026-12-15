@@ -2,6 +2,8 @@ package be.imgn.script;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.ConcurrentVmsFixtures.Mark;
+import be.imgn.script.ConcurrentVmsFixtures.Plot;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
@@ -12,28 +14,33 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.IntBinaryOperator;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
-import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Several VMs of one engine, each confined to its own thread, running at once (milestone 2 design 1.4): the engine's
-/// definitions and its snippet cache are the state they share. The class is public for its records, which the engine
-/// declares.
-public class ConcurrentVmsTest {
+/// definitions and its snippet cache are the state they share. The records the engines declare are in
+/// [ConcurrentVmsFixtures].
+@ParameterizedClass
+@EnumSource(Metering.class)
+class ConcurrentVmsTest {
 
     private static final int THREADS = 8;
     private static final int ROUNDS = 100;
     private static final int BONUS = 5;
     private static final int STEPS = 1_000;
 
-    /// Creates the test; public, as the class is.
-    public ConcurrentVmsTest() {}
+    private final Metering metering;
+
+    ConcurrentVmsTest(Metering metering) {
+        this.metering = metering;
+    }
 
     @Test
     void vmsOfOneEngineDefineEvaluateAndCallHandlesConcurrently() throws Exception {
         // A cache smaller than the snippets in use keeps evicting them, so the VMs store into it concurrently as well
         // as find each other's compilations, made against definitions of other types.
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .snippetCacheCapacity(2)
                 .defineConstant("rules.bonus", ScriptType.I32, BONUS)
                 .defineFunction("dice.add", IntBinaryOperator.class, Integer::sum)
@@ -65,7 +72,7 @@ public class ConcurrentVmsTest {
         var shift = MethodHandles.lookup()
                 .findStatic(
                         ConcurrentVmsTest.class, "shift", MethodType.methodType(Plot.class, Mark.class, Plot.class));
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .mapRecord(Mark.class, "vec3")
                 .declareStruct(Plot.class)
                 .defineFunction("survey.shift", shift)
@@ -151,12 +158,4 @@ public class ConcurrentVmsTest {
         }
         return completed;
     }
-
-    /// A record mapped to `vec3`.
-    @NullMarked
-    public record Mark(float x, float y, float z) {}
-
-    /// A record declared as the struct `Plot`: a text, a nested record and a nullable one.
-    @NullMarked
-    public record Plot(String label, Mark at, @Nullable Mark next) {}
 }

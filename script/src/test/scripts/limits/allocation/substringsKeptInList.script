@@ -1,0 +1,28 @@
+// Substrings kept in a list are charged as they are made, in each call, and counted in the VM size as long as the
+// list holds them: an installation that keeps 2,000 one-character substrings passes the allocation budget, while
+// calls that keep 1,000 each fit it, until the substrings kept pass the VM size.
+// module: greedy
+// setup: limits allocationBudget=100000 maxVmSize=150000
+var local: List<string> = [];
+for i in 0..2000 {
+    local.add("abcdefghij".substring(i % 10, i % 10 + 1)); // expect install trap: allocation budget exceeded (limit 100000 bytes)
+}
+// module: store
+var kept: List<string> = [];
+export fn keep(n: i32) -> i32 {
+    for i in 0..n {
+        kept.add("abcdefghij".substring(i % 10, i % 10 + 1));
+    }
+    return kept.length;
+}
+// module: first
+import store;
+print(store.keep(1000)); // expect: 1000
+// module: second
+import store;
+print(store.keep(1000)); // expect: 2000
+// module: last
+var mine: List<string> = [];
+for i in 0..1000 {
+    mine.add("abcdefghij".substring(i % 10, i % 10 + 1)); // expect install trap: vm size exceeded (limit 150000 bytes)
+}

@@ -1,0 +1,13 @@
+// A recursion that runs through two modules, each calling the other's function, is charged at the entries of
+// both: it traps once the budget is spent, at the call whose entry exceeds it.
+// module: ping
+export fn ping(n: i32, back: fn(i32) -> i32) -> i32 {
+    return back(n + 1) + 1;
+}
+// module: pong
+// setup: limits executionBudget=2000
+import ping;
+fn pong(n: i32) -> i32 {
+    return ping.ping(n + 1, pong) + 1; // expect trap: execution budget exceeded (limit 2000 steps)
+}
+print(pong(0));

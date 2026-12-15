@@ -46,7 +46,7 @@ public class InstallBenchmark {
     @State(Scope.Thread)
     public static class FreshVm {
 
-        private Vm vm = Engine.create().newVm(_ -> {});
+        private Vm vm = Scripts.builder().build().newVm(_ -> {});
 
         /// Makes the VM of the next invocation.
         ///

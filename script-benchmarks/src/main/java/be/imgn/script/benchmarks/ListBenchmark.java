@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
@@ -84,7 +83,7 @@ public class ListBenchmark {
 
     /// Loads the script and fills the Java pool as the script's.
     public ListBenchmark() {
-        var vm = Scripts.loaded(Engine.create(), "lists", SCRIPT);
+        var vm = Scripts.loaded(Scripts.builder().build(), "lists", SCRIPT);
         addStructs = vm.function("lists", "addStructs", Build.class);
         swapRemove = vm.function("lists", "swapRemove", Refill.class);
         for (var i = 0; i < COUNT; i++) {

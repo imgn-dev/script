@@ -17,6 +17,7 @@ import java.util.function.IntSupplier;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -29,9 +30,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 /// the rows of host variables, codecs, Java classes, enum constants, host arrays, events and missing or renamed
 /// modules: it keeps the VM's engine and host definitions, passes Java objects by identity, and only replaces
 /// and adds modules (design 20.2).
+@ParameterizedClass
+@EnumSource(Metering.class)
 class SchemaEvolutionTest {
-
-    private static final Engine ENGINE = builder().build();
 
     /// Where a reload's report says the values of a slot it retired may be held.
     private static final String HELD_BY_JAVA = "<held by Java>";
@@ -40,13 +41,20 @@ class SchemaEvolutionTest {
 
     private static final String NOT_IN_THE_CODE = "was retired by a reload: it is not in the current code";
 
+    private final Metering metering;
+    private final Engine engine;
     private final List<String> printed = new ArrayList<>();
+
+    SchemaEvolutionTest(Metering metering) {
+        this.metering = metering;
+        engine = builder().build();
+    }
 
     /// Declares nothing on `vm`: the host of the cases without host definitions.
     private static void noHost(Vm vm) {}
 
-    private static Engine.Builder builder() {
-        return Engine.builder()
+    private Engine.Builder builder() {
+        return metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareClass(SaveFixtures.Direction.class)
                 .declareStruct(SaveFixtures.Stats.class)
@@ -73,8 +81,8 @@ class SchemaEvolutionTest {
         return vm.save();
     }
 
-    private static byte[] save(String... modules) {
-        return save(ENGINE, SchemaEvolutionTest::noHost, modules);
+    private byte[] save(String... modules) {
+        return save(engine, SchemaEvolutionTest::noHost, modules);
     }
 
     /// Returns the old version of a row's code, `modules`, whose state meets the current code by `route`.
@@ -95,7 +103,7 @@ class SchemaEvolutionTest {
     }
 
     private Restored restore(byte[] bytes, Migration migration, String... modules) {
-        return restore(ENGINE, SchemaEvolutionTest::noHost, bytes, migration, modules);
+        return restore(engine, SchemaEvolutionTest::noHost, bytes, migration, modules);
     }
 
     /// Brings the state of `old` to the current code, `modules`, under `migration`, by `old`'s route, and
@@ -108,13 +116,13 @@ class SchemaEvolutionTest {
         };
     }
 
-    /// Loads the modules of `old` into a new VM of [#ENGINE], whose prints are recorded from then on, and
+    /// Loads the modules of `old` into a new VM of [#engine], whose prints are recorded from then on, and
     /// reloads `modules` into it under `migration`; checks the VM's invariants after a reload, and that its
     /// save restores again into a VM that saves the same bytes. The report's entries of the slots the reload
     /// retired, which it appends to the matcher's (plan refinement 2), are returned apart.
     private Restored reload(Old old, Migration migration, String... modules) {
         var loaded = new AtomicBoolean();
-        var vm = ENGINE.newVm(text -> {
+        var vm = engine.newVm(text -> {
             if (loaded.get()) {
                 printed.add(text);
             }
@@ -126,7 +134,7 @@ class SchemaEvolutionTest {
         var report = vm.reload(sources(modules), migration);
 
         VmInvariants.checkAfterReload(vm, slots);
-        checkRestoresAgain(ENGINE, SchemaEvolutionTest::noHost, vm, modules);
+        checkRestoresAgain(engine, SchemaEvolutionTest::noHost, vm, modules);
         var matched = new ArrayList<Mismatch>();
         var retired = new ArrayList<Mismatch>();
         for (var mismatch : report) {
@@ -187,10 +195,10 @@ class SchemaEvolutionTest {
     /// a reload matches the state before it changes anything (design 11.5 phase 1).
     private void assertUnresolved(Old old, Migration migration, String[] modules, String... lines) {
         if (old.route() == Route.RESTORE) {
-            assertUnresolved(ENGINE, SchemaEvolutionTest::noHost, save(old.sources()), migration, modules, lines);
+            assertUnresolved(engine, SchemaEvolutionTest::noHost, save(old.sources()), migration, modules, lines);
             return;
         }
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         vm.loadAll(sources(old.sources()));
         var before = vm.save();
         var slots = VmInvariants.slotsOf(vm);
@@ -324,10 +332,10 @@ class SchemaEvolutionTest {
 
     @Test
     void aSavedHostVariableTakesItsValueAndANewOneKeepsTheHosts() {
-        var bytes = save(ENGINE, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
+        var bytes = save(engine, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
 
         var restored = restore(
-                ENGINE,
+                engine,
                 vm -> {
                     vm.defineVariable("player.gold", ScriptType.I32, 0);
                     vm.defineVariable("player.silver", ScriptType.I32, 3);
@@ -341,18 +349,18 @@ class SchemaEvolutionTest {
 
     @Test
     void aMissingSavedHostVariableFailsByDefaultAndMayBeDroppedOrRenamed() {
-        var bytes = save(ENGINE, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
+        var bytes = save(engine, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
         assertUnresolved(
-                ENGINE,
+                engine,
                 SchemaEvolutionTest::noHost,
                 bytes,
                 Migration.DEFAULT,
                 modules("m: var x = 1;"),
                 "host variable 'player.gold' of type 'i32' is not defined");
 
-        var dropped = restore(ENGINE, SchemaEvolutionTest::noHost, bytes, _ -> Resolution.drop(), "m: var x = 1;");
+        var dropped = restore(engine, SchemaEvolutionTest::noHost, bytes, _ -> Resolution.drop(), "m: var x = 1;");
         var renamed = restore(
-                ENGINE,
+                engine,
                 vm -> vm.defineVariable("player.coins", ScriptType.I32, 0),
                 bytes,
                 _ -> Resolution.rename("player.coins"),
@@ -366,36 +374,36 @@ class SchemaEvolutionTest {
     /// `drop` keeps the host's value.
     @Test
     void aSavedHostVariableNowReadOnlyAConstantOrOfAJavaTypeIsMissing() {
-        var bytes = save(ENGINE, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
+        var bytes = save(engine, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
         Consumer<Vm> readOnly = vm -> vm.defineReadOnlyVariable("player.gold", ScriptType.I32, 1);
         Consumer<Vm> constant = vm -> vm.defineConstant("player.gold", ScriptType.I32, 2);
         Consumer<Vm> javaTyped = vm ->
                 vm.defineVariable("player.gold", ScriptType.of(SaveFixtures.Item.class), new SaveFixtures.Item(3));
 
         assertUnresolved(
-                ENGINE,
+                engine,
                 readOnly,
                 bytes,
                 Migration.DEFAULT,
                 modules("m: var x = 1;"),
                 "host variable 'player.gold' of type 'i32' is now read-only");
         assertUnresolved(
-                ENGINE,
+                engine,
                 constant,
                 bytes,
                 Migration.DEFAULT,
                 modules("m: var x = 1;"),
                 "host variable 'player.gold' of type 'i32' is now a constant");
         assertUnresolved(
-                ENGINE,
+                engine,
                 javaTyped,
                 bytes,
                 Migration.DEFAULT,
                 modules("m: var x = 1;"),
                 "host variable 'player.gold' of type 'i32' is now of a Java type");
-        var keptReadOnly = restore(ENGINE, readOnly, bytes, _ -> Resolution.drop(), "m: var x = 1;");
-        var keptConstant = restore(ENGINE, constant, bytes, _ -> Resolution.drop(), "m: var x = 1;");
-        var keptItem = restore(ENGINE, javaTyped, bytes, _ -> Resolution.drop(), "m: var x = 1;");
+        var keptReadOnly = restore(engine, readOnly, bytes, _ -> Resolution.drop(), "m: var x = 1;");
+        var keptConstant = restore(engine, constant, bytes, _ -> Resolution.drop(), "m: var x = 1;");
+        var keptItem = restore(engine, javaTyped, bytes, _ -> Resolution.drop(), "m: var x = 1;");
 
         assertThat(keptReadOnly.vm().evaluate("player.gold")).isEqualTo(1);
         assertThat(keptConstant.vm().evaluate("player.gold")).isEqualTo(2);
@@ -405,22 +413,22 @@ class SchemaEvolutionTest {
     @Test
     void aSavedHostVariableWhoseTypeChangedFailsByDefaultAndMayKeepTheHostsValueOrConvert() {
         var bytes = save(
-                ENGINE,
+                engine,
                 vm -> vm.defineVariable(
                         "player.stats", ScriptType.of(SaveFixtures.Stats.class), new SaveFixtures.Stats(4, 1.5f)),
                 "m: var x = 1;");
         Consumer<Vm> asFloat = vm -> vm.defineVariable("player.stats", ScriptType.F32, 0.25f);
         assertUnresolved(
-                ENGINE,
+                engine,
                 asFloat,
                 bytes,
                 Migration.DEFAULT,
                 modules("m: var x = 1;"),
                 "host variable 'player.stats' was of type 'Stats' and is now of type 'f32'");
 
-        var reset = restore(ENGINE, asFloat, bytes, _ -> Resolution.reset(), "m: var x = 1;");
+        var reset = restore(engine, asFloat, bytes, _ -> Resolution.reset(), "m: var x = 1;");
         var kept = restore(
-                ENGINE,
+                engine,
                 vm -> vm.defineVariable(
                         "player.stats", ScriptType.of(SaveFixtures.Stats.class), new SaveFixtures.Stats(0, 0f)),
                 bytes,
@@ -429,9 +437,9 @@ class SchemaEvolutionTest {
 
         assertThat(reset.vm().evaluate("player.stats")).isEqualTo(0.25f);
         assertThat(kept.vm().variable("player.stats").get()).isEqualTo(new SaveFixtures.Stats(4, 1.5f));
-        var gold = save(ENGINE, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
+        var gold = save(engine, vm -> vm.defineVariable("player.gold", ScriptType.I32, 12), "m: var x = 1;");
         var converted = restore(
-                ENGINE,
+                engine,
                 vm -> vm.defineVariable("player.gold", ScriptType.F32, 0f),
                 gold,
                 _ -> Resolution.convert(value -> (Integer) value / 2.0f),
@@ -449,13 +457,13 @@ class SchemaEvolutionTest {
             vm.defineVariable("player.item", item, new SaveFixtures.Item(1));
             vm.defineVariable("player.kit", kit, new SaveFixtures.Equipment(new SaveFixtures.Item(2), 3));
         };
-        var bytes = save(ENGINE, saving, "m: var x = 1;");
+        var bytes = save(engine, saving, "m: var x = 1;");
         Consumer<Vm> asI32 = vm -> {
             vm.defineVariable("player.item", ScriptType.I32, 7);
             vm.defineVariable("player.kit", ScriptType.of(SaveFixtures.Stats.class), new SaveFixtures.Stats(1, 1f));
         };
         assertUnresolved(
-                ENGINE,
+                engine,
                 SchemaEvolutionTest::noHost,
                 bytes,
                 Migration.DEFAULT,
@@ -463,7 +471,7 @@ class SchemaEvolutionTest {
                 "host variable 'player.item' of type 'Item' is not defined",
                 "host variable 'player.kit' of type 'Equipment' is not defined");
         assertUnresolved(
-                ENGINE,
+                engine,
                 asI32,
                 bytes,
                 _ -> Resolution.convert(value -> value),
@@ -474,7 +482,7 @@ class SchemaEvolutionTest {
                         + " convert(…) is no answer to it)");
 
         var kept = restore(
-                ENGINE,
+                engine,
                 vm -> {
                     vm.defineVariable("player.item", item, new SaveFixtures.Item(5));
                     vm.defineVariable("player.kit", kit, new SaveFixtures.Equipment(new SaveFixtures.Item(6), 7));
@@ -482,10 +490,10 @@ class SchemaEvolutionTest {
                 bytes,
                 Migration.DEFAULT,
                 "m: var x = 1;");
-        var reset = restore(ENGINE, asI32, bytes, _ -> Resolution.reset(), "m: var x = 1;");
-        var dropped = restore(ENGINE, SchemaEvolutionTest::noHost, bytes, _ -> Resolution.drop(), "m: var x = 1;");
+        var reset = restore(engine, asI32, bytes, _ -> Resolution.reset(), "m: var x = 1;");
+        var dropped = restore(engine, SchemaEvolutionTest::noHost, bytes, _ -> Resolution.drop(), "m: var x = 1;");
         var renamed = restore(
-                ENGINE,
+                engine,
                 vm -> {
                     vm.defineVariable("hero.item", item, new SaveFixtures.Item(8));
                     vm.defineVariable("hero.kit", kit, new SaveFixtures.Equipment(new SaveFixtures.Item(9), 1));
@@ -649,11 +657,11 @@ class SchemaEvolutionTest {
     /// [StateMismatchException] whose only mismatch is a [Mismatch.ValueRejected] at a path starting with
     /// `pathStart`; the VM unchanged and usable.
     private void assertRejected(Old old, Migration migration, String module, String pathStart) {
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         byte[] before;
         if (old.route() == Route.RESTORE) {
             before = save(old.sources());
-            var compiled = ENGINE.compileAll(sources(module), vm.definitions());
+            var compiled = engine.compileAll(sources(module), vm.definitions());
             assertThatThrownBy(() -> vm.restore(SavedVm.parse(before), compiled, migration))
                     .as(module)
                     .isInstanceOfSatisfying(
@@ -701,7 +709,7 @@ class SchemaEvolutionTest {
                 _ -> Resolution.convert(_ -> {
                     throw error;
                 }));
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         if (route == Route.RELOAD) {
             vm.loadAll(sources(old.toArray(String[]::new)));
         }
@@ -711,7 +719,7 @@ class SchemaEvolutionTest {
             ThrowingCallable bringOver = route == Route.RELOAD
                     ? () -> vm.reload(sources(current), migration)
                     : () -> vm.restore(
-                            SavedVm.parse(before), ENGINE.compileAll(sources(current), vm.definitions()), migration);
+                            SavedVm.parse(before), engine.compileAll(sources(current), vm.definitions()), migration);
 
             assertThatThrownBy(bringOver).isIn(thrown, error);
             if (route == Route.RELOAD) {
@@ -723,7 +731,7 @@ class SchemaEvolutionTest {
         if (route == Route.RESTORE) {
             vm.restore(
                     SavedVm.parse(before),
-                    ENGINE.compileAll(sources(current), vm.definitions()),
+                    engine.compileAll(sources(current), vm.definitions()),
                     _ -> Resolution.convert(value -> Integer.parseInt((String) value)));
             assertThat(vm.call("m", "n")).isEqualTo(1);
         }
@@ -915,7 +923,7 @@ class SchemaEvolutionTest {
     /// A gone type's value is never converted, even where the holder's own type is a scalar a converter takes.
     @Test
     void aValueOfAGoneTypeIsNeverConverted() {
-        var engine = Engine.builder().build();
+        var engine = metering.builder().build();
         var bytes = save("m: var boss: Item? = null;");
         var current = "m: var boss = 3;\nexport fn show() -> i32 { return boss; }";
         Migration converting =
@@ -1050,7 +1058,7 @@ class SchemaEvolutionTest {
                 + "export fn count() -> i32 { return n; }";
         var bytes = save(keep, "gone: " + gone);
         assertUnresolved(
-                ENGINE,
+                engine,
                 SchemaEvolutionTest::noHost,
                 bytes,
                 Migration.DEFAULT,
@@ -1058,7 +1066,7 @@ class SchemaEvolutionTest {
                 "module 'gone' is not in the current code");
 
         var dropped = restore(
-                ENGINE,
+                engine,
                 SchemaEvolutionTest::noHost,
                 bytes,
                 _ -> Resolution.drop(),
@@ -1067,7 +1075,7 @@ class SchemaEvolutionTest {
         dropped.vm().raise("hit", 1);
         dropped.call("keep", "cancelAll");
         var renamed = restore(
-                ENGINE, SchemaEvolutionTest::noHost, bytes, _ -> Resolution.rename("moved"), keep, "moved: " + gone);
+                engine, SchemaEvolutionTest::noHost, bytes, _ -> Resolution.rename("moved"), keep, "moved: " + gone);
         renamed.vm().raise("hit", 2);
         // The renamed module's variable keeps its saved value: its initialiser would add a second handle.
         assertThat(renamed.call("moved", "count")).isEqualTo(1);
@@ -1307,10 +1315,10 @@ class SchemaEvolutionTest {
     void anEventActiveSubscriptionsUseFailsByDefaultAndMayBeCancelledOrRenamed() {
         var saved = "m: fn onHit(x: i32) { print(\"hit ${x}\"); }\nvar handle = events.hit.subscribe(onHit);";
         var bytes = save(saved);
-        var withoutEvent = Engine.builder().build();
-        var otherTypes = Engine.builder().declareEvent("hit", ScriptType.F32).build();
+        var withoutEvent = metering.builder().build();
+        var otherTypes = metering.builder().declareEvent("hit", ScriptType.F32).build();
         var renamedEvent =
-                Engine.builder().declareEvent("strike", ScriptType.I32).build();
+                metering.builder().declareEvent("strike", ScriptType.I32).build();
         var current = "m: fn onHit(x: i32) { print(\"hit ${x}\"); }\nvar handle = events.strike.subscribe(onHit);";
 
         assertUnresolved(
@@ -1347,7 +1355,7 @@ class SchemaEvolutionTest {
     @Test
     void aMissingCodecFailsByDefaultAndMayBeReplaced() {
         var bytes = save("m: var it = item(7);\nvar its = [it, it];");
-        var withoutCodec = Engine.builder()
+        var withoutCodec = metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareCodec("thing", SaveFixtures.Item.class, new SaveFixtures.ItemCodec())
                 .defineFunction("item", SaveFixtures.ItemSource.class, SaveFixtures.Item::new)
@@ -1377,7 +1385,7 @@ class SchemaEvolutionTest {
     @Test
     void aCodecThatFailsToReadRejectsTheValueWhichMayBeReplaced() {
         var bytes = save("m: var it = item(7);");
-        var failing = Engine.builder()
+        var failing = metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareCodec("item", SaveFixtures.Item.class, new ValueCodec<SaveFixtures.Item>() {
                     @Override
@@ -1418,7 +1426,7 @@ class SchemaEvolutionTest {
     @Test
     void aMissingEnumConstantFailsByDefaultAndMayBeReplaced() {
         var bytes = save("m: var d = Direction.SOUTH;\nvar ds = [Direction.NORTH, Direction.SOUTH];");
-        var otherConstants = Engine.builder()
+        var otherConstants = metering.builder()
                 .declareClass(TimeUnit.class, declaration -> declaration.name("Direction"))
                 .build();
         var current = "m: var d = Direction.SECONDS;\nvar ds: List<Direction> = [];\n"
@@ -1444,11 +1452,11 @@ class SchemaEvolutionTest {
     @Test
     void aNullReplacementOfAJavaValueIsRefusedWhereTheTypeIsNotNullable() {
         var items = save("m: var it = item(7);\nvar its = [it];");
-        var withoutCodec = Engine.builder()
+        var withoutCodec = metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .defineFunction("item", SaveFixtures.ItemSource.class, SaveFixtures.Item::new)
                 .build();
-        var failing = Engine.builder()
+        var failing = metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareCodec("item", SaveFixtures.Item.class, new ValueCodec<SaveFixtures.Item>() {
                     @Override
@@ -1478,7 +1486,7 @@ class SchemaEvolutionTest {
                     "the value at 'm.it'" + refusedItem);
         }
         var directions = save("m: var d = Direction.SOUTH;");
-        var otherConstants = Engine.builder()
+        var otherConstants = metering.builder()
                 .declareClass(TimeUnit.class, declaration -> declaration.name("Direction"))
                 .build();
         assertUnresolved(
@@ -1568,7 +1576,7 @@ class SchemaEvolutionTest {
                 .saveHostArray("stats")
                 .build();
         var bytes = save(saving, vm -> vm.hostArray("stats").bind(1, new int[] {4}), "m: var x = 1;");
-        var wider = Engine.builder()
+        var wider = metering.builder()
                 .declareStruct(SaveFixtures.Stats.class)
                 .declareHostArray("stats", ScriptType.of(SaveFixtures.Stats.class))
                 .saveHostArray("stats")
@@ -1589,7 +1597,7 @@ class SchemaEvolutionTest {
     /// left unresolved fails before anything changes.
     @Test
     void aResetVariableWhoseInitialiserTrapsRollsTheReloadBack() {
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         var gold = vm.defineVariable("gold", ScriptType.I32, 3);
         vm.loadAll(sources("m: var x = 1;\nvar hp = 5;\nexport fn get() -> i32 { return x + hp; }"));
         var get = vm.function("m", "get", IntSupplier.class);
@@ -1697,7 +1705,7 @@ class SchemaEvolutionTest {
 
     @Test
     void everyUnresolvedMismatchIsReportedTogetherInTheMatchersOrder() {
-        var bytes = save(ENGINE, vm -> vm.defineVariable("player.gold", ScriptType.I32, 1), "gone: var a = 1;", """
+        var bytes = save(engine, vm -> vm.defineVariable("player.gold", ScriptType.I32, 1), "gone: var a = 1;", """
                 m:
                 struct P { x: i32, y: i32 }
                 enum S { A, B }
@@ -1716,7 +1724,7 @@ class SchemaEvolutionTest {
                 var t = "";
                 var it = item(1);
                 """;
-        var withoutCodec = Engine.builder()
+        var withoutCodec = metering.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .defineFunction("item", SaveFixtures.ItemSource.class, SaveFixtures.Item::new)
                 .build();

@@ -115,17 +115,55 @@ class WarmUpCoverageTest {
             "cancel",
             "dispatch-skips-cancelled");
 
+    /// The paths of a metered engine (milestone 8 plan, step 1), which only its warm-up runs, marked as those of
+    /// milestone 4 are.
+    private static final List<String> METERED_PATHS = List.of(
+            "metered-entry",
+            "metered-branch",
+            "metered-loop",
+            "metered-collection-loop",
+            "metered-map-loop",
+            "metered-helper-loop",
+            "metered-runtime-work",
+            "metered-size",
+            "metered-whole-store",
+            "budget-trap",
+            "depth-trap",
+            "size-trap");
+
+    /// The argument that makes [ClassInitialisationProbe] build a metered engine.
+    private static final String METERED = "metered";
+
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 
+    /// An unmetered engine runs no metered warm-up: a host that never meters pays nothing for it.
     @Test
     void noPathInitialisesAClassAfterTheWarmUp() throws IOException, InterruptedException, URISyntaxException {
+        var lines = probeInitialisations("unmetered");
+
+        assertThat(indexOfInitialisation(lines, MeteredWarmUp.class)).isNegative();
+    }
+
+    /// A metered engine runs the metered warm-up too, after which no metered path initialises a class.
+    @Test
+    void noMeteredPathInitialisesAClassAfterTheWarmUp() throws IOException, InterruptedException, URISyntaxException {
+        var lines = probeInitialisations(METERED);
+
+        assertThat(indexOfInitialisation(lines, MeteredWarmUp.class)).isNotNegative();
+    }
+
+    /// Runs [ClassInitialisationProbe] with `mode` in a fresh JVM, checks that no class was initialised between its
+    /// start and its end, and returns the lines of its log.
+    private static List<String> probeInitialisations(String mode)
+            throws IOException, InterruptedException, URISyntaxException {
         var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         var process = new ProcessBuilder(
                         java,
                         "-Xlog:class+init=info:stdout",
                         "-cp",
                         classPath(),
-                        ClassInitialisationProbe.class.getName())
+                        ClassInitialisationProbe.class.getName(),
+                        mode)
                 .redirectErrorStream(true)
                 .start();
         var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -139,6 +177,7 @@ class WarmUpCoverageTest {
         assertThat(lines.subList(start + 1, end))
                 .filteredOn(line -> line.contains("Initializing '"))
                 .isEmpty();
+        return lines;
     }
 
     /// Each path of milestone 4 design 10.4 is marked in the warm-up's sources and in the probe's, so that a path
@@ -150,7 +189,7 @@ class WarmUpCoverageTest {
         var warmUp = Files.readString(root.resolve(sourcePath("main", RuntimeWarmUp.class)));
         var probe = Files.readString(root.resolve(sourcePath("test", ClassInitialisationProbe.class)));
 
-        for (var path : Stream.of(MILESTONE_4_PATHS, MILESTONE_5_PATHS, MILESTONE_6_PATHS)
+        for (var path : Stream.of(MILESTONE_4_PATHS, MILESTONE_5_PATHS, MILESTONE_6_PATHS, METERED_PATHS)
                 .flatMap(List::stream)
                 .toList()) {
             var marker = "(?m)^\\s*// warm-up: " + Pattern.quote(path) + "\\s*$";

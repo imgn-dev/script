@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntUnaryOperator;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -72,7 +71,7 @@ public class FunctionValueBenchmark {
 
     /// Loads the script.
     public FunctionValueBenchmark() {
-        var vm = Scripts.loaded(Engine.create(), "values", SCRIPT);
+        var vm = Scripts.loaded(Scripts.builder().build(), "values", SCRIPT);
         callMegamorphic = vm.function("values", "callMegamorphic", IntUnaryOperator.class);
         callMonomorphic = vm.function("values", "callMonomorphic", IntUnaryOperator.class);
     }

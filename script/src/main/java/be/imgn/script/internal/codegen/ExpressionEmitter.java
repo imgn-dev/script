@@ -225,18 +225,14 @@ final class ExpressionEmitter {
         emitOperandsOf(call);
         context.markLine(call.span());
         switch (call.function().compilation()) {
-            case BuiltinFunction.Helper(var member) -> {
-                if (member.kind() == CompilerRuntime.MemberKind.INSTANCE_METHOD) {
-                    RuntimeReferences.invokeVirtual(context.code(), member);
-                } else {
-                    RuntimeReferences.invokeStatic(context.code(), member);
-                }
-            }
-            case BuiltinFunction.ArrayHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
+            // A metered compile calls the metered entry point of a helper whose work grows with its strings
+            // (milestone 8 design 4.3).
+            case BuiltinFunction.Helper(var member) -> RuntimeReferences.invokeRuntime(context, member);
+            case BuiltinFunction.ArrayHelper(var member) -> RuntimeReferences.invokeRuntime(context, member);
             // Stack: the generator, then the arguments.
             case BuiltinFunction.GeneratorMethod(var member) -> RuntimeReferences.invokeVirtual(context.code(), member);
             // Stack: the registers, then the arguments.
-            case BuiltinFunction.CompoundHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
+            case BuiltinFunction.CompoundHelper(var member) -> RuntimeReferences.invokeRuntime(context, member);
             case BuiltinFunction.Inline inline -> emitInline(inline);
         }
     }

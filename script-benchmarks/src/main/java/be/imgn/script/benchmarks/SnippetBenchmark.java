@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Vm;
 import java.util.concurrent.TimeUnit;
@@ -94,7 +93,7 @@ public class SnippetBenchmark {
 
         /// Creates the engine and the VM: in a fresh JVM, this runs the runtime's warm-up.
         public ConditionVm() {
-            vm = Engine.create().newVm(_ -> {});
+            vm = Scripts.builder().build().newVm(_ -> {});
             var random = vm.random();
             roll = sides -> random.rangeI32(1, sides);
             vm.defineReadOnlyVariable("character.current.MOD", ScriptType.I32, MODIFIER);

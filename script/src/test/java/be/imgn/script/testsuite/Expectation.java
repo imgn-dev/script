@@ -1,6 +1,9 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Diagnostic;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /// One expectation stated by a comment in a test file.
 sealed interface Expectation {
@@ -38,6 +41,21 @@ sealed interface Expectation {
 
     /// `// expect trap: description`: running the program traps here.
     record ExpectedTrap(int commentLine, String description) implements Expectation {}
+
+    /// `// expect trap owner: NAME` (milestone 8 design 16.1): the file's expected trap names the module `NAME` in its
+    /// `budgetOwner()`, the module its call's budget was granted to.
+    record ExpectedTrapOwner(int commentLine, String owner) implements Expectation {}
+
+    /// `// expect faults: NAME=N ...` (milestone 8 design 16.1): at the end of the file, each module named has the
+    /// fault count given (`vm.faultCount`).
+    ///
+    /// @param counts the expected count of each module, in the comment's order
+    record ExpectedFaults(int commentLine, Map<String, Long> counts) implements Expectation {
+
+        public ExpectedFaults {
+            counts = Collections.unmodifiableMap(new LinkedHashMap<>(counts));
+        }
+    }
 
     /// `// expect install trap: description` (milestone 6 plan, refinement 3): the installation of the module section
     /// the comment is in traps with this description, its innermost script frame on the comment's line, and the

@@ -1,0 +1,8 @@
+// Recursion through a lambda stored in a module variable traps on the counted call depth: the counted twin of
+// `functions/lambdas/recursionDepth`, at the same line.
+// setup: limits callDepth=300
+var countdown: fn(i32) -> i32 = fn(n: i32) => n;
+countdown = fn(n: i32) -> i32 {
+    return countdown(n + 1); // expect trap: call depth exceeded (limit 300 units)
+};
+print(countdown(0));

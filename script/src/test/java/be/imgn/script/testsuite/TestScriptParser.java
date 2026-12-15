@@ -6,9 +6,11 @@ import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.testsuite.Expectation.ExpectedBatchError;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
+import be.imgn.script.testsuite.Expectation.ExpectedFaults;
 import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedTrapOwner;
 import be.imgn.script.testsuite.TestScript.BatchSection;
 import be.imgn.script.testsuite.TestScript.ModuleSection;
 import be.imgn.script.testsuite.TestScript.Section;
@@ -16,6 +18,7 @@ import be.imgn.script.testsuite.TestScript.SnippetSection;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,11 +40,16 @@ final class TestScriptParser {
     private static final Pattern DIAGNOSTIC =
             Pattern.compile("^expect (error|warning) ([EW]\\d{4})(?: at (\\d+):(\\d+))?: (.+)$");
     private static final Pattern TRAP = Pattern.compile("^expect (install )?trap: (.+)$");
+    private static final Pattern TRAP_OWNER = Pattern.compile("^expect trap owner: (\\S+)$");
+    private static final Pattern FAULTS = Pattern.compile("^expect faults: (.+)$");
+    private static final Pattern FAULT_COUNT = Pattern.compile("(\\w+)=([0-9]+) *");
     private static final Pattern BATCH_ERROR = Pattern.compile("^expect (reload|restore) error: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
     private static final Pattern SNIPPET = Pattern.compile("^snippet: (\\w+)$");
     private static final Pattern BATCH = Pattern.compile("^(reload|restore): (\\S+)( removed)?$");
     private static final Pattern LOAD_TOGETHER = Pattern.compile("^setup: load together\\s*$");
+    private static final Pattern METERED = Pattern.compile("^setup: metered\\s*$");
+    private static final Pattern TRANSACTIONAL = Pattern.compile("^setup: transactional\\s*$");
     private static final Pattern NO_ROUND_TRIP = Pattern.compile("^setup: no round trip(?:: (.*\\S))?\\s*$");
     private static final Pattern RESTORE_ENGINE = Pattern.compile("^setup: restore engine (.*\\S)\\s*$");
     private static final String SCRIPT_EXTENSION = ".script";
@@ -63,6 +71,8 @@ final class TestScriptParser {
     private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.classes());
     private boolean codeSeen;
     private boolean loadTogether;
+    private boolean metered;
+    private boolean transactional;
     private @Nullable String noRoundTrip;
     private RestoreEngine restoreEngine = RestoreEngine.SAME;
 
@@ -83,6 +93,8 @@ final class TestScriptParser {
                 parser.classDirectives,
                 parser.structDirectives,
                 parser.loadTogether,
+                parser.metered || parser.setupSteps.stream().anyMatch(SetupStep.Limits.class::isInstance),
+                parser.transactional,
                 parser.noRoundTrip,
                 parser.restoreEngine,
                 sections,
@@ -120,9 +132,30 @@ final class TestScriptParser {
             parseSetupDirective(line, comment, lineNumber);
         } else if (BATCH_ERROR.matcher(comment).matches()) {
             expectations.add(parseBatchError(comment, lineNumber));
+        } else if (FAULTS.matcher(comment).matches()) {
+            expectations.add(parseFaults(comment, lineNumber));
+        } else if (TRAP_OWNER.matcher(comment).matches()) {
+            expectations.add(new ExpectedTrapOwner(lineNumber, comment.substring(comment.indexOf(':') + 2)));
         } else {
             expectations.add(parseExpectation(comment, lineNumber));
         }
+    }
+
+    /// Reads `// expect faults: NAME=N ...` (milestone 8 design 16.1).
+    private static ExpectedFaults parseFaults(String comment, int lineNumber) {
+        var counts = new LinkedHashMap<String, Long>();
+        var text = comment.substring(comment.indexOf(':') + 1).strip();
+        var count = FAULT_COUNT.matcher(text);
+        var parsed = 0;
+        while (parsed >= 0 && count.find() && count.start() == parsed) {
+            var repeated = counts.put(count.group(1), Long.parseLong(count.group(2))) != null;
+            parsed = repeated ? -1 : count.end();
+        }
+        if (parsed != text.length()) {
+            throw new TestScriptException(
+                    "line " + lineNumber + ": a fault count is NAME=N, each module once: // " + comment);
+        }
+        return new ExpectedFaults(lineNumber, counts);
     }
 
     private void parseModuleDirective(String line, String comment, int lineNumber) {
@@ -225,6 +258,10 @@ final class TestScriptParser {
         }
         if (LOAD_TOGETHER.matcher(comment).matches()) {
             parseLoadTogether(lineNumber);
+        } else if (METERED.matcher(comment).matches()) {
+            parseMetered(lineNumber);
+        } else if (TRANSACTIONAL.matcher(comment).matches()) {
+            parseTransactional(lineNumber);
         } else if (NO_ROUND_TRIP.matcher(comment).matches()) {
             parseNoRoundTrip(comment, lineNumber);
         } else if (RESTORE_ENGINE.matcher(comment).matches()) {
@@ -246,6 +283,26 @@ final class TestScriptParser {
             throw new TestScriptException("line " + lineNumber + ": a second setup load together directive");
         }
         loadTogether = true;
+    }
+
+    /// Reads `// setup: metered`, which runs the file on a metered engine (milestone 8 plan, step 1): it comes
+    /// before every section, every other setup directive and all code, once.
+    private void parseMetered(int lineNumber) {
+        requireBeforeEverythingElse("metered", lineNumber);
+        if (metered) {
+            throw new TestScriptException("line " + lineNumber + ": a second setup metered directive");
+        }
+        metered = true;
+    }
+
+    /// Reads `// setup: transactional`, which runs each snippet section of the file in its own transaction (milestone 8
+    /// design 16.1): it comes before every section, every other setup directive and all code, once.
+    private void parseTransactional(int lineNumber) {
+        requireBeforeEverythingElse("transactional", lineNumber);
+        if (transactional) {
+            throw new TestScriptException("line " + lineNumber + ": a second setup transactional directive");
+        }
+        transactional = true;
     }
 
     /// Reads `// setup: no round trip: REFUSAL`, which says how the round trip of the file's end state fails, the

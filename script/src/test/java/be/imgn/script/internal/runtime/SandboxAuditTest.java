@@ -145,6 +145,29 @@ class SandboxAuditTest {
                 .invokevirtual(CompilerRuntime.RETURN_REGISTERS, "clearReferences", MethodTypeDesc.of(CD_void)));
     }
 
+    /// Only a metered class may call the meter, and only its four charging methods (milestone 8 plan refinement 5):
+    /// an unmetered class that names it, or a metered one that calls its other members, is rejected.
+    @Test
+    void acceptsOnlyTheChargingMethodsOfTheMeterInAMeteredClass() {
+        Consumer<CodeBuilder> charge = code -> code.aconst_null()
+                .iconst_1()
+                .invokevirtual(CompilerRuntime.METER, "charge", MethodTypeDesc.of(CD_void, CD_int));
+        Consumer<CodeBuilder> grant = code -> code.aconst_null()
+                .aconst_null()
+                .invokevirtual(CompilerRuntime.METER, "grant", MethodTypeDesc.of(CD_void, CD_String));
+        Consumer<CodeBuilder> depth = code -> code.aconst_null()
+                .invokevirtual(CompilerRuntime.METER, "depth", MethodTypeDesc.of(CD_int))
+                .pop();
+        assertThat(SandboxAudit.violations(probeClass(charge), JavaClasses.EMPTY, true))
+                .isEmpty();
+        assertThat(SandboxAudit.violations(probeClass(charge), JavaClasses.EMPTY, false))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(probeClass(grant), JavaClasses.EMPTY, true))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(probeClass(depth), JavaClasses.EMPTY, true))
+                .isNotEmpty();
+    }
+
     /// Recounting, test hooks and the counters only the runtime sets are not for generated code (milestone 5 design
     /// 8.7): a class calling them is rejected, while the listed members of storages are accepted.
     @Test

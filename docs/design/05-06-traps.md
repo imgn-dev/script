@@ -26,14 +26,16 @@ Whatever throwable leaves a host entry, the entry first clears the reference reg
 (`ReturnRegisters.clearReferences()`), since a stack overflow can strike between a function's register writes and its
 caller's reads (4.1); after any trap, no host object is reachable through the registers.
 
-**Call-depth fallback (M1).** Until M8 counts call depth (5.7), a `StackOverflowError` raised by script code is caught
-by the host entry, after the stack has unwound, and becomes a `call depth exceeded` trap (`CallDepth.trap`) whose
+**Call depth (M1, M8).** A metered engine counts call depth (5.7): a recursion traps `call depth exceeded` at a
+function's entry before the stack runs out, an ordinary trap whose cleanup runs and whose counts stay exact. In an
+unmetered engine, and in a metered one whose thread stack is smaller than its limit assumes, the **fallback** remains:
+a `StackOverflowError` raised by script code is caught by the host entry, after the stack has unwound, and becomes a `call depth exceeded` trap (`CallDepth.trap`) whose
 cause is the error. The trap copies its cause's Java stack trace, so its script stack trace is the overflow's; the JVM
 keeps at most 1024 frames of it by default, so the outermost frames of a deep recursion may be missing. The fallback
-has two weaknesses that M8's counted limit removes: the depth at which recursion traps depends on the thread's stack
+has two weaknesses that the counted limit removes: the depth at which recursion traps depends on the thread's stack
 size and on whether frames are interpreted or compiled, so it differs between machines; and the overflow can strike
-inside host code a script calls (the `PrintSink`, a host function), leaving host state half-updated. M8's limit must
-therefore be on by default and leave enough stack for host code.
+inside host code a script calls (the `PrintSink`, a host function), leaving host state half-updated. So a metered
+engine's limit is on by default and leaves 128 KB of stack, and a quarter of margin, for host code and the JVM.
 
 **Host functions (M2).** A host function's call site target (5.5) is wrapped by `HostCallAdapter`: a
 `java.lang.Exception` it throws becomes a `java exception` trap whose cause is the exception, and a `null` it returns
@@ -117,7 +119,7 @@ runtime methods called from the script line of the operation, so the script stac
 `substring`'s: `index out of bounds` (`checkIndex`, `checkInsertIndex`), `key not found` (`checkFound`), `collection
 modified during iteration` (a length change or a replacement of a pinned storage), `collection is borrowed` (a change of
 a lent storage, or a `for var` over one), `collection too large` (a length above `Integer.MAX_VALUE - 8`, a map above
-2^29 entries; M8 adds a configurable cap), `invalid argument` (`filled` with a negative length), and `call depth
+2^29 entries; *(M8)* in a metered engine, also above `maxCollectionLength`), `invalid argument` (`filled` with a negative length), and `call depth
 exceeded` for equality and text forms of data nested deeper than the stack, whose helpers recurse (3.5). Every runtime
 method checks before it changes anything, so a trap leaves every storage consistent.
 
@@ -187,21 +189,21 @@ JVM errors (`Error`) are not caught: generated code catches only `Exception` (an
 has unwound (above), or *(M5)* around a call of a collection type's equality helper, whose handler only makes the trap
 at the comparison's line and throws it (`Overflows.trap`, 5.4). So an `AssertionError` or `OutOfMemoryError` a host
 method throws, or an `ExceptionInInitializerError` or `NoClassDefFoundError` from a host class, reaches the host as it
-is, without a script stack or module attribution, and M8's fault counts will not see it. Catching `Throwable` would turn
+is, without a script stack or module attribution, and *(M8)* fault counts do not count it (milestone 8 design FI1). Catching `Throwable` would turn
 errors the VM may not survive into script traps; trapping the errors that are not `VirtualMachineError` or
 `LinkageError` would attribute more failures to modules, but some (an `AssertionError` of a broken host invariant) are
-not the script's fault either, so M8 revisits it with its fault hooks. **Until M8**, a hostile script can also recurse
-to near the end of the stack and then call a Java method whose code makes the first use of a host class that is not
+not the script's fault either, so errors stay uncounted. **In an unmetered engine**, a hostile script can
+also recurse to near the end of the stack and then call a Java method whose code makes the first use of a host class that is not
 declared (a helper of a declared class): a `StackOverflowError` in its static initialiser breaks that class for the rest
 of the process. Declared classes are initialised when the engine is built for that reason (5.15), but their dependencies
-cannot all be found; M8's counted depth, which keeps a margin for host code, removes the problem.
+cannot all be found; a metered engine's counted depth, which keeps a margin for host code, removes the problem.
 
 **Nested entries (M2, M3, M6).** Java code called by a script may call back into the VM (a host function, M2, a method
 of a declared class, M3, or a script function passed as a Java functional interface, M6). A `ScriptTrap` that crosses
 a Java call on its way out is rethrown unchanged by the boundary handler, never wrapped as a `java exception` trap, so
 it keeps its kind and module. A trap ends every script frame up to the Java code that called into the VM; if that Java
 code does not catch it (it is a `RuntimeException`), it continues through the enclosing script call, which ends too, up
-to the outermost host call. From M8, nested entries share the VM's execution budget, call depth count and transaction;
+to the outermost host call. *(M8)* Nested entries share the VM's execution budget, call depth count and transaction;
 per-call bookkeeping is reset when the outermost entry unwinds. A Java exception mapped to `Result<T, E>` has as `E`
 the first declared class on the superclass chain of the mapped type that is a supertype of every type mapped for that
 member, or else `string` (its message, or its class's simple name when it has none, from `JavaBoundary.messageOf`,
@@ -223,18 +225,37 @@ the dispatch, a `ScriptTrap` leaving as it is and any other exception as a `java
 a script, or unchanged to a host that raised. Without a listener, every handler runs, then the first trap is thrown
 with the later ones suppressed. A JVM `Error` in a handler ends the dispatch and the host's call, as anywhere else,
 without the listener or the later handlers: a stack overflow among them, which reaches the host as `call depth
-exceeded` until M8 counts the call depth.
+exceeded`. In a metered engine, a handler's counted depth trap is an ordinary trap, after which the dispatch restores
+the depth it recorded and goes on (milestone 8 design ED7).
 
 **State after a trap.** The VM stays consistent: every runtime structure finishes or undoes its own operation before a
 trap can be thrown, and per-call bookkeeping (the pin stack, 4.3; M8's call depth) is reset when the call unwinds, and
 counts are exact, or marked dirty and recounted before the next call (M5, above).
 
-**Transactional calls (M8)** must cost nothing when not used. Plan of record: a unit is compiled in a second, *logging*
-variant on first transactional use, in which every write to a cell or collection records the old value in the VM's undo
-log; a transactional call enters through the logging variants of the functions it reaches (they call each other's
-logging variants), and ordinary calls never execute a logging write. Writes made by Java code (to Java objects or
-host-owned arrays) are not undone. A `SwitchPoint` guard is rejected: starting a transaction would invalidate it and
-deoptimise every unit, and it cannot be reset. M8 measures the variant approach against a plain VM-field branch and
-records the numbers.
+*(M8)* **Transactional calls.** `vm.transaction(action)` runs the action's calls into the VM as one call: if the action
+returns, every write stays; if anything is thrown out of it, the VM's state goes back to what it was when the transaction
+began, and the throwable is rethrown. No logging variant exists: the transaction relies on copy-on-write (4.3). It
+records every root of the state (`VmRoots`, 5.13: module cells, host variable cells, each registry's entries and its
+subscriptions' handlers, the generator, a copy of each opted-in host array) and **retains** each counted object a root
+references directly, so that every object reachable when it began has a second holder and is copied, never changed in
+place, by the action's writes. A rollback writes the roots back, withdraws the subscriptions the action made, reinstates
+the ones it cancelled, and releases the retains (or recounts, when a throwable that skipped cleanup left the counts
+dirty); a commit releases the retains. What is not the VM's state is not undone: Java objects and fields, host arrays
+not opted into saving, what host functions did, printed output, budgets spent. A transaction is one more level of host
+entry, so the action's calls are nested entries sharing one share of the budget, and `HostEntryState` refuses meanwhile
+whatever would change modules, definitions or limits, a save, and another transaction. Nothing on the call path tests
+whether a transaction runs: the cost is the transaction's own, O(roots) plus the host arrays' copy, and one copy per
+collection the action changes. A rollback that throws leaves the VM unusable.
+
+*(M8)* **Fault counts and disabled modules.** `ScriptTrap` carries a transient flag, set the first time the trap is
+counted: where it leaves a host entry at any nesting (`HostEntryState`), or where the dispatcher receives it from a
+handler. `ModuleFaults` counts it, by module index, against the installed module it names, unless it is `module
+disabled` or names none; so a reload keeps the counts. `vm.disableModule` retargets every way into the module's code
+to a target that throws `module disabled` (built as the `function unavailable` targets are): its function slots, its
+`ModuleLinks` call sites, its `HostCalls` host call sites and the call sites of the paths it publishes, recording the
+targets it replaced, then sets the module's flag in the `DispatchStack`; `enableModule` puts back each recorded
+target still replaced by the trap target, so a later retargeting wins. No wrapper tests a flag on the call path. The
+runtime calls no operator of a script type (sorting and map keys use built-in orders only), so no operator slot
+needs a target of its own. A disabled module cannot be reloaded, and only an installed module can be disabled.
 
 

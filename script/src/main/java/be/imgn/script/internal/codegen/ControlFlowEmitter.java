@@ -32,9 +32,7 @@ final class ControlFlowEmitter {
     /// Emits a block's statements and then its value, if it has one, which stays on the operand stack.
     void emitBlock(BoundBlock block) {
         context.slots().enterBlock();
-        for (var statement : block.statements()) {
-            statements.emit(statement);
-        }
+        statements.emitAll(block.statements());
         var value = block.value();
         if (value != null) {
             expressions.emit(value);
@@ -72,15 +70,25 @@ final class ControlFlowEmitter {
         code.labelBinding(end);
     }
 
-    /// Emits an `if` statement, or an `if` value when `elseBlock` is present and the blocks have values.
+    /// Emits an `if` statement, each heavy arm charged at its head in a metered compile.
+    void emitIfStatement(BoundStatement.If ifStatement) {
+        emitIf(ifStatement.arms(), ifStatement.elseBlock(), true);
+    }
+
+    /// Emits an `if` value: `elseBlock` is present and the blocks have values.
     void emitIf(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {
+        emitIf(arms, elseBlock, false);
+    }
+
+    /// Emits an `if`; with `charged`, each heavy arm charges the meter at its head.
+    private void emitIf(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock, boolean charged) {
         var code = context.code();
         var end = code.newLabel();
         var endIsUsed = false;
         for (var index = 0; index < arms.size(); index++) {
             var arm = arms.get(index);
             var next = code.newLabel();
-            emitArm(arm, next);
+            emitArm(arm, next, charged);
             var isLast = index == arms.size() - 1 && elseBlock == null;
             if (arm.block().completesNormally() && !isLast) {
                 code.goto_(end);
@@ -89,6 +97,9 @@ final class ControlFlowEmitter {
             code.labelBinding(next);
         }
         if (elseBlock != null) {
+            if (charged) {
+                context.chargeBranch(elseBlock);
+            }
             emitBlock(elseBlock);
         }
         if (endIsUsed) {
@@ -97,11 +108,14 @@ final class ControlFlowEmitter {
     }
 
     /// Emits an arm of an `if`: its condition, which jumps to `next` when it does not hold, then its block.
-    private void emitArm(BoundIfArm arm, Label next) {
+    private void emitArm(BoundIfArm arm, Label next, boolean charged) {
         switch (arm.condition()) {
             case BoundCondition.BooleanCondition condition -> {
                 emitCondition(condition.head());
                 context.code().ifeq(next);
+                if (charged) {
+                    context.chargeBranch(arm.block());
+                }
                 emitBlock(arm.block());
             }
             case BoundCondition.PatternMatch _ ->
@@ -119,11 +133,15 @@ final class ControlFlowEmitter {
                 CleanupHandlerEmitter.slotsLeftBy(context.slots(), loop),
                 context.slots().blockDepth());
         context.registerLoop(loop.target(), labels);
+        var chunks = context.chargeLoop(loop, loop.body(), rangeIterations(loop.range()));
         code.labelBinding(start);
         var condition = loop.condition();
         if (condition != null) {
             emitCondition(condition);
             code.ifeq(labels.exit());
+        }
+        if (chunks != null) {
+            chunks.count(code);
         }
         emitBlock(loop.body());
         if (loop.body().completesNormally() || hasContinue(loop)) {
@@ -136,6 +154,29 @@ final class ControlFlowEmitter {
         if (loop.completesNormally()) {
             code.labelBinding(labels.exit());
         }
+    }
+
+    /// Returns what pushes the iterations of a range loop as a `long`, once its variable and end are set: its end
+    /// less its variable, plus one when the end is included; `null` for a loop without a range, whose iterations
+    /// are not known when it starts.
+    private @Nullable Runnable rangeIterations(BoundStatement.@Nullable LoopRange range) {
+        if (range == null) {
+            return null;
+        }
+        var code = context.code();
+        var slots = context.slots();
+        return () -> {
+            code.iload(slots.slotOf(range.end()));
+            code.i2l();
+            code.iload(slots.slotOf(range.variable()));
+            code.i2l();
+            // Stack: end, variable, as longs.
+            code.lsub();
+            if (range.inclusive()) {
+                code.lconst_1();
+                code.ladd();
+            }
+        };
     }
 
     /// Returns whether the body of `loop` holds a `continue` of it. The checker records one it can reach, but a
@@ -155,14 +196,18 @@ final class ControlFlowEmitter {
         }
     }
 
+    /// Emits a `return`; a metered method gives back its depth once the value is computed, and its calls returned.
     private void emitReturn(BoundStatement.Return returnStatement) {
         var value = returnStatement.value();
         if (value == null) {
+            context.leaveMeter();
             context.code().return_();
-            return;
+        } else {
+            expressions.emit(value);
+            context.leaveMeter();
+            context.code().return_(JvmTypes.typeKindOf(value.type()));
         }
-        expressions.emit(value);
-        context.code().return_(JvmTypes.typeKindOf(value.type()));
+        context.returned();
     }
 
     /// Emits a `bool` condition, which leaves 0 or 1 on the stack, attributed to the condition's line.

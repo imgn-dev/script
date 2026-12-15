@@ -3,6 +3,7 @@ package be.imgn.script.testsuite;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.Mismatch;
+import be.imgn.script.ResourceLimits;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
@@ -14,6 +15,8 @@ import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.BatchCompiler;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.GeneratedClass;
+import be.imgn.script.internal.runtime.MeteringAudit;
 import be.imgn.script.internal.runtime.SandboxAudit;
 import be.imgn.script.internal.runtime.StateSchemaAgreement;
 import be.imgn.script.internal.runtime.VmInvariants;
@@ -26,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /// The test host: runs a test file's modules and snippets in one VM of the file's engine ([TestEngines]), the way a
@@ -44,15 +48,25 @@ import org.jspecify.annotations.Nullable;
 /// [TestFixtures] and declared classes from [FixtureClasses], selected by `// setup:` directives.
 final class StandardTestHost {
 
+    /// The start of the round-trip problem of a file that opts out of the round trip needlessly, which the limit
+    /// sweep's reruns ignore: a trap injected early may leave an end state that round-trips.
+    static final String NEEDLESS_OPT_OUT = "the file opts out of the round trip";
+
     private final List<String> output = new ArrayList<>();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<String> classProblems = new ArrayList<>();
     private final List<Outcome.InstallTrap> installTraps = new ArrayList<>();
     private final List<String> roundTripProblems = new ArrayList<>();
     private final List<Outcome.BatchResult> batches = new ArrayList<>();
+
+    /// The classes compiled unmetered so far, in order, for the digest of unmetered classes ([ClassDigests]).
+    private final List<GeneratedClass> unmeteredClasses = new ArrayList<>();
     private final SuiteRoundTrip roundTrip = new SuiteRoundTrip();
     private final TestScript script;
     private final boolean borrowChecks;
+
+    /// What the limit sweep does around each transaction of a `// setup: transactional` run.
+    private final Transactions transactions;
 
     /// The text of each installed module, by name, in installation order: a restore of changed code compiles
     /// them again for its new VM.
@@ -65,11 +79,12 @@ final class StandardTestHost {
     private BoundHostArrays hostArrays;
     private @Nullable ScriptTrap trap;
 
-    private StandardTestHost(TestScript script, Engine engine, boolean borrowChecks) {
+    private StandardTestHost(TestScript script, Engine engine, boolean borrowChecks, Transactions transactions) {
         this.script = script;
+        this.transactions = transactions;
         this.engine = engine;
         this.borrowChecks = borrowChecks;
-        vm = engine.newVm(this::capturePrintedText);
+        vm = newVm(engine);
         runtime = ApiAccess.factory().runtimeOf(vm);
         hostArrays = new BoundHostArrays(vm);
     }
@@ -80,11 +95,23 @@ final class StandardTestHost {
     /// @throws TestScriptException if a setup step fails, or a snippet section produces a Java object it cannot
     ///     print
     static Outcome run(TestScript script) {
-        return runOn(
-                script,
-                TestEngines.forDirectives(script.classDirectives(), script.structDirectives(), script.hostArrays()),
-                true,
-                true);
+        return run(script, _ -> {});
+    }
+
+    /// Runs `script` as [#run(TestScript)] does, then passes the VM the file ends in to `atEnd`, after the round trip
+    /// of its end state: the limit sweep's way to call into the VM afterwards (milestone 8 design 16.2).
+    ///
+    /// @throws TestScriptException as [#run(TestScript)] does
+    static Outcome run(TestScript script, Consumer<Vm> atEnd) {
+        return run(script, atEnd, Transactions.NONE);
+    }
+
+    /// Runs `script` as [#run(TestScript, Consumer)] does, telling `transactions` of each transaction a
+    /// `// setup: transactional` run makes: the limit sweep's transactional leg (milestone 8 design 16.2 point 3).
+    ///
+    /// @throws TestScriptException as [#run(TestScript)] does
+    static Outcome run(TestScript script, Consumer<Vm> atEnd, Transactions transactions) {
+        return runOn(script, TestEngines.forScript(script), true, true, atEnd, transactions);
     }
 
     /// Runs `script` as [#run(TestScript)] does, with the borrow checker off: on the unchecked engine of its
@@ -97,7 +124,9 @@ final class StandardTestHost {
                 TestEngines.uncheckedForDirectives(
                         script.classDirectives(), script.structDirectives(), script.hostArrays()),
                 false,
-                false);
+                false,
+                _ -> {},
+                Transactions.NONE);
     }
 
     /// Runs `script`'s sections in order. Under `// setup: load together`, the first module section loads every
@@ -105,8 +134,14 @@ final class StandardTestHost {
     /// `roundTrip`, the VM's end state is then saved and restored ([#checkEndRoundTrip]). A batch of reload or
     /// restore sections runs at its first section ([#runBatchStartingWith]); `borrowChecks` says whether the
     /// engine of its restores checks borrows.
-    private static Outcome runOn(TestScript script, Engine engine, boolean roundTrip, boolean borrowChecks) {
-        var host = new StandardTestHost(script, engine, borrowChecks);
+    private static Outcome runOn(
+            TestScript script,
+            Engine engine,
+            boolean roundTrip,
+            boolean borrowChecks,
+            Consumer<Vm> atEnd,
+            Transactions transactions) {
+        var host = new StandardTestHost(script, engine, borrowChecks, transactions);
         var batchLoaded = false;
         for (var section : script.sections()) {
             boolean proceed;
@@ -123,6 +158,7 @@ final class StandardTestHost {
         if (roundTrip) {
             host.checkEndRoundTrip(script.noRoundTrip());
         }
+        atEnd.accept(host.vm);
         return new Outcome(
                 host.output,
                 host.diagnostics,
@@ -130,7 +166,25 @@ final class StandardTestHost {
                 host.trap,
                 host.classProblems,
                 host.roundTripProblems,
-                host.batches);
+                host.batches,
+                host.unmeteredClasses,
+                host.faultCounts(script));
+    }
+
+    /// Returns the fault count of each module of `script` installed in the VM now, by name, in section order
+    /// (milestone 8 design FI2).
+    private Map<String, Long> faultCounts(TestScript script) {
+        var counts = new LinkedHashMap<String, Long>();
+        for (var section : script.sections()) {
+            if (section instanceof TestScript.ModuleSection module) {
+                try {
+                    counts.put(module.moduleName(), vm.faultCount(module.moduleName()));
+                } catch (IllegalArgumentException | IllegalStateException notInstalled) {
+                    // A module that failed to install, or a VM a restore left unusable, has no count.
+                }
+            }
+        }
+        return counts;
     }
 
     /// Runs one section: performs its setup steps, then loads its module or evaluates its snippet, or runs the
@@ -176,7 +230,11 @@ final class StandardTestHost {
                 case SetupStep.DefineFunction function ->
                     TestFixtures.define(target, function.fixture(), function.path(), this::capturePrintedText, arrays);
                 case SetupStep.DefineHostArray hostArray -> arrays.bind(hostArray);
-                case SetupStep.Seed _, SetupStep.PermitReplacement _, SetupStep.EventTraps _ -> configure(target, step);
+                case SetupStep.Seed _,
+                        SetupStep.PermitReplacement _,
+                        SetupStep.EventTraps _,
+                        SetupStep.Limits _,
+                        SetupStep.SwitchModule _ -> configure(target, step);
                 case SetupStep.SaveAndRestore _, SetupStep.Migrate _ ->
                     throw new IllegalArgumentException("not a step performed through the VM: " + step);
             }
@@ -193,9 +251,12 @@ final class StandardTestHost {
     private void configure(Vm target, SetupStep step) {
         switch (step) {
             case SetupStep.Seed seed -> target.random().seed(seed.seed());
+            case SetupStep.Limits limits -> target.setLimits(limits.limits());
             case SetupStep.PermitReplacement permit -> target.permitReplacement(permit.path(), permit.moduleName());
             case SetupStep.EventTraps traps ->
                 target.setEventTrapListener(traps.stop() ? this::stopAtHandlerTrap : this::printHandlerTrap);
+            case SetupStep.SwitchModule module when module.enable() -> target.enableModule(module.moduleName());
+            case SetupStep.SwitchModule module -> target.disableModule(module.moduleName());
             default -> throw new IllegalArgumentException("not a step that configures the VM: " + step);
         }
     }
@@ -297,17 +358,58 @@ final class StandardTestHost {
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
         }
+        var before = script.transactional() ? VmInvariants.stateBytes(vm) : null;
         try {
-            var result = runtime.snippets().run(compiled);
+            var result = runSnippet(compiled);
             if (result != null) {
                 output.add(textForm(result));
             }
             return true;
         } catch (ScriptTrap raised) {
             trapped(raised);
+            requireRolledBack(before);
             return false;
+        } catch (AbortedTransaction aborted) {
+            requireRolledBack(before);
+            return true;
         } finally {
             VmInvariants.check(vm);
+        }
+    }
+
+    /// Runs the snippet `compiled`, in a transaction of its own under `// setup: transactional` (milestone 8 design
+    /// 16.1), which the sweep's transactional leg may abort once the snippet ran ([Transactions]).
+    ///
+    /// @throws AbortedTransaction if the sweep aborted the transaction
+    private @Nullable Object runSnippet(CompilationResult compiled) {
+        if (!script.transactional()) {
+            return runtime.snippets().run(compiled);
+        }
+        var result = new Object[1];
+        transactions.running(true);
+        try {
+            vm.transaction(() -> {
+                result[0] = runtime.snippets().run(compiled);
+                if (transactions.abortAfterSection()) {
+                    throw new AbortedTransaction();
+                }
+            });
+        } finally {
+            transactions.running(false);
+        }
+        return result[0];
+    }
+
+    /// Checks that the VM's state is `before`, its bytes before a transaction that rolled back, unless `before` is
+    /// `null`: the section ran outside any transaction.
+    private void requireRolledBack(byte @Nullable [] before) {
+        if (before == null) {
+            return;
+        }
+        var after = VmInvariants.stateBytes(vm);
+        if (!Arrays.equals(before, after)) {
+            classProblems.add("a rolled-back transaction changed the VM: its state differs from before, first at byte "
+                    + Arrays.mismatch(before, after));
         }
     }
 
@@ -320,7 +422,8 @@ final class StandardTestHost {
     }
 
     private void requireCleanCounts(ScriptTrap raised) {
-        if (raised.kind() != TrapKind.CALL_DEPTH_EXCEEDED && VmInvariants.countsDirty(vm)) {
+        var fallback = raised.kind() == TrapKind.CALL_DEPTH_EXCEEDED && raised.getCause() instanceof StackOverflowError;
+        if (!fallback && VmInvariants.countsDirty(vm)) {
             classProblems.add("the trap '" + raised.getMessage() + "' left the counts dirty");
         }
     }
@@ -387,7 +490,7 @@ final class StandardTestHost {
                 .forEach(step -> roundTrip.addAnswer(((SetupStep.Migrate) step).answer()));
         var bytes = roundTrip.save(vm);
         var targetEngine = restoreEngine();
-        var target = targetEngine.newVm(this::capturePrintedText);
+        var target = newVm(targetEngine);
         var targetArrays =
                 hostArrays.sameArraysOn(target, script.restoreEngine().hostArraysNotBoundAgain());
         script.restoreEngine().hostArrays().forEach(targetArrays::bind);
@@ -560,7 +663,7 @@ final class StandardTestHost {
     /// @throws TestScriptException if the restore leaves a mismatch unresolved or the restored VM saves other
     ///     bytes
     private void restoredCopy(byte[] bytes, boolean goOn) {
-        var restoredVm = engine.newVm(this::capturePrintedText);
+        var restoredVm = newVm(engine);
         var restoredArrays = hostArrays.sameArraysOn(restoredVm);
         bindAgain(restoredVm, restoredArrays, roundTrip.bindings());
         var restoredRuntime = ApiAccess.factory().runtimeOf(restoredVm);
@@ -581,6 +684,9 @@ final class StandardTestHost {
             switch (step) {
                 case SetupStep.DefineHostArray _, SetupStep.Seed _ -> {
                     // Bound to the same arrays; the generator is restored.
+                }
+                case SetupStep.SwitchModule _ -> {
+                    // A restore enables every module (milestone 8 design FI4).
                 }
                 case SetupStep.PermitReplacement permit -> permitAgain(target, permit);
                 default -> performOn(target, arrays, step, binding.instance());
@@ -614,8 +720,8 @@ final class StandardTestHost {
             refusal = String.valueOf(failure.getMessage());
         }
         if (refusal == null && noRoundTrip != null) {
-            roundTripProblems.add("the file opts out of the round trip (" + noRoundTrip + "), but its end state "
-                    + "round-trips: remove the directive");
+            roundTripProblems.add(NEEDLESS_OPT_OUT + " (" + noRoundTrip + "), but its end state round-trips: remove "
+                    + "the directive");
         } else if (refusal != null && (noRoundTrip == null || !refusal.startsWith(noRoundTrip))) {
             roundTripProblems.add("the round trip of the end state failed: " + refusal);
         }
@@ -676,26 +782,52 @@ final class StandardTestHost {
         }
     }
 
+    /// Creates a VM of `target` that prints into the output, whose bridges of global variables are recorded for
+    /// the digest of unmetered classes.
+    private Vm newVm(Engine target) {
+        var created = target.newVm(this::capturePrintedText);
+        if (target.metering()) {
+            // A metered file runs under no limit but those its own directives set (milestone 8 plan refinement 19).
+            created.setLimits(ResourceLimits.NONE);
+        } else {
+            ApiAccess.factory()
+                    .runtimeOf(created)
+                    .captureGlobalBridges(
+                            (unitName, classBytes) -> unmeteredClasses.add(new GeneratedClass(unitName, classBytes)));
+        }
+        return created;
+    }
+
     private boolean checkClasses(CompilationResult compiled) {
         return checkClasses(compiled, runtime);
     }
 
     /// Verifies the classes of `compiled`, audits them against the sandbox and the Java classes of `target`'s
-    /// engine, and checks their register discipline; returns whether no class has a problem.
+    /// engine, checks their register discipline and, compiled metered, their charges of the meter
+    /// ([MeteringAudit]); returns whether no class has a problem. Unmetered classes are kept for the digest.
     private boolean checkClasses(CompilationResult compiled, VmRuntime target) {
         var javaClasses = target.engineState().javaClasses();
+        var metered = target.engineState().compilerSettings().metered();
         for (var generatedClass : compiled.classes()) {
+            if (!metered) {
+                unmeteredClasses.add(generatedClass);
+            }
             var bytes = generatedClass.classBytes();
             ModuleClassEmitter.classFileApi(javaClasses)
                     .verify(bytes)
                     .forEach(error ->
                             classProblems.add(generatedClass.binaryName() + " does not verify: " + error.getMessage()));
-            SandboxAudit.violations(bytes, javaClasses)
+            SandboxAudit.violations(bytes, javaClasses, metered)
                     .forEach(violation ->
                             classProblems.add(generatedClass.binaryName() + " leaves the sandbox: " + violation));
             RegisterDiscipline.violations(bytes)
                     .forEach(violation -> classProblems.add(
                             generatedClass.binaryName() + " breaks the register discipline: " + violation));
+            if (metered) {
+                MeteringAudit.violations(bytes)
+                        .forEach(violation -> classProblems.add(
+                                generatedClass.binaryName() + " misses a charge of the meter: " + violation));
+            }
         }
         return classProblems.isEmpty();
     }
@@ -719,6 +851,41 @@ final class StandardTestHost {
 
     private void capturePrintedText(String text) {
         output.addAll(Arrays.asList(text.split("\n", -1)));
+    }
+
+    /// What the limit sweep's transactional leg does around each transaction of a `// setup: transactional` run
+    /// (milestone 8 design 16.2 point 3).
+    interface Transactions {
+
+        /// Does nothing, and aborts no transaction.
+        Transactions NONE = new Transactions() {
+            @Override
+            public void running(boolean running) {
+                // Nothing to tell.
+            }
+
+            @Override
+            public boolean abortAfterSection() {
+                return false;
+            }
+        };
+
+        /// Tells that a transaction's action begins to run, or has ended, `running` saying which.
+        void running(boolean running);
+
+        /// Returns whether the action of the transaction that runs throws a host exception once its snippet ran,
+        /// which rolls it back.
+        boolean abortAfterSection();
+    }
+
+    /// The host exception that aborts a transaction once its snippet ran.
+    private static final class AbortedTransaction extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        AbortedTransaction() {
+            super("the host aborts the transaction");
+        }
     }
 
     /// How the installation of a module section ended.

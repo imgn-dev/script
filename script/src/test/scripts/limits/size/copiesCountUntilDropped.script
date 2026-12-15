@@ -1,0 +1,16 @@
+// A copy counts from the moment it is made until nothing holds it. Under a maximum that holds two lists of 50 `i32`
+// (88 + 200 bytes each) but not three, copying the list again succeeds while the assignment drops the former copy,
+// and traps while a variable keeps it.
+// setup: limits maxVmSize=700
+var original: List<i32> = List.filled(50, 7);
+var copy: List<i32> = [];
+var kept: List<i32> = [];
+print(replace()); // expect: 51
+print(replace()); // expect: 51
+kept = copy;
+replace();
+fn replace() -> i32 {
+    copy = original;
+    copy.add(1); // expect trap: vm size exceeded (limit 700 bytes)
+    return copy.length;
+}

@@ -1,0 +1,12 @@
+// A script raise runs its handlers on the raising call's budget: a handler that loops spends it, and the budget
+// trap leaves the raise at once, the later handlers never running; the fault is counted once.
+// module: greedy
+// setup: limits executionBudget=100000
+on tick(dt) {
+    while true {} // expect trap: execution budget exceeded (limit 100000 steps)
+}
+// module: calm
+on tick(dt) { print("never"); }
+// snippet: void
+events.tick.raise(1.0);
+// expect faults: greedy=1 calm=0

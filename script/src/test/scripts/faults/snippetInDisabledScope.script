@@ -1,0 +1,10 @@
+// A snippet is the host's code, not a disabled module's: it runs, and only its call of the module's function
+// traps.
+// module: waves
+export global var waveNumber = 3;
+export global fn nextWave() -> i32 { return waveNumber + 1; }
+// setup: disable waves
+// snippet: i32
+waveNumber + 1 // expect: 4
+// snippet: i32
+nextWave() // expect trap: module disabled

@@ -168,8 +168,8 @@ public final class EventBridgeEmitter {
         code.labelBinding(next);
         code.iinc(index, 1).goto_(loop);
         code.labelBinding(end);
-        code.aload(first);
-        RuntimeReferences.invokeStatic(code, CompilerRuntime.EVENT_REGISTRY_FINISH);
+        code.aload(REGISTRY_SLOT).aload(first);
+        RuntimeReferences.invokeVirtual(code, CompilerRuntime.EVENT_REGISTRY_FINISH);
         code.return_();
         code.exceptionCatch(callStart, callEnd, handler, CompilerRuntime.SCRIPT_TRAP);
     }

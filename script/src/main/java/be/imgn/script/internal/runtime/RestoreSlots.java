@@ -70,7 +70,11 @@ public final class RestoreSlots implements SlotProvider {
     /// Returns the links of the restoring module `moduleName`, created the first time.
     ModuleLinks links(String moduleName) {
         var module = installed.get(moduleName);
-        return module != null ? module.links() : links.computeIfAbsent(moduleName, ModuleLinks::new);
+        return module != null
+                ? module.links()
+                : links.computeIfAbsent(
+                        moduleName,
+                        name -> new ModuleLinks(name, runtime.meter(), runtime.indexForReloadOrRestore(name)));
     }
 
     /// Returns the links made for the restoring modules, by name.
@@ -201,7 +205,9 @@ public final class RestoreSlots implements SlotProvider {
     @Override
     public Subscription subscription(
             String path, FunctionValue handler, String owner, long installation, long sequence) {
-        return runtime.events().registry(path).loadedSubscription(handler, owner, installation, sequence);
+        return runtime.events()
+                .registry(path)
+                .loadedSubscription(handler, owner, links(owner).moduleIndex(), installation, sequence);
     }
 
     @Override

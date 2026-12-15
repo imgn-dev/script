@@ -121,6 +121,10 @@ version of the running Java release, which changes between releases, so they cou
 machines, and an ASCII-only mapping would be wrong for most languages. A host that needs case mapping can expose its
 own Java method (M3).
 
+*(M8)* **Longest string.** In a metered engine, a VM's limits can cap the length of the strings scripts make (15): a
+concatenation, an interpolation, `substring`, a conversion or a text form whose result would be longer traps with
+`string too large` before it builds the string, so nothing changes. Strings the host gives are not checked.
+
 ### 6.6 Blocks as expressions *(M1)*
 
 A block `{ statements ; expression }` whose last element is an expression without a semicolon has the value of that

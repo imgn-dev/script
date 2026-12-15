@@ -1,0 +1,8 @@
+// A greedy mod whose handler keeps every coin it ever makes.
+var hoard: List<string> = [];
+
+on tick(dt: f32) {
+    while true {
+        hoard.add("coin ${hoard.length}");
+    }
+}

@@ -1,0 +1,11 @@
+// A trap in a construction's initialiser, after an earlier one stored a protected collection, releases the
+// protection once: the counts are exact after it. The runner checks them.
+struct Bag { items: List<i32>, n: i32 }
+var a = [1];
+var b = [1];
+export global fn build() -> i32 {
+    let bag = Bag { items: b, n: { a[5] = 2; 1 } }; // expect trap: index out of bounds
+    return bag.n;
+}
+// snippet: i32
+build()

@@ -22,6 +22,11 @@ public enum TrapKind {
     /// The depth at which this happens depends on the thread's stack size and on how the JVM compiled the code, so
     /// it is not the same on every machine.
     ///
+    /// In an engine built with metering ([Engine.Builder#metering(boolean)]), the VM also counts the depth of
+    /// script calls against [ResourceLimits#callDepth()], and traps before the stack runs out: such a trap has no
+    /// cause, its [ScriptTrap#limit()] is the limit, and its message names it: `call depth exceeded (limit 4096
+    /// units)`.
+    ///
     /// @since 0.1.0
     CALL_DEPTH_EXCEEDED("call depth exceeded"),
 
@@ -84,7 +89,10 @@ public enum TrapKind {
     /// An array or a list was about to exceed the maximum length, the largest array the JVM allocates
     /// ([Integer#MAX_VALUE] - 8): an `add` or an `insert` on a list of that length, or `Array.filled(n, v)` or
     /// `List.filled(n, v)` with a larger `n`; or a map was about to exceed 2^29 entries, through an insertion of a
-    /// new key. The trap is raised before anything changes.
+    /// new key; or, in an engine built with metering, an operation was about to make an array, a list or a map
+    /// longer than the limits allow ([ResourceLimits#maxCollectionLength()]), whose value is then the trap's
+    /// [ScriptTrap#limit()]: `collection too large (limit 1000 elements)`. The trap is raised before anything
+    /// changes.
     ///
     /// @since 0.1.0
     COLLECTION_TOO_LARGE("collection too large"),
@@ -105,7 +113,62 @@ public enum TrapKind {
     /// the value, if a script made it.
     ///
     /// @since 0.1.0
-    FUNCTION_UNAVAILABLE("function unavailable");
+    FUNCTION_UNAVAILABLE("function unavailable"),
+
+    /// A call took more steps than the execution budget of the VM's limits allows
+    /// ([ResourceLimits#executionBudget()]), in an engine built with metering ([Engine.Builder#metering(boolean)]).
+    /// The trap's [ScriptTrap#limit()] is the budget, and its [ScriptTrap#budgetOwner()] the module the budget was
+    /// granted to, when that is not the module at fault. The message names the budget: `execution budget exceeded
+    /// (limit 5000000 steps)`.
+    ///
+    /// @since 0.1.0
+    EXECUTION_BUDGET_EXCEEDED("execution budget exceeded"),
+
+    /// A write would have made the VM hold more live script data than its limits allow
+    /// ([ResourceLimits#maxVmSize()], [Vm#size()]), in an engine built with metering
+    /// ([Engine.Builder#metering(boolean)]). The write traps before it changes anything, so the VM never holds
+    /// more. The trap's [ScriptTrap#limit()] is the maximum size, and its [ScriptTrap#budgetOwner()] the module the
+    /// call's budget was granted to, when that is not the module at fault. The message names the maximum: `vm size
+    /// exceeded (limit 67108864 bytes)`.
+    ///
+    /// @since 0.1.0
+    VM_SIZE_EXCEEDED("vm size exceeded"),
+
+    /// A call allocated more bytes than the allocation budget of the VM's limits allows
+    /// ([ResourceLimits#allocationBudget()]), in an engine built with metering
+    /// ([Engine.Builder#metering(boolean)]). Each allocation is charged before it is made, so the trap comes before
+    /// the allocation. The trap's
+    /// [ScriptTrap#limit()] is the budget, and its [ScriptTrap#budgetOwner()] the module the budget was granted to,
+    /// when that is not the module at fault. The message names the budget: `allocation budget exceeded (limit
+    /// 16777216 bytes)`.
+    ///
+    /// @since 0.1.0
+    ALLOCATION_BUDGET_EXCEEDED("allocation budget exceeded"),
+
+    /// An operation was about to create a string longer than the limits allow ([ResourceLimits#maxStringLength()]),
+    /// in an engine built with metering ([Engine.Builder#metering(boolean)]): a concatenation, an interpolation, a
+    /// substring or a text form. The trap is raised before the string is built. Its [ScriptTrap#limit()] is the
+    /// limit: `string too large (limit 1000 units)`.
+    ///
+    /// @since 0.1.0
+    STRING_TOO_LARGE("string too large"),
+
+    /// A call reached the code of a module the host disabled ([Vm#disableModule(String)]): a call of one of its
+    /// functions, methods or operators, from the host, another module, a snippet, a function value or a Java
+    /// callback. The trap names the disabled module ([ScriptTrap#moduleName()]); it is not counted as a fault
+    /// of any module ([Vm#faultCount(String)]), since it is the consequence of the host's decision. A disabled
+    /// module's event handlers are skipped, not trapped.
+    ///
+    /// @since 0.1.0
+    MODULE_DISABLED("module disabled"),
+
+    /// A script subscribed a handler while its module already owned as many active subscriptions as the limits
+    /// allow ([ResourceLimits#maxSubscriptions()]), in an engine built with metering
+    /// ([Engine.Builder#metering(boolean)]). The trap is raised before anything changes; cancelling a subscription
+    /// frees one. Its [ScriptTrap#limit()] is the limit: `too many subscriptions (limit 65536)`.
+    ///
+    /// @since 0.1.0
+    TOO_MANY_SUBSCRIPTIONS("too many subscriptions");
 
     private final String description;
 

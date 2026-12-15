@@ -1,0 +1,9 @@
+// A creation with a length is charged its header and three times the row of each entry of `cap(length)` before
+// allocating: a list of a million `i32` (12,583,000 bytes) fits a budget of 16 MiB, and the second creation of the
+// loop traps, though its iterations cost next to no steps.
+// setup: limits allocationBudget=16777216
+var total = 0;
+for i in 0..10 {
+    let numbers = List.filled(1000000, i); // expect trap: allocation budget exceeded (limit 16777216 bytes)
+    total += numbers.length;
+}

@@ -30,6 +30,18 @@ public final class TextForms {
 
     private static final String KEY_SEPARATOR = ": ";
 
+    /// The capacity of a [StringBuilder] made without one.
+    private static final int DEFAULT_CAPACITY = 16;
+
+    /// The length of a code escape with one digit: a backslash, `u{`, the digit and `}`.
+    private static final int SHORT_CODE_ESCAPE = 5;
+
+    /// The length of the longest text of an `i32`, `-2147483648`.
+    private static final int LONGEST_INT_TEXT = 11;
+
+    /// The length of the longest text of an `f32`, such as `-1.17549435E-38`.
+    private static final int LONGEST_FLOAT_TEXT = 15;
+
     private TextForms() {}
 
     public static String of(int value) {
@@ -52,7 +64,12 @@ public final class TextForms {
         if (value == null) {
             return NULL_TEXT;
         }
-        var text = new StringBuilder(value.length() + 2);
+        return quoted(value, value.length() + 2);
+    }
+
+    /// Returns the text of `value` in double quotes, escaped, built in a buffer of `capacity` units first.
+    private static String quoted(String value, int capacity) {
+        var text = new StringBuilder(capacity);
         text.append('"');
         for (var index = 0; index < value.length(); index++) {
             appendEscaped(text, value.charAt(index));
@@ -99,7 +116,13 @@ public final class TextForms {
 
     /// Returns the text form of an array or a list whose elements have the texts `elements`: `[1, 2, 3]`, `[]`.
     public static String list(String[] elements) {
-        var text = new StringBuilder();
+        return list(elements, DEFAULT_CAPACITY);
+    }
+
+    /// Returns the text form of a list whose elements have the texts `elements`, built in a buffer of `capacity`
+    /// units first.
+    private static String list(String[] elements, int capacity) {
+        var text = new StringBuilder(capacity);
         text.append('[');
         for (var index = 0; index < elements.length; index++) {
             if (index > 0) {
@@ -113,10 +136,16 @@ public final class TextForms {
     /// Returns the text form of a map whose entries, in insertion order, have the key texts `keys` and the value
     /// texts `values`, of the same length: `["sword": 10, "shield": 5]`, `[:]`.
     public static String map(String[] keys, String[] values) {
+        return map(keys, values, DEFAULT_CAPACITY);
+    }
+
+    /// Returns the text form of a map whose entries have the key texts `keys` and the value texts `values`, built in
+    /// a buffer of `capacity` units first.
+    private static String map(String[] keys, String[] values, int capacity) {
         if (keys.length == 0) {
             return "[:]";
         }
-        var text = new StringBuilder();
+        var text = new StringBuilder(capacity);
         text.append('[');
         for (var index = 0; index < keys.length; index++) {
             if (index > 0) {
@@ -125,5 +154,74 @@ public final class TextForms {
             text.append(keys[index]).append(KEY_SEPARATOR).append(values[index]);
         }
         return text.append(']').toString();
+    }
+
+    /// The metered entry point of [#of(int)] (milestone 8 design AL2, AL7): charges the bytes of the longest text
+    /// of an `i32` before building it, then checks its length against the longest string. An `i32`'s text is too
+    /// short to measure first: the check comes before the text reaches any state.
+    public static String ofMetered(int value, Meter meter) {
+        meter.allocate(Meter.stringAllocation(LONGEST_INT_TEXT));
+        var text = Integer.toString(value);
+        meter.checkStringLength(text.length());
+        return text;
+    }
+
+    /// The metered entry point of [#of(float)]: charges the bytes of the longest text of an `f32` and of the JDK's
+    /// buffer for it, then checks its length, as [#ofMetered(int, Meter)] does.
+    public static String ofMetered(float value, Meter meter) {
+        meter.allocate(Meter.builtStringAllocation(LONGEST_FLOAT_TEXT));
+        var text = Float.toString(value);
+        meter.checkStringLength(text.length());
+        return text;
+    }
+
+    /// The metered entry point of [#quoted(String)] (milestone 8 design 4.3, AL2, AL7): charges the value's length
+    /// and its quotes, which the escapes' scan reads, checks the length of the text, then charges its bytes, before
+    /// building it in a buffer of its exact length.
+    public static String quotedMetered(@Nullable String value, Meter meter) {
+        meter.chargeWork(value == null ? NULL_TEXT.length() : value.length() + 2L);
+        if (value == null) {
+            return NULL_TEXT;
+        }
+        var length = quotedLength(value);
+        meter.checkStringLength(length);
+        meter.allocate(Meter.builtStringAllocation(length));
+        return quoted(value, (int) length);
+    }
+
+    /// Returns the length of the text [#quoted(String)] makes of `value`.
+    private static long quotedLength(String value) {
+        var length = 2L;
+        for (var index = 0; index < value.length(); index++) {
+            var character = value.charAt(index);
+            if (escapeOf(character) != 0) {
+                length += 2;
+            } else if (character < FIRST_PRINTABLE || character == DELETE) {
+                length += character >> DIGIT_BITS == 0 ? SHORT_CODE_ESCAPE : SHORT_CODE_ESCAPE + 1;
+            } else {
+                length++;
+            }
+        }
+        return length;
+    }
+
+    /// The metered entry point of [#list(String[])]: checks the result's length, then charges it, its bytes and
+    /// those of the array of texts generated code made for the call, before building it in a buffer of its exact
+    /// length.
+    public static String listMetered(String[] elements, Meter meter) {
+        var length = Strings.lengthOf(elements) + (long) SEPARATOR.length() * elements.length + 2;
+        meter.chargeBuiltString(length, length);
+        meter.allocate(Meter.referenceArrayAllocation(elements.length));
+        return list(elements, (int) length);
+    }
+
+    /// The metered entry point of [#map(String[], String[])]: charges as [#listMetered(String[], Meter)] does, for
+    /// both arrays.
+    public static String mapMetered(String[] keys, String[] values, Meter meter) {
+        var separators = (long) (SEPARATOR.length() + KEY_SEPARATOR.length()) * keys.length;
+        var length = Strings.lengthOf(keys) + Strings.lengthOf(values) + separators + 2;
+        meter.chargeBuiltString(length, length);
+        meter.allocate(Meter.referenceArrayAllocation(keys.length) + Meter.referenceArrayAllocation(values.length));
+        return map(keys, values, (int) length);
     }
 }

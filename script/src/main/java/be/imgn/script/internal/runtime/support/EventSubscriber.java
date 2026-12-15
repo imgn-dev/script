@@ -9,13 +9,15 @@ public final class EventSubscriber {
 
     private final EventRegistry registry;
     private final String owner;
+    private final int ownerIndex;
     private final long installation;
 
-    /// Creates the subscriber of the event of `registry` for the module `owner` in its installation
-    /// `installation`.
-    public EventSubscriber(EventRegistry registry, String owner, long installation) {
+    /// Creates the subscriber of the event of `registry` for the module `owner`, of index `ownerIndex` in the
+    /// VM, in its installation `installation`.
+    public EventSubscriber(EventRegistry registry, String owner, int ownerIndex, long installation) {
         this.registry = registry;
         this.owner = owner;
+        this.ownerIndex = ownerIndex;
         this.installation = installation;
     }
 
@@ -23,6 +25,6 @@ public final class EventSubscriber {
     /// from the return: the registry retains the handler (a heap copy of a scoped value) after it allocates
     /// what it needs.
     public Subscription subscribe(FunctionValue handler) {
-        return registry.subscribe(handler, owner, installation);
+        return registry.subscribe(handler, owner, ownerIndex, installation);
     }
 }

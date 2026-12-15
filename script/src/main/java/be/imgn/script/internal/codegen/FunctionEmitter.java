@@ -41,6 +41,17 @@ final class FunctionEmitter {
 
     private static void emitBody(CodeBuilder code, ClassContext classContext, BoundFunction function) {
         var context = classContext.newMethodContext(code);
+        var metering = classContext.metering();
+        if (metering != null && metering.isMetered(function.symbol())) {
+            // A fault of the entry with no script frame below is reported at the first statement, as a stack
+            // overflow at the entry of an unmetered function is.
+            var statements = function.body().statements();
+            context.markLine(
+                    statements.isEmpty()
+                            ? function.symbol().nameSpan()
+                            : statements.getFirst().span());
+            context.enterMeter(metering.entryWeight(function.symbol()), metering.depthWeight(function.symbol()));
+        }
         var slots = context.slots();
         slots.enterBlock();
         for (var parameter : function.parameters()) {
@@ -51,6 +62,7 @@ final class FunctionEmitter {
             new StatementEmitter(context).controlFlow().emitBlock(function.body());
             // Only a function without a return type can reach the end of its body (design 4).
             if (function.body().completesNormally()) {
+                context.leaveMeter();
                 code.return_();
             }
         });

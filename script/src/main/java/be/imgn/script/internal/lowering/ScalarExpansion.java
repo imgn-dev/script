@@ -539,7 +539,10 @@ final class ScalarExpansion {
 
     /// `let p = value;`: the declarations of the scalar locals, each with its scalar. A local's own scalars cannot
     /// be read by its initialiser, so storing each as it is evaluated is the same as storing them all at the end. A
-    /// value holding collections is owned, and moved into the locals (milestone 5 design 2.6, declarations).
+    /// value holding collections is owned, and moved into the locals (milestone 5 design 2.6, declarations). A
+    /// counted local's owner is cleared as soon as the local takes its scalar: a later scalar may trap, and the
+    /// cleanup handler would release both the local and an owner not cleared yet. A hidden local's owner, which
+    /// the cleanup handler releases in its place, is cleared after the last scalar.
     private List<BoundStatement> lowerDeclaration(BoundStatement.VariableDeclaration declaration) {
         var initializer = declaration.initializer();
         var ownership = lowerer.ownership();
@@ -548,13 +551,18 @@ final class ScalarExpansion {
         var statements = new ArrayList<>(value.prelude());
         if (value.completes()) {
             var targets = scalarsOf(declaration.variable());
+            var later = new ArrayList<BoundStatement>();
             for (var index = 0; index < targets.size(); index++) {
-                statements.add(new BoundStatement.VariableDeclaration(
-                        targets.get(index), value.scalars().get(index), declaration.span()));
+                var target = targets.get(index);
+                var scalar = value.scalars().get(index);
+                statements.add(new BoundStatement.VariableDeclaration(target, scalar, declaration.span()));
+                var owner = counted ? CompoundOwnership.ownerOf(scalar) : null;
+                if (owner != null) {
+                    // A counted local releases what it holds itself; any other keeps its owner until the end.
+                    (target.isCounted() ? statements : later).add(RuntimeCalls.clear(owner, declaration.span()));
+                }
             }
-            if (counted) {
-                CompoundOwnership.addClears(statements, value, declaration.span());
-            }
+            statements.addAll(later);
         }
         return statements;
     }

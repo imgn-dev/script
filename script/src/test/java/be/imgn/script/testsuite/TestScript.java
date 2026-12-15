@@ -11,6 +11,7 @@ import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedTrapOwner;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -21,12 +22,18 @@ import org.jspecify.annotations.Nullable;
 /// steps performed before it, and its expectations.
 ///
 /// @param sourceName the file's path relative to the suite root, used as the source name of every section
-/// @param classDirectives the `// setup: class` directives, in file order; when there are any, the file runs on an
+/// @param classDirectives the `// setup: class` directives, in file order; when there are any, the file runs on
+/// an
 ///     engine of its own
-/// @param structDirectives the `// setup: struct` and `// setup: record` directives, in file order; when there are
+/// @param structDirectives the `// setup: struct` and `// setup: record` directives, in file order; when there
+/// are
 ///     any, the file runs on an engine of its own
 /// @param loadTogether whether the file has the directive `// setup: load together`: its module sections load
 ///     as one batch, in dependency order (milestone 6 design 6.4, 13)
+/// @param metered whether the file runs on a metered engine (milestone 8 plan, step 1): it has the directive
+///     `// setup: metered`, or a `// setup: limits` directive
+/// @param transactional whether each snippet section runs in its own transaction (milestone 8 design 16.1): the
+///     file has the directive `// setup: transactional`
 /// @param noRoundTrip why the file's end state cannot be saved, from `// setup: no round trip: REASON`, or
 ///     `null`: the host then saves the VM at the end of the run, restores it into a new VM and checks that it
 ///     saves the same bytes (milestone 7 plan, refinement 10)
@@ -39,6 +46,8 @@ record TestScript(
         List<ClassDirective> classDirectives,
         List<StructDirective> structDirectives,
         boolean loadTogether,
+        boolean metered,
+        boolean transactional,
         @Nullable String noRoundTrip,
         RestoreEngine restoreEngine,
         List<Section> sections,
@@ -49,6 +58,36 @@ record TestScript(
         structDirectives = List.copyOf(structDirectives);
         sections = List.copyOf(sections);
         expectations = List.copyOf(expectations);
+    }
+
+    /// Returns this file run metered (milestone 8 plan, step 1): on a metered engine, under its own limits.
+    TestScript asMetered() {
+        return new TestScript(
+                sourceName,
+                classDirectives,
+                structDirectives,
+                loadTogether,
+                true,
+                transactional,
+                noRoundTrip,
+                restoreEngine,
+                sections,
+                expectations);
+    }
+
+    /// Returns this file with each snippet section run in its own transaction (milestone 8 design 16.2 point 3).
+    TestScript asTransactional() {
+        return new TestScript(
+                sourceName,
+                classDirectives,
+                structDirectives,
+                loadTogether,
+                metered,
+                true,
+                noRoundTrip,
+                restoreEngine,
+                sections,
+                expectations);
     }
 
     List<ExpectedOutput> expectedOutput() {
@@ -105,6 +144,20 @@ record TestScript(
         return expectations.stream()
                 .filter(ExpectedTrap.class::isInstance)
                 .map(ExpectedTrap.class::cast)
+                .findFirst();
+    }
+
+    Optional<Expectation.ExpectedFaults> expectedFaults() {
+        return expectations.stream()
+                .filter(Expectation.ExpectedFaults.class::isInstance)
+                .map(Expectation.ExpectedFaults.class::cast)
+                .findFirst();
+    }
+
+    Optional<ExpectedTrapOwner> expectedTrapOwner() {
+        return expectations.stream()
+                .filter(ExpectedTrapOwner.class::isInstance)
+                .map(ExpectedTrapOwner.class::cast)
                 .findFirst();
     }
 

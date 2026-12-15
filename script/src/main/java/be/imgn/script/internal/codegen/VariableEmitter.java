@@ -13,6 +13,7 @@ import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.SubscriptionType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.constant.ClassDesc;
@@ -145,7 +146,7 @@ final class VariableEmitter {
             case BoundStatement.ModuleVariableCompoundAssignment compound -> throw notLowered(compound);
         }
         // Stack: empty.
-        RuntimeReferences.invokeVirtual(context.code(), cell.set());
+        emitSet(cell, variable.type());
     }
 
     void emitStore(BoundStatement.GlobalVariableStore store) {
@@ -159,7 +160,7 @@ final class VariableEmitter {
         // Stack: cell, value.
         expressions.emit(assignment.value());
         // Stack: empty.
-        RuntimeReferences.invokeVirtual(context.code(), cell.set());
+        emitSet(cell, assignment.signature().type());
     }
 
     /// Pushes the cell of the module variable `variable`, which [#storeInLoadedCell(ModuleVariableSymbol)] then stores
@@ -172,8 +173,7 @@ final class VariableEmitter {
     /// Stores the value on top of the stack in the cell of `variable`, under it.
     void storeInLoadedCell(ModuleVariableSymbol variable) {
         // Stack: cell, value -> empty.
-        RuntimeReferences.invokeVirtual(
-                context.code(), cellClassOf(variable.type()).set());
+        emitSet(cellClassOf(variable.type()), variable.type());
     }
 
     /// Pushes the cell of one scalar of a global variable of a struct type, which
@@ -187,8 +187,78 @@ final class VariableEmitter {
     /// Stores the value on top of the stack in the cell of `scalar`, under it.
     void storeInLoadedScalarCell(GlobalScalar scalar) {
         // Stack: cell, value -> empty.
+        emitSet(cellClassOf(scalar.type()), scalar.type());
+    }
+
+    /// Returns whether a store into `place`, a module or global variable's cell, changes the VM's size: in a
+    /// metered compile, for a variable whose value may count in the size (milestone 8 design VS2).
+    boolean accountsSize(ScalarPlace place) {
+        var type = typeOf(place);
+        return !(place instanceof ScalarPlace.LocalPlace) && meteredSetOf(cellClassOf(type), type) != null;
+    }
+
+    /// Pushes the value the cell of `place`, a module or global variable's, holds, as an `Object`.
+    void readCell(ScalarPlace place) {
+        loadCellOf(place);
         RuntimeReferences.invokeVirtual(
-                context.code(), cellClassOf(scalar.type()).set());
+                context.code(), cellClassOf(typeOf(place)).get());
+    }
+
+    /// Pushes the cell of `place`, a module or global variable's.
+    void loadCellOf(ScalarPlace place) {
+        switch (place) {
+            case ScalarPlace.CellPlace(var variable) -> loadCell(variable);
+            case ScalarPlace.GlobalCellPlace(var scalar) -> loadScalarCell(scalar);
+            case ScalarPlace.LocalPlace _ -> throw new IllegalArgumentException("a local has no cell: " + place);
+        }
+    }
+
+    /// Stores the value on top of the stack in the cell of `place` under it with the cell's own `set`: the store of
+    /// a value whose change of the VM's size was checked before its first scalar was stored (milestone 8 design 9).
+    void storeInLoadedCellChecked(ScalarPlace place) {
+        // Stack: cell, value -> empty.
+        RuntimeReferences.invokeVirtual(
+                context.code(), cellClassOf(typeOf(place)).set());
+    }
+
+    private static Type typeOf(ScalarPlace place) {
+        return switch (place) {
+            case ScalarPlace.LocalPlace(var variable) -> variable.type();
+            case ScalarPlace.CellPlace(var variable) -> variable.type();
+            case ScalarPlace.GlobalCellPlace(var scalar) -> scalar.type();
+        };
+    }
+
+    /// Emits the store of the value on top of the stack into the cell `cell` under it, of a variable of `type`: the
+    /// cell's `set`, or, in a metered compile, for a variable whose value may count in the size, the meter's store,
+    /// which accounts it in the VM's size (milestone 8 design VS2).
+    private void emitSet(CellClass cell, Type type) {
+        var code = context.code();
+        var meteredSet = meteredSetOf(cell, type);
+        if (meteredSet == null) {
+            // Stack: cell, value -> empty.
+            RuntimeReferences.invokeVirtual(code, cell.set());
+        } else {
+            MeterEmitter.loadMeter(code, context.linkage());
+            // Stack: cell, value, meter -> empty.
+            RuntimeReferences.invokeStatic(code, meteredSet);
+        }
+    }
+
+    /// Returns the meter's store that a metered compile calls in place of the `set` of `cell`, of a variable of
+    /// `type` whose value may count in the size, `null` for any other variable or in an unmetered compile.
+    private @Nullable RuntimeMember meteredSetOf(CellClass cell, Type type) {
+        if (context.metering() == null) {
+            return null;
+        }
+        if (cell.type().equals(CompilerRuntime.STRING_CELL)) {
+            return CompilerRuntime.METER_SET_STRING;
+        }
+        if (cell.type().equals(CompilerRuntime.REFERENCE_CELL)
+                && MeterEmitter.mayCountInSize(JvmTypes.descriptorOf(type))) {
+            return CompilerRuntime.METER_SET_REFERENCE;
+        }
+        return null;
     }
 
     private void emitCellRead(LinkageRequest request, String constantName, Type type) {

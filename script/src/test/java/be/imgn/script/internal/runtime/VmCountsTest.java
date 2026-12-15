@@ -161,4 +161,23 @@ class VmCountsTest {
         assertThat(List.of(value.holders(), inner.holders(), list.holders())).containsExactly(1, 1, 1);
         assertThat(constant.holders()).isEqualTo(Integer.MAX_VALUE);
     }
+
+    /// The VM's size the walk finds (milestone 8 design VS1): each root's width, a storage held twice once (a header
+    /// of 64 + 24 bytes per column, and its rows), a string once per reference to it, an empty storage, an
+    /// installation's constant, nothing.
+    @Test
+    void theSizeCountsAStorageOnceAndAStringPerReference() {
+        var shared = ColumnStorage.create(INTEGERS, 2);
+        var list = ColumnStorage.create(LISTS, 1);
+        list.referenceColumn(0)[0] = shared;
+        var roots = List.of(
+                new VmCounts.Root("game.first", shared, 0, 8),
+                new VmCounts.Root("game.list", list, 0, 8),
+                new VmCounts.Root("game.second", shared, 0, 8),
+                new VmCounts.Root("game.name", "ab", 0, 8),
+                new VmCounts.Root("game.alias", "ab", 0, 8),
+                new VmCounts.Root("game.empty", ColumnStorage.createEmpty(INTEGERS), 0, 8));
+
+        assertThat(VmCounts.size(roots)).isEqualTo(6 * 8 + (64 + 24 + 2 * 4) + (64 + 24 + 8) + 2 * (48 + 2 * 2));
+    }
 }

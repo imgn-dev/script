@@ -1,0 +1,8 @@
+// An endless loop that only reads a list element traps: a loop is charged per chunk of iterations, whatever its
+// body does.
+// setup: limits executionBudget=10000
+var numbers = [1, 2, 3];
+var sum = 0;
+while true { // expect trap: execution budget exceeded (limit 10000 steps)
+    sum = sum + numbers[1];
+}

@@ -4,6 +4,7 @@ import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.Storage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,6 +31,10 @@ import org.jspecify.annotations.Nullable;
 /// published, live entries of a storage are references: an element or a map entry written but not yet published
 /// is not one, nor is a removed map entry.
 ///
+/// The same walk gives the VM's size (milestone 8 design VS1, VS5): [#size(List)] and the result of
+/// [#recount(List)] add each root's width and string to the bytes of each mortal storage and function value found,
+/// once, which an unmetered VM returns as its size and a metered VM sets its meter to.
+///
 /// Runtime code, not on the allowlist: generated code never calls it.
 public final class VmCounts {
 
@@ -41,6 +46,17 @@ public final class VmCounts {
     /// Returns each counted object reachable from `roots`, in the order the walk first finds them, with the
     /// number of counted references to it and the path by which it was first found. Changes nothing.
     public static List<CountedObject> count(List<Root> roots) {
+        return walk(roots).values().stream().toList();
+    }
+
+    /// Returns the VM's size (milestone 8 design VS1, VS5) the walk from `roots` finds: each root's own bytes and
+    /// string, and the bytes of each mortal counted object reachable from them, once. Changes nothing.
+    public static long size(List<Root> roots) {
+        return sizeOf(roots, walk(roots));
+    }
+
+    /// Returns each counted object reachable from `roots`, by object, in the order the walk first finds them.
+    private static Map<Counted, CountedObject> walk(List<Root> roots) {
         var found = new LinkedHashMap<Counted, CountedObject>();
         var pending = new ArrayDeque<CountedObject>();
         for (var root : roots) {
@@ -55,7 +71,39 @@ public final class VmCounts {
                 case FunctionValue value -> noteCaptures(found, pending, holder, value);
             }
         }
-        return List.copyOf(found.values());
+        return found;
+    }
+
+    /// Returns the VM's size: the bytes of `roots` themselves and of the mortal objects among `found`, the counted
+    /// objects reachable from them, each with what its references count ([Meter#referenceBytes(Object)]), so that a
+    /// frozen copy's deep size counts once per reference a root or a mortal object holds (design VS1). A host
+    /// array's storage, held by its permanent pin, is the host's; the other immortal objects are an installation's
+    /// constants.
+    private static long sizeOf(List<Root> roots, Map<Counted, CountedObject> found) {
+        var size = 0L;
+        for (var root : roots) {
+            size += root.bytes() + Meter.referenceBytes(root.value());
+        }
+        for (var object : found.values()) {
+            size += switch (object.object()) {
+                case Storage storage when !storage.isImmortal() && object.permanentPins() == 0 -> storage.sizeBytes();
+                case FunctionValue value when value.isMortal() -> value.sizeBytes();
+                default -> 0;
+            };
+        }
+        return size;
+    }
+
+    /// Returns the deep size of `frozen`, a frozen copy (design VS1, VS3): the bytes of each frozen copy it
+    /// reaches, itself included, once; the installation constants it holds count 0.
+    public static long deepSize(Counted frozen) {
+        var size = 0L;
+        for (var object : walk(List.of(new Root("frozen", frozen))).keySet()) {
+            if (object.isFrozen()) {
+                size += object.ownBytes();
+            }
+        }
+        return size;
     }
 
     /// Counts the references the live entries of the counted columns of `storage`, found as `holder`, hold.
@@ -108,8 +156,10 @@ public final class VmCounts {
     /// Sets the counters of every mortal storage reachable from `roots` to the counted references found, with
     /// the permanent pins of their roots and no loan, and makes its entries beyond its published ones neutral;
     /// sets the holders of every mortal function value reachable from them to the counted references found.
-    public static void recount(List<Root> roots) {
-        for (var found : count(roots)) {
+    /// Returns the VM's size the walk found ([#size(List)]), which a metered VM sets.
+    public static long recount(List<Root> roots) {
+        var walked = walk(roots);
+        for (var found : walked.values()) {
             switch (found.object()) {
                 case Storage storage
                 when !storage.isImmortal() -> {
@@ -122,6 +172,7 @@ public final class VmCounts {
                 }
             }
         }
+        return sizeOf(roots, walked);
     }
 
     /// Returns the text of the key of entry `entry` of `map`, as a path names it: its one scalar, or its scalars in
@@ -165,11 +216,18 @@ public final class VmCounts {
     ///     host array's path
     /// @param value what the reference holds: a counted object, or anything else, which the count ignores
     /// @param permanentPins the pins the root holds on its storage: 1 for a host array, 0 otherwise
-    public record Root(String name, @Nullable Object value, int permanentPins) {
+    /// @param bytes the root's own bytes in the VM's size (milestone 8 design VS1), besides the string or the
+    ///     counted object it holds: a cell's width, a subscription's bytes
+    public record Root(String name, @Nullable Object value, int permanentPins, long bytes) {
 
-        /// Creates a root that holds no pin.
+        /// Creates a root that holds no pin and has no bytes of its own.
         public Root(String name, @Nullable Object value) {
-            this(name, value, 0);
+            this(name, value, 0, 0);
+        }
+
+        /// Creates a root that has no bytes of its own.
+        public Root(String name, @Nullable Object value, int permanentPins) {
+            this(name, value, permanentPins, 0);
         }
     }
 

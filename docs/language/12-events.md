@@ -1,4 +1,4 @@
-## 12. Events *(M6; restore and reload M7)*
+## 12. Events *(M6; restore and reload M7; limits and fault isolation M8)*
 
 An **event** is something the host or a script announces, such as a hit or a tick, that any number of handlers react
 to. The host declares events on the engine; modules handle them with declared handlers or with subscriptions made at
@@ -75,6 +75,11 @@ logging.cancel();
   captures a list keeps the list as it was.
 - `events.e` alone is not a value (`'events.entityHit' is an event, not a value`), nor is `events.e.subscribe`; an
   event's only members are `subscribe` and `raise`.
+- *(M8)* In a metered VM, a module owns at most `maxSubscriptions` active subscriptions, 65,536 by default, all
+  events together; declared handlers do not count. The `subscribe` past the cap traps `too many subscriptions (limit
+  N)`, before anything changes; a cancel frees one. The count is state: a reload keeps it, a rolled-back reload,
+  action or installation gives back what it took, and a metered restore refuses a save in which a module owns more
+  than the cap, the VM unchanged and usable. `vm.setLimits` refuses a cap below a module's count.
 
 ### 12.4 Raising
 
@@ -88,6 +93,13 @@ The host raises an event through an implementation of a functional interface who
 parameters, or with boxed arguments (`vm.raise("entityHit", orc, 3)`). Both are calls into the VM, on its thread; a
 raise from Java code a script called is a nested call ([design 2](../design/02-public-api.md)).
 
+*(M8)* In a metered VM, a host raise that is the outermost call, or one a transaction's action makes directly, gives
+each module whose handlers it runs a **share** of its own, a whole execution and allocation budget, which the
+module's handlers of that raise spend together, whatever they call or raise inside. A module that spends its share is
+stopped: its later handlers of that raise are skipped, one fault is counted for it, and the other modules' handlers run
+on their own shares. A script raise, and a host raise nested in a call, runs its handlers on the budget of the call
+that raises, and is charged one step per 16 handlers it scans, skipped ones included.
+
 ### 12.5 Dispatch
 
 | Question                       | Rule                                                                              |
@@ -99,8 +111,13 @@ raise from Java code a script called is a nested call ([design 2](../design/02-p
 | a handler cancels              | the cancelled handler runs no more, in this dispatch and every enclosing one      |
 | a handler raises an event      | a nested dispatch, which runs to its end inside the handler                       |
 | a handler traps                | its call ends, and the other handlers run, unless the host's listener stops them  |
+| a module's ninth trap          | *(M8)* never happens, in every engine: after a module's eighth reported trap in   |
+|                                | one dispatch, its later handlers of that dispatch are skipped                     |
 | a handler overflows the stack  | `call depth exceeded` ends the dispatch and leaves the raise, without calling the |
-|                                | listener or the later handlers (until M8 counts the call depth)                   |
+|                                | listener or the later handlers; *(M8)* in a metered engine, the counted depth     |
+|                                | traps first, an ordinary handler trap                                             |
+| a module is disabled           | *(M8)* its handlers, and other modules' handlers whose function is its, are       |
+|                                | skipped, from the next handler on, even in a dispatch already running             |
 
 *(M7)* A reloaded module keeps its place in that order, and a restored VM orders its modules as the saved VM did,
 modules new to the save after them, so it runs handlers in the order the saved VM would have.
@@ -115,7 +132,15 @@ leaving the raise (from a script's raise, an exception other than a trap becomes
 line). Without a listener, every handler runs, then the first trap leaves the raise, with the later ones attached to it
 as suppressed exceptions: no trap is silent, and every handler ran. A trap leaves nothing pinned or lent (15).
 `call depth exceeded` in a handler is not such a trap: a stack overflow ends the whole dispatch, and the raise, without
-reaching the listener, as it ends any call (15), until M8 counts the call depth.
+reaching the listener, as it ends any call (15). *(M8)* In a metered engine, the counted call depth traps before the
+stack ends, and that trap is an ordinary handler trap.
+
+*(M8)* Each trap a dispatch reports costs the current budget 8,192 steps and 2,048 bytes, once per VM, and counts
+toward its module's allowance of 8 per dispatch. A raise without a listener keeps the first trap and 63 later ones as
+suppressed exceptions, and counts the rest in the first trap's `omittedTraps()`; `subscriber()` names the module
+whose subscription or declared handler threw it. In a script raise, a handler that spends the call's budget leaves the
+raise at once with its budget trap, the dispatch's earlier traps attached as suppressed exceptions, as any budget trap
+leaves a call. The listener's own calls into the VM run on a share of their own.
 
 A subscription whose handler is a lambda of a module that calls a function value of a failed installation stays
 active, since the lambda is its own module's: it traps with `function unavailable` at each raise, reported as above

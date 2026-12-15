@@ -1,4 +1,4 @@
-## 4. Data layout *(M4, M5, M6)*
+## 4. Data layout *(M4, M5, M6, M8)*
 
 ### 4.1 Scalarisation of structs and sum types *(M4)*
 
@@ -90,7 +90,7 @@ functions calling back into the VM and recursion cannot overwrite registers in f
 one thread (5.11) and has its own registers, neither can another VM. The test suite checks the discipline on every
 class it compiles (`RegisterDiscipline`, 6).
 
-**Traps between a write and a read.** No instruction there can throw, except the JVM's own errors: until M8, a
+**Traps between a write and a read.** No instruction there can throw, except the JVM's own errors: in an unmetered engine, a
 `StackOverflowError` is the call-depth mechanism (5.6), and it can strike inside an accessor call, after some
 `setReference` calls and before the caller's `takeReference` calls. So every host entry clears the reference
 registers (`ReturnRegisters.clearReferences()`, runtime code never called from generated code and not on the
@@ -120,7 +120,7 @@ brief).
 built at the crossing, and comes back by its accessors (5.16): that is the only place a struct allocates, one record
 per struct and nested struct per crossing, and the host avoids it by exposing methods with primitive parameters.
 
-### 4.2 Structure-of-arrays storage *(M5, M6)*
+### 4.2 Structure-of-arrays storage *(M5, M6, M8)*
 
 A collection value ([language 9](../language/09-collections.md)) is one reference scalar (4.1): a **storage**, an
 instance of a fixed runtime support class that is VM data. Arrays, lists and host arrays (5.17) are `ColumnStorage`s,
@@ -190,6 +190,13 @@ range traps with `index out of bounds`, and either trap comes before any change.
 entries and neutralises the reference columns (primitive entries beyond the length are never read). None shrinks the
 capacity. The element a removal returns is owned: its collections move to the result rather than being released.
 
+*(M8)* **Capacity in a metered VM** follows the length instead (milestone 8 design AL1), so that the bytes a storage
+allocates stay within what its allocation budget charged: creation allocates the length, a copy `cap(length)` (8 at
+least, the next power of two), growth doubles, a removal that leaves the length at a quarter of the capacity or less
+halves it (above 8; a map compacts its live entries into the new columns), and `clear()` replaces columns of more than
+256 bytes with the shape's shared empty ones and drops the marks and key scratch. A shape keeps its sort arrays only
+up to 4,096 entries. Capacity stays unobservable: it decides when an allocation happens, never a result.
+
 **Maps.** A `MapStorage` keeps its entries **in insertion order** in its columns, as a list does, with three more
 arrays: `hashes` (each entry's key hash), `removed` (a `boolean` per entry) and `index`, an open-addressing table of
 entry numbers (`-1` for an empty slot) whose size is a power of two at least twice the entry capacity. The largest
@@ -230,6 +237,19 @@ before any array is allocated.
 - **Iteration** walks entries 0 to `entryCount()`, skipping removed ones: insertion order, the same on every machine.
   `length()` counts the live entries. `clear()` releases and neutralises the entries, empties the index and sets both
   counts to 0.
+- *(M8)* **The metered index** (milestone 8 design EB5). In a metered VM the index depends on the live keys alone, so
+  that what a lookup probes, and is charged, does not depend on the map's capacity or history: it has `2 × cap(length)`
+  slots, `cap(n)` being the smallest of 8, 16, 32... at least `n`, and holds the live entries as inserting them in
+  entry order into an empty index places them. `appendEntryMetered` and `removeEntryMetered` rebuild it in entry order
+  (`indexEntries`) whenever the length changes `cap(length)`, charging `3 × cap / 16` steps first; otherwise a
+  removal empties its slot and moves each later entry of the cluster that may move back into the hole (Knuth's
+  algorithm R, `deleteSlot`), so it leaves no tombstone, after charging the rest of the cluster. Growth keeps the
+  index, compaction and `clear` rebuild it at `cap(length)`, a copy sizes it by its own length, and a restore builds
+  it from the loaded entries the same way. `$find$n` counts its probes in a local and charges them once it leaves the
+  loop, `probes / 16` steps when there are at least 16 (the constant part is charged with the calling code), and each
+  string key it compares. An unmetered map keeps the layout above,
+  whose index grows with the capacity and keeps tombstones. `MapLayoutTest` compares the index with a fresh build after
+  every change of random sequences.
 
 **Why fixed runtime classes, not classes generated per layout.** A generated class with one field per column would
 save one array load per column at a loop's start and none inside the loop. It would need fields, which the audit
@@ -244,7 +264,7 @@ for Java keys); hash-ordered maps (iteration order and saves would depend on has
 storage through the foreign memory API (primitive arrays vectorise better and are simpler, and M5's benchmarks give
 no reason to revisit it).
 
-### 4.3 Value semantics, pins and loans *(M5, M6)*
+### 4.3 Value semantics, pins and loans *(M5, M6, M8)*
 
 Collections are values ([language 9.5](../language/09-collections.md)): assigning one, storing it in a field, an
 element or a map value, returning it or binding it in a pattern gives an independent value. The implementation shares
@@ -396,18 +416,23 @@ Allocation happens only in runtime methods, each an allocation point for M8 (5.7
 | *(M6)* the first `removeWhere`, `sortBy`   | the storage's marks or key scratch, grown with its capacity     |
 | *(M6)* a sort of a longer list             | the shape's permutation and merge scratch, grown to the length  |
 
+*(M8)* In a metered VM, each of these is charged to the allocation budget before it allocates, by a function of the
+length that prepays the capacity policy above (`Meter`'s byte rows); only the pin stack is bounded by the call depth
+instead.
+
 **Function values** *(M6)* are counted objects (5.12): `FunctionValue` and `Storage` share the abstract sealed base
 `Counted` (`holders`, the borrow checker's `version`, the release chain's `next`), and every rule of this section
 applies to a function scalar as to a collection scalar, through one sealed semantic type, `CountedType`, implemented
 by the collection types and the function types, so that the lowering has one test of "counted". A function value
 never changes, so it is never detached, pinned or lent: copy-on-write, pins and loans do not apply, and a protection of
-one always counts. A value without counted captures is immortal; a value with some is mortal, and releasing its last
-holder releases its captures through the same work list as a storage's entries, so that nested data never recurses;
-since values are immutable and a value is created before it can be stored, no counted object reaches itself. A
-**scoped** value, an object of the VM's arena on the pin stack, is borrowed for one script call and never counted; a
-retain copies it to the heap. Capturing a collection is a store (a count, or a copy if pinned), and a lambda body is
-other code for the live-loop rule, so a loop in it over a pinned collection takes a loan. The recount's roots add
-the active subscriptions of the VM's events, and it descends into the counted captures of function values.
+one always counts. A value without counted captures is immortal (*(M8)* in a metered VM, only a value without any
+capture, so that the strings and scalars it captures leave the VM size when it dies); a value with some is mortal, and
+releasing its last holder releases its captures through the same work list as a storage's entries, so that nested data
+never recurses; since values are immutable and a value is created before it can be stored, no counted object reaches
+itself. A **scoped** value, an object of the VM's arena on the pin stack, is borrowed for one script call and never
+counted; a retain copies it to the heap. Capturing a collection is a store (a count, or a copy if pinned), and a lambda
+body is other code for the live-loop rule, so a loop in it over a pinned collection takes a loan. The recount's roots
+add the active subscriptions of the VM's events, and it descends into the counted captures of function values.
 
 **The operations that take a function** *(M6)* ([language 9.3](../language/09-collections.md)) are members of
 `List` and `Array` lowered per element layout as collection loops over hoisted columns; a lambda literal passed to one

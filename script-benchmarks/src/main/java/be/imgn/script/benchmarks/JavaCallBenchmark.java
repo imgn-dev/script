@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.Source;
 import java.io.Serial;
 import java.util.concurrent.TimeUnit;
@@ -71,7 +70,7 @@ public class JavaCallBenchmark {
 
     /// Declares the classes, then loads the script, which uses them.
     public JavaCallBenchmark() {
-        var engine = Engine.builder()
+        var engine = Scripts.builder()
                 .declareClass(Cell.class)
                 .declareClass(Mixer.class, mixer -> mixer.mapException("checkedMix", MixException.class))
                 .build();

@@ -20,6 +20,7 @@ import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.save.evolution.Answer;
 import java.lang.invoke.MethodHandles;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -79,6 +80,31 @@ public final class ApiAccess {
         /// raised while the script frames that caused it are still on the stack (milestone 2 design 9).
         ScriptTrap newScriptTrapAtCaller(TrapKind kind, Throwable cause);
 
+        /// Creates the trap of a resource limit whose configured value is `limit` (milestone 8 design TR1), the
+        /// call's budget granted to `owner`, `null` for none.
+        ScriptTrap newLimitTrap(TrapKind kind, long limit, @Nullable String owner);
+
+        /// Marks `trap` counted as a fault of a module (milestone 8 design FI1), and returns whether it was not
+        /// counted before: a trap is counted once, where it first leaves script control.
+        boolean markCounted(ScriptTrap trap);
+
+        /// Marks `trap` reported by an event dispatch of the VM `vm` (milestone 8 design ED4), and returns whether no
+        /// dispatch of that VM reported it last: a trap is charged and counted toward an allowance once per VM.
+        boolean markReported(ScriptTrap trap, Object vm);
+
+        /// Names `module` as the subscriber of the handler that threw `trap`, unless one is named already (TR5).
+        void noteSubscriber(ScriptTrap trap, String module);
+
+        /// Notes the module of index `index` as the one whose handler `trap`, a budget or VM-size trap, left,
+        /// unless a handler's module is noted already (FI1).
+        void noteFaultModule(ScriptTrap trap, int index);
+
+        /// Returns the index of the module whose handler `trap` left first, 0 for none (FI1).
+        int faultModule(ScriptTrap trap);
+
+        /// Adds `count` to the omitted traps of `trap`, the first trap of a dispatch (ED4).
+        void addOmittedTraps(ScriptTrap trap, int count);
+
         DefinitionsChangedException newDefinitionsChangedException(String definitionName, String message);
 
         /// Creates the exception of malformed save bytes, found at byte `offset`, its message whole (milestone 7
@@ -129,6 +155,11 @@ public final class ApiAccess {
         /// read it changes, which E0289 otherwise rejects, so that a test can see the borrow checker catch it
         /// (milestone 5 plan refinement 6). No engine of the script test suite turns it off.
         void disableAliasWriteCheck(Engine.Builder builder);
+
+        /// Makes the engines `builder` builds pass the bytes of each unit of their own, the event bridge and the
+        /// adapters, to `sink`, by unit name: for the digest of the classes the script test suite compiles
+        /// (milestone 8 plan refinement 16).
+        void captureUnits(Engine.Builder builder, BiConsumer<String, byte[]> sink);
 
         /// Returns the Java class of a token made by [be.imgn.script.ScriptType#of(Class)], nullable or not, or
         /// `null` for a built-in type.

@@ -1,0 +1,7 @@
+// No list a script makes holds more elements than the longest collection the limits allow: the addition that would
+// pass it traps before anything changes, the list keeping its length.
+// setup: limits maxCollectionLength=1000
+var items = List.filled(999, 0);
+items.add(1);
+print(items.length); // expect: 1000
+items.add(2); // expect trap: collection too large (limit 1000 elements)

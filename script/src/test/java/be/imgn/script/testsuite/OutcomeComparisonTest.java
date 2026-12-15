@@ -11,6 +11,7 @@ import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class OutcomeComparisonTest {
@@ -95,6 +96,14 @@ class OutcomeComparisonTest {
     }
 
     @Test
+    void reportsATrapWhoseBudgetOwnerDiffers() {
+        var script = parse("print(1 / 0); // expect trap: integer division by zero\n// expect trap owner: greedy");
+
+        assertThat(compare(script, new Outcome(List.of(), List.of(), List.of(), trapAtLine(1), List.of())))
+                .containsExactly("expected trap owner at line 2: greedy, but the trap names none");
+    }
+
+    @Test
     void reportsAnUnexpectedTrap() {
         var script = parse("print(1); // expect: 1");
 
@@ -152,7 +161,16 @@ class OutcomeComparisonTest {
     }
 
     private static Outcome batchOutcome(Outcome.BatchResult... results) {
-        return new Outcome(List.of("1", "3"), List.of(), List.of(), null, List.of(), List.of(), List.of(results));
+        return new Outcome(
+                List.of("1", "3"),
+                List.of(),
+                List.of(),
+                null,
+                List.of(),
+                List.of(),
+                List.of(results),
+                List.of(),
+                Map.of());
     }
 
     private static TestScript parse(String text) {

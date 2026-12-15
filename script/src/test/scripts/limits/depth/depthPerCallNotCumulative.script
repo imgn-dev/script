@@ -1,0 +1,15 @@
+// The depth a call takes is given back when it returns: a hundred recursions that each fit the call depth run in
+// one call, and only a recursion deeper than the limit allows traps.
+// setup: limits callDepth=300
+var total = 0;
+for i in 0..100 {
+    total += down(10);
+}
+print(total); // expect: 1000
+print(down(1000));
+fn down(n: i32) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    return down(n - 1) + 1; // expect trap: call depth exceeded (limit 300 units)
+}

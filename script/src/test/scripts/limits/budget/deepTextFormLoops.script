@@ -1,0 +1,13 @@
+// The loops of the generated helper that writes a list's text form are charged per element.
+var items: List<i32> = [];
+var i = 0;
+while i < 100000 {
+    items.add(i);
+    i += 1;
+}
+export global fn text() -> i32 {
+    return "${items}".length; // expect trap: execution budget exceeded (limit 10000 steps)
+}
+// snippet: i32
+// setup: limits executionBudget=10000
+text()

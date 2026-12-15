@@ -6,6 +6,7 @@ import be.imgn.script.internal.runtime.support.EventRegistry;
 import be.imgn.script.internal.runtime.support.EventSubscriber;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.SubscriptionCounts;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.EventSignature;
@@ -14,7 +15,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,6 +37,10 @@ public final class VmEvents {
 
     private final EngineState engineState;
     private final HostEntryState entryState;
+    private final ModuleFaults faults;
+
+    /// The active subscriptions each module owns (milestone 8 design AL7).
+    private final SubscriptionCounts subscriptionCounts = new SubscriptionCounts();
 
     /// The registry of each event of the engine, by path, in declaration order.
     private final Map<String, EventRegistry> registries = new LinkedHashMap<>();
@@ -46,14 +50,39 @@ public final class VmEvents {
 
     private @Nullable EventTrapListener listener;
 
-    /// Creates the events of a VM of the engine `engineState`, whose host entries keep `entryState`: an empty
-    /// registry per event.
-    VmEvents(EngineState engineState, HostEntryState entryState) {
+    /// How many listener calls are running, nested ones included (milestone 8 design ED6).
+    private int listenerDepth;
+
+    /// The call whose listener share is kept below, by the meter's `call()` number, 0 for none.
+    private long listenerCall;
+
+    /// The steps and bytes left in the listener's share of [#listenerCall].
+    private long listenerSteps;
+
+    private long listenerBytes;
+
+    /// Creates the events of a VM of the engine `engineState`, whose host entries keep `entryState` and whose
+    /// faults `faults` counts: an empty registry per event.
+    VmEvents(EngineState engineState, HostEntryState entryState, ModuleFaults faults) {
         this.engineState = engineState;
         this.entryState = entryState;
+        this.faults = faults;
         for (var event : engineState.definitions().events().all()) {
-            registries.put(event.path(), new EventRegistry(event.path(), entryState.pinStack(), this));
+            var registry = new EventRegistry(
+                    event.path(),
+                    entryState.pinStack(),
+                    entryState.dispatches(),
+                    entryState.meter(),
+                    this,
+                    subscriptionCounts);
+            entryState.dispatches().addRegistry(registry);
+            registries.put(event.path(), registry);
         }
+    }
+
+    /// Returns the active subscriptions each module owns (milestone 8 design AL7).
+    public SubscriptionCounts subscriptionCounts() {
+        return subscriptionCounts;
     }
 
     /// Sets the listener of handler traps, `null` for none (design 9.5).
@@ -61,23 +90,66 @@ public final class VmEvents {
         this.listener = listener;
     }
 
-    /// Applies the trap policy to `trap`, which a handler of the event `path` threw after the dispatch found
-    /// the pin stack at `depth` (design 9.5 step 4): first unwinds what the handler left, as a host entry does,
-    /// then passes the trap to the listener, if there is one, and returns `first`, `null` with a listener;
-    /// without one, returns the first trap of the dispatch, `first` if it is not `null`, with `trap` added to
-    /// it as suppressed. An exception the listener throws leaves the dispatch.
-    public @Nullable ScriptTrap trapped(String path, ScriptTrap trap, int depth, @Nullable ScriptTrap first) {
+    /// Returns how many host entries are running on the VM's thread, which a dispatch's record holds (milestone 8
+    /// design ED2).
+    public int hostNesting() {
+        return entryState.nesting();
+    }
+
+    /// Unwinds what a handler that trapped with `trap` left, after the dispatch found the pin stack at `depth`
+    /// (design 9.5 step 4), as a host entry does.
+    public void abandon(ScriptTrap trap, int depth) {
         entryState.abandon(trap, depth);
+    }
+
+    /// Counts `trap`, a handler's, as a fault if it leaves script control here first (milestone 8 design FI1):
+    /// against the module of index `subscriber` if it is not `NONE` and the trap is `function
+    /// unavailable` (a retired slot's, ED1), against the module it names otherwise.
+    public void countFault(ScriptTrap trap, int subscriber) {
+        faults.count(trap, subscriber);
+    }
+
+    /// Passes `trap`, a handler's trap of the event `path`, to the listener, and returns whether there is one
+    /// (design 9.5). In a metered VM, the listener's calls into the VM run on a share of their own (milestone 8
+    /// design ED6): the first listener call of an outermost call begins it, later ones of the same call resume it,
+    /// and the share the dispatch was using is resumed when the listener returns or throws. An exception the
+    /// listener throws leaves the dispatch.
+    public boolean reportToListener(String path, ScriptTrap trap) {
         var current = listener;
-        if (current != null) {
+        if (current == null) {
+            return false;
+        }
+        var meter = entryState.meter();
+        if (meter == null || listenerDepth > 0) {
+            callListener(current, path, trap);
+            return true;
+        }
+        var steps = meter.stepsLeft();
+        var bytes = meter.bytesLeft();
+        var owner = meter.shareOwner();
+        if (listenerCall != meter.call()) {
+            listenerCall = meter.call();
+            meter.startShare(null);
+        } else {
+            meter.resumeShare(listenerSteps, listenerBytes, null);
+        }
+        try {
+            callListener(current, path, trap);
+        } finally {
+            listenerSteps = meter.stepsLeft();
+            listenerBytes = meter.bytesLeft();
+            meter.resumeShare(steps, bytes, owner);
+        }
+        return true;
+    }
+
+    private void callListener(EventTrapListener current, String path, ScriptTrap trap) {
+        listenerDepth++;
+        try {
             current.handlerTrapped(path, trap);
-            return first;
+        } finally {
+            listenerDepth--;
         }
-        if (first == null) {
-            return trap;
-        }
-        first.addSuppressed(trap);
-        return first;
     }
 
     /// Returns the registry of the event `path`, which the engine declares.
@@ -107,14 +179,14 @@ public final class VmEvents {
 
     /// Registers the declared handler `value` of the event `path`, owned by the module `owner` in its
     /// installation `installation`, at position `sequence` among the installation's handlers (design 9.2).
-    void register(String path, FunctionValue value, String owner, long installation, int sequence) {
-        registry(path).register(value, owner, installation, sequence);
+    void register(String path, FunctionValue value, String owner, int ownerIndex, long installation, int sequence) {
+        registry(path).register(value, owner, ownerIndex, installation, sequence);
     }
 
     /// Returns the subscriber of the event `path` for the module `owner` in its installation `installation`
     /// (design 9.3): the linkage entry through which the installation's code subscribes handlers to it.
-    EventSubscriber subscriber(String path, String owner, long installation) {
-        return new EventSubscriber(registry(path), owner, installation);
+    EventSubscriber subscriber(String path, String owner, int ownerIndex, long installation) {
+        return new EventSubscriber(registry(path), owner, ownerIndex, installation);
     }
 
     /// Cancels, in every registry, the entries of the installation `installation`, which failed, and every
@@ -125,24 +197,6 @@ public final class VmEvents {
         for (var registry : registries.values()) {
             registry.cancelInstallation(installation, slots, release);
         }
-    }
-
-    /// Returns the counted references the registries hold (design 9.6): the handler of each active entry, in
-    /// the order the engine declares its events, then dispatch order, each named after its event, its owner and
-    /// its position, `events.tick[2] (module waves)`.
-    List<VmCounts.Root> roots() {
-        var roots = new ArrayList<VmCounts.Root>();
-        for (var registry : registries.values()) {
-            var entries = registry.snapshot();
-            for (var index = 0; index < entries.length; index++) {
-                var value = entries[index].value();
-                if (value != null) {
-                    var name = "events." + registry.path() + "[" + index + "] (module " + entries[index].owner() + ")";
-                    roots.add(new VmCounts.Root(name, value));
-                }
-            }
-        }
-        return roots;
     }
 
     /// Returns an instance of the host interface `functionalInterface` whose method raises the event `path`
@@ -160,7 +214,7 @@ public final class VmEvents {
                     + functionalInterface.getName() + ": its method " + method.getName() + " is " + methodType
                     + ", and it must be " + event.methodType());
         }
-        var entry = HostEntry.wrap(boundRaiser(path), entryState);
+        var entry = HostEntry.wrapRaise(boundRaiser(path), entryState);
         var parameterTypes = event.parameterTypes();
         for (var index = 0; index < parameterTypes.size(); index++) {
             if (!event.methodType().parameterType(index).isPrimitive()) {
@@ -194,7 +248,7 @@ public final class VmEvents {
             HostTypes.requireValue(
                     type, recordClass, arguments[index], argument, argument + " of event '" + path + "'");
         }
-        var boxedCall = HostEntry.wrap(boundRaiser(path), entryState)
+        var boxedCall = HostEntry.wrapRaise(boundRaiser(path), entryState)
                 .asSpreader(Object[].class, arity)
                 .bindTo(arguments);
         // A proxy calls the handle without the engine's Java code catching Throwable, as HostCalls.call does.

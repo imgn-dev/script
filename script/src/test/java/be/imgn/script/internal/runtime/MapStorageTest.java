@@ -10,11 +10,13 @@ import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.runtime.support.Strings;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /// The storage of maps (milestone 5 design 4.2, 4.4) and its counting (design 2.3, 2.4). The lookups here probe the
@@ -491,6 +493,66 @@ class MapStorageTest {
             insert(map, key, ColumnStorage.create(ColumnStorageTest.INTEGERS, 0));
         }
         return map;
+    }
+
+    /// A metered VM's map has the capacity AL1 gives it (milestone 8 design AL1): its entry count at creation,
+    /// doubled by growth, compacted into half when removals leave a quarter used, `cap(length)` in a copy, and none
+    /// after a `clear()` of columns over 256 bytes; and its columns stay within `max(256, (4 × length + 8) × row)`
+    /// bytes through a seeded random sequence of those operations.
+    @Test
+    void aMeteredMapsCapacityFollowsItsLength() {
+        var shape = new ColumnShape("I:I//i32: i32", new Meter());
+        var map = MapStorage.createMetered(shape, 3);
+        assertThat(map.capacity()).isEqualTo(3);
+        insertMetered(map, 0, 97);
+        assertThat(map.capacity()).isEqualTo(128);
+        removeMetered(map, 77);
+        assertThat(map.capacity()).isEqualTo(64);
+        assertThat(map.detach().capacity()).isEqualTo(32);
+        map.clear();
+        assertThat(map.capacity()).isZero();
+
+        var random = new Random(8);
+        var next = 0;
+        for (var step = 0; step < 5_000; step++) {
+            var operation = random.nextInt(10);
+            if (operation < 5) {
+                var count = 1 + random.nextInt(40);
+                insertMetered(map, next, count);
+                next += count;
+            } else if (operation < 8) {
+                removeMetered(map, random.nextInt(map.length() + 1));
+            } else if (operation == 8) {
+                map = map.detach();
+            } else if (random.nextInt(10) == 0) {
+                map.clear();
+            }
+            var bound = Math.max(256, (4L * map.length() + 8) * shape.rowBytes());
+            assertThat((long) map.capacity() * shape.rowBytes())
+                    .as("columns after step %d, length %d", step, map.length())
+                    .isLessThanOrEqualTo(bound);
+        }
+    }
+
+    /// Inserts `count` new keys from `first` into `map`, a metered VM's map of `i32` by `i32`, as generated code does.
+    private static void insertMetered(MapStorage map, int first, int count) {
+        for (var key = first; key < first + count; key++) {
+            map.reserveEntry(key);
+            map.intColumn(0)[map.entryCount()] = key;
+            map.intColumn(1)[map.entryCount()] = key;
+            map.appendEntryMetered();
+        }
+    }
+
+    /// Removes the first `count` live entries of `map`, a metered VM's map.
+    private static void removeMetered(MapStorage map, int count) {
+        for (var removed = 0; removed < count; removed++) {
+            var entry = 0;
+            while (!map.isLive(entry)) {
+                entry++;
+            }
+            map.removeEntryMetered(entry);
+        }
     }
 
     /// Inserts `key` with `list`, moved into `map`, a map of [#LISTS_BY_INT].

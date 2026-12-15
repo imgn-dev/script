@@ -2,14 +2,17 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.ModuleIndex;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
+import be.imgn.script.internal.save.IdentityTable;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.ModuleExport;
 import be.imgn.script.internal.vm.ModuleStateSchema;
@@ -46,6 +49,8 @@ import java.util.function.Supplier;
 ///   variable, a storage or a capture holds is in its event's registry (milestone 7 design 10.2). When the
 ///   counts are dirty (an `Error` or a trap left them too high,
 ///   until the next host entry recounts), `holders` need only be at least the references found.
+///   In a metered VM with exact counts, the VM size the meter accounted equals the size the walk finds
+///   (milestone 8 design VS5); in every VM, no dispatch record is left (design ED2).
 /// - [#checkMidCall(Vm)], between statements of a running script: each counted object's `holders` is at least
 ///   its references from the roots plus the pin stack's counting protections of it (counted locals are
 ///   invisible from here), `pins` and `lends` are the numbers of the pin stack's pins (plus a host array's
@@ -65,6 +70,121 @@ public final class VmInvariants {
         var runtime = ApiAccess.factory().runtimeOf(vm);
         checkState(stateOf(runtime));
         checkRegistries(runtime);
+        checkSize(runtime);
+        checkModuleIndices(runtime);
+        checkSubscriptionCounts(runtime);
+        var dispatches = runtime.entryState().dispatches();
+        if (!dispatches.isIdle()) {
+            throw new AssertionError("the dispatch stack holds " + dispatches.depth()
+                    + " records between calls, or a registry still notes an entry it calls");
+        }
+    }
+
+    /// Checks the subscription counts of `runtime` (milestone 8 design AL7, plan refinement 18): each index's count
+    /// is the number of active subscribed entries its module owns in the registries, and, in a metered VM, at most
+    /// the cap.
+    static void checkSubscriptionCounts(VmRuntime runtime) {
+        var violations = new ArrayList<String>();
+        var counts = runtime.events().subscriptionCounts();
+        var active = new int[runtime.faults().lastIndex() + 1];
+        for (var registry : runtime.events().registries()) {
+            for (var entry : registry.entries()) {
+                if (entry.isSubscribed() && !entry.isCancelled()) {
+                    active[entry.ownerIndex()]++;
+                }
+            }
+        }
+        for (var index = 0; index < active.length; index++) {
+            if (counts.count(index) != active[index]) {
+                violations.add("the module of index " + index + " owns " + active[index]
+                        + " active subscriptions, but its count is " + counts.count(index));
+            }
+            if (runtime.meter() != null && active[index] > counts.cap()) {
+                violations.add("the module of index " + index + " owns " + active[index]
+                        + " subscriptions, more than the cap " + counts.cap());
+            }
+        }
+        failOn(violations);
+    }
+
+    /// Checks the module indices of `runtime` (milestone 8 design ED1, plan refinement 17): each module has its own,
+    /// never [ModuleIndex#NONE]; each slot of a module carries its module's index, or `NONE` once retired; each
+    /// entry of a registry its owner's, and its handler's slot the index of its function's module, or of the path's
+    /// publisher, or `NONE`; each published path's holder its publisher's; and a set disabled flag belongs to an
+    /// installed module.
+    static void checkModuleIndices(VmRuntime runtime) {
+        var violations = new ArrayList<String>();
+        // Looked up only.
+        var indices = new HashMap<String, Integer>();
+        var taken = new HashSet<Integer>();
+        for (var module : runtime.modules()) {
+            var index = module.links().moduleIndex();
+            indices.put(module.name(), index);
+            if (index == ModuleIndex.NONE || !taken.add(index)) {
+                violations.add("module " + module.name() + " has the index " + index + ", NONE or another's");
+            }
+            for (var slot : module.links().ownSlots()) {
+                checkSlotIndex(slot, slot.isRetired() ? ModuleIndex.NONE : index, violations);
+            }
+        }
+        checkPathAndEntryIndices(runtime, indices, violations);
+        for (var index : runtime.faults().disabledIndices()) {
+            if (!indices.containsValue(index)) {
+                violations.add("the disabled flag of index " + index + " is set, which no installed module has");
+            }
+        }
+        failOn(violations);
+    }
+
+    /// Checks the indices of the published paths and of the registries' entries of `runtime`, whose modules have
+    /// the indices `indices`, by name.
+    private static void checkPathAndEntryIndices(
+            VmRuntime runtime, Map<String, Integer> indices, List<String> violations) {
+        for (var entry : runtime.globals().moduleEntries()) {
+            var publisher = indices.getOrDefault(entry.record().module(), ModuleIndex.NONE);
+            if (entry.publisherIndex().value() != publisher) {
+                violations.add("the path " + entry.record().path() + " holds the index "
+                        + entry.publisherIndex().value() + ", its publisher " + publisher);
+            }
+        }
+        for (var registry : runtime.events().registries()) {
+            for (var entry : registry.entries()) {
+                if (entry.ownerIndex() != indices.getOrDefault(entry.owner(), -1)) {
+                    violations.add("an entry of events." + registry.path() + " carries the index " + entry.ownerIndex()
+                            + ", its owner " + entry.owner() + " another");
+                }
+                var value = entry.value();
+                if (value != null && value.slot().pathIndex() == null) {
+                    var slot = value.slot();
+                    var expected = slot.isRetired()
+                            ? ModuleIndex.NONE
+                            : indices.getOrDefault(slot.identity().module(), ModuleIndex.NONE);
+                    checkSlotIndex(slot, expected, violations);
+                }
+            }
+        }
+    }
+
+    private static void checkSlotIndex(FunctionSlot slot, int expected, List<String> violations) {
+        if (slot.moduleIndex() != expected) {
+            violations.add("the slot of " + slot.displayText() + " carries the index " + slot.moduleIndex() + ", not "
+                    + expected);
+        }
+    }
+
+    /// Checks that the VM size a metered VM accounted equals the size the walk of its state finds (milestone 8
+    /// design VS5): a place that stores data without accounting it, or drops data without taking it back,
+    /// makes them differ. Dirty counts are exempt: the next host entry recounts, which sets the size by the walk.
+    static void checkSize(VmRuntime runtime) {
+        var meter = runtime.meter();
+        if (meter == null || runtime.entryState().countsDirty()) {
+            return;
+        }
+        var walked = VmCounts.size(runtime.countRoots());
+        if (meter.size() != walked) {
+            throw new AssertionError("the VM's size is wrong: accounted " + meter.size() + " bytes, but the walk of "
+                    + "its state finds " + walked);
+        }
     }
 
     /// Checks the event registries of `runtime` against its modules and the subscriptions its state holds.
@@ -77,7 +197,7 @@ public final class VmInvariants {
         var listed = Collections.newSetFromMap(new IdentityHashMap<Subscription, Boolean>());
         for (var registry : runtime.events().registries()) {
             var previous = 0L;
-            for (var entry : registry.snapshot()) {
+            for (var entry : registry.entries()) {
                 var where = "events." + registry.path() + " (module " + entry.owner() + ")";
                 if (entry.isCancelled()) {
                     violations.add(where + " lists a cancelled entry");
@@ -151,6 +271,26 @@ public final class VmInvariants {
     /// @throws AssertionError if an invariant does not hold
     public static void checkMidCall(Vm vm) {
         checkStateMidCall(stateOf(ApiAccess.factory().runtimeOf(vm)));
+    }
+
+    /// Returns, by module name, for each installed module of `vm` that exports one, the first, in name order, of its
+    /// exported functions that take no argument and that the host can call: the limit sweep's call into each module
+    /// after an injected trap (milestone 8 design 16.2).
+    public static Map<String, String> probeFunctions(Vm vm) {
+        var functions = new LinkedHashMap<String, String>();
+        for (var module : ApiAccess.factory().runtimeOf(vm).modules()) {
+            if (module.state() == InstalledModule.State.INSTALLED) {
+                module.exportedFunctions().values().stream()
+                        .filter(HostCalls.ExportedCall.Callable.class::isInstance)
+                        .map(HostCalls.ExportedCall::function)
+                        .filter(function -> function.parameterTypes().isEmpty())
+                        .map(ExportedFunction::name)
+                        .sorted()
+                        .findFirst()
+                        .ifPresent(name -> functions.put(module.name(), name));
+            }
+        }
+        return functions;
     }
 
     /// Returns the slots of `vm`'s installations, those that Java may hold after a reload, for
@@ -335,6 +475,13 @@ public final class VmInvariants {
         return VmCounts.count(stateOf(ApiAccess.factory().runtimeOf(vm)).roots()).stream()
                 .map(found -> found.path() + " " + found.references())
                 .toList();
+    }
+
+    /// Returns the bytes of `vm`'s state, as the round trip of a reload saves it (milestone 7 plan refinement 9): Java
+    /// objects and subscriptions by their identity, so that any state has bytes, a state no codec saves included.
+    /// Equal states give equal bytes: what a rolled-back transaction must leave (milestone 8 design 16.2 point 3).
+    public static byte[] stateBytes(Vm vm) {
+        return ApiAccess.factory().runtimeOf(vm).roundTrip(new IdentityTable());
     }
 
     /// Returns whether the counts of `vm` may be too high, until its next outermost host entry recounts them.

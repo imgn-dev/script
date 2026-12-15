@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.NonNull;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -125,7 +124,7 @@ public class MatchBenchmark {
 
     /// Declares the host classes, then loads the script, which uses them.
     public MatchBenchmark() {
-        var engine = Engine.builder()
+        var engine = Scripts.builder()
                 .declareClass(BenchWords.class)
                 .declareClass(BenchShapes.class)
                 .declareClass(BenchShape.class)

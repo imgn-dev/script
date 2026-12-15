@@ -1,0 +1,30 @@
+// Metered code that no limit stops behaves as unmetered code: the same output, through recursion, loops of each
+// kind, a match and the helpers of collections.
+// setup: metered
+struct Point { x: i32, y: i32 }
+fn sum(n: i32) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    return n + sum(n - 1);
+}
+var total = sum(100);
+for i in 0..10 {
+    total += i;
+}
+let points = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }];
+for point in points {
+    total += point.x * point.y;
+}
+let names = [1: "one", 2: "two"];
+for key, name in names {
+    total += key;
+}
+print(total); // expect: 5112
+print(points == [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]); // expect: true
+print(names); // expect: [1: "one", 2: "two"]
+print(match total {
+    0 => "none",
+    1..1000 => "some",
+    otherwise => "many",
+}); // expect: many

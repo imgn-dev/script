@@ -3,6 +3,7 @@ package be.imgn.script.testsuite;
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.testsuite.fixtures.Creature;
 import be.imgn.script.testsuite.fixtures.Position;
 import java.util.ArrayList;
@@ -22,17 +23,23 @@ import org.jspecify.annotations.Nullable;
 /// Every engine compiles with the borrow checker on (milestone 5 plan refinement 6), so that the whole suite runs
 /// checked, except the unchecked ones [ScopedValueCoverageTest] asks for, whose arena really reuses its objects
 /// (milestone 6 design F11 rule 8).
+///
+/// A metered file (`// setup: metered`, or any `// setup: limits` directive) runs on a metered engine
+/// (milestone 8 design MS1): the **metered standard engine**, shared as the standard one is, or a metered
+/// engine of its own when it has class directives. Its units are audited by `MeteringAudit` rather than
+/// digested.
 final class TestEngines {
 
     private static @Nullable Engine standard;
     private static @Nullable Engine uncheckedStandard;
+    private static @Nullable Engine meteredStandard;
 
     private TestEngines() {}
 
     /// Returns the standard engine, building it on first use.
     static synchronized Engine standard() {
         if (standard == null) {
-            standard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, true);
+            standard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, true, false);
         }
         return standard;
     }
@@ -48,7 +55,27 @@ final class TestEngines {
             List<SetupStep.DefineHostArray> hostArrays) {
         return classDirectives.isEmpty() && structDirectives.isEmpty() && hostArrays.isEmpty()
                 ? standard()
-                : declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, true);
+                : declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, true, false);
+    }
+
+    /// Returns the engine of `script`: the engine of its directives ([#forDirectives(List, List, List)]), metered
+    /// if the file runs metered (milestone 8 plan, step 1), the metered standard engine being built once, too.
+    ///
+    /// @throws TestScriptException if the engine rejects a declaration, naming the directive's line
+    static synchronized Engine forScript(TestScript script) {
+        var classDirectives = script.classDirectives();
+        var structDirectives = script.structDirectives();
+        var hostArrays = script.hostArrays();
+        if (!script.metered()) {
+            return forDirectives(classDirectives, structDirectives, hostArrays);
+        }
+        if (!classDirectives.isEmpty() || !structDirectives.isEmpty() || !hostArrays.isEmpty()) {
+            return declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, true, true);
+        }
+        if (meteredStandard == null) {
+            meteredStandard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, true, true);
+        }
+        return meteredStandard;
     }
 
     /// Returns the engine for a file with these directives as [#forDirectives(List, List, List)] does, but with
@@ -60,10 +87,10 @@ final class TestEngines {
             List<StructDirective> structDirectives,
             List<SetupStep.DefineHostArray> hostArrays) {
         if (!classDirectives.isEmpty() || !structDirectives.isEmpty() || !hostArrays.isEmpty()) {
-            return declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, false);
+            return declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, false, false);
         }
         if (uncheckedStandard == null) {
-            uncheckedStandard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, false);
+            uncheckedStandard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, false, false);
         }
         return uncheckedStandard;
     }
@@ -91,7 +118,7 @@ final class TestEngines {
             }
         }
         hostArrays.addAll(edits.hostArrays());
-        return declaring(classes, script.structDirectives(), hostArrays, edits, borrowChecks);
+        return declaring(classes, script.structDirectives(), hostArrays, edits, borrowChecks, script.metered());
     }
 
     private static Engine declaring(
@@ -99,8 +126,9 @@ final class TestEngines {
             List<StructDirective> structDirectives,
             List<SetupStep.DefineHostArray> hostArrays,
             RestoreEngine edits,
-            boolean borrowChecks) {
-        var builder = Engine.builder();
+            boolean borrowChecks,
+            boolean metered) {
+        var builder = Engine.builder().metering(metered);
         if (borrowChecks) {
             ApiAccess.factory().enableBorrowChecks(builder);
         }
@@ -123,7 +151,11 @@ final class TestEngines {
         declareHostArrays(builder, hostArrays, edits.unsavedHostArrays());
         declareCodecs(builder, edits);
         try {
-            declareEvents(builder, edits);
+            var events = declareEvents(builder, edits);
+            if (!metered) {
+                ApiAccess.factory()
+                        .captureUnits(builder, (unitName, classBytes) -> captureUnit(unitName, classBytes, events));
+            }
             return builder.build();
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             var failure = new TestScriptException(
@@ -157,11 +189,25 @@ final class TestEngines {
         }
     }
 
+    /// Records the class of the engine's unit `unitName` for the digest of unmetered classes ([ClassDigests]): an
+    /// adapter by its unit name, the event bridge by its unit name and the engine's `events` in declaration order.
+    private static void captureUnit(String unitName, byte[] classBytes, List<RestoreEngine.Event> events) {
+        var key = unitName;
+        if (unitName.equals(ScriptStacks.EVENT_BRIDGE_UNIT_NAME)) {
+            var signatures = new StringBuilder();
+            for (var event : events) {
+                signatures.append(event.path()).append(event.parameters()).append(';');
+            }
+            key = unitName + " " + Integer.toHexString(signatures.toString().hashCode());
+        }
+        ClassDigests.engineUnit(key, classBytes);
+    }
+
     /// Declares the events every engine has (milestone 6 design 13), which the suite README lists:
     /// `entityHit(Creature, i32)`, `tick(f32)`, `named(string)` and `moved(Position)`, the record that is
     /// `vec3`'s primary record; a restore engine leaves out those its edits remove or declare again, and
     /// declares its own after them.
-    private static void declareEvents(Engine.Builder builder, RestoreEngine edits) {
+    private static List<RestoreEngine.Event> declareEvents(Engine.Builder builder, RestoreEngine edits) {
         var events = new ArrayList<RestoreEngine.Event>();
         events.add(new RestoreEngine.Event("entityHit", List.of(ScriptType.of(Creature.class), ScriptType.I32)));
         events.add(new RestoreEngine.Event("tick", List.of(ScriptType.F32)));
@@ -173,6 +219,7 @@ final class TestEngines {
         for (var event : events) {
             builder.declareEvent(event.path(), event.parameters().toArray(ScriptType[]::new));
         }
+        return events;
     }
 
     /// Declares the codec of each fixture class whose objects scripts may hold in VM state, under the class's

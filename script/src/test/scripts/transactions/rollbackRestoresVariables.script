@@ -1,0 +1,25 @@
+// setup: transactional
+// A transaction whose call traps rolls the module's variables back: the runner checks that the VM then saves the
+// bytes it saved before the transaction. The first transaction commits, so the trap undoes only the second's writes.
+// expect: 11
+// expect: 11 changed 2.0 set
+var count = 1;
+var name = "start";
+var ratio = 0.5;
+var maybe = "none";
+export global fn change(divisor: i32) -> i32 {
+    count += 10;
+    name = "changed";
+    ratio = 2.0;
+    maybe = "set";
+    return count / divisor; // expect trap: integer division by zero
+}
+export global fn describe() -> string {
+    return "${count} ${name} ${ratio} ${maybe}";
+}
+// snippet: i32
+change(1)
+// snippet: string
+describe()
+// snippet: i32
+change(0)

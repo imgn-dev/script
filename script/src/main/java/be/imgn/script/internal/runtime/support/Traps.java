@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime.support;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.TrapKind;
 import be.imgn.script.internal.ApiAccess;
+import org.jspecify.annotations.Nullable;
 
 /// Creates the traps the runtime library throws.
 final class Traps {
@@ -53,6 +54,45 @@ final class Traps {
         return ApiAccess.factory().newScriptTrapAtCaller(TrapKind.CALL_DEPTH_EXCEEDED, overflow);
     }
 
+    /// Returns the trap of a call that exceeded `budget`, the execution budget granted to `owner`, `null` for none.
+    static ScriptTrap executionBudgetExceeded(long budget, @Nullable String owner) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.EXECUTION_BUDGET_EXCEEDED, budget, owner);
+    }
+
+    /// Returns the trap of a write that would have made the VM's size exceed `limit`, in a call whose budget was
+    /// granted to `owner`, `null` for none.
+    static ScriptTrap vmSizeExceeded(long limit, @Nullable String owner) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.VM_SIZE_EXCEEDED, limit, owner);
+    }
+
+    /// Returns the trap of a call that exceeded `budget`, the allocation budget granted to `owner`, `null` for none.
+    static ScriptTrap allocationBudgetExceeded(long budget, @Nullable String owner) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.ALLOCATION_BUDGET_EXCEEDED, budget, owner);
+    }
+
+    /// Returns the trap of an array, a list or a map that would have been longer than `limit`, the longest a
+    /// metered VM's limits allow.
+    static ScriptTrap collectionLimitExceeded(int limit) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.COLLECTION_TOO_LARGE, limit, null);
+    }
+
+    /// Returns the trap of a subscription its module could not own, owning `limit` already, the most a metered VM's
+    /// limits allow (milestone 8 design AL7).
+    static ScriptTrap tooManySubscriptions(int limit) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.TOO_MANY_SUBSCRIPTIONS, limit, null);
+    }
+
+    /// Returns the trap of a string that would have been longer than `limit`, the longest a metered VM's limits
+    /// allow.
+    static ScriptTrap stringTooLarge(int limit) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.STRING_TOO_LARGE, limit, null);
+    }
+
+    /// Returns the counted trap of a call depth beyond `limit`.
+    static ScriptTrap callDepthLimitExceeded(int limit) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.CALL_DEPTH_EXCEEDED, limit, null);
+    }
+
     static ScriptTrap javaReturnedNull() {
         return ApiAccess.factory().newScriptTrap(TrapKind.JAVA_RETURNED_NULL);
     }
@@ -62,5 +102,12 @@ final class Traps {
     /// the caller's, but it names that module. A retired slot's target calls it.
     static ScriptTrap functionUnavailable(String moduleName) {
         return ApiAccess.factory().newScriptTrap(TrapKind.FUNCTION_UNAVAILABLE, moduleName);
+    }
+
+    /// Returns the `module disabled` trap of a call into the module `moduleName`, which the host disabled
+    /// (milestone 8 design FI3): its script frames are the caller's, but it names that module. A disabled
+    /// module's slots and call sites call it.
+    static ScriptTrap moduleDisabled(String moduleName) {
+        return ApiAccess.factory().newScriptTrap(TrapKind.MODULE_DISABLED, moduleName);
     }
 }

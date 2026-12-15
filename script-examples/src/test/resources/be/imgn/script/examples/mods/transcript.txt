@@ -1,0 +1,22 @@
+Loaded game, bounty, forever, hoarder.
+[tick 1]
+  The module forever trapped: execution budget exceeded (limit 1000000) in a handler of tick.
+  The module hoarder trapped: allocation budget exceeded (limit 1048576) in a handler of tick.
+  The treasury holds 10 gold.
+[tick 2]
+  The module forever trapped: execution budget exceeded (limit 1000000) in a handler of tick.
+  The module hoarder trapped: allocation budget exceeded (limit 1048576) in a handler of tick.
+  The treasury holds 20 gold.
+[tick 3]
+  The module forever trapped: execution budget exceeded (limit 1000000) in a handler of tick.
+  The module hoarder trapped: allocation budget exceeded (limit 1048576) in a handler of tick.
+  The mod forever made 3 faults: it is disabled.
+  The mod hoarder made 3 faults: it is disabled.
+  The treasury holds 30 gold.
+[tick 4]
+  The treasury holds 40 gold.
+[tick 5]
+  The treasury holds 50 gold.
+The game buys 4 items in a transactional call, with 50 gold and 0 items.
+  The module game trapped: index out of bounds: the call is rolled back.
+  The treasury holds 50 gold and 0 items.

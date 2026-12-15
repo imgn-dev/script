@@ -126,6 +126,26 @@ final class Columns {
         neutralise(end - 1);
     }
 
+    /// Copies entry `from` of every column into entry `to` of `target`'s, which has the same shape: what a metered
+    /// map's compaction into new columns does for each live entry.
+    void copyEntryInto(Columns target, int from, int to) {
+        for (var column = 0; column < tags.length; column++) {
+            target.tags[column][to] = tags[column][from];
+        }
+        for (var column = 0; column < bools.length; column++) {
+            target.bools[column][to] = bools[column][from];
+        }
+        for (var column = 0; column < ints.length; column++) {
+            target.ints[column][to] = ints[column][from];
+        }
+        for (var column = 0; column < floats.length; column++) {
+            target.floats[column][to] = floats[column][from];
+        }
+        for (var column = 0; column < references.length; column++) {
+            target.references[column][to] = references[column][from];
+        }
+    }
+
     /// Moves entry `from` into entry `to` of every column; entry `from` keeps its values. One entry is copied by
     /// an assignment per column of its own type: `System.arraycopy` of one entry of an array typed `Object` costs
     /// several times as much, which a map's compaction would pay for every entry it moves.

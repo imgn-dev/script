@@ -99,8 +99,13 @@ public final class SandboxAudit {
     /// `ScriptTrap`, call the members only it may call, and must catch `ScriptTrap` in each handler.
     private final boolean eventBridge;
 
-    private SandboxAudit(ClassModel classModel, JavaClasses javaClasses, boolean eventBridge) {
+    /// Whether the audited class is of a metered compile (milestone 8 design MS1), which alone may name the meter
+    /// and call its charging methods (plan refinement 5).
+    private final boolean metered;
+
+    private SandboxAudit(ClassModel classModel, JavaClasses javaClasses, boolean eventBridge, boolean metered) {
         this.eventBridge = eventBridge;
+        this.metered = metered;
         this.classModel = classModel;
         this.auditedClass = classModel.thisClass().asSymbol();
         this.engineTypes = engineTypesOf(javaClasses);
@@ -121,7 +126,15 @@ public final class SandboxAudit {
     /// visible, with its exact name and descriptor, and a struct record to its canonical constructor and its
     /// accessors; a boundary type never owns one.
     public static List<String> violations(byte[] classBytes, JavaClasses javaClasses) {
-        return audit(classBytes, javaClasses, false);
+        return audit(classBytes, javaClasses, false, false);
+    }
+
+    /// Returns a description of every violation in `classBytes`, a class compiled for an engine whose Java classes
+    /// are `javaClasses`, as [#violations(byte[], JavaClasses)] does, metered if `metered` (milestone 8 plan
+    /// refinement 5): only a metered class may name the meter, and call its charging methods
+    /// ([CompilerRuntime#meterMembers()]); no class may call its other members.
+    public static List<String> violations(byte[] classBytes, JavaClasses javaClasses, boolean metered) {
+        return audit(classBytes, javaClasses, false, metered);
     }
 
     /// Returns a description of every violation in `classBytes`, the class of the event bridge unit of an
@@ -129,11 +142,12 @@ public final class SandboxAudit {
     /// class, except that it may name `ScriptTrap` and call the members [CompilerRuntime#eventBridgeMembers()]
     /// lists, and that each of its exception handlers must catch `ScriptTrap`, and nothing else.
     public static List<String> eventBridgeViolations(byte[] classBytes, JavaClasses javaClasses) {
-        return audit(classBytes, javaClasses, true);
+        return audit(classBytes, javaClasses, true, false);
     }
 
-    private static List<String> audit(byte[] classBytes, JavaClasses javaClasses, boolean eventBridge) {
-        var audit = new SandboxAudit(ClassFile.of().parse(classBytes), javaClasses, eventBridge);
+    private static List<String> audit(
+            byte[] classBytes, JavaClasses javaClasses, boolean eventBridge, boolean metered) {
+        var audit = new SandboxAudit(ClassFile.of().parse(classBytes), javaClasses, eventBridge, metered);
         audit.auditConstantPool();
         audit.auditDeclarations();
         audit.auditCode();
@@ -402,7 +416,8 @@ public final class SandboxAudit {
                 || elementType.equals(auditedClass)
                 || CompilerRuntime.isOperandType(elementType)
                 || engineTypes.contains(elementType)
-                || (eventBridge && elementType.equals(CompilerRuntime.SCRIPT_TRAP));
+                || (eventBridge && elementType.equals(CompilerRuntime.SCRIPT_TRAP))
+                || (metered && elementType.equals(CompilerRuntime.METER));
         if (!allowed) {
             violations.add("type not allowed in " + context + ": " + type.descriptorString());
         }
@@ -428,6 +443,13 @@ public final class SandboxAudit {
         var member = CompilerRuntime.findMember(owner, name, type);
         if (member.isEmpty() && eventBridge) {
             member = CompilerRuntime.findEventBridgeMember(owner, name, type);
+        }
+        if (member.isEmpty() && metered) {
+            member = CompilerRuntime.meterMembers().stream()
+                    .filter(candidate ->
+                            candidate.owner().equals(owner) && candidate.name().equals(name))
+                    .filter(candidate -> candidate.type().descriptorString().equals(descriptor))
+                    .findFirst();
         }
         return member.orElse(null);
     }

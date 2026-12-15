@@ -12,6 +12,8 @@ import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Milestone 7 design 11.2, 11.3 and 11.5: a reload of modules that publish global definitions or
 /// replace functions. A publication whose fingerprint and layout stay is kept, with its handles; any other is
@@ -19,18 +21,20 @@ import org.junit.jupiter.api.Test;
 /// a retired definition, or a replaced function without its replacement, is refused. After every successful
 /// reload the VM's invariants hold, and its save restores into a new VM with the current code and saves again to
 /// the same bytes.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class GlobalReloadTest {
 
-    private static final Engine ENGINE = Engine.builder().build();
-
     private static final Pattern IMPORT = Pattern.compile("import (\\w+);");
+
+    private final Engine engine;
 
     private final List<String> printed = new ArrayList<>();
 
     /// What the host function `probe` returns: what a test makes it run.
     private IntSupplier probed = () -> 0;
 
-    private final Vm vm = newVm(printed);
+    private final Vm vm;
 
     /// The current source of each module, by name, in position order.
     private final Map<String, String> current = new LinkedHashMap<>();
@@ -38,8 +42,13 @@ class GlobalReloadTest {
     /// The modules the host permitted to replace a function, by path, in the order of the permissions.
     private final Map<String, String> permits = new LinkedHashMap<>();
 
+    GlobalReloadTest(Metering metering) {
+        engine = metering.builder().build();
+        vm = newVm(printed);
+    }
+
     private Vm newVm(List<String> output) {
-        var newVm = ENGINE.newVm(output::add);
+        var newVm = engine.newVm(output::add);
         newVm.defineFunction("roll", IntUnaryOperator.class, sides -> sides);
         newVm.defineVariable("gold", ScriptType.I32, 1);
         newVm.defineFunction("probe", IntSupplier.class, () -> probed.getAsInt());

@@ -1,0 +1,19 @@
+// A disabled module's declared handlers are skipped, without a trap; the other modules' handlers run, and
+// enabling the module brings its handlers back.
+// module: a
+on tick(dt) { print("a"); }
+// module: b
+on tick(dt) { print("b"); }
+// snippet: void
+events.tick.raise(1.0);
+// expect: a
+// expect: b
+// setup: disable a
+// snippet: void
+events.tick.raise(1.0);
+// expect: b
+// setup: enable a
+// snippet: void
+events.tick.raise(1.0);
+// expect: a
+// expect: b

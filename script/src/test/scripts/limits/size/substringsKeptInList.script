@@ -1,0 +1,13 @@
+// Every string an element holds counts, even one equal to another: each substring kept counts 48 bytes and 2 per
+// character, and the list 8 per element. With the variable's cell and the list's header (8 + 64 + 24 bytes), four
+// one-character substrings make 96 + 4 × 58 = 328 bytes; the fifth traps as it is added.
+// setup: limits maxVmSize=328
+var kept: List<string> = [];
+print(keep("aaaa", 4)); // expect: 4
+keep("a", 1);
+fn keep(text: string, n: i32) -> i32 {
+    for i in 0..n {
+        kept.add(text.substring(i, i + 1)); // expect trap: vm size exceeded (limit 328 bytes)
+    }
+    return kept.length;
+}

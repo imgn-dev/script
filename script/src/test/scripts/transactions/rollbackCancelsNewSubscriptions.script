@@ -1,0 +1,25 @@
+// setup: transactional
+// Subscriptions a rolled-back transaction made are gone, with what their handlers captured. The raise in the
+// trapping transaction runs the new subscription's handler, which the rollback then withdraws: the runner checks
+// that the VM saves the bytes it saved before the transaction.
+// expect: before 1.0
+// expect: before 2.0
+// expect: during 3
+var data = [1, 2, 3];
+var handles: List<Subscription> = [];
+let before = events.tick.subscribe(fn(dt: f32) => print("before ${dt}"));
+export global fn listen() {
+    let captured = data;
+    handles.add(events.tick.subscribe(fn(dt: f32) => print("during ${captured.length}")));
+    data.add(4);
+    events.tick.raise(2.0);
+    let zero = data.length - data.length;
+    print("${1 / zero}"); // expect trap: integer division by zero
+}
+export global fn tick() {
+    events.tick.raise(1.0);
+}
+// snippet: void
+tick();
+// snippet: void
+listen();

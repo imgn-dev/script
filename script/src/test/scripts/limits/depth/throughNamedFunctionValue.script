@@ -1,0 +1,14 @@
+// Recursion through a named function held as a value traps on the counted call depth: the counted twin of
+// `functions/values/recursionThroughValue`, at the same line.
+// setup: limits callDepth=300
+fn stop(n: i32) -> i32 {
+    return n;
+}
+var again: fn(i32) -> i32 = stop;
+fn descend(n: i32) -> i32 {
+    return again(n + 1); // expect trap: call depth exceeded (limit 300 units)
+}
+{
+    again = descend;
+    print(descend(0));
+}

@@ -32,7 +32,9 @@ import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /// The immutable configuration VMs are created from: settings, the global constants, host functions and host arrays
 /// every VM of the engine starts with, the Java classes scripts may use, and the Java records that stand for
@@ -62,7 +64,11 @@ public final class Engine {
 
     private final EngineState state;
 
+    /// The limits of every new VM ([Builder#limits(ResourceLimits)]).
+    private final ResourceLimits limits;
+
     private Engine(Builder builder) {
+        this.limits = builder.limitsOfNewVms();
         var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
         var definitions = builder.definitions.build(javaClasses);
         var saveConfiguration = builder.saveConfiguration(definitions);
@@ -71,8 +77,9 @@ public final class Engine {
                 definitions,
                 javaClasses,
                 builder.compilerSettings,
-                EventBridgeCompiler.compile(definitions.events(), javaClasses),
-                saveConfiguration);
+                EventBridgeCompiler.compile(definitions.events(), javaClasses, builder.unitSink),
+                saveConfiguration,
+                builder.unitSink);
         AdapterUnits.warmUp(javaClasses);
     }
 
@@ -296,6 +303,30 @@ public final class Engine {
         return state;
     }
 
+    /// Returns whether this engine was built with metering ([Builder#metering(boolean)]): whether its scripts are
+    /// compiled with the checks that resource limits need.
+    ///
+    /// @return `true` if the engine is metered
+    /// @since 0.1.0
+    public boolean metering() {
+        return state.compilerSettings().metered();
+    }
+
+    /// Returns the limits every new VM of this engine starts with.
+    ResourceLimits limits() {
+        return limits;
+    }
+
+    /// Checks that a VM of an engine, metered if `metered`, may run under `requested`: an engine without metering
+    /// accepts only [ResourceLimits#NONE] (milestone 8 design MS2).
+    ///
+    /// @throws IllegalStateException if it may not
+    static void checkLimits(boolean metered, ResourceLimits requested) {
+        if (!metered && !requested.equals(ResourceLimits.NONE)) {
+            throw new IllegalStateException("resource limits need an engine built with metering(true)");
+        }
+    }
+
     /// Returns the name of the module compiled from `source`.
     ///
     /// @throws IllegalArgumentException if the name derived from the source name is not a valid module name
@@ -323,6 +354,13 @@ public final class Engine {
         private final List<String> savedHostArrays = new ArrayList<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
         private CompilerSettings compilerSettings = CompilerSettings.PRODUCTION;
+
+        /// Where the engines this builder builds pass the bytes of each unit of their own, the event bridge and the
+        /// adapters, by unit name: for the digest of the test suite's classes; `null` for none.
+        private @Nullable BiConsumer<String, byte[]> unitSink;
+
+        /// The limits of the VMs of the engines this builder builds, or `null` for the default of their mode.
+        private @Nullable ResourceLimits limits;
 
         private Builder() {}
 
@@ -628,6 +666,11 @@ public final class Engine {
             compilerSettings = compilerSettings.withoutAliasWriteCheck();
         }
 
+        /// Makes the engines this builder builds pass the bytes of each unit of their own to `sink`, by unit name.
+        void captureUnits(BiConsumer<String, byte[]> sink) {
+            unitSink = sink;
+        }
+
         /// Checks the script name, then defines it and records the declaration of `record`, whose class `build()`
         /// checks with `exportCheck`; nothing changes if a check fails.
         private Builder defineStruct(Class<? extends Record> record, String scriptName, ExportCheck exportCheck) {
@@ -804,6 +847,46 @@ public final class Engine {
             return this;
         }
 
+        /// Builds engines that compile their scripts with the checks resource limits need, or without them, the
+        /// default (milestone 8 design MS1). A metered engine enforces the limits of [ResourceLimits] on every
+        /// call into its VMs, and by default [ResourceLimits#DEFAULT]'s call depth, so that a runaway recursion
+        /// traps before the thread's stack overflows; its scripts run a little slower, even with every limit
+        /// off (see [ResourceLimits]). An engine without metering runs its scripts at full speed, accepts no
+        /// limit but [ResourceLimits#NONE], and ends a runaway recursion when the JVM's stack overflows. A host
+        /// that runs untrusted mods builds a metered engine.
+        ///
+        /// @param metering whether the engine is metered
+        /// @return this builder
+        /// @since 0.1.0
+        public Builder metering(boolean metering) {
+            compilerSettings = compilerSettings.withMetering(metering);
+            return this;
+        }
+
+        /// Sets the limits every new VM of the engines this builder builds starts with ([Vm#setLimits]); by
+        /// default [ResourceLimits#DEFAULT] in a metered engine and [ResourceLimits#NONE] otherwise.
+        ///
+        /// @param limits the limits of new VMs
+        /// @return this builder
+        /// @throws NullPointerException if `limits` is `null`; [#build()] throws an [IllegalStateException] if
+        ///     the engine is not metered and `limits` is not [ResourceLimits#NONE]
+        /// @since 0.1.0
+        public Builder limits(ResourceLimits limits) {
+            this.limits = requireNonNull(limits, "limits");
+            return this;
+        }
+
+        /// Returns the limits of the VMs of the engine being built.
+        ///
+        /// @throws IllegalStateException if the engine is not metered and its limits are not
+        ///     [ResourceLimits#NONE]
+        private ResourceLimits limitsOfNewVms() {
+            var metered = compilerSettings.metered();
+            var requested = limits != null ? limits : metered ? ResourceLimits.DEFAULT : ResourceLimits.NONE;
+            checkLimits(metered, requested);
+            return requested;
+        }
+
         /// Creates an engine with this builder's configuration.
         ///
         /// This checks the records declared and mapped as structs, computes which members of the declared
@@ -821,6 +904,8 @@ public final class Engine {
         /// @throws IllegalStateException if a declaration maps exceptions of a method or constructor that
         ///     scripts cannot see through its class (it is hidden, has a parameter of an unsafe generic type,
         ///     mentions a forbidden or inaccessible type, or is declared by a class that is not declared); or
+        ///     if the engine is not metered ([#metering(boolean)]) and its limits ([#limits(ResourceLimits)])
+        ///     are not [ResourceLimits#NONE]; or
         ///     if two classes scripts can reach, declared classes or the types their members mention, have the
         ///     same binary name, as two classes of one name from two class loaders do; or if a declaration
         ///     exposes a [java.lang.reflect.Member] that scripts cannot see through its class

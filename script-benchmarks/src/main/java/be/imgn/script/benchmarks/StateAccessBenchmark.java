@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import java.util.concurrent.TimeUnit;
@@ -69,7 +68,7 @@ public class StateAccessBenchmark {
 
     /// Defines the global variable, then loads the script, which uses it.
     public StateAccessBenchmark() {
-        var vm = Engine.create().newVm(_ -> {});
+        var vm = Scripts.builder().build().newVm(_ -> {});
         vm.defineVariable("game.counter", ScriptType.I32, 0);
         vm.load(Source.of("state.script", SCRIPT));
         moduleVariable = vm.function("state", "moduleVariable", Loop.class);

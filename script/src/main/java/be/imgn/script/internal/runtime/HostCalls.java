@@ -142,8 +142,8 @@ public final class HostCalls {
             throw new IllegalArgumentException(
                     through + "its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
         }
-        var entry =
-                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker(), entryState));
+        var entry = withNullChecks(
+                moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker(), entryState, moduleName));
         if (discardsResult) {
             entry = MethodHandles.dropReturn(entry);
         }
@@ -211,7 +211,7 @@ public final class HostCalls {
                     type, recordClass, arguments[index], argument, argument + " of function '" + function.name() + "'");
         }
         // asType boxes the result, and turns no value into null.
-        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker(), entryState)
+        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker(), entryState, moduleName)
                 .asSpreader(Object[].class, arity)
                 .asType(BOXED_CALL_TYPE)
                 .bindTo(arguments);

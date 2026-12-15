@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -142,7 +141,7 @@ public class VectorBenchmark {
 
     /// Loads the script.
     public VectorBenchmark() {
-        var vm = Scripts.loaded(Engine.create(), "vectors", SCRIPT);
+        var vm = Scripts.loaded(Scripts.builder().build(), "vectors", SCRIPT);
         integrate = vm.function("vectors", "integrate", Loop.class);
         integrateFloats = vm.function("vectors", "integrateFloats", Loop.class);
         callSmall = vm.function("vectors", "callSmall", Loop.class);

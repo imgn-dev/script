@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.Source;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -67,7 +66,7 @@ public class ModuleBenchmark {
 
     /// Loads the two modules together.
     public ModuleBenchmark() {
-        var vm = Engine.create().newVm(_ -> {});
+        var vm = Scripts.builder().build().newVm(_ -> {});
         vm.loadAll(List.of(Source.of("game.script", GAME), Source.of("rules.script", RULES)));
         crossModuleCall = vm.function("game", "crossModuleCall", IntUnaryOperator.class);
         localCall = vm.function("game", "localCall", IntUnaryOperator.class);

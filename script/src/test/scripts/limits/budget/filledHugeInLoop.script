@@ -1,0 +1,9 @@
+// Creating a collection with a length is charged its elements, one step per 16 scalars, before allocating: a loop of
+// ten iterations that each fill a list of a million `i32` (62,500 steps) traps at its second creation, though its
+// iterations alone cost next to nothing.
+// setup: limits executionBudget=100000
+var total = 0;
+for i in 0..10 {
+    let numbers = List.filled(1000000, i); // expect trap: execution budget exceeded (limit 100000 steps)
+    total += numbers.length;
+}

@@ -29,6 +29,10 @@ class ScriptSuiteCoverageTest {
 
     private static final Pattern EXPECTED_CODE = Pattern.compile("//\\s*expect (?:error|warning) ([EW]\\d{4})");
     private static final Pattern EXPECTED_TRAP = Pattern.compile("//\\s*expect trap: (.+)");
+
+    /// The limit a limit trap's message ends with, such as ` (limit 5000 steps)`, or ` (limit 2)` for a count.
+    private static final Pattern LIMIT_SUFFIX = Pattern.compile(" \\(limit \\d+( \\w+)?\\)$");
+
     private static final Pattern DOCUMENTED_CODE = Pattern.compile("^### ([EW]\\d{4})", Pattern.MULTILINE);
 
     /// The section of `docs/DIAGNOSTICS.md` that lists the codes no longer reported, which need no script test.
@@ -105,7 +109,8 @@ class ScriptSuiteCoverageTest {
         for (var file : SuiteFiles.scriptFiles()) {
             var matcher = EXPECTED_TRAP.matcher(SuiteFiles.read(file));
             while (matcher.find()) {
-                testedTraps.add(matcher.group(1).strip());
+                // A limit trap's message ends with the limit (milestone 8 design TR1), after its kind's description.
+                testedTraps.add(LIMIT_SUFFIX.matcher(matcher.group(1).strip()).replaceFirst(""));
             }
         }
 

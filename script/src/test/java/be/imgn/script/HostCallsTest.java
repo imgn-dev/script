@@ -13,13 +13,24 @@ import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Host calls into scripts (milestone 2 design 5): typed entry points through `vm.function`, boxed calls through
 /// `vm.call`, what is callable, and the host entry around each call.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class HostCallsTest {
 
+    private final Metering metering;
+
     private final List<String> printed = new ArrayList<>();
-    private final Vm vm = Engine.create().newVm(printed::add);
+    private final Vm vm;
+
+    HostCallsTest(Metering metering) {
+        this.metering = metering;
+        vm = metering.builder().build().newVm(printed::add);
+    }
 
     @Test
     void anExportedFunctionCanBeCalled() {
@@ -207,7 +218,7 @@ class HostCallsTest {
     @Test
     void aFunctionWhoseSignatureHoldsASubscriptionCannotBeCalledFromTheHost() {
         var eventVm =
-                Engine.builder().declareEvent("tick", ScriptType.F32).build().newVm(printed::add);
+                metering.builder().declareEvent("tick", ScriptType.F32).build().newVm(printed::add);
         eventVm.load(Source.of("game.script", """
                 export struct Held { scale: i32, subscription: Subscription }
                 export fn stop(scale: i32, s: Subscription) -> i32 { s.cancel(); return scale; }
@@ -340,7 +351,12 @@ class HostCallsTest {
 
         for (var each : List.of(trap, boxedTrap)) {
             assertThat(each.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
-            assertThat(each.getCause()).isInstanceOf(StackOverflowError.class);
+            if (metering == Metering.METERED) {
+                // A metered engine counts the depth, and traps before the stack overflows (milestone 8 design 5).
+                assertThat(each.getCause()).isNull();
+            } else {
+                assertThat(each.getCause()).isInstanceOf(StackOverflowError.class);
+            }
             assertThat(each.scriptStackTrace())
                     .isNotEmpty()
                     .allSatisfy(frame -> assertThat(frame.functionName()).isEqualTo("down"));
@@ -444,7 +460,7 @@ class HostCallsTest {
     /// (milestone 4 design 8.3); the proxy checks a record argument for `null` before entering script code.
     @Test
     void aTypedEntryPointPassesAndReceivesRecordsAndRejectsANullRecord() {
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .mapRecord(RecordMappingTest.Position.class, "vec3")
                 .build();
         var recordVm = engine.newVm(printed::add);

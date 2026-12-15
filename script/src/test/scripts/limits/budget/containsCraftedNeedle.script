@@ -1,0 +1,14 @@
+// A search in a string is charged its worst case, `(n - m + 1) × m / 16` steps, before searching: a needle of 1,024
+// `a` and a `b` almost matches everywhere in a haystack of 16,384 `a`, and the search traps before it starts, while
+// a short needle in the same haystack fits.
+// setup: limits executionBudget=100000
+var haystack = "a";
+var needle = "a";
+for i in 0..14 {
+    haystack = haystack + haystack;
+    if i < 10 {
+        needle = needle + needle;
+    }
+}
+print(haystack.contains("ab")); // expect: false
+print(haystack.contains(needle + "b")); // expect trap: execution budget exceeded (limit 100000 steps)

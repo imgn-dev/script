@@ -225,11 +225,16 @@ public final class GlobalVariable {
         requireLive();
         requireWritable();
         HostTypes.requireValue(scriptType, record, value, "value", "the value of '" + name() + "'");
+        var before = runtime.hostVariableBytes(entry);
         var bridge = entry.structBridge();
         if (bridge == null) {
             Cells.set(entry.cell(), value);
         } else {
             bridge.setter().set(requireNonNull(value));
+        }
+        // The host's write changes the VM's size without a check, as a definition does (milestone 8 design VS2).
+        runtime.adjustSize(runtime.hostVariableBytes(entry) - before);
+        if (bridge != null) {
             // The record's accessors may have retired the definition, whose cells no code reads any more.
             requireLive();
         }

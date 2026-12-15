@@ -1,0 +1,10 @@
+// Changing a copy of a list copies its elements, which is charged one step per 16 scalars before allocating: each
+// iteration copies a list of 100,000 `i32` (6,250 steps), and the loop traps after a few copies.
+// setup: limits executionBudget=100000
+let big = List.filled(100000, 1);
+var total = 0;
+for i in 0..100 {
+    var copy = big;
+    copy.add(i); // expect trap: execution budget exceeded (limit 100000 steps)
+    total += copy.length;
+}

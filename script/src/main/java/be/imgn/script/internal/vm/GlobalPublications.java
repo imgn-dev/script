@@ -131,7 +131,7 @@ final class GlobalPublications {
                 changes.add(() -> define(entry));
             } else {
                 var target = links.functionTarget(publication, replaced instanceof FunctionSignature);
-                changes.add(() -> replace(path, moduleName, target));
+                changes.add(() -> replace(path, moduleName, links.moduleIndex(), target));
             }
         }
         for (var change : changes) {
@@ -158,7 +158,7 @@ final class GlobalPublications {
         var callSite = signature instanceof ScriptFunctionSignature
                 ? new MutableCallSite(links.functionTarget(publication, false))
                 : null;
-        return new GlobalEntry(record, cell, callSite);
+        return new GlobalEntry(record, cell, callSite, links.moduleIndex());
     }
 
     /// Defines the path of `entry`, which must be free, at the end of the definition order.
@@ -167,16 +167,17 @@ final class GlobalPublications {
         entries.put(entry.record().path(), entry);
     }
 
-    /// Makes the module `moduleName` the owner of the function at `path`, whose call site then calls `target`, the
+    /// Makes the module `moduleName`, of index `moduleIndex`, the owner of the function at `path`, whose call site
+    /// then calls `target`, the
     /// previous record kept in the new one (design 7.3), and withdraws the permission it used.
-    void replace(String path, String moduleName, MethodHandle target) {
+    void replace(String path, String moduleName, int moduleIndex, MethodHandle target) {
         var entry = entries.get(path);
         if (entry == null) {
             throw new IllegalStateException("'" + path + "' is not a function of this VM");
         }
         entry.callSite().setTarget(target);
         var owned = entry.record().ownedBy(moduleName);
-        entry.replaceRecord(owned);
+        entry.replaceRecord(owned, moduleIndex);
         table.replace(owned);
         table.withdrawPermission(path);
     }

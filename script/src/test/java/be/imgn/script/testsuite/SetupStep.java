@@ -1,5 +1,6 @@
 package be.imgn.script.testsuite;
 
+import be.imgn.script.ResourceLimits;
 import be.imgn.script.ScriptType;
 import java.lang.reflect.Constructor;
 import java.util.List;
@@ -92,4 +93,18 @@ sealed interface SetupStep {
     ///
     /// @param answer the answer
     record Migrate(int line, MigrationAnswer answer) implements SetupStep {}
+
+    /// `// setup: limits NAME=VALUE ...` or `// setup: limits none` (`vm.setLimits`, milestone 8 plan, step 1): the
+    /// limits of the calls after it, each component named set and the others off. A file with one runs on a metered
+    /// engine.
+    ///
+    /// @param limits the limits
+    record Limits(int line, ResourceLimits limits) implements SetupStep {}
+
+    /// `// setup: disable NAME` or `// setup: enable NAME` (`vm.disableModule`, `vm.enableModule`, milestone 8
+    /// design 16.1): the host disables or enables the module `NAME`.
+    ///
+    /// @param moduleName the module's name
+    /// @param enable whether the host enables the module, rather than disabling it
+    record SwitchModule(int line, String moduleName, boolean enable) implements SetupStep {}
 }

@@ -1,4 +1,4 @@
-## 2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7; shape for all milestones)*
+## 2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7, M8; shape for all milestones)*
 
 The embedding API is small and lives in the exported package `be.imgn.script`. Everything else is in
 `be.imgn.script.internal.*`, which `module-info.java` does not export. Planned shape:
@@ -6,9 +6,9 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
 | `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread. Thread-safe. | M0 (minimal), M2, M3, M6, M7 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); limits (M8) | M2, M3, M4, M5, M6, M7, M8 |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8) | M2, M3, M4, M5, M6, M7, M8 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7) | M0 (minimal), M2, M5, M6, M7 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8) | M0 (minimal), M2, M5, M6, M7, M8 |
 | `Source`             | A named piece of script text                                                           | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
@@ -19,7 +19,8 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `HostArray`, `HostColumn` | The host's handle on a host array of a VM: its columns, binding and length (5.17)          | M5        |
 | `Diagnostic`, `SourceLocation` | A compile error or warning with source position                           | M0        |
 | `CompilationException` | Thrown when compilation reports errors; carries all diagnostics                      | M0        |
-| `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause) | M0 (minimal), M2, M3, M5, M6 |
+| `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause; the limit hit and the module the budget was granted to, `limit()` and `budgetOwner()`, the subscriber of the handler that threw it, `subscriber()`, and the traps a dispatch left out, `omittedTraps()` (M8)) | M0 (minimal), M2, M3, M5, M6, M8 |
+| `ResourceLimits`     | The limits of a metered engine's VMs, per call: the execution budget in steps, the allocation budget in bytes, the call depth in units, the longest collection and string; and two caps on state, the subscriptions one module may own, `maxSubscriptions`, and the VM's size, `maxVmSize`; `NONE`, `DEFAULT` and a wither per component | M8 |
 | `EventTrapListener`  | The host's receiver of event handler traps                                             | M6        |
 | `PrintSink`          | Host-provided destination of `print`                                                   | M0        |
 | `SavedVm`            | A validated save, parsed on any thread, restored on a VM's (5.13)                    | M7        |
@@ -114,7 +115,11 @@ Milestone 6 adds (milestone 6 design 10.1):
   event without records and reading every record's components before any handler runs; `Vm.raise(String path,
   Object...)`, its boxed form; `Vm.setEventTrapListener(EventTrapListener)` and the interface `EventTrapListener`
   (`void handlerTrapped(String eventPath, ScriptTrap trap)`): returning continues the dispatch, throwing stops it;
-  without a listener every handler runs, then the first trap is thrown with the later ones suppressed.
+  without a listener every handler runs, then the first trap is thrown with the later ones suppressed, at most 63 of
+  them, the others counted in `omittedTraps()` (M8). In every engine, a module whose handlers trapped eight times in
+  one dispatch has its remaining handlers of that dispatch skipped (M8). In a metered VM, an outermost host raise, or one a transaction's
+  action makes directly, gives each module a share of the budget for its handlers, and the listener's calls into the
+  VM run on a share of their own (M8).
 - **Installation checks** (5.8): `install` throws `DefinitionsChangedException` when a module the unit imports or
   links is not installed, when the interface fingerprint of a definition of another module it uses differs (a
   function's, method's or operator's signature, a variable's type and `let` or `var`, a constant's type and value, the

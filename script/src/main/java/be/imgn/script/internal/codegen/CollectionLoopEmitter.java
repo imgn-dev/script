@@ -74,6 +74,7 @@ final class CollectionLoopEmitter {
                 code.newLabel(), code.newLabel(), CleanupHandlerEmitter.slotsLeftBy(slots, loop), slots.blockDepth());
         context.registerLoop(loop.target(), labels);
         var enclosing = context.hoistColumns(loop.storage(), hoisted);
+        var chunks = context.chargeLoop(loop, loop.body(), iterations(isMap, storage, length));
         code.labelBinding(head);
         code.iload(index);
         code.iload(length);
@@ -86,6 +87,10 @@ final class CollectionLoopEmitter {
             code.baload();
             code.ifne(labels.continueLabel());
         }
+        // A map's chunks count its live entries only.
+        if (chunks != null) {
+            chunks.count(code);
+        }
         controlFlow.emitBlock(loop.body());
         if (isMap || loop.body().completesNormally() || hasContinue(loop)) {
             code.labelBinding(labels.continueLabel());
@@ -95,6 +100,22 @@ final class CollectionLoopEmitter {
         code.labelBinding(labels.exit());
         context.restoreColumns(loop.storage(), enclosing);
         slots.exitBlock();
+    }
+
+    /// Returns what pushes the iterations of a loop over the storage in the slot `storage`, as a `long`: its length,
+    /// in the slot `length`, or a map's live entries, without the removed ones its counter runs over.
+    private Runnable iterations(boolean isMap, int storage, int length) {
+        var code = context.code();
+        return () -> {
+            if (isMap) {
+                code.aload(storage);
+                RuntimeReferences.invokeVirtual(code, CompilerRuntime.MAP_STORAGE_LENGTH);
+            } else {
+                code.iload(length);
+            }
+            // Stack: the iterations.
+            code.i2l();
+        };
     }
 
     /// Reads the `removed` array of the map in `storage` into a slot of its own, and returns that slot: the loop skips

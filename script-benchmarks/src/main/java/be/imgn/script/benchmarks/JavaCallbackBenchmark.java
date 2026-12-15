@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import java.util.concurrent.TimeUnit;
@@ -42,7 +41,7 @@ public class JavaCallbackBenchmark {
 
     /// Loads the script, which passes its callback to the host.
     public JavaCallbackBenchmark() {
-        var engine = Engine.builder()
+        var engine = Scripts.builder()
                 .declareClass(IntUnaryOperator.class)
                 .declareClass(CallbackStore.class)
                 .build();

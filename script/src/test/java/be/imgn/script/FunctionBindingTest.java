@@ -8,18 +8,25 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// The binding of saved function values to the current code through `vm.restore` (milestone 7 design 7.2): named
 /// functions by name (B1), the lambdas of each enclosing function and the declared handlers of each event as one
 /// assignment (B2, R2-S4, R2-m11), path values (B3), captures (B4), the resolutions of a missing function (B6)
 /// and the rule that a value is never bound to a function of another type (B7). Each restored VM is checked by
 /// calling its function values, by its invariants, and by a save that restores again into the same bytes.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class FunctionBindingTest {
 
-    private static final Engine ENGINE =
-            Engine.builder().declareEvent("tick", ScriptType.I32).build();
+    private final Engine engine;
 
     private final List<String> printed = new ArrayList<>();
+
+    FunctionBindingTest(Metering metering) {
+        engine = metering.builder().declareEvent("tick", ScriptType.I32).build();
+    }
 
     private static List<Source> sources(String... modules) {
         var sources = new ArrayList<Source>();
@@ -31,8 +38,8 @@ class FunctionBindingTest {
     }
 
     /// Returns the save of a VM with `module` loaded, after calling each of its exported functions `calls`.
-    private static byte[] save(String module, String... calls) {
-        var vm = ENGINE.newVm(_ -> {});
+    private byte[] save(String module, String... calls) {
+        var vm = engine.newVm(_ -> {});
         vm.loadAll(sources(module));
         for (var call : calls) {
             vm.call("m", call);
@@ -43,14 +50,14 @@ class FunctionBindingTest {
     /// Restores `bytes` into a new VM with `modules` under `migration`; checks its invariants, and that its save
     /// restores again, without any mismatch, into a VM that saves the same bytes.
     private Restored restore(byte[] bytes, Migration migration, String... modules) {
-        var vm = ENGINE.newVm(printed::add);
-        var report = vm.restore(SavedVm.parse(bytes), ENGINE.compileAll(sources(modules), vm.definitions()), migration);
+        var vm = engine.newVm(printed::add);
+        var report = vm.restore(SavedVm.parse(bytes), engine.compileAll(sources(modules), vm.definitions()), migration);
         VmInvariants.check(vm);
         var saved = vm.save();
-        var again = ENGINE.newVm(_ -> {});
+        var again = engine.newVm(_ -> {});
         assertThat(again.restore(
                         SavedVm.parse(saved),
-                        ENGINE.compileAll(sources(modules), again.definitions()),
+                        engine.compileAll(sources(modules), again.definitions()),
                         _ -> Resolution.fail()))
                 .isEmpty();
         VmInvariants.check(again);
@@ -61,8 +68,8 @@ class FunctionBindingTest {
     /// Checks that restoring `bytes` with `module` under `migration` fails with the unresolved mismatches `lines`,
     /// in order, the VM unchanged and usable.
     private void assertUnresolved(byte[] bytes, Migration migration, String module, String... lines) {
-        var vm = ENGINE.newVm(printed::add);
-        var compiled = ENGINE.compileAll(sources(module), vm.definitions());
+        var vm = engine.newVm(printed::add);
+        var compiled = engine.compileAll(sources(module), vm.definitions());
         var expected = new StringBuilder("the save does not match the current code (")
                 .append(lines.length)
                 .append(" unresolved):");
@@ -365,7 +372,7 @@ class FunctionBindingTest {
                 on tick(n: i32) { kept.add(fn() => n * 2); }
                 export fn first() -> i32 { let f = kept[0]; return f(); }
                 """;
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         vm.loadAll(sources(saved));
         vm.raise("tick", 5);
         var bytes = vm.save();
@@ -474,7 +481,7 @@ class FunctionBindingTest {
         var saved = List.of(
                 "p: export global fn bonus(n: i32) -> i32 { return n + 100; }",
                 "q: import p;\nvar f: fn(i32) -> i32 = bonus;");
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         vm.loadAll(sources(saved.toArray(String[]::new)));
         var bytes = vm.save();
         var q = "q: fn own(n: i32) -> i32 { return n; }\nvar f: fn(i32) -> i32 = own;\n"
@@ -486,9 +493,9 @@ class FunctionBindingTest {
         assertThat(bound.report()).isEmpty();
 
         var changed = "p: export global fn bonus(n: f32) -> f32 { return n; }";
-        var other = ENGINE.newVm(_ -> {});
+        var other = engine.newVm(_ -> {});
         assertThatThrownBy(() -> other.restore(
-                        SavedVm.parse(bytes), ENGINE.compileAll(sources(changed, q), other.definitions())))
+                        SavedVm.parse(bytes), engine.compileAll(sources(changed, q), other.definitions())))
                 .isInstanceOf(StateMismatchException.class)
                 .hasMessageEndingWith("function 'bonus' of type 'fn(i32) -> i32' has another type, held at 'q.f'");
         var rebound = restoreModules(bytes, _ -> Resolution.rebind("q", "own"), changed, q);
@@ -496,13 +503,13 @@ class FunctionBindingTest {
     }
 
     private Restored restoreModules(byte[] bytes, Migration migration, String... modules) {
-        var vm = ENGINE.newVm(printed::add);
-        var report = vm.restore(SavedVm.parse(bytes), ENGINE.compileAll(sources(modules), vm.definitions()), migration);
+        var vm = engine.newVm(printed::add);
+        var report = vm.restore(SavedVm.parse(bytes), engine.compileAll(sources(modules), vm.definitions()), migration);
         VmInvariants.check(vm);
-        var again = ENGINE.newVm(_ -> {});
+        var again = engine.newVm(_ -> {});
         var saved = vm.save();
         again.restore(
-                SavedVm.parse(saved), ENGINE.compileAll(sources(modules), again.definitions()), _ -> Resolution.fail());
+                SavedVm.parse(saved), engine.compileAll(sources(modules), again.definitions()), _ -> Resolution.fail());
         assertThat(again.save()).isEqualTo(saved);
         return new Restored(vm, report);
     }

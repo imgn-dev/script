@@ -1,0 +1,8 @@
+// Each entry added to a map is charged four times its row (116 bytes for `i32` keys and values, its hash, removed
+// flag and index slots included), which prepays the growth of its entries and index: a growing map traps once its
+// insertions pass the allocation budget.
+// setup: limits allocationBudget=100000
+var squares: Map<i32, i32> = [:];
+for i in 0..100000 {
+    squares[i] = i * i; // expect trap: allocation budget exceeded (limit 100000 bytes)
+}

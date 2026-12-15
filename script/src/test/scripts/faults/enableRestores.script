@@ -1,0 +1,13 @@
+// Enabling a disabled module restores every way into its code; disabling and enabling are idempotent.
+// module: lib
+export global fn answer() -> i32 { return 42; }
+on tick(dt) { print("lib"); }
+// setup: disable lib
+// setup: disable lib
+// setup: enable lib
+// setup: enable lib
+// snippet: i32
+answer() // expect: 42
+// snippet: void
+events.tick.raise(1.0);
+// expect: lib

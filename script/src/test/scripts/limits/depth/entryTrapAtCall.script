@@ -1,0 +1,8 @@
+// A counted depth trap is raised at the entry of the callee, before its frame holds anything, and reported at the
+// call, in the caller's frame: here the line of the recursive call, not the callee's header nor its first statement.
+// setup: limits callDepth=300
+fn down(n: i32) -> i32 {
+    let next = n + 1;
+    return down(next) + 1; // expect trap: call depth exceeded (limit 300 units)
+}
+print(down(0));

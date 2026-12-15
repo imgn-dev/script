@@ -1,0 +1,18 @@
+// A callback Java kept holds a frozen copy of what it captured, which counts nothing until the callback stores it in
+// the state; each reference it stores then counts the copy's deep size: the list's 88 bytes and 8 per element, and
+// its two strings' 48 + 4 each, 208 bytes. With the cells of `kept` and `callbacks` (8 each) and the list that keeps
+// the references (88 bytes from its first element, an empty list being a constant, and 8 per element), two calls of
+// the callback make 16 + 88 + 2 × 216 = 536 bytes; the third traps as it stores.
+// setup: object callbacks = Callbacks()
+// setup: limits maxVmSize=536
+var kept: List<List<string>> = [];
+keep();
+callbacks.runStored();
+print(kept.length); // expect: 1
+callbacks.runStored();
+print(kept.length); // expect: 2
+callbacks.runStored();
+fn keep() {
+    let words = ["ab", "cd"];
+    callbacks.store(fn() => kept.add(words)); // expect trap: vm size exceeded (limit 536 bytes)
+}

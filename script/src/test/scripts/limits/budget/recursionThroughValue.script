@@ -1,0 +1,9 @@
+// A recursion through a function value, which the compiler cannot see as a cycle, is still charged: a function
+// taken as a value checks the meter at its entry.
+// setup: limits executionBudget=2000
+var next: fn(i32) -> i32 = fn(n: i32) => n;
+fn down(n: i32) -> i32 {
+    return next(n + 1) + 1; // expect trap: execution budget exceeded (limit 2000 steps)
+}
+next = down;
+print(down(0));

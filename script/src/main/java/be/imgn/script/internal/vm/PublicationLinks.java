@@ -13,6 +13,10 @@ public interface PublicationLinks {
     /// function's type, which takes records.
     MethodHandle functionTarget(Publication publication, boolean forHost);
 
+    /// Returns the index of the publishing module in the VM (milestone 8 plan refinement 17), which the entries of
+    /// its paths hold.
+    int moduleIndex();
+
     /// Returns the cell of the published module variable `variable`, or `null` for a variable of a compound
     /// type, which has one cell per scalar and which the host cannot read.
     @Nullable

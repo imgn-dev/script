@@ -1,0 +1,23 @@
+// A reload whose new variable's initialiser loops past the budget is rolled back like any reload whose
+// initialiser traps: the old version goes on.
+// module: counter
+// setup: limits executionBudget=10000
+export var count = 1;
+export global fn current() -> i32 {
+    return count;
+}
+// reload: counter
+// expect reload error: execution budget exceeded (limit 10000 steps)
+export var count = 1;
+fn spin() -> i32 {
+    var i = 0;
+    while true {
+        i += 1;
+    }
+}
+var stuck = spin();
+export global fn current() -> i32 {
+    return count + 100;
+}
+// snippet: i32
+current() // expect: 1

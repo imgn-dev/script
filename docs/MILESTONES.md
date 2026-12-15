@@ -14,7 +14,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 5  | Collections and data layout                | complete    |                |              |
 | 6  | Modules, functions as values, events       | complete    |                |              |
 | 7  | Serialization and hot reload               | complete    |                |              |
-| 8  | Limits and fault handling                  | not started |                |              |
+| 8  | Limits and fault handling                  | complete    |                |              |
 | 9  | Tooling and performance                    | not started |                |              |
 | 10 | Coroutines                                 | not started |                |              |
 
@@ -98,3 +98,10 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 7: implementation review round 2 done (5 blockers, 1 should fix, 1 minor; all fixed, amendments 132 to 142, not reviewed again by the owner's decision). Milestone complete: 8,420 tests, 1,831 script files.
 - Milestone 7, open for the owner: three benchmark thresholds are missed and three older benchmarks are slower than in milestone 6 (`docs/milestones/07-serialization-hot-reload/benchmarks.md`, design 5.13.15).
 - Milestone 7, after the merge: a compiler bug on imported types held in collection and function types, and uses of a variable before its initialiser during a restore or reload, fixed (amendments 143 to 145); 9,265 tests, 1,837 script files.
+- Milestone 8: design phase started.
+- Milestone 8: design review round 1 done (5 blockers, 10 should fix, 8 minor; all addressed; metering made an engine setting); round 2 next.
+- Milestone 8: design review round 2 done (1 blocker, 12 should fix, 11 minor; all addressed). The owner asked for a targeted round on event dispatch (1 blocker, 5 should fix, 4 minor; all addressed). Design approved; plan phase started.
+- Milestone 8: plan review round 1 done (1 blocker, 10 should fix, 10 minor; all addressed); round 2 next.
+- Milestone 8: plan review round 2 done (1 blocker, 8 should fix, 3 minor; all addressed); targeted round on the fixes (1 blocker, 3 should fix, 4 minor; all addressed). Plan approved (10 steps); implementation phase started.
+- Milestone 8: implementation complete (10 steps); implementation review started.
+- Milestone 8: implementation review done, one targeted round (0 blockers, 1 should fix, 2 minor; all addressed). Milestone complete: 11,857 tests, 1,932 script files.

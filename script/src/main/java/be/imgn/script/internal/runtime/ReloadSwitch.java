@@ -147,7 +147,10 @@ final class ReloadSwitch {
     void replaceFunction(String path, String moduleName, MethodHandle target) {
         var entry = Objects.requireNonNull(runtime.globals().entry(path), "a replaced function");
         journal.callSite(entry.callSite());
-        runtime.globals().replaceFunction(path, moduleName, target);
+        var index = Objects.requireNonNull(runtime.module(moduleName), "the replacing module")
+                .links()
+                .moduleIndex();
+        runtime.globals().replaceFunction(path, moduleName, index, target);
         changed();
     }
 
@@ -195,7 +198,7 @@ final class ReloadSwitch {
     void removeDeclaredHandlers(long installation) {
         for (var registry : runtime.events().registries()) {
             // Each replaced module's removal scans the registry's entries.
-            SaveWork.charge(registry.snapshot().length);
+            SaveWork.charge(registry.entries().length);
             registry.removeDeclaredHandlers(installation);
         }
         changed();

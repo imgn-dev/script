@@ -1,0 +1,16 @@
+// Each active subscription counts 56 bytes, until it is cancelled. With the cell of `handles` (8 bytes) and the list
+// that keeps the handles (88 bytes from its first element, an empty list being a constant, and 8 per element), three
+// subscriptions make 8 + 88 + 3 × 64 = 288 bytes; cancelling one gives its 56 back, so a fourth fits in 296, and a
+// fifth traps as it subscribes.
+// setup: limits maxVmSize=296
+var handles: List<Subscription> = [];
+subscribe();
+subscribe();
+subscribe();
+handles[0].cancel();
+subscribe();
+print(handles.length); // expect: 4
+subscribe();
+fn subscribe() {
+    handles.add(events.tick.subscribe(fn(dt) => print("tick"))); // expect trap: vm size exceeded (limit 296 bytes)
+}

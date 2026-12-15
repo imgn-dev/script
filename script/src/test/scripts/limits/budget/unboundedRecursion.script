@@ -1,0 +1,7 @@
+// A recursion with no end traps once its entries exceed the execution budget. The entry that exceeds it is
+// reported at its call (the line of the recursive call), not in the callee, which has not started.
+// setup: limits executionBudget=2000
+fn down(n: i32) -> i32 {
+    return down(n + 1) + 1; // expect trap: execution budget exceeded (limit 2000 steps)
+}
+print(down(0));

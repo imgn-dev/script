@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.Engine;
+import be.imgn.script.ResourceLimits;
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
@@ -33,6 +34,7 @@ import be.imgn.script.internal.runtime.support.JavaAdapter;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.ModuleIndex;
 import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.Overflows;
 import be.imgn.script.internal.runtime.support.PinStack;
@@ -713,6 +715,128 @@ final class RuntimeWarmUp {
 
     private static final String MODULE_NAME = "warmUp";
 
+    /// The name of the module of the metered warm-up.
+    private static final String METERED_MODULE_NAME = "meteredWarmUp";
+
+    /// The module of the metered warm-up (milestone 8 design 4.2), compiled metered: a recursive function, whose
+    /// entry checks the meter; a heavy branch; a `while` loop, a range loop and loops over a list and a map; the
+    /// loops of the helpers that compare, print and look up collections; and a loop that never ends, which a
+    /// budget stops, and a recursion, which a call depth stops.
+    private static final String METERED_MODULE = """
+            var total = 0;
+            var held: string? = null;
+            var ratio = 0.5;
+            struct Person { first: string, last: string }
+            var person = Person { first: "a", last: "b" };
+            var people = [Person { first: "a", last: "b" }];
+            var peopleById: Map<i32, Person> = [1: Person { first: "a", last: "b" }];
+            var texts: List<string> = [];
+            var labels: Map<string, string> = [:];
+            var makers: List<fn() -> string> = [];
+            fn grow(k: i32) -> i32 {
+                held = "h${k}";
+                texts.add("a");
+                texts.insert(0, "b");
+                texts[0] = "c";
+                texts.removeAt(0);
+                texts.add("d");
+                texts.swapRemove(0);
+                texts.removeLast();
+                labels["k${k}"] = "v";
+                labels.remove("k${k}");
+                let tag = "m${k}";
+                makers.add(fn() => tag);
+                makers.clear();
+                texts = List.filled(k, "x");
+                // warm-up: metered-whole-store
+                person = Person { first: tag, last: tag };
+                people[0] = person;
+                peopleById[1] = person;
+                return texts.length;
+            }
+            fn charged(k: i32) -> i32 {
+                var words = ["${k}b ".trim(), "ab".substring(0, 1), "c" + "${k}"];
+                if words[0].contains("b") && words[1].startsWith("a") && words[1].endsWith("a") && words[1] < words[2] {
+                    words.sort();
+                }
+                words.removeWhere(fn(w) => w.length > 5);
+                var counts: Map<string, i32> = [:];
+                for i in 0..9 {
+                    counts["${i}"] = i;
+                }
+                let gone = match counts.remove("0") { Some(v) => v, None => 0 };
+                var copy = words;
+                copy.add("${words}");
+                let at = match "abc".indexOf("c") { Some(i) => i, None => 0 };
+                held = "${ratio}";
+                return words.length + counts.length + copy.length + gone + at;
+            }
+            fn work(k: i32) -> i32 {
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+                return total;
+            }
+            // warm-up: metered-entry
+            export fn down(n: i32) -> i32 {
+                if n > 0 {
+                    return down(n - 1) + 1;
+                }
+                return 0;
+            }
+            export fn loops(k: i32) -> i32 {
+                var sum = 0;
+                // warm-up: metered-branch
+                if k > 0 {
+                    sum = work(k) + work(k + 1) + work(k + 2);
+                }
+                // warm-up: metered-loop
+                while sum < 3 {
+                    sum += 1;
+                }
+                // warm-up: metered-range-loop
+                for i in 0..k {
+                    sum += i;
+                }
+                // warm-up: metered-collection-loop
+                let numbers = [k, k + 1];
+                for n in numbers {
+                    sum += n;
+                }
+                // warm-up: metered-map-loop
+                let named = [1: "a", 2: "b"];
+                for key, name in named {
+                    sum += key;
+                }
+                // warm-up: metered-helper-loop
+                if numbers == [k, k + 1] && named[2] == "b" {
+                    print(" ");
+                }
+                // warm-up: metered-runtime-work
+                sum += charged(k);
+                // warm-up: metered-size
+                sum += grow(k);
+                return sum;
+            }
+            export fn spin(first: i32) -> i32 {
+                var n = first;
+                while true {
+                    n += 1;
+                }
+            }
+            """;
+
+    /// The execution budget under which `spin` traps, in steps.
+    private static final long METERED_BUDGET = 1000;
+
+    /// The call depth under which `down` traps, in units, and the levels it recurses: past a host entry's 12, so
+    /// that the trap is raised at the entry of a recursive call, in script code (milestone 8 design TR4).
+    private static final int METERED_CALL_DEPTH = 40;
+
+    /// The VM size under which `loops` traps, in bytes.
+    private static final long METERED_VM_SIZE = 1;
+
     /// The host array of [WarmUpTarget.Spot] the warm-up's engine declares and its module iterates, writes and copies.
     private static final String SPOTS = "warm.spots";
 
@@ -977,8 +1101,8 @@ final class RuntimeWarmUp {
 
     /// Calls each member of the event bridge on `registry`, which holds a handler, as a dispatch does
     /// (milestone 6 design 9.5): enters and leaves the call of its last handler, subscribes that handler again
-    /// and cancels it (design 9.3), as a module's code does, then applies the trap policy to a trap, which ends
-    /// the dispatch.
+    /// and cancels it (design 9.3), as a module's code does, and ends the dispatch; then begins another, and
+    /// applies the trap policy to a trap, which ends it.
     private static void warmUpEventRegistry(EventRegistry registry, List<Object> results) {
         var snapshot = registry.snapshot();
         var value = EventRegistry.activeValue(snapshot, EventRegistry.size(snapshot) - 1);
@@ -987,15 +1111,17 @@ final class RuntimeWarmUp {
         }
         var depth = registry.enter(value);
         registry.leave(depth);
-        new EventSubscriber(registry, MODULE_NAME, Long.MAX_VALUE)
+        new EventSubscriber(registry, MODULE_NAME, ModuleIndex.NONE, Long.MAX_VALUE)
                 .subscribe(value)
                 .cancel();
-        EventRegistry.finish(null);
+        registry.finish(null);
+        var again = registry.snapshot();
+        results.add(requireNonNull(EventRegistry.activeValue(again, EventRegistry.size(again) - 1)));
         try {
             results.add(IntegerArithmetic.divide(1, 0));
         } catch (ScriptTrap trap) {
             try {
-                EventRegistry.finish(registry.trapped(trap, depth, null));
+                registry.finish(registry.trapped(trap, depth, null));
             } catch (ScriptTrap thrown) {
                 results.add(thrown.kind());
             }
@@ -1964,6 +2090,58 @@ final class RuntimeWarmUp {
         if (results.contains(null)) {
             throw new IllegalStateException("the runtime warm-up failed");
         }
+    }
+
+    /// Runs the metered paths once per process, before the first VM of a metered engine is created (milestone 8
+    /// design 4.2): the meter's charges at an entry, a heavy branch and each kind of loop, the stores that change
+    /// the VM size, and the trap of each limit it counts, which formats its message and names its owner.
+    static void runMetered() {
+        var runtime = ApiAccess.factory()
+                .runtimeOf(Engine.builder().metering(true).build().newVm(_ -> {}));
+        var compiled = Compiler.compile(
+                Source.of(METERED_MODULE_NAME + ".script", METERED_MODULE),
+                METERED_MODULE_NAME,
+                runtime.globals().scope(),
+                runtime.engineState().compilerSettings());
+        if (compiled.hasErrors()) {
+            throw new IllegalStateException("the metered warm-up module does not compile: " + compiled.diagnostics());
+        }
+        runtime.install(compiled);
+        var results = new ArrayList<Object>();
+        results.add(runtime.call(METERED_MODULE_NAME, "loops", new Object[] {2}));
+        results.add(runtime.call(METERED_MODULE_NAME, "down", new Object[] {2}));
+        // warm-up: budget-trap
+        runtime.setLimits(ResourceLimits.DEFAULT.withExecutionBudget(METERED_BUDGET));
+        results.add(limitTrapOf(runtime, "spin", 0));
+        // warm-up: depth-trap
+        runtime.setLimits(ResourceLimits.DEFAULT.withCallDepth(METERED_CALL_DEPTH));
+        results.add(limitTrapOf(runtime, "down", METERED_CALL_DEPTH));
+        // warm-up: size-trap
+        runtime.setLimits(ResourceLimits.DEFAULT.withMaxVmSize(METERED_VM_SIZE));
+        results.add(limitTrapOf(runtime, "loops", 2));
+        // warm-up: allocation-trap
+        runtime.setLimits(ResourceLimits.DEFAULT.withAllocationBudget(1));
+        results.add(limitTrapOf(runtime, "loops", 2));
+        // warm-up: collection-cap-trap
+        runtime.setLimits(ResourceLimits.DEFAULT.withMaxCollectionLength(1));
+        results.add(limitTrapOf(runtime, "loops", 1));
+        // warm-up: string-cap-trap
+        runtime.setLimits(ResourceLimits.DEFAULT.withMaxStringLength(1));
+        results.add(limitTrapOf(runtime, "loops", 1));
+        if (results.contains(null)) {
+            throw new IllegalStateException("the metered warm-up failed");
+        }
+    }
+
+    /// Calls `function` of the metered module with `argument`, which must trap on a limit; returns what the trap
+    /// tells.
+    private static Object limitTrapOf(VmRuntime runtime, String function, int argument) {
+        try {
+            runtime.call(METERED_MODULE_NAME, function, new Object[] {argument});
+        } catch (ScriptTrap trap) {
+            return List.of(trap.getMessage(), trap.limit(), trap.budgetOwner(), trap.scriptStackTrace());
+        }
+        throw new IllegalStateException("the metered warm-up function " + function + " did not trap");
     }
 
     /// Calls the methods of strings on Latin-1 and UTF-16 strings, which take different paths through the `String`

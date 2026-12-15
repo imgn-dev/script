@@ -1,0 +1,13 @@
+// A cleared list keeps no large capacity, and a copy has the capacity its length needs: copies of a list that held
+// 100,000 elements before a `clear()` are charged, and allocate, as copies of an empty list, so that a thousand of
+// them fit a budget that one copy of the old columns would exceed.
+// setup: limits allocationBudget=2000000
+var big = List.filled(100000, 1);
+big.clear();
+var copies: List<List<i32>> = [];
+for i in 0..1000 {
+    var copy = big;
+    copy.add(i);
+    copies.add(copy);
+}
+print(copies.length); // expect: 1000

@@ -31,7 +31,8 @@ final class VariableInitializers {
     static void run(InstalledModule module, ModuleStateSchema.Variable variable, HostEntryState entryState) {
         var method = initializerOf(module, variable);
         Supplier<?> initializer = MethodHandleProxies.asInterfaceInstance(
-                Supplier.class, HostEntry.wrap(method.asType(MethodType.methodType(Object.class)), entryState));
+                Supplier.class,
+                HostEntry.wrap(method.asType(MethodType.methodType(Object.class)), entryState, module.name()));
         var first = initializer.get();
         var scalars = scalarsOf(variable, first, entryState.registers());
         var cells = new ArrayList<>();

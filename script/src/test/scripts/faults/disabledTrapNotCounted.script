@@ -1,0 +1,13 @@
+// A `module disabled` trap is the host's decision, not a fault: neither the disabled module nor the caller
+// counts it.
+// expect faults: lib=0 user=0
+// module: lib
+export fn answer() -> i32 { return 42; }
+// module: user
+import lib;
+export global fn ask() -> i32 {
+    return lib.answer(); // expect trap: module disabled
+}
+// setup: disable lib
+// snippet: i32
+ask()

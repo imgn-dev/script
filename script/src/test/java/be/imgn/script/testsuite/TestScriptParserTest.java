@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.ResourceLimits;
 import be.imgn.script.ScriptType;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
@@ -13,6 +14,7 @@ import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedTrapOwner;
 import be.imgn.script.testsuite.fixtures.BadInputException;
 import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Hero;
@@ -28,6 +30,7 @@ import be.imgn.script.testsuite.fixtures.Stats;
 import be.imgn.script.testsuite.fixtures.Strict;
 import be.imgn.script.testsuite.fixtures.Triangle;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +67,13 @@ class TestScriptParserTest {
         var script = parse("print(1 / 0); // expect trap: integer division by zero");
 
         assertThat(script.expectedTrap()).contains(new ExpectedTrap(1, "integer division by zero"));
+    }
+
+    @Test
+    void readsATrapOwner() {
+        var script = parse("print(1 / 0); // expect trap: integer division by zero\n// expect trap owner: greedy");
+
+        assertThat(script.expectedTrapOwner()).contains(new ExpectedTrapOwner(2, "greedy"));
     }
 
     @Test
@@ -116,6 +126,56 @@ class TestScriptParserTest {
     }
 
     @Test
+    void readsMeteringAndLimitsSetupDirectives() {
+        var limited = parse("""
+                // setup: limits executionBudget=500 callDepth=64
+                // setup: limits none
+                print(1); // expect: 1""");
+        var metered = parse("""
+                // setup: metered
+                print(1); // expect: 1""");
+
+        assertThat(limited.metered()).isTrue();
+        assertThat(limited.sections().getFirst().setup())
+                .containsExactly(
+                        new SetupStep.Limits(
+                                1, ResourceLimits.NONE.withExecutionBudget(500).withCallDepth(64)),
+                        new SetupStep.Limits(2, ResourceLimits.NONE));
+        assertThat(metered.metered()).isTrue();
+        assertThat(parse("print(1); // expect: 1").metered()).isFalse();
+    }
+
+    @Test
+    void readsTheTransactionalSetupDirective() {
+        var transactional = parse("""
+                // setup: transactional
+                print(1); // expect: 1""");
+
+        assertThat(transactional.transactional()).isTrue();
+        assertThat(transactional.sections().getFirst().setup()).isEmpty();
+        assertThat(parse("print(1); // expect: 1").transactional()).isFalse();
+        assertFails("print(1); // expect: 1\n// setup: transactional", "setup transactional");
+        assertFails(
+                "// setup: transactional\n// setup: transactional\nprint(1); // expect: 1",
+                "line 2: a second setup transactional directive");
+    }
+
+    @Test
+    void malformedLimitsSetupDirectivesFail() {
+        assertFails("// setup: limits steps=5\nprint(1); // expect: 1", "line 1: no limit is named steps");
+        assertFails(
+                "// setup: limits executionBudget=0\nprint(1); // expect: 1",
+                "line 1: a limit must be positive and fit its component: 0");
+        assertFails(
+                "// setup: limits callDepth=-3\nprint(1); // expect: 1",
+                "line 1: a limit is NAME=VALUE, VALUE positive: callDepth=-3");
+        assertFails(
+                "// setup: limits callDepth=4294967296\nprint(1); // expect: 1",
+                "line 1: callDepth must fit an int: 4294967296");
+        assertFails("print(1); // expect: 1\n// setup: metered", "setup metered");
+    }
+
+    @Test
     void readsEventTrapsSetupDirectives() {
         var script = parse("""
                 // setup: event traps continue
@@ -124,6 +184,32 @@ class TestScriptParserTest {
 
         assertThat(script.sections().getFirst().setup())
                 .containsExactly(new SetupStep.EventTraps(1, false), new SetupStep.EventTraps(2, true));
+    }
+
+    /// `// setup: disable` and `// setup: enable` (milestone 8 design 16.1).
+    @Test
+    void readsDisableAndEnableSetupDirectives() {
+        var script = parse("""
+                // setup: disable lib
+                // setup: enable lib
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(
+                        new SetupStep.SwitchModule(1, "lib", false), new SetupStep.SwitchModule(2, "lib", true));
+    }
+
+    /// `// expect faults:` names each module once, with its count.
+    @Test
+    void readsExpectedFaults() {
+        var script = parse("print(1); // expect: 1\n// expect faults: a=2 b=0");
+
+        assertThat(script.expectedFaults().orElseThrow().counts())
+                .containsExactly(Map.entry("a", 2L), Map.entry("b", 0L));
+        assertFails("print(1); // expect: 1\n// expect faults: a=1 a=2", "a fault count is NAME=N");
+        assertFails("print(1); // expect: 1\n// expect faults: a=x", "a fault count is NAME=N");
+        assertFails("print(1); // expect: 1\n// expect faults: a=1\n// expect faults: b=1", "at most once");
+        assertFails("// setup: disable\nprint(1); // expect: 1", "malformed setup directive");
     }
 
     @Test
@@ -572,6 +658,11 @@ class TestScriptParserTest {
                 "cannot expect a trap");
         assertFails("print(1 / 0); // expect trap: a\nprint(1 / 0); // expect trap: b", "at most one trap");
         assertFails("print(1 / 0); // expect trap: a\nprint(1); // expect: 1", "nothing can be printed after");
+        assertFails("print(1); // expect: 1\n// expect trap owner: greedy", "a trap owner needs an expected trap");
+        assertFails(
+                "print(1 / 0); // expect trap: a\n// expect trap owner: b\n// expect trap owner: c",
+                "at most one trap owner");
+        assertFails("print(1 / 0); // expect trap: a\n// expect trap owner:", "malformed directive");
     }
 
     /// `expect install trap` belongs to the module section it is in (milestone 6 plan, refinement 3): each section

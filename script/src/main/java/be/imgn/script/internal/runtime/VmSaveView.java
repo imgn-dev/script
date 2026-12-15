@@ -12,34 +12,31 @@ import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
-import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// What a save reads of one VM (milestone 7 plan refinement 3): its installed modules in position order, the
-/// descriptions it kept of its retired slots' functions, its writable host variables, its registries, its
-/// generator, the host arrays its engine opts in, and its engine's codecs and declared classes. Read-only; made
-/// for one save, between calls.
+/// What a save reads of one VM (milestone 7 plan refinement 3): the roots of its state ([VmRoots]), its installed
+/// modules in position order, its writable host variables, its registries, its generator and the host arrays its
+/// engine opts in, then the descriptions it kept of its retired slots' functions, and its engine's codecs and
+/// declared classes. Read-only; made for one save, between calls.
 final class VmSaveView implements VmStateView {
 
     private final VmRuntime runtime;
-    private final Map<String, InstalledModule> modules;
+    private final VmRoots roots;
 
-    /// Creates the view of `runtime`, whose modules, by name in the order their installations began, are
-    /// `modules`.
-    VmSaveView(VmRuntime runtime, Map<String, InstalledModule> modules) {
+    /// Creates the view of `runtime`, whose state's roots are `roots`.
+    VmSaveView(VmRuntime runtime, VmRoots roots) {
         this.runtime = runtime;
-        this.modules = modules;
+        this.roots = roots;
     }
 
     @Override
     public List<ModuleState> modules() {
         var states = new ArrayList<ModuleState>();
-        for (var module : modules.values()) {
+        for (var module : roots.modules()) {
             if (module.state() != State.INSTALLED) {
                 throw new IllegalStateException("cannot save: module '" + module.name() + "' is being installed");
             }
@@ -57,15 +54,12 @@ final class VmSaveView implements VmStateView {
     @Override
     public List<HostVariableState> hostVariables() {
         var states = new ArrayList<HostVariableState>();
-        for (var entry : runtime.globals().writableHostVariables()) {
+        for (var entry : roots.hostVariables()) {
             var type = ((VariableSignature) entry.record().signature()).type();
-            states.add(new HostVariableState(entry.record().path(), type, isScriptValueType(type), cellsOf(entry)));
+            states.add(new HostVariableState(
+                    entry.record().path(), type, isScriptValueType(type), VmRoots.cellsOfHostVariable(entry)));
         }
         return states;
-    }
-
-    private static List<Object> cellsOf(GlobalEntry entry) {
-        return entry.scalarCells().isEmpty() ? List.of(entry.cell()) : entry.scalarCells();
     }
 
     /// Returns whether the values of `type` are script values a save holds (design 3.1): `i32`, `f32`, `bool`,
@@ -96,31 +90,27 @@ final class VmSaveView implements VmStateView {
     public List<RegistryState> registries() {
         var events = runtime.engineState().definitions().events();
         var states = new ArrayList<RegistryState>();
-        for (var registry : runtime.events().registries()) {
+        for (var registry : roots.registries()) {
             var signature = events.lookup(registry.path());
             if (signature == null) {
                 throw new IllegalStateException("cannot save: the engine declares no event '" + registry.path() + "'");
             }
-            states.add(new RegistryState(registry.path(), signature.parameterTypes(), List.of(registry.snapshot())));
+            states.add(new RegistryState(registry.path(), signature.parameterTypes(), List.of(registry.entries())));
         }
         return states;
     }
 
     @Override
     public long generatorState() {
-        return runtime.random().state();
+        return roots.generator().state();
     }
 
     @Override
     public List<HostArrayState> savedHostArrays() {
         var states = new ArrayList<HostArrayState>();
-        for (var name : runtime.engineState().saveConfiguration().savedHostArrays()) {
-            var binding = runtime.hostArrays().get(name);
-            if (binding == null) {
-                throw new IllegalStateException("cannot save: the engine declares no host array '" + name + "'");
-            }
+        for (var binding : roots.savedHostArrays()) {
             var elementType = binding.signature().elementType();
-            states.add(new HostArrayState(name, elementType, binding.columns(), binding.storage()));
+            states.add(new HostArrayState(binding.name(), elementType, binding.columns(), binding.storage()));
         }
         return states;
     }

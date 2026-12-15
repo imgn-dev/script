@@ -1,0 +1,8 @@
+// A handler that raises its own event recurses through the dispatcher, whose units count, until the counted call
+// depth traps: the counted twin of `events/dispatch/recursiveRaise`, at the same line.
+// setup: limits callDepth=300
+on tick(dt) {
+    events.tick.raise(dt + 1.0); // expect trap: call depth exceeded (limit 300 units)
+}
+// snippet: void
+events.tick.raise(0.0);

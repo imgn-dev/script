@@ -19,7 +19,17 @@ public final class Subscription {
 
     /// The registry of the entry's event; `null` for a cancelled marker a load made, which has no event.
     private final @Nullable EventRegistry registry;
+
+    /// What the dispatch's fast path reads, next to the registry, which it also reads (milestone 8 design ED3): the
+    /// value while the registry's entries take that path ([EventRegistry#isFast()]), `null` otherwise, when the
+    /// dispatch looks further.
+    private @Nullable FunctionValue live;
+
     private final String owner;
+
+    /// The index of the owner in the VM (milestone 8 design ED1), [ModuleIndex#NONE] for a cancelled marker.
+    private final int ownerIndex;
+
     private final long installation;
     private final boolean subscribed;
     private final long sequence;
@@ -28,19 +38,23 @@ public final class Subscription {
     /// no function value and no capture (F9).
     private @Nullable FunctionValue value;
 
-    /// Creates an active entry of the registry `registry` holding `value`, owned by the module `owner` in its
+    /// Creates an active entry of the registry `registry` holding `value`, owned by the module `owner`, of index
+    /// `ownerIndex`, in its
     /// installation `installation`, at position `sequence` among the installation's declared handlers, or among
     /// its subscriptions if `subscribed`.
     Subscription(
             EventRegistry registry,
             FunctionValue value,
             String owner,
+            int ownerIndex,
             long installation,
             boolean subscribed,
             long sequence) {
         this.registry = registry;
         this.value = value;
+        refresh();
         this.owner = owner;
+        this.ownerIndex = ownerIndex;
         this.installation = installation;
         this.subscribed = subscribed;
         this.sequence = sequence;
@@ -52,6 +66,7 @@ public final class Subscription {
         this.registry = null;
         this.value = null;
         this.owner = "";
+        this.ownerIndex = ModuleIndex.NONE;
         this.installation = 0;
         this.subscribed = true;
         this.sequence = 0;
@@ -67,20 +82,33 @@ public final class Subscription {
     /// Sets the handler of a new subscription, retained, before the registry publishes it.
     void hold(FunctionValue retained) {
         value = retained;
+        refresh();
     }
 
     /// Cancels the subscription (design 9.3, F9): replaces the registry's array by one without the entry, then
-    /// marks it cancelled, releases its handler and clears the entry's reference to it, in that order (R8:
-    /// allocate before changing, publish before releasing), so that no dispatch, running or to come, calls it
-    /// again. A dispatch that is calling it protects the handler until the call ends. Cancelling a cancelled
-    /// subscription does nothing.
+    /// marks it cancelled, releases its handler and clears the entry's reference to it, in that order (R8: allocate
+    /// before changing, publish before releasing), so that no dispatch, running or to come, calls it again. A
+    /// dispatch that is calling it protects the handler until the call ends. In a metered VM, the copy of the array
+    /// is charged first, `entries / 16` steps and its bytes (milestone 8 design 4.3, AL2), and the subscription's
+    /// bytes leave the VM's size (VS2). Cancelling a cancelled subscription does nothing.
     public void cancel() {
         var current = value;
         if (current == null) {
             return;
         }
-        requireNonNull(registry, "the registry of an active entry").remove(this);
+        var active = requireNonNull(registry, "the registry of an active entry");
+        var meter = active.meter();
+        if (meter != null) {
+            meter.chargeWork(active.entries().length);
+            meter.allocate(Meter.subscriptionAllocation(active.entries().length));
+        }
+        active.remove(this);
         value = null;
+        live = null;
+        deactivated();
+        if (subscribed && meter != null) {
+            meter.shrink(Meter.SUBSCRIPTION_BYTES + Meter.referenceBytes(current));
+        }
         FunctionValue.release(current);
     }
 
@@ -90,6 +118,10 @@ public final class Subscription {
     void withdraw(boolean release) {
         var current = value;
         value = null;
+        live = null;
+        if (current != null) {
+            deactivated();
+        }
         if (release) {
             FunctionValue.release(current);
         }
@@ -104,6 +136,7 @@ public final class Subscription {
             throw new IllegalStateException("a cancelled subscription has no handler to replace");
         }
         value = handler;
+        refresh();
     }
 
     /// Cancels this subscription without releasing its handler, whose holders the reload's recount sets
@@ -112,6 +145,8 @@ public final class Subscription {
         if (value != null) {
             requireNonNull(registry, "the registry of an active entry").remove(this);
             value = null;
+            live = null;
+            deactivated();
         }
     }
 
@@ -119,12 +154,51 @@ public final class Subscription {
     /// it, which the reload's rollback undoes (milestone 7 design 11.5): its registry lists it again once the
     /// rollback puts the registry's array back. For the runtime.
     public void reinstateHandler(FunctionValue formerHandler) {
+        var wasCancelled = value == null;
         value = formerHandler;
+        if (wasCancelled && subscribed && registry != null) {
+            registry.counts().activated(ownerIndex);
+        }
+        refresh();
+    }
+
+    /// Counts this entry, if it is a subscription, as no longer active in its owner's count (milestone 8 design
+    /// AL7).
+    private void deactivated() {
+        if (subscribed && registry != null) {
+            registry.counts().deactivated(ownerIndex);
+        }
     }
 
     /// Returns the handler's function value, `null` if the entry is cancelled.
     public @Nullable FunctionValue value() {
         return value;
+    }
+
+    /// Returns the registry of the entry, which an active entry has.
+    /// Returns the value the dispatch's fast path reads: the value, or `null` when the dispatch looks further.
+    @Nullable
+    FunctionValue liveValue() {
+        return live;
+    }
+
+    /// Sets the value the dispatch's fast path reads from the value and the registry's state.
+    void refresh() {
+        var active = registry;
+        refresh(active != null && active.isFast());
+    }
+
+    /// Sets the value the dispatch's fast path reads from the value, `fast` telling whether the registry's entries
+    /// take that path.
+    void refresh(boolean fast) {
+        var wanted = fast ? value : null;
+        if (live != wanted) {
+            live = wanted;
+        }
+    }
+
+    EventRegistry registry() {
+        return requireNonNull(registry, "the registry of an active entry");
     }
 
     /// Returns the path of the event whose registry holds the entry. For the runtime.
@@ -137,6 +211,11 @@ public final class Subscription {
     /// Returns the name of the module that owns the entry.
     public String owner() {
         return owner;
+    }
+
+    /// Returns the index of the module that owns the entry (milestone 8 design ED1).
+    public int ownerIndex() {
+        return ownerIndex;
     }
 
     /// Returns the sequence number of the owner's installation, in the order installations began.

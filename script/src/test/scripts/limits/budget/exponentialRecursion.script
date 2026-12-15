@@ -1,0 +1,10 @@
+// A recursion whose calls double at each level runs out of budget long before it ends: each call is charged at
+// its entry, whichever branch of the tree it is on.
+// setup: limits executionBudget=1000000
+fn fib(n: i32) -> i32 {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2); // expect trap: execution budget exceeded (limit 1000000 steps)
+}
+print(fib(40));

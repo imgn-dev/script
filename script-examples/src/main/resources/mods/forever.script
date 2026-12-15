@@ -1,0 +1,7 @@
+// A broken mod whose handler never returns.
+on tick(dt: f32) {
+    var n = 0;
+    while n >= 0 {
+        n = (n + 1) % 1000;
+    }
+}

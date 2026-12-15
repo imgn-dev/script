@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -78,7 +77,7 @@ public class ReturnBenchmark {
 
     /// Declares [Hero], then loads the script, which uses it.
     public ReturnBenchmark() {
-        var engine = Engine.builder().declareClass(Hero.class).build();
+        var engine = Scripts.builder().declareClass(Hero.class).build();
         references = Scripts.loaded(engine, "returns", SCRIPT).function("returns", "references", HeroLoop.class);
     }
 

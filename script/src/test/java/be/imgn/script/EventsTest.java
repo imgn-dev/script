@@ -3,33 +3,52 @@ package be.imgn.script;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import be.imgn.script.EventsFixtures.HitRaiser;
+import be.imgn.script.EventsFixtures.MoveRaiser;
+import be.imgn.script.EventsFixtures.ResultTick;
+import be.imgn.script.EventsFixtures.Shaky;
+import be.imgn.script.EventsFixtures.Target;
+import be.imgn.script.EventsFixtures.TickRaiser;
+import be.imgn.script.EventsFixtures.WrongTick;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.VmInvariants;
+import be.imgn.script.internal.runtime.support.Meter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Events (milestone 6 design 9): declared by the engine, handled by declared handlers, raised by scripts and
 /// by the host, and dispatched by module, then in declaration order, under the trap policy of the host's
 /// listener.
-public class EventsTest {
+@ParameterizedClass
+@EnumSource(Metering.class)
+class EventsTest {
+
+    private final Metering metering;
 
     private final List<String> printed = new ArrayList<>();
-    private final Engine engine = Engine.builder()
-            .declareClass(Target.class)
-            .mapRecord(Shaky.class, "vec3")
-            .declareEvent("hit", ScriptType.of(Target.class), ScriptType.I32)
-            .declareEvent("tick", ScriptType.F32)
-            .declareEvent("player.moved", ScriptType.of(Shaky.class))
-            .build();
-    private final Vm vm = engine.newVm(printed::add);
+    private final Engine engine;
+    private final Vm vm;
 
-    /// Creates the test, public because its nested types must be: host interfaces and records are reached from
-    /// outside the module.
-    public EventsTest() {}
+    EventsTest(Metering metering) {
+        this.metering = metering;
+        engine = metering.builder()
+                .declareClass(Target.class)
+                .mapRecord(Shaky.class, "vec3")
+                .declareEvent("hit", ScriptType.of(Target.class), ScriptType.I32)
+                .declareEvent("tick", ScriptType.F32)
+                .declareEvent("player.moved", ScriptType.of(Shaky.class))
+                .build();
+        vm = engine.newVm(printed::add);
+    }
 
     @Test
     void handlersRunByModuleInInstallationOrderThenInDeclarationOrder() {
@@ -388,7 +407,9 @@ public class EventsTest {
 
     /// A stack overflow is an `Error`, not a handler trap (milestone 6 design 9.5): a handler that raises its
     /// own event without end leaves the host's raise as `call depth exceeded` even with a listener, which
-    /// receives nothing, and the counts the frames it crossed leave are recounted by the next host entry.
+    /// receives nothing, and the counts the frames it crossed leave are recounted by the next host entry. A metered
+    /// engine counts the depth (milestone 8 design 5): the innermost dispatch traps before it begins, an ordinary
+    /// trap of the handler that raised, which the listener receives once; every outer handler then goes on.
     @Test
     void aRunawayRecursionIsNotAHandlerTrapEvenWithAListener() {
         var trapped = new ArrayList<TrapKind>();
@@ -402,11 +423,19 @@ public class EventsTest {
                 }
                 """));
 
-        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.raise("tick", 1f));
+        if (metering == Metering.METERED) {
+            vm.raise("tick", 1f);
 
-        assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
-        assertThat(trapped).isEmpty();
-        assertThat(printed).isEmpty();
+            assertThat(trapped).containsExactly(TrapKind.CALL_DEPTH_EXCEEDED);
+            assertThat(printed).isNotEmpty().allMatch("2"::equals);
+            printed.clear();
+        } else {
+            var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.raise("tick", 1f));
+
+            assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
+            assertThat(trapped).isEmpty();
+            assertThat(printed).isEmpty();
+        }
         VmInvariants.check(vm);
         vm.load(Source.of("after.script", "print(\"after\");"));
         assertThat(printed).containsExactly("after");
@@ -415,7 +444,7 @@ public class EventsTest {
 
     /// A handler whose own recursion overflows the stack ends the dispatch and the raise with `call depth
     /// exceeded` (milestone 6 design 9.5): the listener is not called, and neither are the later handlers, of
-    /// its module or of another.
+    /// its module or of another. A metered engine traps on the counted depth first, an ordinary trap.
     @Test
     void aStackOverflowInAHandlerEndsTheDispatchWithoutTheListener() {
         var trapped = new ArrayList<TrapKind>();
@@ -428,13 +457,136 @@ public class EventsTest {
                 """));
         vm.load(Source.of("later.script", "on tick(dt) { print(\"later\"); }"));
 
-        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.raise("tick", 1f));
+        if (metering == Metering.METERED) {
+            // A metered engine counts the depth, so the handler's trap is an ordinary one: the listener receives it,
+            // and the dispatch goes on from the depth it found (milestone 8 design ED7), so the later handlers run.
+            vm.raise("tick", 1f);
 
-        assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
-        assertThat(trapped).isEmpty();
-        assertThat(printed).containsExactly("first");
+            assertThat(trapped).containsExactly(TrapKind.CALL_DEPTH_EXCEEDED);
+            assertThat(printed).containsExactly("first", "third", "later");
+        } else {
+            var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.raise("tick", 1f));
+
+            assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
+            assertThat(trapped).isEmpty();
+            assertThat(printed).containsExactly("first");
+        }
         VmInvariants.check(vm);
         printed.clear();
+        vm.load(Source.of("after.script", "print(\"after\");"));
+        assertThat(printed).containsExactly("after");
+    }
+
+    /// A handler that traps deep in a metered engine leaves the depth where the dispatch found it (milestone 8
+    /// design ED7): the next handler recurses exactly as deep before it traps in turn, and the last one runs.
+    @Test
+    void aHandlerTrappingDeepLeavesTheDepthWhereTheDispatchFoundIt() {
+        assumeTrue(metering == Metering.METERED, "only a metered engine counts the depth");
+        var trapped = new ArrayList<TrapKind>();
+        vm.setEventTrapListener((_, trap) -> trapped.add(trap.kind()));
+        vm.load(Source.of("deep.script", """
+                var depths: List<i32> = [];
+                var n = 0;
+                fn descend() -> i32 { n += 1; return descend() + 1; }
+                on tick(dt) { n = 0; descend(); }
+                on tick(dt) { depths.add(n); n = 0; descend(); }
+                on tick(dt) { depths.add(n); print("${depths[0] == depths[1]} ${depths[0] > 50}"); }
+                """));
+
+        vm.raise("tick", 1f);
+
+        assertThat(trapped).containsExactly(TrapKind.CALL_DEPTH_EXCEEDED, TrapKind.CALL_DEPTH_EXCEEDED);
+        assertThat(printed).containsExactly("true true");
+        VmInvariants.check(vm);
+    }
+
+    /// A recursive script raise 6 levels deep whose innermost handler traps: the trap leaves each level as its
+    /// dispatch's first trap, charged 8,192 steps by the innermost dispatch only, and counted once; the same
+    /// with an innermost handler calling a disabled module, a trap charged once and counted never (P2-B1).
+    @Test
+    void aTrapLeavingARecursiveRaiseIsChargedOnce() {
+        assumeTrue(metering == Metering.METERED, "only a metered engine charges a trap");
+        vm.load(Source.of("lib.script", "export fn answer() -> i32 { return 42; }"));
+        vm.load(Source.of("deep.script", """
+                import lib;
+                var disabled = false;
+                on tick(dt) {
+                    if dt < 6.0 {
+                        events.tick.raise(dt + 1.0);
+                    } else if disabled {
+                        print(lib.answer());
+                    } else {
+                        print(1 / 0);
+                    }
+                }
+                export fn go(viaDisabled: bool) {
+                    disabled = viaDisabled;
+                    events.tick.raise(1.0);
+                }
+                """));
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.call("deep", "go", false));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(stepsSpent() / Meter.TRAP_STEPS).isEqualTo(1);
+        assertThat(vm.faultCount("deep")).isEqualTo(1);
+
+        vm.disableModule("lib");
+        var disabled = catchThrowableOfType(ScriptTrap.class, () -> vm.call("deep", "go", true));
+
+        assertThat(disabled.kind()).isEqualTo(TrapKind.MODULE_DISABLED);
+        assertThat(stepsSpent() / Meter.TRAP_STEPS).isEqualTo(1);
+        assertThat(vm.faultCount("deep")).isEqualTo(1);
+        VmInvariants.check(vm);
+    }
+
+    /// Returns the steps the last call into the VM spent.
+    private long stepsSpent() {
+        var meter = Objects.requireNonNull(ApiAccess.factory().runtimeOf(vm).meter());
+        return ResourceLimits.UNLIMITED - meter.stepsLeft();
+    }
+
+    /// A dispatch whose own units of depth pass the call depth traps before it begins, leaving no record on the
+    /// dispatch stack (milestone 8 design ED2): the host entry's 12 units fit a limit of 17, its 10 more do not.
+    /// Under the default, the same raise runs its handler.
+    @Test
+    void aDispatchThatTrapsOnItsOwnDepthLeavesNoRecord() {
+        assumeTrue(metering == Metering.METERED, "only a metered engine counts the depth");
+        vm.load(Source.of("game.script", "on tick(dt) { print(\"never\"); }"));
+        vm.setLimits(ResourceLimits.DEFAULT.withCallDepth(17));
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.raise("tick", 1f));
+
+        assertThat(trap.getMessage()).isEqualTo("call depth exceeded (limit 17 units)");
+        assertThat(printed).isEmpty();
+        VmInvariants.check(vm);
+        vm.setLimits(ResourceLimits.DEFAULT);
+        vm.raise("tick", 1f);
+        assertThat(printed).containsExactly("never");
+    }
+
+    /// Every way a dispatch ends abnormally pops its record (milestone 8 design ED2): a listener that throws, and a
+    /// nested dispatch whose handler traps without a listener, which traps the outer handler in turn.
+    @Test
+    void aDispatchEndingAbnormallyLeavesTheDispatchStackBalanced() {
+        vm.load(Source.of("game.script", """
+                on tick(dt) { events.player.moved.raise(vec3(dt, 0.0, 0.0)); }
+                on player.moved(position) { let zero = 0; print("${1 / zero}"); }
+                """));
+
+        var nested = catchThrowableOfType(ScriptTrap.class, () -> vm.raise("tick", 1f));
+        VmInvariants.check(vm);
+        vm.setEventTrapListener((_, trap) -> {
+            throw new IllegalStateException("the listener refuses " + trap.kind());
+        });
+        var refused = catchThrowableOfType(IllegalStateException.class, () -> vm.raise("tick", 1f));
+
+        assertThat(nested.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        // The listener refuses the inner trap first; the script raise maps that refusal to a trap of the outer
+        // handler, which the listener refuses in turn, out of the host's raise.
+        assertThat(refused).hasMessage("the listener refuses JAVA_EXCEPTION");
+        VmInvariants.check(vm);
+        vm.setEventTrapListener(null);
         vm.load(Source.of("after.script", "print(\"after\");"));
         assertThat(printed).containsExactly("after");
     }
@@ -625,7 +777,7 @@ public class EventsTest {
     @Test
     void anEventTakesAtMost252ParameterSlots() {
         var types = Collections.nCopies(252, ScriptType.I32).toArray(ScriptType[]::new);
-        var wide = Engine.builder().declareEvent("wide", types).build().newVm(printed::add);
+        var wide = metering.builder().declareEvent("wide", types).build().newVm(printed::add);
         var parameters = IntStream.range(0, 252).mapToObj(i -> "p" + i).collect(Collectors.joining(", "));
         wide.load(Source.of("wide.script", "on wide(" + parameters + ") { print(p0 + p126 + p251); }"));
         var arguments = IntStream.range(0, 252).mapToObj(Integer::toString).collect(Collectors.joining(", "));
@@ -636,7 +788,8 @@ public class EventsTest {
 
         assertThat(printed).containsExactly("377", "754");
         var tooWide = Collections.nCopies(253, ScriptType.I32).toArray(ScriptType[]::new);
-        assertThatThrownBy(() -> Engine.builder().declareEvent("wide", tooWide).build())
+        assertThatThrownBy(
+                        () -> metering.builder().declareEvent("wide", tooWide).build())
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("event 'wide' needs 253 parameter slots, the limit is 252");
     }
@@ -645,7 +798,7 @@ public class EventsTest {
     @Test
     void anEventsRecordsTakeASlotPerComponent() {
         var fitting = Collections.nCopies(84, ScriptType.of(Shaky.class)).toArray(ScriptType[]::new);
-        var moves = Engine.builder()
+        var moves = metering.builder()
                 .mapRecord(Shaky.class, "vec3")
                 .declareEvent("moves", fitting)
                 .build()
@@ -657,7 +810,7 @@ public class EventsTest {
 
         assertThat(printed).containsExactly("4.0");
         var records = Collections.nCopies(85, ScriptType.of(Shaky.class)).toArray(ScriptType[]::new);
-        assertThatThrownBy(() -> Engine.builder()
+        assertThatThrownBy(() -> metering.builder()
                         .mapRecord(Shaky.class, "vec3")
                         .declareEvent("moves", records)
                         .build())
@@ -669,8 +822,10 @@ public class EventsTest {
     /// event as any host interface does.
     @Test
     void anInterfaceInheritingItsMethodFromANonPublicOneRaisesAnEvent() {
-        var noticing =
-                Engine.builder().declareEvent("said", ScriptType.STRING).build().newVm(printed::add);
+        var noticing = metering.builder()
+                .declareEvent("said", ScriptType.STRING)
+                .build()
+                .newVm(printed::add);
         noticing.load(Source.of("ears.script", "on said(text) { print(\"heard ${text}\"); }"));
 
         noticing.event("said", CallbackFixtures.Notice.class).notice("hi");
@@ -682,7 +837,7 @@ public class EventsTest {
     @Test
     @SuppressWarnings("NullAway")
     void declareEventRejectsInvalidPathsAndTypes() {
-        var builder = Engine.builder().declareEvent("player.enteredArea", ScriptType.STRING);
+        var builder = metering.builder().declareEvent("player.enteredArea", ScriptType.STRING);
 
         assertThatThrownBy(() -> builder.declareEvent("1st", ScriptType.I32))
                 .isExactlyInstanceOf(IllegalArgumentException.class);
@@ -708,77 +863,5 @@ public class EventsTest {
                 .isExactlyInstanceOf(NullPointerException.class);
         assertThat(builder.declareEvent("player.left", ScriptType.STRING).build())
                 .isNotNull();
-    }
-
-    /// A class the test engine declares, which an event takes.
-    public static final class Target {
-
-        private final String name;
-        private int hp = 10;
-
-        /// Creates a target named `name`.
-        public Target(String name) {
-            this.name = name;
-        }
-
-        /// Returns the target's name.
-        public String name() {
-            return name;
-        }
-
-        /// Returns the target's hit points.
-        public int hp() {
-            return hp;
-        }
-
-        /// Takes `amount` hit points away.
-        public void damage(int amount) {
-            hp -= amount;
-        }
-    }
-
-    /// A record mapped to `vec3`, whose accessor `y` throws when `z` is [#BREAKING_Z].
-    ///
-    /// @param x the first coordinate
-    /// @param y the second coordinate
-    /// @param z the third coordinate
-    public record Shaky(float x, float y, float z) {
-
-        /// The value of `z` that breaks the accessor `y`.
-        public static final float BREAKING_Z = 500.0f;
-
-        /// Returns `y`, or throws when `z` is [#BREAKING_Z].
-        @Override
-        public float y() {
-            if (z == BREAKING_Z) {
-                throw new UnsupportedOperationException("y of a shaky record");
-            }
-            return y;
-        }
-    }
-
-    /// Raises `tick`.
-    public interface TickRaiser {
-        void raise(float dt);
-    }
-
-    /// Raises `hit`.
-    public interface HitRaiser {
-        void raise(Target target, int damage);
-    }
-
-    /// Raises `player.moved`.
-    public interface MoveRaiser {
-        void raise(Shaky at);
-    }
-
-    /// Of the wrong parameter type for `tick`.
-    public interface WrongTick {
-        void raise(int dt);
-    }
-
-    /// With a result, which no event has.
-    public interface ResultTick {
-        int raise(float dt);
     }
 }

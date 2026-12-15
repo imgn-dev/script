@@ -25,6 +25,11 @@ import org.jspecify.annotations.Nullable;
 /// steady capacity allocates nothing. A shape belongs to one installation of one VM, which runs on one thread, and
 /// a sort runs no script code between its first use of the arrays and its last, so no two sorts ever share them.
 /// The cost is two arrays per shape and installation, rather than per VM.
+///
+/// **VM size.** In a metered VM the shape carries the VM's meter (milestone 8 design AL6), through which its
+/// storages account their size, and the size model's bytes of a storage's header and of one row (design VS1). A
+/// metered VM's shape also holds the empty columns its storages take after a `clear()`, and keeps its sort arrays
+/// only up to 4,096 entries (design AL1).
 public final class ColumnShape {
 
     /// The code of a sum type's tag column, a `byte[]`.
@@ -57,6 +62,9 @@ public final class ColumnShape {
     /// The character that ends the column codes, and then the logical layout.
     public static final char SECTION_SEPARATOR = '/';
 
+    /// The longest sort whose arrays a metered VM's shape keeps between sorts (milestone 8 design AL1).
+    private static final int KEPT_SORT_LENGTH = 4096;
+
     private final String descriptor;
 
     /// The column codes, without the key separator.
@@ -74,17 +82,40 @@ public final class ColumnShape {
     /// The numbers, among the reference columns, of the counted ones, in increasing order.
     private final int[] countedColumns;
 
+    /// The meter of the VM whose installation built the shape, `null` in an unmetered VM (milestone 8 design AL6):
+    /// how its storages reach the VM's size.
+    private final @Nullable Meter meter;
+
+    /// The bytes of a storage of this shape besides its elements, `H` (design VS1).
+    private final int headerBytes;
+
+    /// The bytes of one element or map entry of this shape, its row (design VS1).
+    private final int rowBytes;
+
+    /// The columns of capacity 0 a metered VM's storages of this shape take after a `clear()` that does not keep
+    /// theirs (milestone 8 design AL1), shared, since no entry is ever written in them; `null` in an unmetered VM.
+    private final @Nullable Columns emptyColumns;
+
     /// The permutation a sort orders, grown to the largest length sorted; `null` before the first sort.
     private int @Nullable [] sortOrder;
 
     /// The merge sort's second array, as long as [#sortOrder].
     private int @Nullable [] sortScratch;
 
-    /// Builds the shape the descriptor `descriptor` describes.
+    /// Builds the shape the descriptor `descriptor` describes, in an unmetered VM.
     ///
     /// @throws IllegalArgumentException if it has no separator after its codes, an unknown code, or more than one
     ///     key separator
     public ColumnShape(String descriptor) {
+        this(descriptor, null);
+    }
+
+    /// Builds the shape the descriptor `descriptor` describes, in the VM metered by `meter`, `null` if it is
+    /// unmetered.
+    ///
+    /// @throws IllegalArgumentException if it has no separator after its codes, an unknown code, or more than one
+    ///     key separator
+    public ColumnShape(String descriptor, @Nullable Meter meter) {
         var end = descriptor.indexOf(SECTION_SEPARATOR);
         if (end < 0) {
             throw new IllegalArgumentException("a shape descriptor without a separator: ".concat(descriptor));
@@ -110,6 +141,15 @@ public final class ColumnShape {
             throw new IllegalArgumentException("a shape descriptor with an unknown column code: ".concat(descriptor));
         }
         this.countedColumns = countedColumnNumbers(codes, counted);
+        this.meter = meter;
+        this.headerBytes = Meter.STORAGE_BYTES + Meter.COLUMN_BYTES * codes.length();
+        var row = (tagColumns * Meter.TAG_BYTES)
+                + (boolColumns * Meter.BOOL_BYTES)
+                + (intColumns * Meter.INT_BYTES)
+                + (floatColumns * Meter.FLOAT_BYTES)
+                + (referenceColumns * Meter.REFERENCE_BYTES);
+        this.rowBytes = keyEnd < 0 ? row : row + Meter.MAP_ENTRY_BYTES;
+        this.emptyColumns = meter == null ? null : Columns.allocate(this, 0);
     }
 
     private static int countCodes(String codes, char code) {
@@ -206,6 +246,30 @@ public final class ColumnShape {
         return countedColumns[index];
     }
 
+    /// Returns the meter of the shape's VM, `null` in an unmetered VM.
+    public @Nullable Meter meter() {
+        return meter;
+    }
+
+    /// Returns the bytes of a storage of this shape besides its elements (design VS1).
+    public int headerBytes() {
+        return headerBytes;
+    }
+
+    /// Returns the bytes of one element or map entry of this shape (design VS1).
+    public int rowBytes() {
+        return rowBytes;
+    }
+
+    /// Returns the shared empty columns of a metered VM's storages of this shape (milestone 8 design AL1).
+    Columns emptyColumns() {
+        var columns = emptyColumns;
+        if (columns == null) {
+            throw new IllegalStateException("the shape of an unmetered VM has no shared empty columns");
+        }
+        return columns;
+    }
+
     /// Returns the permutation array of a sort of `length` elements, at least that long, allocating it and the
     /// merge sort's second array first when they are shorter, so that the sort then allocates nothing.
     int[] sortOrder(int length) {
@@ -220,6 +284,16 @@ public final class ColumnShape {
             return grownOrder;
         }
         return order;
+    }
+
+    /// Drops the sort's arrays if they are longer than [#KEPT_SORT_LENGTH], after a metered VM's sort (milestone 8
+    /// design AL1): so that one large sort does not keep its scratch alive for the installation's lifetime.
+    void dropLongSortArrays() {
+        var order = sortOrder;
+        if (order != null && order.length > KEPT_SORT_LENGTH) {
+            sortOrder = null;
+            sortScratch = null;
+        }
     }
 
     /// Returns the merge sort's second array, which [#sortOrder(int)] made at least as long as the permutation.

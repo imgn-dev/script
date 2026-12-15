@@ -2,6 +2,7 @@ package be.imgn.script.testsuite;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.ResourceLimits;
 import be.imgn.script.ScriptType;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.syntax.Lexer;
@@ -45,6 +46,8 @@ final class SetupDirectiveParser {
 
     private static final Pattern PERMIT_REPLACEMENT = Pattern.compile("^setup: permit replacement (\\S+) by (\\S+)$");
 
+    private static final Pattern MODULE_SWITCH = Pattern.compile("^setup: (disable|enable) (\\S+)$");
+
     private static final Pattern EVENT_TRAPS = Pattern.compile("^setup: event traps (continue|stop)$");
 
     private static final Pattern SAVE_AND_RESTORE = Pattern.compile("^setup: save and restore$");
@@ -54,6 +57,11 @@ final class SetupDirectiveParser {
     private static final Pattern SEED = Pattern.compile("^setup: seed (-?[0-9]+)$");
 
     private static final Pattern HOST_ARRAY = Pattern.compile("^setup: hostarray ([^\\s:]+): (\\S+) = \\[(.*)\\]$");
+
+    private static final Pattern LIMITS = Pattern.compile("^setup: limits (.+)$");
+
+    /// One component of a `limits` directive: `NAME=VALUE`.
+    private static final Pattern LIMIT = Pattern.compile("^(\\w+)=([0-9]+)$");
 
     private static final Map<String, ScriptType> TYPES =
             Map.of("i32", ScriptType.I32, "f32", ScriptType.F32, "bool", ScriptType.BOOL, "string", ScriptType.STRING);
@@ -88,7 +96,7 @@ final class SetupDirectiveParser {
     }
 
     /// Parses `text`, the directive `comment` stripped, as a `save and restore` or `migration` directive
-    /// (milestone 7 design 16.6), or else as [#parseGlobal] does.
+    /// (milestone 7 design 16.6), a `limits` directive (milestone 8), or else as [#parseGlobal] does.
     private static SetupStep parseRestoreOrGlobal(
             String text, String comment, int line, Map<String, Class<?>> classNames) {
         if (SAVE_AND_RESTORE.matcher(text).matches()) {
@@ -98,15 +106,34 @@ final class SetupDirectiveParser {
         if (migration.matches()) {
             return new SetupStep.Migrate(line, MigrationAnswerParser.parse(migration.group(1), line));
         }
+        var limits = LIMITS.matcher(text);
+        if (limits.matches()) {
+            return new SetupStep.Limits(line, parseLimits(limits.group(1), line));
+        }
         return parseGlobal(text, comment, line, classNames);
     }
 
-    /// Parses `text`, the directive `comment` stripped, as an `event traps`, `object`, `variable`, `readonly`,
-    /// `constant` or `permit replacement` directive.
-    private static SetupStep parseGlobal(String text, String comment, int line, Map<String, Class<?>> classNames) {
+    /// Parses `text`, a stripped directive, as an `event traps`, `disable` or `enable` directive (milestone 8 design
+    /// 16.1); returns `null` if it is neither.
+    private static @Nullable SetupStep parsePolicy(String text, int line) {
         var eventTraps = EVENT_TRAPS.matcher(text);
         if (eventTraps.matches()) {
             return new SetupStep.EventTraps(line, eventTraps.group(1).equals("stop"));
+        }
+        var moduleSwitch = MODULE_SWITCH.matcher(text);
+        if (moduleSwitch.matches()) {
+            return new SetupStep.SwitchModule(
+                    line, moduleSwitch.group(2), moduleSwitch.group(1).equals("enable"));
+        }
+        return null;
+    }
+
+    /// Parses `text`, the directive `comment` stripped, as an `event traps`, `disable`, `enable`, `object`,
+    /// `variable`, `readonly`, `constant` or `permit replacement` directive.
+    private static SetupStep parseGlobal(String text, String comment, int line, Map<String, Class<?>> classNames) {
+        var policy = parsePolicy(text, line);
+        if (policy != null) {
+            return policy;
         }
         var permit = PERMIT_REPLACEMENT.matcher(text);
         if (permit.matches()) {
@@ -182,6 +209,56 @@ final class SetupDirectiveParser {
         }
         elements.add(text.substring(start).strip());
         return elements;
+    }
+
+    /// Returns the limits of `// setup: limits COMPONENTS` (milestone 8 plan, step 1): `none`, or `NAME=VALUE`
+    /// pairs separated by spaces, each setting one component of [ResourceLimits#NONE].
+    private static ResourceLimits parseLimits(String components, int line) {
+        var limits = ResourceLimits.NONE;
+        if ("none".equals(components)) {
+            return limits;
+        }
+        for (var component : components.split(" ", -1)) {
+            var matcher = LIMIT.matcher(component);
+            if (!matcher.matches()) {
+                throw new TestScriptException("line " + line + ": a limit is NAME=VALUE, VALUE positive: " + component);
+            }
+            limits = withLimit(limits, matcher.group(1), parseLimit(matcher.group(2), line), line);
+        }
+        return limits;
+    }
+
+    private static long parseLimit(String digits, int line) {
+        try {
+            var value = Long.parseLong(digits);
+            if (value > 0) {
+                return value;
+            }
+        } catch (NumberFormatException _) {
+            // Reported below, as a value out of range.
+        }
+        throw new TestScriptException("line " + line + ": a limit must be positive and fit its component: " + digits);
+    }
+
+    private static ResourceLimits withLimit(ResourceLimits limits, String name, long value, int line) {
+        return switch (name) {
+            case "executionBudget" -> limits.withExecutionBudget(value);
+            case "allocationBudget" -> limits.withAllocationBudget(value);
+            case "callDepth" -> limits.withCallDepth(intLimit(name, value, line));
+            case "maxCollectionLength" -> limits.withMaxCollectionLength(intLimit(name, value, line));
+            case "maxStringLength" -> limits.withMaxStringLength(intLimit(name, value, line));
+            case "maxVmSize" -> limits.withMaxVmSize(value);
+            case "maxSubscriptions" -> limits.withMaxSubscriptions(intLimit(name, value, line));
+            default -> throw new TestScriptException("line " + line + ": no limit is named " + name);
+        };
+    }
+
+    /// Returns `value`, the value of the `int` component `name`, if it fits an `int`.
+    private static int intLimit(String name, long value, int line) {
+        if (value > Integer.MAX_VALUE) {
+            throw new TestScriptException("line " + line + ": " + name + " must fit an int: " + value);
+        }
+        return (int) value;
     }
 
     /// Returns the seed written `digits`, a decimal `long` with an optional `-`.

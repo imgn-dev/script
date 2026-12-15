@@ -16,6 +16,10 @@ import java.util.List;
 /// which the benchmarks use to tell the cost of the state from the cost of the modules. The module `rules` is
 /// imported by three modules (`world`, `economy`, `quests`); [#editedRules()] is its edited version, which the
 /// reload benchmark installs.
+///
+/// A transaction benchmark adds an opted-in host array of 200 KB, `terrain` ([#declareTerrain], [#bindTerrain]),
+/// which every transaction copies: the save and reload benchmarks leave it out, so that they keep measuring the
+/// state they measured before it.
 final class RealisticState {
 
     /// The number of entities in `world.entities`.
@@ -32,6 +36,9 @@ final class RealisticState {
 
     /// The number of [Token]s in `inventory.tokens`.
     static final int TOKENS = 20;
+
+    /// The cells of the host array `terrain`: 51,200 `i32`s, 200 KB.
+    static final int TERRAIN_CELLS = 51_200;
 
     /// The number of variables of each module.
     static final int VARIABLES_PER_MODULE = 20;
@@ -73,6 +80,7 @@ final class RealisticState {
             }
 
             var entities: List<Entity> = [];
+            var hurts = 0;
 
             export fn populate(count: i32) {
                 for i in 0..count {
@@ -87,6 +95,14 @@ final class RealisticState {
 
             export fn clearEntities() {
                 entities.clear();
+            }
+
+            export fn hurt(index: i32) {
+                entities[index].health -= 1;
+            }
+
+            export fn countHurt() {
+                hurts += 1;
             }
             """;
 
@@ -142,7 +158,21 @@ final class RealisticState {
 
     /// Returns a builder of the benchmarks' engine: the class [Token] and the event `tick(f32)` declared.
     static Engine.Builder engineBuilder() {
-        return Engine.builder().declareClass(Token.class).declareEvent("tick", ScriptType.F32);
+        return Scripts.builder().declareClass(Token.class).declareEvent("tick", ScriptType.F32);
+    }
+
+    /// Returns `builder` with the opted-in host array `terrain` of `i32` declared.
+    static Engine.Builder declareTerrain(Engine.Builder builder) {
+        return builder.declareHostArray("terrain", ScriptType.I32).saveHostArray("terrain");
+    }
+
+    /// Binds the host array `terrain` of `vm` to a new array of [#TERRAIN_CELLS] cells.
+    static void bindTerrain(Vm vm) {
+        var cells = new int[TERRAIN_CELLS];
+        for (var index = 0; index < cells.length; index++) {
+            cells[index] = index;
+        }
+        vm.hostArray("terrain").bind(cells.length, cells);
     }
 
     /// Returns the sources of the ten modules.

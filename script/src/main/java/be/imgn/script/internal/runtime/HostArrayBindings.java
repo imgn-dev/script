@@ -1,7 +1,7 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.vm.EngineDefinitions;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,9 +13,11 @@ public final class HostArrayBindings {
 
     private final Map<String, HostArrayBinding> bindings = new LinkedHashMap<>();
 
-    HostArrayBindings(EngineDefinitions definitions) {
+    /// Creates the bindings of the host arrays `definitions` declares, in a VM metered by `meter`, `null` if it is
+    /// unmetered: the copies of their storages count in the VM's size.
+    HostArrayBindings(EngineDefinitions definitions, @Nullable Meter meter) {
         for (var signature : definitions.hostArrays()) {
-            bindings.put(signature.name(), new HostArrayBinding(signature, this));
+            bindings.put(signature.name(), new HostArrayBinding(signature, this, meter));
         }
     }
 
@@ -38,15 +40,5 @@ public final class HostArrayBindings {
             }
         }
         return null;
-    }
-
-    /// Returns the VM's references to the storages of its host arrays, as roots of its counts, each holding the
-    /// storage's permanent pin (milestone 5 design 2.3).
-    List<VmCounts.Root> roots() {
-        var roots = new ArrayList<VmCounts.Root>();
-        for (var binding : bindings.values()) {
-            roots.add(new VmCounts.Root(binding.name(), binding.storage(), 1));
-        }
-        return roots;
     }
 }

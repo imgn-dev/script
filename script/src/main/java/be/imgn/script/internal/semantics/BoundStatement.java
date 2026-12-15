@@ -507,11 +507,13 @@ public sealed interface BoundStatement {
     /// @param condition the condition tested before each iteration, or `null` for a loop that ends only through a
     ///     `break`
     /// @param step statements run after the body and after each `continue`
+    /// @param range the range of a loop lowered from `for i in a..b` or `a..=b`, `null` for any other loop
     record Loop(
             LoopTarget target,
             @Nullable BoundExpression condition,
             BoundBlock body,
             List<BoundStatement> step,
+            @Nullable LoopRange range,
             boolean completesNormally,
             SourceSpan span)
             implements Looping {
@@ -520,6 +522,12 @@ public sealed interface BoundStatement {
             step = List.copyOf(step);
         }
     }
+
+    /// The range of a [Loop] that lowering made from `for i in a..b` or `for i in a..=b`: its loop variable, which
+    /// the body cannot assign, the hidden local holding the end, both set before the loop starts, and whether the
+    /// end is included. So its iterations are known when it starts, which a metered compile charges then when the
+    /// body cannot leave the loop early (milestone 8 design EB2).
+    record LoopRange(LocalVariable variable, LocalVariable end, boolean inclusive) {}
 
     /// `for element in collection { body }` or `for index, element in collection { body }` over an array or a list, or
     /// `for key, value in map { body }` (milestone 5 design 1.5), which lowering turns into a [CollectionLoop]. The

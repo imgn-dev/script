@@ -190,3 +190,8 @@ names the class itself, a declared class or a listed type is the isolation rule 
 through every hole of milestone 3 design 9.3 and expect a compile error each, and `SandboxAuditTest` rejects
 hand-built class files with each kind of forbidden reference. The unit class loader's filter (5.3) is a second,
 class-level line of defence.
+
+*(M8)* `Meter`'s five charging members, `enter(II)V`, `leave(I)V`, `charge(I)V`, `chunk(II)I` and
+`chargeIterations(JI)V`, are allowed in
+classes compiled by a metered engine only, with `Meter` itself among their types; `SandboxAudit` takes the mode, so an
+unmetered class that names `Meter` at all, and a metered one that calls any other of its members, are rejected.

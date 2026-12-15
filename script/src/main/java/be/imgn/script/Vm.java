@@ -71,6 +71,9 @@ import org.jspecify.annotations.Nullable;
 /// [IllegalStateException]. [#reload(List, Migration)] replaces modules of a live VM and keeps its state,
 /// through the same matching; a reload that fails is rolled back, and the VM stays usable.
 ///
+/// **Transactions.** [#transaction(Runnable)] runs host code whose calls into the VM form one call: if it throws,
+/// the VM's state is put back as it was before it.
+///
 /// @since 0.1.0
 public final class Vm {
 
@@ -82,6 +85,7 @@ public final class Vm {
     Vm(Engine engine, PrintSink printSink) {
         this.engine = engine;
         this.runtime = new VmRuntime(engine.state(), printSink);
+        runtime.setLimits(engine.limits());
         this.random = new VmRandom(runtime.random(), runtime);
         for (var binding : runtime.hostArrays().all()) {
             hostArrays.put(binding.name(), new HostArray(binding, elementTypeOf(binding.signature()), runtime));
@@ -746,9 +750,9 @@ public final class Vm {
     /// cannot call it. Saving changes nothing in the VM.
     ///
     /// @return the save, a new array
-    /// @throws IllegalStateException if a call into the VM is running or the VM is being saved; if VM state
-    ///     holds a Java object whose class has no codec and which is no constant of a declared enum class, or a
-    ///     codec throws, naming the value's path (`combat.target`, `global player.gold`,
+    /// @throws IllegalStateException if a call into the VM or a transaction is running or the VM is being saved;
+    ///     if VM state holds a Java object whose class has no codec and which is no constant of a declared enum
+    ///     class, or a codec throws, naming the value's path (`combat.target`, `global player.gold`,
     ///     `game.items[3].owner`), with the codec's exception as the cause
     /// @since 0.1.0
     public byte[] save() {
@@ -769,8 +773,10 @@ public final class Vm {
     /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
     /// @throws DefinitionsChangedException if a module does not match this VM's definitions, the VM unchanged
     /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
-    ///     being saved or restored, or a restore failed in it; if the restore fails once it began changing the
-    ///     VM, which is then unusable; among such failures, if code an initialiser ran used a variable before its
+    ///     being saved or restored, or a restore failed in it; if, in a metered VM, a module owns more
+    ///     subscriptions in the save than [ResourceLimits#maxSubscriptions()] allows, refused before anything
+    ///     changed, the VM unchanged and usable; if the restore fails once it began changing the VM, which is then
+    ///     unusable; among such failures, if code an initialiser ran used a variable before its
     ///     initialiser ran: the message names the variable used and the initialiser running
     /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
     /// @see #restore(SavedVm, List, Migration)
@@ -827,8 +833,10 @@ public final class Vm {
     /// @throws DefinitionsChangedException if a module does not match this VM's definitions, every difference
     ///     listed, the VM unchanged
     /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
-    ///     being saved or restored, or a restore failed in it; if the restore fails once it began changing the
-    ///     VM, which is then unusable; among such failures, if code an initialiser ran used a variable before its
+    ///     being saved or restored, or a restore failed in it; if, in a metered VM, a module owns more
+    ///     subscriptions in the save than [ResourceLimits#maxSubscriptions()] allows, refused before anything
+    ///     changed, the VM unchanged and usable; if the restore fails once it began changing the VM, which is then
+    ///     unusable; among such failures, if code an initialiser ran used a variable before its
     ///     initialiser ran: the message names the variable used and the initialiser running
     /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
     /// @throws RuntimeException what [Migration#resolve(Mismatch)] throws, as it is, before anything changed: this
@@ -964,7 +972,8 @@ public final class Vm {
     ///     module's new version no longer replaces a function it replaced, or if the batch changes or removes a
     ///     function another module replaced, every difference listed, the VM unchanged
     /// @throws IllegalStateException if a call into this VM is running, it is being saved, restored or reloaded,
-    ///     or a restore or a reload failed in it; if the reload's rollback fails, the VM then unusable; if code an
+    ///     or a restore or a reload failed in it; if a module of the batch is disabled ([#disableModule(String)]),
+    ///     the VM unchanged; if the reload's rollback fails, the VM then unusable; if code an
     ///     initialiser ran used a variable before its initialiser ran, the reload rolled back: the message names
     ///     the variable used and the initialiser running
     /// @throws ScriptTrap if an initialiser traps, the reload rolled back
@@ -1000,6 +1009,168 @@ public final class Vm {
     public VmRandom random() {
         runtime.requireUsable();
         return random;
+    }
+
+    /// Returns the size of this VM: the bytes of its live script data, in a model of what the data takes, which
+    /// [ResourceLimits#maxVmSize()] limits. Each collection counts a header of 64 bytes and 24 per column, and
+    /// a row per element: 1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per reference, 21 more per map
+    /// entry. Each string held by a variable, an element or a capture counts 48 bytes and 2 per UTF-16 unit,
+    /// once per place that holds it; each function value with captures counts 96 bytes and 8 per capture; each
+    /// variable its width. Between calls it depends on the state alone, whatever led to it, and it bounds the size
+    /// of a save.
+    ///
+    /// A VM of an engine built with metering ([Engine.Builder#metering(boolean)]) keeps the size up to date as its
+    /// data changes, so this returns at once; any other VM computes it by walking its state.
+    ///
+    /// @return the size of this VM, in bytes
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public long size() {
+        runtime.requireUsable();
+        return runtime.size();
+    }
+
+    /// Returns how many traps of the module `module` left script control since this VM was created: each trap
+    /// whose [ScriptTrap#moduleName()] names the module counts once, where it first left script code, whether it
+    /// left a call from the host, a Java callback that host code then caught, or an event handler, which the
+    /// dispatch went on after. A trap of a handler that calls a function a reload or a failed installation made
+    /// unavailable counts against the module that subscribed the handler, whose code called it. A budget or
+    /// VM-size trap that left an event handler counts against the handler's module, which spent the share, even one
+    /// a script raise lent it; any other trap with a [ScriptTrap#budgetOwner()] counts against that module, whose
+    /// call spent the budget, not against the module whose code was running when it ran out, which may be a
+    /// library the owner called. Not counted:
+    /// [TrapKind#MODULE_DISABLED] traps, a trap naming no module, and JVM errors other than a stack overflow. A
+    /// reload keeps the counts of the modules it reloads; a module installed again after its removal starts at 0.
+    /// Counts are not saved.
+    ///
+    /// @param module the name of an installed module
+    /// @return the module's fault count
+    /// @throws NullPointerException if `module` is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public long faultCount(String module) {
+        requireNonNull(module, "module");
+        runtime.requireUsable();
+        return runtime.faultCount(module);
+    }
+
+    /// Disables the module `module`: from now on, every call of its functions, methods and operators, from the
+    /// host, another module, a snippet, a function value or a Java callback, traps with
+    /// [TrapKind#MODULE_DISABLED], and event dispatches skip its handlers and the handlers of other modules whose
+    /// function is one of its own, without calling or reporting them, also in a dispatch that runs. Frames of the
+    /// module that run already finish. Its variables stay readable and writable, snippets in its scope run, and a
+    /// save saves its state; the module stays disabled after a transaction's rollback. It can be called between
+    /// calls and during a call, from a host function or the event trap listener; disabling a disabled module does
+    /// nothing. A disabled module cannot be reloaded until [#enableModule(String)] enables it.
+    ///
+    /// @param module the name of an installed module
+    /// @throws NullPointerException if `module` is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public void disableModule(String module) {
+        requireNonNull(module, "module");
+        runtime.requireUsable();
+        runtime.disableModule(module);
+    }
+
+    /// Enables the module `module` again ([#disableModule(String)]): its code runs and its handlers are called
+    /// again. Enabling an enabled module does nothing.
+    ///
+    /// @param module the name of an installed module
+    /// @throws NullPointerException if `module` is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public void enableModule(String module) {
+        requireNonNull(module, "module");
+        runtime.requireUsable();
+        runtime.enableModule(module);
+    }
+
+    /// Returns whether the module `module` is enabled: not disabled by [#disableModule(String)].
+    ///
+    /// @param module the name of an installed module
+    /// @return whether the module is enabled
+    /// @throws NullPointerException if `module` is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public boolean isModuleEnabled(String module) {
+        requireNonNull(module, "module");
+        runtime.requireUsable();
+        return runtime.isModuleEnabled(module);
+    }
+
+    /// Returns the limits of the calls into this VM ([ResourceLimits]): its engine's
+    /// ([Engine.Builder#limits(ResourceLimits)]) until [#setLimits(ResourceLimits)] sets others.
+    ///
+    /// @return the limits in force
+    /// @since 0.1.0
+    public ResourceLimits limits() {
+        return runtime.limits();
+    }
+
+    /// Sets the limits of the calls into this VM. They apply from the next call from the host, not to a call that
+    /// runs: a host that wants other limits for one call, such as an untrusted module's installation, sets them
+    /// before it and back after. The cap on subscriptions, [ResourceLimits#maxSubscriptions()], is on
+    /// state rather than per call: it applies to the next `subscribe`, a running call's included.
+    ///
+    /// @param limits the new limits
+    /// @throws NullPointerException if `limits` is `null`
+    /// @throws IllegalStateException if the VM's engine is not metered ([Engine.Builder#metering(boolean)]) and
+    ///     `limits` is not [ResourceLimits#NONE]
+    /// @throws IllegalStateException if a transaction's action, a reload or a restore is running: each may roll
+    ///     this VM back
+    /// @throws IllegalArgumentException if a module of this VM owns more subscriptions than `limits` allow
+    /// @since 0.1.0
+    public void setLimits(ResourceLimits limits) {
+        requireNonNull(limits, "limits");
+        runtime.requireUsable();
+        Engine.checkLimits(engine.metering(), limits);
+        runtime.setLimits(limits);
+    }
+
+    /// Runs `action` as one **transactional call**: if it returns, every change it made to this VM's state stays;
+    /// if any throwable leaves it, a trap, an exception of the host or an [Error], this VM's state is first put
+    /// back to what it was when the transaction began, then the throwable is rethrown, unchanged.
+    ///
+    /// ```java
+    /// try {
+    ///     vm.transaction(() -> update.update(dt));
+    /// } catch (ScriptTrap trap) {
+    ///     // The update's writes are undone: the VM is as it was before the call.
+    /// }
+    /// ```
+    ///
+    /// The state is what [#save()] writes: the module variables, the writable host variables and everything they
+    /// reach, the event subscriptions, the random generator, and the contents of the host arrays the engine opts
+    /// into saves ([Engine.Builder#saveHostArray(String)]), whoever wrote them, the host included. **Not undone**,
+    /// because they are not the VM's state: writes to fields and objects of Java and to the elements of host arrays
+    /// the engine does not save, whatever else host functions did, printed output, the execution budget spent, and
+    /// the event trap listener set meanwhile. A host that needs its own effects undone catches the rethrown
+    /// throwable, the rollback done, and undoes them itself.
+    ///
+    /// Every call into this VM that `action` makes, entry points, snippets, evaluations, event raises and Java
+    /// callbacks alike, belongs to the transaction's one call: in a metered engine they share one execution
+    /// budget and one call depth ([ResourceLimits]), which this VM's limits give when the transaction begins. While
+    /// `action` runs, the methods that change this VM's modules, definitions or limits throw an
+    /// [IllegalStateException], and so do [#save()], [#restore(SavedVm, List, Migration)] and another transaction:
+    /// a transaction starts only between calls. A transaction costs a record of each variable and subscription and
+    /// a copy of the saved host arrays at its start; a collection the action changes is copied once, where a plain
+    /// call would change it in place. If the rollback itself fails, this VM is unusable: every later call of a
+    /// method of it or of its handles throws an [IllegalStateException].
+    ///
+    /// @param action the host code to run, which may call into this VM
+    /// @throws NullPointerException if `action` is `null`
+    /// @throws IllegalStateException if a call into this VM, a transaction, a save, a restore or a reload is
+    ///     running, or a restore or a rollback failed in it; if the rollback fails, this VM then unusable, the
+    ///     rollback's throwable thrown
+    /// @since 0.1.0
+    public void transaction(Runnable action) {
+        requireNonNull(action, "action");
+        runtime.transaction(action);
     }
 
     /// Returns whether a host interface method returning `interfaceType` can return the result of a snippet compiled

@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
@@ -79,7 +78,7 @@ public class RemoveWhereBenchmark {
 
     /// Loads the script and fills the Java columns and records as the script fills its list.
     public RemoveWhereBenchmark() {
-        var vm = Scripts.loaded(Engine.create(), "removal", SCRIPT);
+        var vm = Scripts.loaded(Scripts.builder().build(), "removal", SCRIPT);
         inlined = vm.function("removal", "inlined", IntUnaryOperator.class);
         for (var i = 0; i < COUNT; i++) {
             var hp = 1 + i / (COUNT / LIFETIME);

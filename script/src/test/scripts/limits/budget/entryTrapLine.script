@@ -1,0 +1,16 @@
+// A trap raised at a function's entry is reported at the call, in the caller's frame, not at the callee's header
+// nor its first statement: here the call depth, which the entry of the exported `middle` exceeds (`inner`, called
+// directly and not recursive, has no entry check of its own). The limit, 21 units, is the least that lets `outer`
+// in: the host entry, the initialiser and `outer` fill it, and `middle` is the first entry past it.
+// setup: limits callDepth=21
+fn inner(n: i32) -> i32 {
+    return n + 1;
+}
+export fn middle(n: i32) -> i32 {
+    return inner(n) + 1;
+}
+export fn outer(n: i32) -> i32 {
+    let doubled = n * 2;
+    return middle(doubled) + 1; // expect trap: call depth exceeded (limit 21 units)
+}
+print(outer(1));

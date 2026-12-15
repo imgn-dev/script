@@ -1,0 +1,13 @@
+// setup: transactional
+// A rolled-back transaction does not take back what its call printed (TX3): the print happened, the host saw it.
+// The writes are undone, which the runner checks by comparing the VM's saved bytes.
+// expect: count 1
+var count = 0;
+export global fn noisy() {
+    count += 1;
+    print("count ${count}");
+    let zero = count - count;
+    print("${1 / zero}"); // expect trap: integer division by zero
+}
+// snippet: void
+noisy();

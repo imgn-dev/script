@@ -1,0 +1,23 @@
+// Each call from the host gets a budget of its own: three calls of `work` that each fit the budget run, though
+// together they exceed it, while one call running its loop five times as long traps.
+var total = 0;
+export global fn work() -> i32 {
+    var i = 0;
+    while i < 1000 {
+        total += i;
+        i += 1;
+    }
+    return i;
+}
+// snippet: i32
+// setup: limits executionBudget=5000
+work() // expect: 1000
+// snippet: i32
+work() // expect: 1000
+// snippet: i32
+work() // expect: 1000
+// snippet: void
+var i = 0;
+while i < 5000 { // expect trap: execution budget exceeded (limit 5000 steps)
+    i += 1;
+}

@@ -43,7 +43,7 @@ registers and the reverse. A compound module variable is one scalar module varia
 links only the cells of the scalars it reads or writes. *(M6)* A unit links what it uses of another module by the
 module's name, resolved against that module's current installation, which the interface fingerprints checked before
 resolution (5.8); so the bytes name no installation, and a module compiled against one installation links to another
-with the same interface. M8 adds the limit counters of the services object. *(M5)* A unit lists each shape and empty
+with the same interface. *(M8)* A metered unit also links the VM's `Meter` as a linkage entry (5.7). *(M5)* A unit lists each shape and empty
 storage it uses once, by its shape descriptor (4.2), so the same source gives the same bytes; `VmRuntime` builds one
 `ColumnShape` per descriptor per installation, which the installation's empty storages share. Structurally equal shapes
 are interchangeable, and storages never compare shapes. A host array's entry is the VM's storage itself, which is never

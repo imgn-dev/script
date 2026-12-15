@@ -103,6 +103,52 @@ public final class FunctionValue extends Counted {
         referenceArray()[capture] = value;
     }
 
+    /// The metered twin of [#initReference(int, Object)] (milestone 8 design VS2): what the capture counts in the
+    /// VM's size ([Meter#referenceBytes(Object)]: a string, a frozen copy), if the value is a heap value, is added
+    /// first, trapping with `vm size exceeded` if it does not fit; a scoped value's captures are not state.
+    public void initReferenceMetered(int capture, @Nullable Object value) {
+        var bytes = Meter.referenceBytes(value);
+        if (bytes > 0 && !isScoped()) {
+            var meter = slot.meter();
+            if (meter != null) {
+                meter.grow(bytes);
+            }
+        }
+        referenceArray()[capture] = value;
+    }
+
+    /// Returns the bytes of a value of capture layout `layout` besides what its references count (milestone 8
+    /// design VS1).
+    static long valueBytes(CaptureLayout layout) {
+        var captures = layout.intCount() + layout.floatCount() + layout.referenceCount();
+        return Meter.FUNCTION_VALUE_BYTES + (long) Meter.CAPTURE_BYTES * captures;
+    }
+
+    /// Returns the bytes this value holds in the model of the VM's size (milestone 8 design VS1): the value, its
+    /// captures and what each reference capture counts. For the runtime.
+    @Override
+    public long sizeBytes() {
+        return bytes(true);
+    }
+
+    @Override
+    public long ownBytes() {
+        return bytes(false);
+    }
+
+    /// Returns the bytes of the value and its captures, with the strings it captures, and with the frozen copies it
+    /// captures if `withFrozenCopies`.
+    private long bytes(boolean withFrozenCopies) {
+        var layout = slot.layout();
+        var bytes = valueBytes(layout);
+        var captures = references;
+        for (var index = 0; captures != null && index < layout.referenceCount(); index++) {
+            var capture = captures[index];
+            bytes += withFrozenCopies ? Meter.referenceBytes(capture) : Meter.stringBytes(capture);
+        }
+        return bytes;
+    }
+
     /// Retains `value`, which a store is about to put into a counted reference (R1, F2), and returns what to
     /// store: `value` itself, one holder more; an immortal value unchanged; or a heap copy of a scoped value or
     /// of a value whose `holders` the retain would bring to [Integer#MAX_VALUE] (F3, F11 rule 5); `null` for
@@ -216,10 +262,15 @@ public final class FunctionValue extends Counted {
         return holders == 1;
     }
 
-    /// Removes one holder from each counted capture, this value having no holder left (F5).
+    /// Removes one holder from each counted capture, this value having no holder left (F5), and, in a metered VM,
+    /// takes its bytes from the VM's size.
     @Override
     @Nullable
     Counted releaseHeld(@Nullable Counted pending) {
+        var meter = slot.meter();
+        if (meter != null) {
+            meter.shrink(sizeBytes());
+        }
         var chain = pending;
         var layout = slot.layout();
         var captures = references;
@@ -258,8 +309,16 @@ public final class FunctionValue extends Counted {
     }
 
     /// Returns a new heap value of this value's slot with the same captures, none retained yet; it records the
-    /// versions of its captures once they are, if this value recorded its own.
+    /// versions of its captures once they are, if this value recorded its own. In a metered VM, its
+    /// bytes are added to the VM's size first.
     private FunctionValue shallowCopy() {
+        var meter = slot.meter();
+        if (meter != null) {
+            meter.allocate(valueBytes(slot.layout()));
+            if (slot.holdersOfNewValue() == 1) {
+                meter.grow(sizeBytes());
+            }
+        }
         RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
         var layout = slot.layout();
         var copy = new FunctionValue(slot, slot.holdersOfNewValue());
@@ -340,13 +399,18 @@ public final class FunctionValue extends Counted {
     FunctionValue frozenShell() {
         requireUsable();
         RuntimeHooks.reach(RuntimeHooks.FREEZE);
-        RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
         var layout = slot.layout();
+        var meter = slot.meter();
+        if (meter != null) {
+            meter.allocate(valueBytes(layout));
+        }
+        RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
         var copy = new FunctionValue(slot, IMMORTAL_HOLDERS);
         copyCaptures(ints, copy.ints, layout.intCount());
         copyCaptures(floats, copy.floats, layout.floatCount());
         copyCaptures(references, copy.references, layout.referenceCount());
         copy.captureVersions = captureVersions;
+        copy.markFrozen();
         return copy;
     }
 

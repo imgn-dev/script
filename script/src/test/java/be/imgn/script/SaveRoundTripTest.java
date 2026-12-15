@@ -10,15 +10,25 @@ import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// Design 16.1: a VM saved, restored into a new VM with the same modules, checked (`VmInvariants`, a second save
 /// equal to the first) and continued next to the original, which must print, return and save the same.
+@ParameterizedClass
+@EnumSource(Metering.class)
 class SaveRoundTripTest {
 
-    private static final Engine ENGINE = builder().build();
+    private final Metering metering;
+    private final Engine engine;
 
-    private static Engine.Builder builder() {
-        return Engine.builder()
+    SaveRoundTripTest(Metering metering) {
+        this.metering = metering;
+        engine = builder().build();
+    }
+
+    private Engine.Builder builder() {
+        return metering.builder()
                 .declareStruct(SaveFixtures.Marker.class)
                 .declareStruct(SaveFixtures.Stats.class)
                 .declareClass(SaveFixtures.Direction.class)
@@ -39,7 +49,7 @@ class SaveRoundTripTest {
 
     @Test
     void scalarsAndStringsInEveryHolder() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 m: struct Pair { n: i32, s: string? }
                 enum Slot { Empty, Held(i32, f32), Named { label: string, flag: bool } }
                 var ints = [0, -1, i32.min, i32.max];
@@ -68,7 +78,7 @@ class SaveRoundTripTest {
     @Test
     void javaValues() {
         var trip = RoundTrip.of(
-                ENGINE,
+                engine,
                 vm -> vm.defineVariable("hero", ScriptType.of(SaveFixtures.Item.class), new SaveFixtures.Item(3)),
                 """
                 m: var held = item(1);
@@ -94,7 +104,7 @@ class SaveRoundTripTest {
     @Test
     void structsAndSumTypes() {
         var trip = RoundTrip.of(
-                ENGINE,
+                engine,
                 vm -> vm.defineVariable(
                         "stats", ScriptType.of(SaveFixtures.Stats.class), new SaveFixtures.Stats(3, -0.0f)),
                 """
@@ -133,7 +143,7 @@ class SaveRoundTripTest {
     @Test
     void hostVariablesTakeTheirSavedValues() {
         var trip = RoundTrip.of(
-                ENGINE,
+                engine,
                 vm -> {
                     vm.defineVariable("gold", ScriptType.I32, 1);
                     vm.defineVariable("player.name", ScriptType.STRING, "host");
@@ -166,12 +176,12 @@ class SaveRoundTripTest {
             value.insert(0, "N" + level + ".B(").append(")");
         }
         text.append("var deep = ").append(value).append(";\nexport fn reset() { deep = N30.A; }\n");
-        RoundTrip.of(ENGINE, text.toString()).saveAndRestore().callBoth("m", "reset");
+        RoundTrip.of(engine, text.toString()).saveAndRestore().callBoth("m", "reset");
     }
 
     @Test
     void collections() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 k: export var none: List<i32> = [];
                 export var stock: Map<string, i32> = [:];
                 export fn fill() {
@@ -209,7 +219,7 @@ class SaveRoundTripTest {
 
     @Test
     void functionValues() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 m: struct Money {
                     cents: i32
                     fn doubled(self) -> Money { return Money { cents: self.cents * 2 }; }
@@ -235,7 +245,7 @@ class SaveRoundTripTest {
     /// A value taken through the global path a module publishes binds to the VM's value of the path.
     @Test
     void valuesOfGlobalPaths() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 p: export global fn bonus(n: i32) -> i32 { return n + 100; }
                 """, """
                 q: import p;
@@ -246,10 +256,10 @@ class SaveRoundTripTest {
         trip.saveAndRestore().callBoth("q", "show");
         assertThat(trip.restored().call("q", "show")).isEqualTo("101 103");
         // The value of a path no restoring unit mentions any more is linked by the restore.
-        var vm = ENGINE.newVm(_ -> {});
+        var vm = engine.newVm(_ -> {});
         vm.restore(
                 SavedVm.parse(trip.bytes()),
-                ENGINE.compileAll(
+                engine.compileAll(
                         List.of(
                                 Source.of("p.script", "export global fn bonus(n: i32) -> i32 { return n + 100; }"),
                                 Source.of("q.script", """
@@ -264,7 +274,7 @@ class SaveRoundTripTest {
 
     @Test
     void anUnavailableValueOfAFailedInstallation() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 k: fn none() -> i32 { return 0; }
                 export var kept: fn() -> i32 = none;
                 export var lambdas: List<fn() -> i32> = [];
@@ -300,7 +310,7 @@ class SaveRoundTripTest {
 
     @Test
     void unavailableValuesOfTwoFailedInstallationsOfOneModule() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 k: fn none() -> i32 { return 0; }
                 export var kept: fn() -> i32 = none;
                 export var later: fn() -> bool = fn() => false;
@@ -338,7 +348,7 @@ class SaveRoundTripTest {
 
     @Test
     void subscriptions() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 p: var log = 0;
                 on b(n: i32) { print("p declared ${n}"); }
                 var first = events.b.subscribe(fn(n: i32) => print("p first ${n}"));
@@ -363,7 +373,7 @@ class SaveRoundTripTest {
     /// A cancelled subscription is read without a handler: the values after it keep their holders.
     @Test
     void aCancelledSubscriptionBeforeOtherValues() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 p: var log = 7;
                 var first = events.b.subscribe(fn(n: i32) => print("p first ${n}"));
                 var after = [log];
@@ -376,7 +386,7 @@ class SaveRoundTripTest {
 
     @Test
     void theGeneratorContinues() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 m: export fn draws(count: i32) -> string {
                     var text = "";
                     for i in 0..count { text = text + "${random.range(0, 1000000)},"; }
@@ -391,7 +401,7 @@ class SaveRoundTripTest {
     /// that no saved value selects, such as the payload of a `None` or of an `Ok` holder's error.
     @Test
     void typesNoSavedValueSelects() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 m: struct Point { x: i32 }
                 enum Shape { Dot, Box(i32) }
                 var point: Option<Point> = None;
@@ -409,7 +419,7 @@ class SaveRoundTripTest {
     /// `toList` and `toArray` share their receiver's storage, which a list and an array can then both hold.
     @Test
     void storageHeldAsListAndArray() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 m: var items = [1, 2, 3];
                 let frozen = items.toArray();
                 var back = frozen.toList();
@@ -425,7 +435,7 @@ class SaveRoundTripTest {
     /// The unit value `()` is the payload of `Option<()>` and `Result<(), E>` in every holder.
     @Test
     void unitPayloads() {
-        var trip = RoundTrip.of(ENGINE, """
+        var trip = RoundTrip.of(engine, """
                 m: var flag: Option<()> = Some();
                 var done: Result<(), string> = Ok();
                 var flags: List<Option<()>> = [Some(), None, Some()];
@@ -442,7 +452,7 @@ class SaveRoundTripTest {
 
     @Test
     void hostArraysOptedInAndNot() {
-        var engine = Engine.builder()
+        var engine = metering.builder()
                 .declareHostArray("speeds", ScriptType.F32)
                 .saveHostArray("speeds")
                 .declareHostArray("counts", ScriptType.I32)

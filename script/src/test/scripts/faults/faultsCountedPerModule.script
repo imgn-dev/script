@@ -1,0 +1,19 @@
+// Each handler trap counts once against the module it names; a module whose handlers do not trap has none.
+// setup: event traps continue
+// expect faults: a=2 b=1 c=0
+// module: a
+on tick(dt) { print(1 / i32(dt - dt)); }
+// module: b
+on tick(dt) { print([1][i32(dt)]); }
+// module: c
+on tick(dt) { print("c"); }
+// snippet: void
+events.tick.raise(1.0);
+// expect: event tick: integer division by zero (module a, line 5)
+// expect: event tick: index out of bounds (module b, line 7)
+// expect: c
+// snippet: void
+events.tick.raise(0.0);
+// expect: event tick: integer division by zero (module a, line 5)
+// expect: 1
+// expect: c

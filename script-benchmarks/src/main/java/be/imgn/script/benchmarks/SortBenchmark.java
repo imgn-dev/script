@@ -1,6 +1,5 @@
 package be.imgn.script.benchmarks;
 
-import be.imgn.script.Engine;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -101,7 +100,7 @@ public class SortBenchmark {
 
     /// Loads the script and draws the Java targets and numbers as the script draws its own.
     public SortBenchmark() {
-        var vm = Scripts.loaded(Engine.create(), "sorting", SCRIPT);
+        var vm = Scripts.loaded(Scripts.builder().build(), "sorting", SCRIPT);
         sortBy = vm.function("sorting", "sortBy", DistanceSort.class);
         sortInts = vm.function("sorting", "sortInts", IntSort.class);
         var seed = TARGETS_SEED;

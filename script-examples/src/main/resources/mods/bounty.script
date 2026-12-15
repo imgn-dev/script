@@ -1,0 +1,6 @@
+// A well-behaved mod: a bounty of 10 gold per tick.
+import game;
+
+on tick(dt: f32) {
+    game.addGold(10);
+}

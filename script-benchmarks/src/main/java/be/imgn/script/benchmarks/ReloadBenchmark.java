@@ -85,7 +85,7 @@ public class ReloadBenchmark {
     @State(Scope.Thread)
     public static class RealisticVm {
 
-        private Vm vm = Engine.create().newVm(_ -> {});
+        private Vm vm = Scripts.builder().build().newVm(_ -> {});
 
         /// Restores the realistic save into a new VM for the next invocation.
         ///
@@ -105,7 +105,7 @@ public class ReloadBenchmark {
     @State(Scope.Thread)
     public static class EmptyVm {
 
-        private Vm vm = Engine.create().newVm(_ -> {});
+        private Vm vm = Scripts.builder().build().newVm(_ -> {});
 
         /// Restores the empty save into a new VM for the next invocation.
         ///
