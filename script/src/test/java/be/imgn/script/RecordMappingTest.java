@@ -210,7 +210,8 @@ public class RecordMappingTest {
         for (var functionTypeAndReason : types) {
             var function = functionTypeAndReason.getFirst();
             var message = "function '" + function + "' cannot be called from the host: its type '"
-                    + functionTypeAndReason.get(1) + "' " + functionTypeAndReason.getLast();
+                    + functionTypeAndReason.get(1) + "' " + functionTypeAndReason.getLast()
+                    + "; call it with Vm.console(), or see the VM's state with Vm.inspect()";
             assertThatThrownBy(() -> vm.function("game", function, Runnable.class))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.vm;
 
+import be.imgn.script.SourceLocation;
 import be.imgn.script.internal.layout.LayoutDescription;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.ConstantSymbol;
@@ -33,30 +34,41 @@ import org.jspecify.annotations.Nullable;
 ///     same whichever module owns the path
 /// @param imports the modules it imports, in source order: what a reload checks for an import cycle through an
 ///     installed module (milestone 7 design HR1)
+/// @param sourceName the name of the source it was compiled from
+/// @param locations where each exported definition is declared, by name, and each field, variant, method and
+///     operator definition of an exported type, by [#memberKey(String, String)] (a variant's field by the key of
+///     the variant, then `.` and the field's name): what an editor goes to from a use in another module (milestone
+///     9 design 6.1). They are no part of a fingerprint, so moving a declaration changes no importer's.
 public record ModuleInterface(
         String moduleName,
         List<ModuleExport> exports,
         SequencedMap<String, DefinitionFingerprint> fingerprints,
         SequencedMap<String, DefinitionFingerprint> publications,
-        List<String> imports) {
+        List<String> imports,
+        String sourceName,
+        Map<String, SourceLocation> locations) {
 
     public ModuleInterface {
         exports = List.copyOf(exports);
         imports = List.copyOf(imports);
         fingerprints = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(fingerprints));
         publications = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(publications));
+        locations = Map.copyOf(locations);
     }
 
     /// Returns the interface of the module `moduleName` whose exported declarations have the symbols `exports`,
     /// in source order, as the checker gives them: functions, types, constants and module variables; whose
     /// definitions have the fingerprints `fingerprints`; and whose publications have the fingerprints
-    /// `publications`, by path; and which imports the modules `imports`.
+    /// `publications`, by path; which imports the modules `imports`; and whose source is named `sourceName`, its
+    /// declarations at `locations`.
     public static ModuleInterface of(
             String moduleName,
             List<Symbol> exports,
             Map<String, DefinitionFingerprint> fingerprints,
             Map<String, DefinitionFingerprint> publications,
-            List<String> imports) {
+            List<String> imports,
+            String sourceName,
+            Map<String, SourceLocation> locations) {
         var layouts = new Layouts();
         var moduleExports = new ArrayList<ModuleExport>();
         for (var symbol : exports) {
@@ -67,7 +79,20 @@ public record ModuleInterface(
                 moduleExports,
                 new LinkedHashMap<>(fingerprints),
                 new LinkedHashMap<>(publications),
-                imports);
+                imports,
+                sourceName,
+                locations);
+    }
+
+    /// Returns the key of the member `member` of the type `typeName` in [#locations()]: `Damage.amount`,
+    /// `Outcome.Hit`.
+    public static String memberKey(String typeName, String member) {
+        return typeName + "." + member;
+    }
+
+    /// Returns where the definition `key` of [#locations()] is declared, or `null` if the interface locates none.
+    public @Nullable SourceLocation location(String key) {
+        return locations.get(key);
     }
 
     /// Returns the fingerprint of the publication at `path`, or `null` if the module publishes nothing there.

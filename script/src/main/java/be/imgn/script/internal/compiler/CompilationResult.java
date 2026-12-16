@@ -1,11 +1,13 @@
 package be.imgn.script.internal.compiler;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.Source;
 import be.imgn.script.internal.layout.LayoutDescription;
 import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.ModuleInterface;
 import be.imgn.script.internal.vm.ModuleStateSchema;
+import be.imgn.script.internal.vm.ModuleStateSchema.Variable;
 import be.imgn.script.internal.vm.Publication;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
@@ -54,6 +56,11 @@ import org.jspecify.annotations.Nullable;
 ///     types with their defaults, its function table and their deep layout fingerprints, which saving,
 ///     restoring and reloading read and each installation holds; `null` for a snippet and when there is an
 ///     error
+/// @param source the source of a module, which the console checks again to bind a snippet in the module's scope
+///     (milestone 9 design 5.2); `null` for a snippet and when there is an error
+/// @param consoleResult the hidden module variable of a console snippet with a value (milestone 9 design 5.2),
+///     which its unit's cells of that name hold once it ran: its type and the names of its cells, in layout
+///     order; `null` for any other unit, a console snippet without a value, and when there is an error
 public record CompilationResult(
         String moduleName,
         String sourceName,
@@ -69,7 +76,9 @@ public record CompilationResult(
         List<DefinitionFingerprint> interfaceUses,
         List<Publication> publications,
         List<DefinitionFingerprint> publicationUses,
-        @Nullable ModuleStateSchema stateSchema) {
+        @Nullable ModuleStateSchema stateSchema,
+        @Nullable Source source,
+        @Nullable Variable consoleResult) {
 
     public CompilationResult {
         publications = List.copyOf(publications);
@@ -102,6 +111,8 @@ public record CompilationResult(
                 List.of(),
                 List.of(),
                 List.of(),
+                null,
+                null,
                 null);
     }
 

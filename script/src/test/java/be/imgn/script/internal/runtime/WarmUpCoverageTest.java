@@ -131,17 +131,25 @@ class WarmUpCoverageTest {
             "depth-trap",
             "size-trap");
 
+    /// The paths of a timed engine (milestone 9 plan, step 2), which only its warm-up runs, marked as those of
+    /// milestone 4 are.
+    private static final List<String> TIMED_PATHS =
+            List.of("timed-entry", "timed-trap", "timed-raise", "timed-switch", "timed-callback");
+
     /// The argument that makes [ClassInitialisationProbe] build a metered engine.
     private static final String METERED = "metered";
 
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 
-    /// An unmetered engine runs no metered warm-up: a host that never meters pays nothing for it.
+    /// An unmetered, untimed engine runs neither the metered nor the timed warm-up: a host that never meters or times
+    /// pays nothing for them.
     @Test
     void noPathInitialisesAClassAfterTheWarmUp() throws IOException, InterruptedException, URISyntaxException {
         var lines = probeInitialisations("unmetered");
 
         assertThat(indexOfInitialisation(lines, MeteredWarmUp.class)).isNegative();
+        assertThat(indexOfInitialisation(lines, TimedWarmUp.class)).isNegative();
+        assertThat(indexOfInitialisation(lines, Timer.class)).isNegative();
     }
 
     /// A metered engine runs the metered warm-up too, after which no metered path initialises a class.
@@ -150,6 +158,15 @@ class WarmUpCoverageTest {
         var lines = probeInitialisations(METERED);
 
         assertThat(indexOfInitialisation(lines, MeteredWarmUp.class)).isNotNegative();
+    }
+
+    /// A timed engine runs the timed warm-up too, after which no path, each through the timing layer, initialises a
+    /// class.
+    @Test
+    void noTimedPathInitialisesAClassAfterTheWarmUp() throws IOException, InterruptedException, URISyntaxException {
+        var lines = probeInitialisations("timed");
+
+        assertThat(indexOfInitialisation(lines, TimedWarmUp.class)).isNotNegative();
     }
 
     /// Runs [ClassInitialisationProbe] with `mode` in a fresh JVM, checks that no class was initialised between its
@@ -189,7 +206,7 @@ class WarmUpCoverageTest {
         var warmUp = Files.readString(root.resolve(sourcePath("main", RuntimeWarmUp.class)));
         var probe = Files.readString(root.resolve(sourcePath("test", ClassInitialisationProbe.class)));
 
-        for (var path : Stream.of(MILESTONE_4_PATHS, MILESTONE_5_PATHS, MILESTONE_6_PATHS, METERED_PATHS)
+        for (var path : Stream.of(MILESTONE_4_PATHS, MILESTONE_5_PATHS, MILESTONE_6_PATHS, METERED_PATHS, TIMED_PATHS)
                 .flatMap(List::stream)
                 .toList()) {
             var marker = "(?m)^\\s*// warm-up: " + Pattern.quote(path) + "\\s*$";

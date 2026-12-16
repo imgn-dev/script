@@ -199,6 +199,41 @@ class TestScriptParserTest {
                         new SetupStep.SwitchModule(1, "lib", false), new SetupStep.SwitchModule(2, "lib", true));
     }
 
+    /// `// setup: watch` names a global path, or a module's variable with `in` (milestone 9 design 3).
+    @Test
+    void readsWatchSetupDirectives() {
+        var script = parse("""
+                // setup: watch player.hp
+                // setup: watch hero.stats.hp in combat
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(
+                        new SetupStep.Watch(1, "player.hp", null), new SetupStep.Watch(2, "hero.stats.hp", "combat"));
+        assertFails("// setup: watch\nprint(1); // expect: 1", "malformed setup directive");
+    }
+
+    /// `// inspect: NAME` belongs to the module or snippet section it stands in (milestone 9 design 2).
+    @Test
+    void readsInspectDirectivesOfTheirSection() {
+        var script = parse("""
+                var x = 1;
+                // inspect: x
+                // snippet: void
+                print(1); // expect: 1
+                // inspect: m.x
+                // inspect: gold""");
+
+        assertThat(((TestScript.ModuleSection) script.sections().getFirst()).inspections())
+                .containsExactly(new TestScript.Inspect(2, "x"));
+        assertThat(((TestScript.SnippetSection) script.sections().get(1)).inspections())
+                .containsExactly(new TestScript.Inspect(5, "m.x"), new TestScript.Inspect(6, "gold"));
+        assertFails("// inspect: x y\nvar x = 1;", "malformed inspect directive");
+        assertFails("var x = 1; // inspect: x", "malformed inspect directive");
+        assertFails(
+                "// inspect: x\n// module: m\nvar x = 1;", "an inspect directive must be inside a module or snippet");
+    }
+
     /// `// expect faults:` names each module once, with its count.
     @Test
     void readsExpectedFaults() {
@@ -1085,6 +1120,24 @@ class TestScriptParserTest {
         assertThat(script.sections())
                 .extracting(section -> ((TestScript.SnippetSection) section).expected())
                 .containsOnlyNulls();
+    }
+
+    /// `// snippet in MODULE: TYPE` runs the snippet in the scope of an installed module (milestone 9 design 5).
+    @Test
+    void aSnippetSectionMayNameTheModuleItRunsIn() {
+        var script = parse("""
+                // module: combat
+                var hits = 1;
+                // snippet in combat: i32
+                hits // expect: 1
+                // snippet: void
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().subList(1, 3))
+                .extracting(section -> ((TestScript.SnippetSection) section).module())
+                .containsExactly("combat", null);
+        assertFails("// snippet in: i32\n1 // expect: 1", "'// snippet in MODULE: TYPE'");
+        assertFails("// snippet in combat i32\n1 // expect: 1", "'// snippet in MODULE: TYPE'");
     }
 
     @Test

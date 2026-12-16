@@ -1,0 +1,10 @@
+// A Java object is written as its class's script name in angle brackets, a null reference as 'null'.
+// setup: object hero = Hero("Aria")
+var held: Entity = hero;
+var nobody: Hero? = null;
+// inspect: held
+// inspect: nobody
+// inspect: hero
+// expect: held: Entity = <Entity>
+// expect: nobody: Hero? = null
+// expect: hero: Hero = <Hero>

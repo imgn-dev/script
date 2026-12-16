@@ -149,8 +149,13 @@ class DeterminismTest {
                 var setup = new ArrayList<SetupStep>();
                 setup.add(new SetupStep.SaveAndRestore(1));
                 setup.addAll(snippet.setup());
-                sections.add(
-                        new TestScript.SnippetSection(snippet.expected(), snippet.record(), snippet.text(), setup));
+                sections.add(new TestScript.SnippetSection(
+                        snippet.expected(),
+                        snippet.record(),
+                        snippet.text(),
+                        setup,
+                        snippet.inspections(),
+                        snippet.module()));
             } else {
                 sections.add(section);
             }

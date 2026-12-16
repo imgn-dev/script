@@ -1,0 +1,10 @@
+// A snippet in a module's scope constructs the module's private struct and sum types, and matches them.
+// module: combat
+struct Enemy { hp: i32 }
+enum Hit { Miss, Damage(i32) }
+var enemies = [Enemy { hp: 3 }, Enemy { hp: 8 }];
+// snippet in combat: i32
+let hit = Hit.Damage(Enemy { hp: 4 }.hp);
+match hit { Hit.Miss => 0, Hit.Damage(n) => n } // expect: 4
+// snippet in combat: i32
+match enemies.find(fn(e) => e.hp > 5) { Some(e) => e.hp, None => 0 } // expect: 8

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /// Reads a test file: its expectations, its module and snippet sections and its setup steps, following
@@ -34,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 final class TestScriptParser {
 
     private static final Pattern DIRECTIVE_START =
-            Pattern.compile("^(expect|setup|module|snippet)[ :].*|(reload|restore):.*");
+            Pattern.compile("^(expect|setup|module|snippet)[ :].*|(reload|restore|inspect):.*");
     private static final Pattern OUTPUT = Pattern.compile("^expect:(.*)$");
     private static final Pattern ESCAPED_OUTPUT = Pattern.compile("^expect escaped:(.*)$");
     private static final Pattern DIAGNOSTIC =
@@ -45,7 +46,8 @@ final class TestScriptParser {
     private static final Pattern FAULT_COUNT = Pattern.compile("(\\w+)=([0-9]+) *");
     private static final Pattern BATCH_ERROR = Pattern.compile("^expect (reload|restore) error: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
-    private static final Pattern SNIPPET = Pattern.compile("^snippet: (\\w+)$");
+    private static final Pattern INSPECT = Pattern.compile("^inspect: (\\S+)$");
+    private static final Pattern SNIPPET = Pattern.compile("^snippet(?: in (\\w+))?: (\\w+)$");
     private static final Pattern BATCH = Pattern.compile("^(reload|restore): (\\S+)( removed)?$");
     private static final Pattern LOAD_TOGETHER = Pattern.compile("^setup: load together\\s*$");
     private static final Pattern METERED = Pattern.compile("^setup: metered\\s*$");
@@ -66,6 +68,7 @@ final class TestScriptParser {
     private final List<Expectation> expectations = new ArrayList<>();
     private final List<SectionStart> sectionStarts = new ArrayList<>();
     private final List<SetupStep> setupSteps = new ArrayList<>();
+    private final List<TestScript.Inspect> inspections = new ArrayList<>();
     private final List<ClassDirective> classDirectives = new ArrayList<>();
     private final List<StructDirective> structDirectives = new ArrayList<>();
     private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.classes());
@@ -130,15 +133,23 @@ final class TestScriptParser {
             parseBatchDirective(line, comment, lineNumber);
         } else if (comment.startsWith("setup")) {
             parseSetupDirective(line, comment, lineNumber);
-        } else if (BATCH_ERROR.matcher(comment).matches()) {
-            expectations.add(parseBatchError(comment, lineNumber));
-        } else if (FAULTS.matcher(comment).matches()) {
-            expectations.add(parseFaults(comment, lineNumber));
-        } else if (TRAP_OWNER.matcher(comment).matches()) {
-            expectations.add(new ExpectedTrapOwner(lineNumber, comment.substring(comment.indexOf(':') + 2)));
+        } else if (comment.startsWith("inspect")) {
+            parseInspectDirective(line, comment, lineNumber);
         } else {
-            expectations.add(parseExpectation(comment, lineNumber));
+            expectations.add(parseExpectDirective(comment, lineNumber));
         }
+    }
+
+    /// Reads an `expect` directive.
+    private static Expectation parseExpectDirective(String comment, int lineNumber) {
+        if (BATCH_ERROR.matcher(comment).matches()) {
+            return parseBatchError(comment, lineNumber);
+        } else if (FAULTS.matcher(comment).matches()) {
+            return parseFaults(comment, lineNumber);
+        } else if (TRAP_OWNER.matcher(comment).matches()) {
+            return new ExpectedTrapOwner(lineNumber, comment.substring(comment.indexOf(':') + 2));
+        }
+        return parseExpectation(comment, lineNumber);
     }
 
     /// Reads `// expect faults: NAME=N ...` (milestone 8 design 16.1).
@@ -169,15 +180,15 @@ final class TestScriptParser {
 
     private void parseSnippetDirective(String line, String comment, int lineNumber) {
         var snippet = SNIPPET.matcher(comment);
-        var name = snippet.matches() ? snippet.group(1) : "";
+        var name = snippet.matches() ? snippet.group(2) : "";
         var expected = SNIPPET_RESULTS.get(name);
         var record = FixtureClasses.structRecord(name);
         if ((expected == null && record == null) || !line.strip().startsWith("//")) {
-            throw new TestScriptException("line " + lineNumber + ": a snippet directive is '// snippet: TYPE', TYPE "
-                    + "one of i32, f32, bool, string, void and any, or the simple name of a fixture record, alone on "
-                    + "its line: // " + comment);
+            throw new TestScriptException("line " + lineNumber + ": a snippet directive is '// snippet: TYPE' or "
+                    + "'// snippet in MODULE: TYPE', TYPE one of i32, f32, bool, string, void and any, or the simple "
+                    + "name of a fixture record, alone on its line: // " + comment);
         }
-        sectionStarts.add(new SnippetStart(lineNumber, expected, record));
+        sectionStarts.add(new SnippetStart(lineNumber, expected, record, snippet.group(1)));
     }
 
     /// Reads `// reload: name` or `// restore: name`, which starts a section of a batch (milestone 7 design
@@ -273,6 +284,16 @@ final class TestScriptParser {
         } else {
             setupSteps.add(SetupDirectiveParser.parse(comment, lineNumber, classNames));
         }
+    }
+
+    /// Reads `// inspect: NAME` (milestone 9 design 2), alone on its line inside a module or snippet section.
+    private void parseInspectDirective(String line, String comment, int lineNumber) {
+        var inspect = INSPECT.matcher(comment.stripTrailing());
+        if (!line.strip().startsWith("//") || !inspect.matches()) {
+            throw new TestScriptException("line " + lineNumber + ": malformed inspect directive, which names one "
+                    + "definition alone on its line: // " + comment);
+        }
+        inspections.add(new TestScript.Inspect(lineNumber, inspect.group(1)));
     }
 
     /// Reads `// setup: load together`, which makes the file's module sections load as one batch (milestone 6
@@ -402,14 +423,21 @@ final class TestScriptParser {
                     if (module.line() > 0) {
                         checkSectionName(module.line(), module.moduleName(), names);
                     }
-                    sections.add(new ModuleSection(module.moduleName(), text, setup, installTrapIn(region)));
+                    sections.add(new ModuleSection(
+                            module.moduleName(), text, setup, installTrapIn(region), inspectionsIn(region)));
                 }
                 case SnippetStart snippet -> {
                     if (installTrapIn(region) != null) {
                         throw new TestScriptException("line " + snippet.line() + ": a snippet section cannot expect "
                                 + "an install trap: a snippet is not installed");
                     }
-                    sections.add(new SnippetSection(snippet.expected(), snippet.record(), text, setup));
+                    sections.add(new SnippetSection(
+                            snippet.expected(),
+                            snippet.record(),
+                            text,
+                            setup,
+                            inspectionsIn(region),
+                            snippet.module()));
                 }
                 case BatchStart batch -> {
                     if (installTrapIn(region) != null) {
@@ -430,6 +458,7 @@ final class TestScriptParser {
             }
         }
         requireBatchErrorsInBatches(sections);
+        requireInspectionsInSections(sections);
         return sections;
     }
 
@@ -474,6 +503,30 @@ final class TestScriptParser {
         if (!ModuleNames.isValid(batch.moduleName())) {
             throw new TestScriptException(
                     "line " + batch.line() + ": '" + batch.moduleName() + "' is not a valid module name");
+        }
+    }
+
+    /// Returns the inspections of `region`'s section, which the host performs after the section ran.
+    private List<TestScript.Inspect> inspectionsIn(Region region) {
+        return inspections.stream()
+                .filter(inspect -> inspect.line() >= region.first() && inspect.line() <= region.last())
+                .toList();
+    }
+
+    /// Checks that every inspect directive is inside a module or snippet section.
+    private void requireInspectionsInSections(List<Section> sections) {
+        var assigned = sections.stream()
+                .flatMap(section -> switch (section) {
+                    case ModuleSection module -> module.inspections().stream();
+                    case SnippetSection snippet -> snippet.inspections().stream();
+                    case BatchSection _ -> Stream.<TestScript.Inspect>empty();
+                })
+                .toList();
+        for (var inspect : inspections) {
+            if (!assigned.contains(inspect)) {
+                throw new TestScriptException("line " + inspect.line() + ": an inspect directive must be inside a "
+                        + "module or snippet section");
+            }
         }
     }
 
@@ -601,7 +654,9 @@ final class TestScriptParser {
     private record SnippetStart(
             int line,
             @Nullable ExpectedResult expected,
-            @Nullable Class<? extends Record> record) implements SectionStart {}
+            @Nullable Class<? extends Record> record,
+            @Nullable String module)
+            implements SectionStart {}
 
     /// A part of the file: a section, or the lines before the first section line.
     ///

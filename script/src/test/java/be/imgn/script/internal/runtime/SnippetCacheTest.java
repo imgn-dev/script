@@ -11,6 +11,7 @@ import be.imgn.script.RecordMappingTest.Position;
 import be.imgn.script.RecordMappingTest.PositionSnippet;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
+import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
@@ -204,6 +205,50 @@ class SnippetCacheTest {
                 .extracting(
                         key -> (Object) snippets.installed(key).method().type().returnType())
                 .containsExactly(Position.class, OtherPosition.class);
+    }
+
+    /// One text evaluated with no stated type, requested as a handle of a stated type and run in a module's
+    /// scope is three entries of the VM's cache, the evaluation's keyed by its text (milestone 9 design 9, P4),
+    /// each with its own installation, all three under the one capacity.
+    @Test
+    void oneTextWithAndWithoutAStatedTypeIsThreeEntriesUnderOneCapacity() {
+        var vm = Engine.builder().snippetCacheCapacity(3).build().newVm(_ -> {});
+        vm.load(Source.of("shop.script", "var price = 4;"));
+        var snippets = runtimeOf(vm).snippets();
+        var untyped = new SnippetKey("2 + 3", ExpectedResult.ANY);
+        var typed = new SnippetKey("2 + 3", ExpectedResult.of(BuiltinType.I32));
+
+        assertThat(vm.evaluate("2 + 3")).isEqualTo(5);
+        assertThat(vm.snippet("2 + 3", IntSupplier.class).getAsInt()).isEqualTo(5);
+        assertThat(vm.evaluateInModule("shop", "2 + 3")).isEqualTo(5);
+        assertThat(vm.evaluate("2 + 3")).isEqualTo(5);
+
+        var inModule = new SnippetKey("2 + 3", ExpectedResult.ANY, "shop");
+        assertThat(snippets.cachedKeys()).containsExactly(typed, inModule, untyped);
+        vm.evaluate("7");
+        assertThat(snippets.cachedKeys()).containsExactly(inModule, untyped, new SnippetKey("7", ExpectedResult.ANY));
+        assertThat(snippets.installed(untyped)).isNotSameAs(snippets.installed(typed));
+    }
+
+    /// An evaluation found by its text is invalidated as any snippet is: a redefinition of a global it uses
+    /// compiles it again, and a redefinition of another global keeps its installation.
+    @Test
+    void anEvaluationFoundByItsTextIsInvalidatedByARelatedRedefinitionOnly() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.defineConstant("bonus", ScriptType.I32, 1);
+        vm.defineConstant("other", ScriptType.I32, 1);
+        var snippets = runtimeOf(vm).snippets();
+        var key = new SnippetKey("bonus + 1", ExpectedResult.ANY);
+        assertThat(vm.evaluate("bonus + 1")).isEqualTo(2);
+        var original = snippets.installed(key);
+
+        vm.defineConstant("other", ScriptType.I32, 5);
+        assertThat(vm.evaluate("bonus + 1")).isEqualTo(2);
+        assertThat(snippets.installed(key)).isSameAs(original);
+
+        vm.defineConstant("bonus", ScriptType.I32, 10);
+        assertThat(vm.evaluate("bonus + 1")).isEqualTo(11);
+        assertThat(snippets.installed(key)).isNotSameAs(original);
     }
 
     private static VmRuntime runtimeOf(Vm vm) {

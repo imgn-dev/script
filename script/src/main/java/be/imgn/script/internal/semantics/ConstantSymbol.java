@@ -15,18 +15,33 @@ public final class ConstantSymbol implements Symbol {
 
     private final String name;
     private final SourceSpan declarationSpan;
+
+    /// The module that exports the constant, for an imported one; `null` for the module's own, and for the
+    /// erroneous constant a reported import binds.
+    private final @Nullable String importedFrom;
+
+    /// Whether this is the erroneous constant a reported import binds, which stands for nothing.
+    private final boolean erroneousImport;
+
     private Type type = BuiltinType.ERROR;
     private @Nullable Object value;
 
     ConstantSymbol(String name, SourceSpan declarationSpan) {
-        this.name = name;
-        this.declarationSpan = declarationSpan;
+        this(name, declarationSpan, null, false);
     }
 
-    /// Returns the constant another module exports as `export`, as a module importing it sees it: folded,
+    private ConstantSymbol(
+            String name, SourceSpan declarationSpan, @Nullable String importedFrom, boolean erroneousImport) {
+        this.name = name;
+        this.declarationSpan = declarationSpan;
+        this.importedFrom = importedFrom;
+        this.erroneousImport = erroneousImport;
+    }
+
+    /// Returns the constant the module `exporter` exports as `export`, as a module importing it sees it: folded,
     /// with its value as the exporting module folded it (milestone 6 design 6.1), and declared before every use.
-    static ConstantSymbol imported(ModuleExport.ConstantExport export) {
-        var symbol = new ConstantSymbol(export.name(), IMPORTED_DECLARATION);
+    static ConstantSymbol imported(String exporter, ModuleExport.ConstantExport export) {
+        var symbol = new ConstantSymbol(export.name(), IMPORTED_DECLARATION, exporter, false);
         symbol.resolve(export.type(), export.value());
         return symbol;
     }
@@ -34,12 +49,22 @@ public final class ConstantSymbol implements Symbol {
     /// Returns a constant of the error type named `name`, which an import that was reported binds, so that its
     /// uses report nothing more.
     static ConstantSymbol erroneous(String name) {
-        return new ConstantSymbol(name, IMPORTED_DECLARATION);
+        return new ConstantSymbol(name, IMPORTED_DECLARATION, null, true);
     }
 
     @Override
     public String name() {
         return name;
+    }
+
+    /// Returns the name of the module that exports the constant, or `null` for one the module declares.
+    public @Nullable String importedFrom() {
+        return importedFrom;
+    }
+
+    /// Returns whether this is the erroneous constant a reported import binds, which stands for nothing.
+    public boolean isErroneousImport() {
+        return erroneousImport;
     }
 
     /// Returns the span of the whole declaration: top-level code may use the constant only after its end.

@@ -24,6 +24,7 @@ import be.imgn.script.internal.codegen.AdapterEmitter;
 import be.imgn.script.internal.codegen.EventBridgeEmitter;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
@@ -32,9 +33,11 @@ import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.semantics.CallbackInterfaces;
 import be.imgn.script.internal.semantics.CallbackInterfaces.Mapping;
+import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.TypeFixtures;
 import be.imgn.script.internal.vm.EngineDefinitions;
+import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.testsuite.ScriptField;
 import be.imgn.script.testsuite.fixtures.Escapes;
@@ -76,6 +79,45 @@ class SandboxAuditTest {
     private static final ClassDesc HIDDEN = ClassDesc.of(MemberFixtures.class.getName() + "$Hidden");
     private static final JavaClasses MEMBERS = MemberFixtures.scope().javaClasses();
     private static final ClassDesc GADGET = describe(GadgetRecord.class);
+
+    /// A console snippet in a module's scope reaches the module's private functions and variables through its
+    /// linkage only (milestone 9 design 5.2): its class passes the audit unchanged, metered or not, and names no
+    /// module class.
+    @Test
+    void acceptsConsoleSnippetsInAModulesScope() {
+        var moduleSource = Source.of("combat.script", """
+                struct Enemy { hp: i32, fn doubled(self) -> i32 { return self.hp * 2; } }
+                var hits = 0;
+                var enemies = [Enemy { hp: 3 }];
+                fn damage(enemy: Enemy) -> i32 { return enemy.hp; }
+                """);
+        var snippet = Source.of("line", """
+                hits += damage(Enemy { hp: 2 }) + Enemy { hp: 1 }.doubled();
+                let f = damage;
+                match enemies.find(fn(e) => e.hp > hits) { Some(e) => f(e), None => hits }
+                """);
+        for (var metered : List.of(false, true)) {
+            var settings = new CompilerSettings(false, true, metered);
+            var module = Compiler.compile(moduleSource, "combat", GlobalScope.EMPTY, settings);
+            var compiled = Compiler.compileInModule(
+                    snippet,
+                    ExpectedResult.CONSOLE,
+                    moduleSource,
+                    requireNonNull(module.stateSchema()),
+                    GlobalScope.EMPTY,
+                    settings);
+
+            assertThat(compiled.diagnostics()).isEmpty();
+            for (var generated : compiled.classes()) {
+                var bytes = generated.classBytes();
+                assertThat(SandboxAudit.violations(bytes, JavaClasses.EMPTY, metered))
+                        .isEmpty();
+                assertThat(ClassFile.of().parse(bytes).constantPool())
+                        .noneMatch(entry -> entry instanceof ClassEntry classEntry
+                                && classEntry.asInternalName().contains("combat"));
+            }
+        }
+    }
 
     @Test
     void rejectsGetClassOnObject() {

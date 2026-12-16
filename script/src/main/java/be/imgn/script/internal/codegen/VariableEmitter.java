@@ -5,6 +5,7 @@ import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CountedType;
@@ -96,10 +97,11 @@ final class VariableEmitter {
     }
 
     /// Pushes the value of a module variable: from the module's own cell, or from the cell of the module that
-    /// exports it (milestone 6 design 6.6), whose constant is named after that module too.
+    /// exports it (milestone 6 design 6.6), or of the module a console snippet is compiled in, whose constant is
+    /// named after that module too.
     void emitRead(BoundExpression.ModuleVariableRead read) {
         var variable = read.variable();
-        var module = variable.importedFrom();
+        var module = cellModuleOf(variable);
         var constantName = module == null ? variable.name() : module + SCALAR_PATH_SEPARATOR + variable.name();
         emitCellRead(moduleVariableRequest(variable), constantName, variable.type());
     }
@@ -275,13 +277,26 @@ final class VariableEmitter {
     }
 
     /// Returns the request of the cell of `variable`: the module's own, or that of the module that exports it,
-    /// which this module only reads.
-    private static LinkageRequest moduleVariableRequest(ModuleVariableSymbol variable) {
-        var module = variable.importedFrom();
+    /// which this module only reads, or that of the module a console snippet is compiled in.
+    private LinkageRequest moduleVariableRequest(ModuleVariableSymbol variable) {
+        var module = cellModuleOf(variable);
         if (module != null) {
             return new LinkageRequest.ImportedVariable(module, variable.name(), variable.type());
         }
         return new LinkageRequest.ModuleVariable(variable.name(), variable.type());
+    }
+
+    /// Returns the module whose cell holds `variable` when it is not the unit's own: the module that exports it, or
+    /// the module a console snippet is compiled in, whose variables the snippet reads and writes in that module's
+    /// cells (milestone 9 design 5.2), all but the snippet's own hidden result; `null` for a variable of the unit.
+    private @Nullable String cellModuleOf(ModuleVariableSymbol variable) {
+        var scopeModule = context.scopeModule();
+        if (variable.importedFrom() == null
+                && scopeModule != null
+                && !BoundSnippet.isConsoleResultCell(variable.name())) {
+            return scopeModule;
+        }
+        return variable.importedFrom();
     }
 
     private static LinkageRequest globalScalarRequest(GlobalScalar scalar) {

@@ -31,11 +31,19 @@ import org.jspecify.annotations.Nullable;
 /// A throwable leaving a host entry may have crossed script frames without running their cleanup, leaving counts too
 /// high (design 2.3, R8): the entry marks the counts **dirty**, and the next outermost entry recounts them from the
 /// VM's roots before it runs anything. An ordinary trap leaves them exact: the cleanup handler of every script frame
-/// it crossed released the frame's counted references. Used on the VM's thread only.
+/// it crossed released the frame's counted references.
+///
+/// It holds the VM's watches once the host watches a value (milestone 9 design 3.3): the outermost host entry
+/// delivers their changes last, as it exits, however it ends, and so do the host's writes outside a call and the
+/// batch operations, which deliver nothing from the entries they run but once at their end. Used on the VM's thread
+/// only.
 final class HostEntryState {
 
     /// The nesting of host entries the meter's recorded depths have room for before they grow.
     private static final int INITIAL_NESTING = 8;
+
+    /// The refusal of every use of the VM while it is saved, restored or reloaded.
+    private static final String EXCLUSIVE_REFUSAL = "the VM cannot be used while it is saved, restored or reloaded";
 
     private final ReturnRegisters registers;
     private final PinStack pinStack;
@@ -59,16 +67,27 @@ final class HostEntryState {
     private boolean countsDirty;
     private int nesting;
 
-    /// Whether the VM is being saved, or a restore is in its first phase (milestone 7 design 3.2, SP3): every use
-    /// of the VM is refused meanwhile.
-    private boolean exclusive;
-
     /// Why the VM's modules and definitions cannot change, `null` while they can: a restore past its first phase or a
     /// reload past its first (milestone 7 design 3.2, SP3), or a transaction (milestone 8 design TX2).
     private @Nullable Lock lock;
 
-    /// Why the VM is unusable, `null` while it is usable (milestone 7 design 10.3): every later use throws it.
-    private @Nullable String failure;
+    /// Why every use of the VM is refused, `null` while none is: the failure that left it unusable (milestone 7
+    /// design 10.3), or [#EXCLUSIVE_REFUSAL] while it is saved or a restore is in its first phase (design 3.2,
+    /// SP3). One field, so that the check of every host entry and handle reads one (milestone 9 design 9, P3).
+    private @Nullable String refusal;
+
+    /// Whether [#refusal] is a failure, which nothing clears, rather than the VM being exclusive.
+    private boolean failed;
+
+    /// The VM's watches (milestone 9 design 3.3), `null` until the first watch: an unwatched VM pays one null test
+    /// per outermost host operation.
+    private @Nullable Watches watches;
+
+    /// How many batch operations run ([#beginBatch()]), which deliver once, at their end.
+    private int batches;
+
+    /// What ends a batch operation, shared by all of them.
+    private final Batch batchEnd = new Batch(this);
 
     /// Creates the state of a VM whose return registers are `registers`, whose pin stack is `pinStack`, and whose
     /// counted references outside storages `roots` lists when a recount asks.
@@ -113,6 +132,12 @@ final class HostEntryState {
         return meter;
     }
 
+    /// Returns the VM's timer, `null` in a VM of an untimed engine (milestone 9 design 4.3): its dispatches' timer.
+    @Nullable
+    Timer timer() {
+        return dispatches.timer();
+    }
+
     /// Returns whether the counts may be too high, until the next outermost host entry recounts them.
     boolean countsDirty() {
         return countsDirty;
@@ -137,8 +162,8 @@ final class HostEntryState {
 
     /// Enters a host entry of a metered VM, whose call's budget goes to the module `owner`, `null` for none, as
     /// [#enter()] does, and between the recount and the count, grants a share if it is the outermost (milestone 8
-    /// design MT2), adds the entry's depth (CD2) and records the depth it found, which [#exitMetered()] restores. A
-    /// depth trap leaves nothing to undo.
+    /// design MT2), adds the entry's depth (CD2) and records the depth it found, which
+    /// [#exitMetered(Throwable)] restores. A depth trap leaves nothing to undo.
     int enterMetered(@Nullable String owner) {
         var current = requireNonNull(meter, "the meter of a metered VM");
         requireUsable();
@@ -175,9 +200,9 @@ final class HostEntryState {
     ///
     /// @throws IllegalStateException if it may not
     void requireUsable() {
-        requireNotFailed();
-        if (exclusive) {
-            throw new IllegalStateException("the VM cannot be used while it is saved, restored or reloaded");
+        var reason = refusal;
+        if (reason != null) {
+            throw new IllegalStateException(reason);
         }
     }
 
@@ -185,10 +210,16 @@ final class HostEntryState {
     ///
     /// @throws IllegalStateException if one did
     void requireNotFailed() {
-        var reason = failure;
-        if (reason != null) {
+        var reason = refusal;
+        if (failed && reason != null) {
             throw new IllegalStateException(reason);
         }
+    }
+
+    /// Returns whether the VM is being saved or a restore is in its first phase (milestone 7 design 3.2, SP3), in a
+    /// VM in which no restore failed.
+    private boolean exclusive() {
+        return !failed && refusal != null;
     }
 
     /// Checks that the VM's modules and definitions may change: that it is usable, and no restore or reload is past
@@ -230,7 +261,7 @@ final class HostEntryState {
     /// @throws IllegalStateException if a call, a transaction, a save, a restore or a reload is running
     void beginTransaction() {
         requireNotFailed();
-        if (nesting > 0 || exclusive || lock != null) {
+        if (nesting > 0 || exclusive() || lock != null) {
             throw new IllegalStateException("a transaction can start only between calls");
         }
         recountIfDirty();
@@ -259,13 +290,13 @@ final class HostEntryState {
     /// Marks the VM unusable (milestone 7 design 10.3): every later use throws an [IllegalStateException] with
     /// `message`.
     void markFailed(String message) {
-        failure = message;
-        exclusive = false;
+        refusal = message;
+        failed = true;
     }
 
     /// Returns whether the VM is unusable; for the checks of tests.
     boolean failed() {
-        return failure != null;
+        return failed;
     }
 
     /// Recounts the counts from the VM's roots, dirty or not: what a restore does once the restored state is
@@ -302,7 +333,7 @@ final class HostEntryState {
     /// @throws IllegalStateException with `message` if it is not
     void requireBetweenCalls(String message) {
         requireNotFailed();
-        if (nesting > 0 || exclusive) {
+        if (nesting > 0 || exclusive()) {
             throw new IllegalStateException(message);
         }
     }
@@ -332,7 +363,9 @@ final class HostEntryState {
     /// builds the objects of a save, which the walk counts once they are attached (milestone 8 design VS4): if the
     /// size changed meanwhile, the walk sets it when the phase ends, the objects built not being state yet.
     void setExclusive(boolean inUse) {
-        exclusive = inUse;
+        if (!failed) {
+            refusal = inUse ? EXCLUSIVE_REFUSAL : null;
+        }
         if (meter == null) {
             return;
         }
@@ -344,16 +377,56 @@ final class HostEntryState {
         }
     }
 
-    /// Leaves a host entry of an unmetered VM, however it ends.
-    void exit() {
+    /// Leaves a host entry of an unmetered VM, however it ends, `thrown` being what leaves it, `null` if it returned;
+    /// then, if it was the outermost, delivers the changes of watched values ([#deliverIfWatched(Throwable)]).
+    void exit(@Nullable Throwable thrown) {
         nesting--;
+        deliverIfWatched(thrown);
     }
 
-    /// Leaves a host entry of a metered VM, however it ends: restores the meter's depth the entry found (CD4).
-    void exitMetered() {
+    /// Leaves a host entry of a metered VM, however it ends, `thrown` being what leaves it, `null` if it returned:
+    /// restores the meter's depth the entry found (CD4), then delivers as [#exit(Throwable)] does.
+    void exitMetered(@Nullable Throwable thrown) {
         nesting--;
         dispatches.setGrant(false);
         requireNonNull(meter, "the meter of a metered VM").restoreDepth(meterDepths[nesting]);
+        deliverIfWatched(thrown);
+    }
+
+    /// Delivers the changes of watched values ([Watches#deliver(Throwable)]) at the end of an outermost host
+    /// operation (milestone 9 design 3.2): unless the VM has no watch, a host entry or a transaction runs, a batch
+    /// operation runs ([#beginBatch()]), or the VM is unusable, saved, restored or reloaded. `thrown` is
+    /// what leaves the operation, `null` if it returned: a listener's exception is then added to it as suppressed.
+    void deliverIfWatched(@Nullable Throwable thrown) {
+        var current = watches;
+        if (current != null && nesting == 0 && batches == 0 && refusal == null) {
+            current.deliver(thrown);
+        }
+    }
+
+    /// Begins a batch operation (milestone 9 design 3.2): an installation, a batch of them, a reload, a restore or a
+    /// transaction, whose host entries deliver nothing; closing what it returns ends it, and delivers if no other
+    /// batch runs. A listener's exception thrown by the close is suppressed in the operation's own throwable,
+    /// if one leaves the `try` that closes it.
+    Batch beginBatch() {
+        batches++;
+        return batchEnd;
+    }
+
+    private void endBatch() {
+        batches--;
+        deliverIfWatched(null);
+    }
+
+    /// Returns the VM's watches, `null` until the first watch.
+    @Nullable
+    Watches watches() {
+        return watches;
+    }
+
+    /// Gives the VM its watches, at its first watch.
+    void setWatches(Watches newWatches) {
+        watches = newWatches;
     }
 
     /// Handles `throwable` leaving the innermost host entry, which found the pin stack at `depth`, as
@@ -385,6 +458,24 @@ final class HostEntryState {
     private static boolean isOrdinaryTrap(Throwable throwable) {
         return throwable instanceof ScriptTrap trap
                 && !(trap.kind() == TrapKind.CALL_DEPTH_EXCEEDED && trap.getCause() instanceof StackOverflowError);
+    }
+
+    /// The end of a batch operation ([#beginBatch()]), for a `try` with resources. A final class rather than a lambda
+    /// behind an interface: C2 compiled the empty transaction around that interface call 15% slower (milestone 9
+    /// benchmarks).
+    static final class Batch implements AutoCloseable {
+
+        private final HostEntryState state;
+
+        private Batch(HostEntryState state) {
+            this.state = state;
+        }
+
+        /// Ends the batch operation, and delivers if no other runs.
+        @Override
+        public void close() {
+            state.endBatch();
+        }
     }
 
     /// Why the VM's modules, definitions and limits cannot change, with the refusal of each.

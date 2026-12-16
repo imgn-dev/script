@@ -411,7 +411,8 @@ class NoAllocationTest {
     /// function calling another module's functions; and 100,000 raises from Java of an event with ten
     /// subscriptions, six of them capturing lambdas, each allocate less than 1 KiB. A capturing lambda that is
     /// stored allocates its value and its capture arrays, what Java allocates for as many values of its layout,
-    /// within 1 KiB. Measured by [AllocationProbe] in a JVM of its own.
+    /// within 1 KiB. The calls of a VM that watches an unchanged `i32` or `List<f32>`, compared after each call,
+    /// allocate less than 1 KiB too. Measured by [AllocationProbe] in a JVM of its own.
     @ParameterizedTest
     @ValueSource(strings = {"-XX:+DoEscapeAnalysis", "-XX:-DoEscapeAnalysis"})
     void warmedUpCodeAllocatesOnlyTheRecordsItPassesToJava(String escapeAnalysis, @TempDir Path directory)
@@ -431,6 +432,8 @@ class NoAllocationTest {
         var valueBytes = bytesOf(measured, AllocationProbe.STORED_IN_JAVA);
         assertThat(valueBytes).isGreaterThanOrEqualTo((long) AllocationProbe.MEASURED_CALLS * 3 * SMALLEST_OBJECT);
         assertThat(bytesOf(measured, AllocationProbe.STORED)).isBetween(valueBytes - ONE_KIB, valueBytes + ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.WATCHED_INT)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.WATCHED_LIST)).isLessThan(ONE_KIB);
     }
 
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.

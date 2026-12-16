@@ -88,6 +88,7 @@ final class JavaMemberBinder {
         }
         var field = model.field(access.name()).orElse(null);
         if (field != null && !field.isStatic()) {
+            context.recordJavaMember(access.nameSpan(), field);
             return new BoundExpression.JavaFieldRead(field, receiver, access.span());
         }
         reportNotInstanceField(
@@ -118,6 +119,7 @@ final class JavaMemberBinder {
             return new BoundExpression.ErrorExpression(call.span());
         }
         var selected = callArguments.select(access.name(), candidates, arguments, call.span());
+        context.recordJavaMember(access.nameSpan(), selected == null ? candidates.getFirst() : selected.method());
         return selected == null
                 ? new BoundExpression.ErrorExpression(call.span())
                 : new BoundExpression.JavaCall(
@@ -132,9 +134,11 @@ final class JavaMemberBinder {
     /// Binds `Type.name` used as a value, where `Type` names the declared class `declaredClass`: the read of a
     /// static field.
     BoundExpression bindStaticMember(DeclaredClass declaredClass, Expression.MemberAccess access) {
+        context.recordClassMembers(access.nameSpan(), declaredClass);
         var model = context.javaClasses().model(declaredClass);
         var field = model.field(access.name()).orElse(null);
         if (field != null && field.isStatic()) {
+            context.recordJavaMember(access.nameSpan(), field);
             return new BoundExpression.JavaFieldRead(field, null, access.span());
         }
         var qualifiedName = declaredClass.scriptName() + "." + access.name();
@@ -150,6 +154,7 @@ final class JavaMemberBinder {
     /// method.
     BoundExpression bindStaticCall(
             DeclaredClass declaredClass, Expression.MemberAccess access, Expression.CallExpression call) {
+        context.recordClassMembers(access.nameSpan(), declaredClass);
         var model = context.javaClasses().model(declaredClass);
         var candidates = model.staticMethods(access.name());
         var arguments = bindArguments(call.arguments(), candidates);
@@ -162,6 +167,7 @@ final class JavaMemberBinder {
             return new BoundExpression.ErrorExpression(call.span());
         }
         var selected = callArguments.select(access.name(), candidates, arguments, call.span());
+        context.recordJavaMember(access.nameSpan(), selected == null ? candidates.getFirst() : selected.method());
         return selected == null
                 ? new BoundExpression.ErrorExpression(call.span())
                 : new BoundExpression.JavaCall(
@@ -186,6 +192,7 @@ final class JavaMemberBinder {
         var receiverName = receiver.type().displayName();
         var field = model.field(access.name()).orElse(null);
         if (field != null && !field.isStatic()) {
+            context.recordJavaMember(access.nameSpan(), field);
             return placeOf(field, receiver, receiverName, access);
         }
         reportNotInstanceField(model, receiverName, access, () -> reportMethodAssigned(receiverName, access));
@@ -196,9 +203,11 @@ final class JavaMemberBinder {
     /// place of an assignment (design 4.1), or `null` after reporting why it cannot be assigned.
     @Nullable
     JavaFieldPlace resolveStaticFieldTarget(DeclaredClass declaredClass, Expression.MemberAccess access) {
+        context.recordClassMembers(access.nameSpan(), declaredClass);
         var model = context.javaClasses().model(declaredClass);
         var field = model.field(access.name()).orElse(null);
         if (field != null && field.isStatic()) {
+            context.recordJavaMember(access.nameSpan(), field);
             return placeOf(field, null, declaredClass.scriptName(), access);
         }
         reportNotStaticField(

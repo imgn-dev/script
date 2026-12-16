@@ -107,4 +107,12 @@ sealed interface SetupStep {
     /// @param moduleName the module's name
     /// @param enable whether the host enables the module, rather than disabling it
     record SwitchModule(int line, String moduleName, boolean enable) implements SetupStep {}
+
+    /// `// setup: watch PATH` or `// setup: watch PATH in MODULE` (`vm.watch`, milestone 9 design 3): the host watches
+    /// the global variable, or the variable of the module `MODULE`, that `PATH` names, with its struct fields, and
+    /// prints `changed PATH` each time the watch fires.
+    ///
+    /// @param path the watched path
+    /// @param moduleName the module of the variable, `null` for a global one
+    record Watch(int line, String path, @Nullable String moduleName) implements SetupStep {}
 }

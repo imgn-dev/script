@@ -1,4 +1,4 @@
-## 15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8)*
+## 15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8, M9)*
 
 A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
 
@@ -35,8 +35,8 @@ source contains it, a handler's frame (`on entityHit`) to its module, and a trap
 module, as for a direct call. `function unavailable` is the exception: its innermost frame is the caller's line, but it
 names the module of the function that is not available (the module whose installation failed, or the module of the
 function a migration or a reload made unavailable). A handler trap reaches the host through the event trap listener, or
-through the raise (12.5). Which module a trap came from is reported; how much time each module used is not measured yet:
-per-module time comes with M9.
+through the raise (12.5). Which module a trap came from is reported; *(M9)* how much time each module used is measured
+by an engine built with timing (design 5.18.3), a trapping call included.
 
 *(M2, M3)* JVM errors (`Error`) thrown by Java code are not traps: an `AssertionError` or an `OutOfMemoryError` from a
 host function or a Java method, or an `ExceptionInInitializerError` from a class's static initialiser, reaches the

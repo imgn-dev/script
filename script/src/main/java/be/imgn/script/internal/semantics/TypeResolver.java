@@ -83,11 +83,20 @@ final class TypeResolver {
     /// checked (E0283) once those types are, since a key's struct may not have its fields yet.
     private final List<PendingKey> pendingKeys = new ArrayList<>();
 
-    TypeResolver(DiagnosticBag diagnostics, GlobalScope globals, ModuleImports imports, PublishedNames publishedNames) {
+    /// Where each type name resolved goes for an editor (milestone 9 design 6.2), or `null`.
+    private final @Nullable SymbolRecorder symbols;
+
+    TypeResolver(
+            DiagnosticBag diagnostics,
+            GlobalScope globals,
+            ModuleImports imports,
+            PublishedNames publishedNames,
+            @Nullable SymbolRecorder symbols) {
         this.diagnostics = diagnostics;
         this.globals = globals;
         this.imports = imports;
         this.publishedNames = publishedNames;
+        this.symbols = symbols;
     }
 
     /// Makes `name` name `type` in the module, replacing what it named before.
@@ -153,7 +162,28 @@ final class TypeResolver {
         if (named.isError()) {
             return named;
         }
+        if (symbols != null) {
+            record(symbols, type, named);
+        }
         return type.nullable() ? nullableFormOf(named, type) : named;
+    }
+
+    /// Records in `symbols` what the names of `written` refer to: its module, if it is written through one, and
+    /// the type `type` it names.
+    private void record(SymbolRecorder symbols, TypeSyntax.Named written, Type type) {
+        var module = written.module();
+        if (module != null && imports.scope().lookupHere(module) instanceof ModuleSymbol imported) {
+            symbols.symbol(symbols.firstNameIn(written.span(), module), imported);
+        }
+        var nameSpan = symbols.firstNameIn(written.span(), written.name());
+        var symbol = TypeSymbol.of(type);
+        if (symbol != null) {
+            symbols.symbol(nameSpan, symbol);
+        } else if (type instanceof JavaClassType(var declaredClass)) {
+            symbols.javaClass(nameSpan, declaredClass);
+        } else {
+            symbols.builtin(nameSpan, written.name(), type.displayName());
+        }
     }
 
     /// Returns whether `type` names `Option`, `Result`, `Array`, `List` or `Map`, which take type arguments.

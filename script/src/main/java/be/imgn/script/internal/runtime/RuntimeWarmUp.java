@@ -827,6 +827,36 @@ final class RuntimeWarmUp {
             }
             """;
 
+    /// The name of the module of the timed warm-up.
+    private static final String TIMED_MODULE_NAME = "timedWarmUp";
+
+    /// The event the timed warm-up's engine declares, of an `i32`.
+    private static final String TIMED_EVENT = "timed.hit";
+
+    /// The event of a reference the timed warm-up's engine declares, whose boxed raise builds a timing layer of a
+    /// reference parameter, as a raise of a struct or a Java object does.
+    private static final String TIMED_NAMED_EVENT = "timed.named";
+
+    /// The module of the timed warm-up (milestone 9 design 4.3): a handler, which a dispatch switches the timer to;
+    /// a function that raises the event and passes a function to Java, which calls it back; and one that traps.
+    private static final String TIMED_MODULE = """
+            var total = 0;
+            on timed.hit(n) { total += n; }
+            export fn fire(n: i32) -> i32 {
+                // warm-up: timed-switch
+                events.timed.hit.raise(n);
+                // warm-up: timed-callback
+                timed.run(fn() { total += 1; });
+                return total;
+            }
+            export fn fail(n: i32) -> i32 {
+                return 1 / n;
+            }
+            """;
+
+    /// The timed warm-up's host function `timed.run`, `(Runnable)V`, which calls back the function it is given.
+    private static final MethodHandle RUN_CALLBACK = runCallback();
+
     /// The execution budget under which `spin` traps, in steps.
     private static final long METERED_BUDGET = 1000;
 
@@ -2130,6 +2160,50 @@ final class RuntimeWarmUp {
         results.add(limitTrapOf(runtime, "loops", 1));
         if (results.contains(null)) {
             throw new IllegalStateException("the metered warm-up failed");
+        }
+    }
+
+    /// Runs the timed paths once per process, before the first VM of a timed engine is created (milestone 9 design
+    /// 4.3): the timing layer of a host entry, of an initialiser, of a trapping call, of a raise from the host, of
+    /// a Java callback, of a snippet and of a transaction, a dispatch's switch to a handler's module, and the
+    /// figures' reading and reset.
+    static void runTimed() {
+        var vm = Engine.builder()
+                .timing(true)
+                .declareClass(Runnable.class)
+                .declareEvent(TIMED_EVENT, ScriptType.I32)
+                .declareEvent(TIMED_NAMED_EVENT, ScriptType.STRING)
+                .build()
+                .newVm(_ -> {});
+        vm.defineFunction("timed.run", RUN_CALLBACK);
+        // warm-up: timed-entry
+        vm.load(Source.of(TIMED_MODULE_NAME + ".script", TIMED_MODULE));
+        var results = new ArrayList<Object>();
+        results.add(vm.call(TIMED_MODULE_NAME, "fire", 1));
+        // warm-up: timed-trap
+        try {
+            results.add(vm.call(TIMED_MODULE_NAME, "fail", 0));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        // warm-up: timed-raise
+        vm.raise(TIMED_EVENT, 2);
+        vm.raise(TIMED_NAMED_EVENT, "a");
+        results.add(vm.evaluate("1 + 1"));
+        vm.transaction(() -> results.add(vm.call(TIMED_MODULE_NAME, "fire", 1)));
+        results.addAll(vm.moduleTimings());
+        results.addAll(vm.entryPointTimings());
+        vm.resetTimings();
+        if (results.contains(null)) {
+            throw new IllegalStateException("the timed warm-up failed");
+        }
+    }
+
+    private static MethodHandle runCallback() {
+        try {
+            return MethodHandles.lookup().findVirtual(Runnable.class, "run", MethodType.methodType(void.class));
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Runnable.run cannot be found", exception);
         }
     }
 

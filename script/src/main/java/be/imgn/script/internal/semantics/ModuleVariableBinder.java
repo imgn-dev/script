@@ -26,7 +26,7 @@ final class ModuleVariableBinder {
     void declare(VariableDeclaration declaration) {
         var symbol = new ModuleVariableSymbol(declaration.name(), declaration.mutable(), declaration.span());
         if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
-            context.scope().declare(symbol);
+            context.declare(symbol, declaration.nameSpan());
         }
         symbols.put(declaration, symbol);
         variables.add(symbol);

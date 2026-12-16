@@ -1,4 +1,4 @@
-### 5.13 Serialization and hot reload *(M7, M8)*
+### 5.13 Serialization and hot reload *(M7, M8, M9)*
 
 A VM's state outlives the VM and its code. `vm.save()` writes it in a binary format of the project's own,
 deterministic, compact, versioned and safe to read from an untrusted source; `vm.restore` puts it into a new VM with
@@ -872,7 +872,8 @@ identity table, as `parse` and `restore` are, rejects both, so no file can hold 
 sharing preserved (storage identity is not observable); counts come from the recount. The writable host variables keep
 their values, which the round trip's would equal, since a script-value type holds no counted object; the generator and
 host arrays are not touched. The cost, a save and a restore of the state on every reload, holding the old graph, the
-bytes and the new graph at once (about twice the state's memory), is measured (5.13.15); a code-only path is left to M9.
+bytes and the new graph at once (about twice the state's memory), is measured (5.13.15); M9 left a code-only path
+out (5.13.17).
 
 **Atomicity.** `installReload` runs in four phases (`internal.runtime.ReloadInstaller`):
 
@@ -1077,6 +1078,10 @@ The three missed thresholds and the regressions are open decisions for the owner
 and restore paths optimised (the benchmarks name where their time goes), or to set other thresholds. Nothing on the
 paths scripts run between saves changed except those entry checks.
 
+*(M9)* The entry checks read one field (milestone 9 design 9, P3): a cached handle takes 4.95 ns (5.28 in M8), the
+host entry 3.84 ns, unchanged within the noise. Save, restore and reload measure as in M8 (save 401 µs, restore
+2.04 ms, reload 1.75 ms; milestone 9 benchmarks), and the three missed thresholds stay open.
+
 #### 5.13.16 Questions for the owner
 
 Both were decided as recommended, and stay open to the owner's overruling:
@@ -1095,10 +1100,11 @@ Both were decided as recommended, and stay open to the owner's overruling:
   restore. A save, restore or reload is never inside a transactional call (SP1). If M8 saves fault counters, it adds
   a section and a format version.
 - **M9.** The **code-only reload path** (keep every object when no live layout changes, decided statically with the
-  deep fingerprints) is an optimisation for M9's performance pass, judged against `ReloadBenchmark`. Inspection reads
-  the state schema. Watches are keyed by path, not cell, since a reload may give a variable new cells. Module-scope
-  snippets link private cells and functions: a reload must invalidate them, since the switch point covers only
-  publications.
+  deep fingerprints) was left out by M9's performance pass (milestone 9 design 9): 1.9 ms per reload is imperceptible
+  at editing pace, and keeping objects means retargeting function slots in place, where M7's blockers were. Inspection
+  reads the state schema (5.18.1). Watches follow their variable by path, not cell, since a reload may give a variable
+  new cells (5.18.2). Module-scope snippets link private cells and functions, which the switch point does not cover:
+  they are dropped from the VM's cache when the installation they link ends (5.18.4).
 - **M10.** Coroutine frames are entries of `COROUTINES`, referenced by index, in format version 2 (FMT9); a coroutine
   whose body fingerprint changed is a new `Mismatch` record with cancel, restart or migrate (5.12); frames are roots of
   the walk and of the recount.

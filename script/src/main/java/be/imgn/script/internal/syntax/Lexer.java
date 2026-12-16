@@ -44,11 +44,16 @@ public final class Lexer {
     /// The interpolations open at the current position, innermost first (design 6.5).
     private final ArrayDeque<Interpolation> interpolations = new ArrayDeque<>();
 
-    private Lexer(SourceText source, DiagnosticBag diagnostics) {
+    /// Where the spans of the comments go, in source order, for the editor API (milestone 9 design 6); `null` when
+    /// compiling, which needs none.
+    private final @Nullable List<SourceSpan> comments;
+
+    private Lexer(SourceText source, DiagnosticBag diagnostics, @Nullable List<SourceSpan> comments) {
         this.cursor = new LexerCursor(source.text());
         this.diagnostics = diagnostics;
         this.numberScanner = new NumberLiteralScanner(cursor, diagnostics);
         this.stringScanner = new StringLiteralScanner(cursor, diagnostics);
+        this.comments = comments;
     }
 
     /// Returns whether `word` is a reserved keyword of the language.
@@ -65,7 +70,14 @@ public final class Lexer {
     /// Returns the tokens of `source`, ending with [TokenKind#END_OF_FILE], and reports lexical errors to
     /// `diagnostics`.
     public static List<Token> tokenize(SourceText source, DiagnosticBag diagnostics) {
-        return new Lexer(source, diagnostics).scanAllTokens();
+        return new Lexer(source, diagnostics, null).scanAllTokens();
+    }
+
+    /// Returns the tokens of `source` as [#tokenize(SourceText, DiagnosticBag)] does, and adds the span of each
+    /// comment to `comments`, in source order; an unterminated block comment runs to the end of the text.
+    public static List<Token> tokenizeKeepingComments(
+            SourceText source, DiagnosticBag diagnostics, List<SourceSpan> comments) {
+        return new Lexer(source, diagnostics, comments).scanAllTokens();
     }
 
     private List<Token> scanAllTokens() {
@@ -200,9 +212,11 @@ public final class Lexer {
     }
 
     private void skipLineComment() {
+        var start = cursor.position();
         while (!cursor.atEnd() && cursor.current() != '\n' && cursor.current() != '\r') {
             cursor.advance();
         }
+        keepComment(start);
     }
 
     private void skipBlockComment() {
@@ -211,11 +225,19 @@ public final class Lexer {
         while (!cursor.startsWith("*/")) {
             if (cursor.atEnd()) {
                 diagnostics.report(DiagnosticCode.UNTERMINATED_BLOCK_COMMENT, cursor.spanFrom(start));
+                keepComment(start);
                 return;
             }
             cursor.advance();
         }
         cursor.advance(2);
+        keepComment(start);
+    }
+
+    private void keepComment(int start) {
+        if (comments != null) {
+            comments.add(cursor.spanFrom(start));
+        }
     }
 
     private static boolean isWhitespace(char character) {

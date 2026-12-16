@@ -1,0 +1,5 @@
+// A snippet in a module's scope cannot assign the module's `let` variables, as the module's code cannot.
+// module: combat
+let limit = 5;
+// snippet in combat: void
+limit = 4; // expect error E0216: cannot assign to 'limit' because it is a 'let' variable

@@ -1,0 +1,25 @@
+// A watch fires once, after the host call that changed its variable returned, however often the call changed it,
+// and not for a call that left it unchanged.
+var hp = 10;
+export global fn hit(amount: i32) {
+    hp -= amount;
+    print("hit ${hp}");
+    hp -= amount;
+    print("hit ${hp}");
+}
+export global fn look() {
+    print("hp ${hp}");
+}
+// setup: watch hp in inFunctions
+// snippet: void
+hit(1);
+// expect: hit 9
+// expect: hit 8
+// expect: changed hp
+// snippet: void
+look();
+// expect: hp 8
+// snippet: void
+hit(0);
+// expect: hit 8
+// expect: hit 8

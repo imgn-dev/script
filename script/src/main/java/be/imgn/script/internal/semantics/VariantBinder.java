@@ -90,7 +90,12 @@ final class VariantBinder {
         }
         var fieldValues = expressions
                 .structs()
-                .bindFieldValues(qualifiedName(sum, variant), variant.fields(), construction, values);
+                .bindFieldValues(
+                        qualifiedName(sum, variant),
+                        new StructBinder.FieldOwner(sum, variant),
+                        variant.fields(),
+                        construction,
+                        values);
         return fieldValues == null
                 ? new BoundExpression.ErrorExpression(construction.span())
                 : variantConstruction(sum.type(), variant.tag(), fieldValues, construction.span());
@@ -400,11 +405,13 @@ final class VariantBinder {
         if (isErroneous(sum, access)) {
             return null;
         }
+        context.recordSumTypeMembers(access.nameSpan(), sum);
         var variant = sum.variant(access.name());
         if (variant == null) {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), sum.name(), access.name());
             return null;
         }
+        context.recordVariant(access.nameSpan(), variant, sum);
         if (variant.form() != form) {
             var path = ExpressionBinder.pathText(ExpressionBinder.withoutParentheses(access.receiver()))
                     + "."

@@ -54,6 +54,16 @@ public final class SourceText {
         return new SourceLocation(name, lineOf(span.start()), columnOf(span.start()), span.start(), span.end());
     }
 
+    /// Returns the offset of the 1-based `line` and `column`, counted in UTF-16 code units, or `-1` if the text has
+    /// no such position. The column may be one past the last character of the line, where a cursor at its end is.
+    public int offsetOf(int line, int column) {
+        if (line < 1 || line > lineStartOffsets.length || column < 1) {
+            return -1;
+        }
+        var offset = lineStartOffsets[line - 1] + column - 1;
+        return offset <= endOfLineText(line) ? offset : -1;
+    }
+
     /// Returns the text of the 1-based `line` without its line terminator.
     ///
     /// Each line's text is created once and shared by every caller, so that diagnostics on one line share one

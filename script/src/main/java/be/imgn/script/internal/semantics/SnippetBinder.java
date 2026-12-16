@@ -11,11 +11,11 @@ import java.util.HashSet;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// Binds a snippet (milestone 2 design 6.1) as a block in the global scope, and checks its result against the
-/// expected one.
+/// Binds a snippet (milestone 2 design 6.1) as a block in the global scope, or in the top-level scope of the module
+/// its context has just checked (milestone 9 design 5.2), and checks its result against the expected one.
 ///
-/// The block is bound in a scope of its own under the empty module scope, so that its `let`, `var` and `const`
-/// declare locals and block constants, never module variables; no function encloses it, so `return` is an error.
+/// The block is bound in a scope of its own under the module scope, so that its `let`, `var` and `const` declare
+/// locals and block constants, never module variables; no function encloses it, so `return` is an error.
 final class SnippetBinder {
 
     private final BindingContext context;
@@ -38,6 +38,7 @@ final class SnippetBinder {
             case ExpectedResult.AsRecord(var struct, var record) ->
                 new Result(bindTyped(snippet, struct), struct, record);
             case ExpectedResult.Any _ -> bindUntyped(snippet);
+            case ExpectedResult.Console _ -> bindConsole(snippet);
         };
         var lambdas = context.lambdas();
         checkLambdas(result.body(), lambdas);
@@ -56,7 +57,8 @@ final class SnippetBinder {
                 List.of(),
                 lambdas,
                 context.dependencies(),
-                patterns);
+                patterns,
+                result.consoleResult());
     }
 
     /// Numbers `lambdas`, the snippet's, decides their forms, and reports each that is neither direct nor inlined
@@ -103,25 +105,74 @@ final class SnippetBinder {
     /// record is returned as that record. An `if` without `else` has no value, so it is bound as a statement, as in
     /// a block used as a statement.
     private Result bindUntyped(SnippetSyntax snippet) {
-        var trailing = snippet.body().trailingExpression();
-        var hasNoValue = trailing == null
-                || (ExpressionBinder.withoutParentheses(trailing) instanceof Expression.IfExpression ifExpression
-                        && ifExpression.elseBlock() == null);
-        if (hasNoValue) {
+        if (hasNoValue(snippet)) {
             return new Result(statements.bindStatementBlock(snippet.body()), BuiltinType.UNIT, null);
         }
         var body = statements.bindValueBlock(snippet.body());
         var value = body.value();
         var record = value == null ? null : returnedRecordOf(value);
-        if (value == null || (value.type() != BuiltinType.UNIT && value.type() != NeverType.NEVER)) {
+        if (value == null || hasValueOfItsOwn(value)) {
             return new Result(body, ExpressionBinder.valueType(body), record);
         }
-        // A trailing call without a value, or a block or `if` without one, runs as the snippet's last statement; so
-        // does a trailing value that never completes.
+        return new Result(asStatements(body, value), BuiltinType.UNIT, null);
+    }
+
+    /// Binds a console's snippet (milestone 9 design 5.2): with no stated type, as [#bindUntyped] does, except that
+    /// a value of any type is kept rather than returned: the body ends by assigning it to the hidden module
+    /// variable [BoundSnippet#CONSOLE_RESULT] of the snippet's unit, and the snippet has no value itself. A value
+    /// that is `null` alone has no type to give the variable (E0254).
+    private Result bindConsole(SnippetSyntax snippet) {
+        if (hasNoValue(snippet)) {
+            return new Result(statements.bindStatementBlock(snippet.body()), BuiltinType.UNIT, null);
+        }
+        var body = statements.bindValueBlock(snippet.body());
+        var value = body.value();
+        if (value == null || value.type().isError()) {
+            return new Result(body, ExpressionBinder.valueType(body), null);
+        }
+        return keepConsoleValue(body, value);
+    }
+
+    /// Returns `body`, a console's snippet whose trailing expression is `value`, ending by assigning `value` to the
+    /// hidden result variable if it gives the snippet a value.
+    private Result keepConsoleValue(BoundBlock body, BoundExpression value) {
+        if (!hasValueOfItsOwn(value)) {
+            return new Result(asStatements(body, value), BuiltinType.UNIT, null);
+        }
+        if (value.type() == NullType.NULL) {
+            context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "state the snippet's result type");
+            return new Result(body, BuiltinType.UNIT, null);
+        }
+        var consoleResult = new ModuleVariableSymbol(BoundSnippet.CONSOLE_RESULT, true, value.span());
+        consoleResult.resolve(value.type());
+        var bodyStatements = new ArrayList<>(body.statements());
+        bodyStatements.add(new BoundStatement.ModuleVariableAssignment(consoleResult, value, value.span()));
+        var keeping = new BoundBlock(bodyStatements, null, body.completesNormally(), body.span());
+        return new Result(keeping, BuiltinType.UNIT, null, consoleResult);
+    }
+
+    /// Returns whether `snippet` has no value: no trailing expression, or a trailing `if` without `else`, which is
+    /// bound as a statement, as in a block used as a statement.
+    private static boolean hasNoValue(SnippetSyntax snippet) {
+        var trailing = snippet.body().trailingExpression();
+        return trailing == null
+                || (ExpressionBinder.withoutParentheses(trailing) instanceof Expression.IfExpression ifExpression
+                        && ifExpression.elseBlock() == null);
+    }
+
+    /// Returns whether `value`, a snippet's trailing expression, gives the snippet a value: it is neither of the unit
+    /// type nor one that never completes.
+    private static boolean hasValueOfItsOwn(BoundExpression value) {
+        return value.type() != BuiltinType.UNIT && value.type() != NeverType.NEVER;
+    }
+
+    /// Returns `body`, whose trailing `value` gives no value, with `value` as its last statement: a trailing call
+    /// without a value, or a block or `if` without one, runs as the snippet's last statement; so does a trailing
+    /// value that never completes.
+    private static BoundBlock asStatements(BoundBlock body, BoundExpression value) {
         var bodyStatements = new ArrayList<>(body.statements());
         bodyStatements.add(new BoundStatement.ExpressionStatement(value, value.span()));
-        var statementBlock = new BoundBlock(bodyStatements, null, body.completesNormally(), body.span());
-        return new Result(statementBlock, BuiltinType.UNIT, null);
+        return new BoundBlock(bodyStatements, null, body.completesNormally(), body.span());
     }
 
     /// Returns the record the host receives `value`, the snippet's value, as: the primary record of a struct with
@@ -161,7 +212,16 @@ final class SnippetBinder {
         return null;
     }
 
-    /// A bound snippet's body, its result type and the record class a struct result is returned as, if any.
+    /// A bound snippet's body, its result type, the record class a struct result is returned as, if any, and the
+    /// hidden variable a console snippet's value is kept in, if any.
     private record Result(
-            BoundBlock body, Type type, @Nullable Class<? extends Record> record) {}
+            BoundBlock body,
+            Type type,
+            @Nullable Class<? extends Record> record,
+            @Nullable ModuleVariableSymbol consoleResult) {
+
+        Result(BoundBlock body, Type type, @Nullable Class<? extends Record> record) {
+            this(body, type, record, null);
+        }
+    }
 }

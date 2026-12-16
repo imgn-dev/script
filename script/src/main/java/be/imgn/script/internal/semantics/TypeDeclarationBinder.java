@@ -80,7 +80,7 @@ final class TypeDeclarationBinder {
             symbols.add(symbol);
             symbolsByDeclaration.put(declaration, symbol);
             if (context.checkTypeDeclarable(declaration.name(), declaration.nameSpan())) {
-                context.scope().declare(symbol);
+                context.declare(symbol, declaration.nameSpan());
                 context.types().declareModuleType(symbol.name(), symbol.type());
                 declared.add(symbol);
             }
@@ -120,6 +120,7 @@ final class TypeDeclarationBinder {
                     operatorDefinitions.declare(symbol, selfType, declaration.operators(), functions, methodSymbols));
             members.sort(Comparator.comparingInt(member -> member.span().start()));
             memberFunctions.put(declaration, List.copyOf(members));
+            context.recordMemberDeclarations(symbol);
         }
     }
 

@@ -98,6 +98,8 @@ final class PatternPaths {
     private @Nullable Target resolveThroughModule(
             ModuleSymbol module, List<String> path, Type expected, SourceSpan span) {
         var symbol = context.imports().export(module, path.get(1), span);
+        context.recordModuleIn(span, module);
+        context.recordSymbolIn(span, path.get(1), symbol);
         var typeName = path.getFirst() + "." + path.get(1);
         var namesVariant = path.size() == VARIANT_THROUGH_MODULE_LENGTH;
         return switch (symbol) {
@@ -116,6 +118,7 @@ final class PatternPaths {
     /// must be (E0210).
     private @Nullable Target variantOfQualified(
             SumTypeSymbol sum, String typeName, List<String> path, Type expected, SourceSpan span) {
+        context.recordSymbolIn(span, sum.name(), sum);
         if (isErroneous(sum, span)) {
             return null;
         }
@@ -129,6 +132,7 @@ final class PatternPaths {
     /// Returns the built-in variant `name` of `expected`, which must be an `Option` for `Some` and `None` and a
     /// `Result` for `Ok` and `Err` (E0210).
     private @Nullable Target builtinVariant(String name, Type expected, SourceSpan span) {
+        context.recordName(name, span);
         var ofOption = name.equals(BuiltinVariants.SOME) || name.equals(BuiltinVariants.NONE);
         if (ofOption ? !(expected instanceof OptionType) : !(expected instanceof ResultType)) {
             reportMismatch(ofOption ? OPTION_TYPE_NAME : RESULT_TYPE_NAME, expected, span);
@@ -152,12 +156,14 @@ final class PatternPaths {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, span, sum.name(), variantName);
             return null;
         }
+        context.recordVariant(span, variant, sum);
         return new Target(sum.type(), variant.tag(), variant.form(), variant.fields(), written);
     }
 
     /// Returns the struct `struct`, which a value of type `expected` must be (E0210); a struct with an error gives
     /// `null` silently.
     private @Nullable Target structTarget(StructSymbol struct, Type expected, SourceSpan span) {
+        context.recordSymbolIn(span, struct.name(), struct);
         if (isErroneous(struct, span)) {
             return null;
         }

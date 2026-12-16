@@ -50,8 +50,7 @@ final class StateSchemas {
     }
 
     /// Returns the module variables `module` declares, in declaration order.
-    private static List<Variable> variablesOf(
-            BoundModule module, Set<String> initialized, DeepLayoutFingerprint fingerprints) {
+    static List<Variable> variablesOf(BoundModule module, Set<String> initialized, DeepLayoutFingerprint fingerprints) {
         var layouts = new Layouts();
         var variables = new ArrayList<Variable>();
         for (var statement : module.statements()) {
@@ -71,7 +70,7 @@ final class StateSchemas {
 
     /// Returns the linkage names of the cells of `variable` (milestone 4 design 7.6): its name for a scalar
     /// type, or one per scalar of its layout, `name$path`.
-    private static List<String> cellNamesOf(ModuleVariableSymbol variable, Layouts layouts) {
+    static List<String> cellNamesOf(ModuleVariableSymbol variable, Layouts layouts) {
         if (!Layouts.isCompound(variable.type())) {
             return List.of(variable.name());
         }

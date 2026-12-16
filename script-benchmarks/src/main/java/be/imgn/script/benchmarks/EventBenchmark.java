@@ -1,6 +1,8 @@
 package be.imgn.script.benchmarks;
 
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
+import be.imgn.script.Vm;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntBinaryOperator;
@@ -23,6 +25,8 @@ import org.openjdk.jmh.annotations.Warmup;
 ///   mortal function value, against the same Java loop;
 /// - **dispatchMany**, reported: a thousand handlers with empty bodies, of a third event, so that the
 ///   dispatcher's own cost per handler is not hidden behind the handlers' bodies.
+///
+/// `scriptDispatchTimed` is `scriptDispatch` in a VM of a timed engine.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -98,21 +102,32 @@ public class EventBenchmark {
 
     /// Loads the script, whose initialiser subscribes the handlers.
     public EventBenchmark() {
-        var engine = Scripts.builder()
-                .declareEvent("hit", ScriptType.I32, ScriptType.I32)
-                .declareEvent("struck", ScriptType.I32, ScriptType.I32)
-                .declareEvent("many", ScriptType.I32, ScriptType.I32)
-                .build();
-        var vm = Scripts.loaded(engine, "handlers", SCRIPT);
+        var vm = loadedVm(Scripts.builder());
         dispatch = vm.event("hit", Raise.class);
         dispatchMortal = vm.event("struck", Raise.class);
         dispatchMany = vm.event("many", Raise.class);
+    }
+
+    /// Returns a new VM of an engine of `builder`, with the three events declared, in which the script is loaded.
+    static Vm loadedVm(Engine.Builder builder) {
+        var engine = builder.declareEvent("hit", ScriptType.I32, ScriptType.I32)
+                .declareEvent("struck", ScriptType.I32, ScriptType.I32)
+                .declareEvent("many", ScriptType.I32, ScriptType.I32)
+                .build();
+        return Scripts.loaded(engine, "handlers", SCRIPT);
     }
 
     /// The host's raise of the event with ten capture-free handlers.
     @Benchmark
     public void scriptDispatch() {
         dispatch.raise(left, right);
+    }
+
+    /// The same raise in a VM of a timed engine (milestone 9 design 4), which switches the module charged at each
+    /// handler: a state of its own, so that the other benchmarks' forks build no timed engine.
+    @Benchmark
+    public void scriptDispatchTimed(TimedDispatch timed) {
+        timed.dispatch().raise(left, right);
     }
 
     /// The host's raise of the event with ten capturing handlers, reported.
@@ -134,6 +149,17 @@ public class EventBenchmark {
             total += handlers.get(index).applyAsInt(left, right);
         }
         return total;
+    }
+
+    /// The event with ten capture-free handlers, in a VM of a timed engine.
+    @State(Scope.Benchmark)
+    public static class TimedDispatch {
+
+        private final Raise dispatch = loadedVm(Scripts.builder().timing(true)).event("hit", Raise.class);
+
+        Raise dispatch() {
+            return dispatch;
+        }
     }
 
     /// The host's view of the events: raising one runs its handlers.

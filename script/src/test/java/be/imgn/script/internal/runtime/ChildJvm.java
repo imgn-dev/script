@@ -9,7 +9,8 @@ import java.util.List;
 
 /// Starts the `main` of a test class in a JVM of its own, with everything the test JVM has on its class path,
 /// for the tests whose checks a used JVM would spoil: [StackOverflowRecoveryTest], [CallDepthStackTest], and
-/// the suite's `DeterminismTest`, which compares charges in an interpreted JVM with the test JVM's.
+/// the suite's `DeterminismTest`, which compares charges in an interpreted JVM with the test JVM's; its class path
+/// is also the debuggee's of [DebuggerTest].
 public final class ChildJvm {
 
     private ChildJvm() {}
@@ -33,7 +34,7 @@ public final class ChildJvm {
 
     /// Everything the test JVM has, and the location of `mainClass`, on the class path of the child, which runs it
     /// all in the unnamed module.
-    private static String classPath(Class<?> mainClass) throws URISyntaxException {
+    static String classPath(Class<?> mainClass) throws URISyntaxException {
         var entries = new ArrayList<String>();
         for (var property : List.of("jdk.module.path", "java.class.path")) {
             var value = System.getProperty(property);

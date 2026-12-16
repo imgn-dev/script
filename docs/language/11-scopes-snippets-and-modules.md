@@ -1,6 +1,6 @@
-## 11. Scopes, snippets and modules *(M2; modules and publishing M6; reload M7)*
+## 11. Scopes, snippets and modules *(M2; modules and publishing M6; reload M7; console and timing M9)*
 
-### 11.1 The global scope *(M2)*
+### 11.1 The global scope *(M2; timing M9)*
 
 Each VM has one **global scope**: the definitions the host makes from Java, which every module and snippet of the VM
 sees. There are four kinds, *(M5)* host arrays, and *(M6)* the definitions modules publish (below):
@@ -120,7 +120,8 @@ is a namespace (`'spawnWave' is already defined in the global scope by module 'w
 another's definition unless the host permits it`, `... by the host`, `... by the engine`, `'character' is a namespace
 in the global scope`). The host cannot define a path a module owns, or one that would make it a namespace
 (`IllegalStateException`). `vm.definingModule(path)` names the module that owns a path, and is empty for the host's
-and the engine's definitions. Time spent per module is not measured yet: it comes with M9.
+and the engine's definitions. *(M9)* An engine built with timing measures the time, steps and bytes each module
+and each entry point used (design 5.18.3): the module whose code was entered last is charged, including what it calls.
 
 A module's publications become visible when its initialiser returns, to modules and snippets compiled after that,
 which use them without importing the module; the module's own code uses them as its own names. A module whose
@@ -140,7 +141,7 @@ runs the new function. The previous owner's own code still calls its function by
 replaced: other modules' code depends on the types and state of variables and types. A path the host defined is not a
 value, even after a module replaced it. The host can never define a path again once a module owns it.
 
-### 11.2 Snippets *(M2)*
+### 11.2 Snippets *(M2, console M9)*
 
 A **snippet** is a piece of script text the host evaluates against a VM, such as a dialogue condition or a line typed
 into a console. Its text is the contents of a block: statements, then an optional trailing expression.
@@ -154,8 +155,8 @@ roll("1d20") + character.current.MOD >= 12
 ```
 
 A snippet is compiled in the global scope (11.1): it sees the global definitions, the predeclared names (`print`,
-`math`, `random`...) and its own locals, but no module's top-level names (a snippet in a module's scope comes with the
-console, M9). Its `let`, `var` and `const` declare locals of the snippet, which end with it. Every rule of a block
+`math`, `random`...) and its own locals, but no module's top-level names (*(M9)* unless it is compiled in a module's
+scope, below). Its `let`, `var` and `const` declare locals of the snippet, which end with it. Every rule of a block
 applies unchanged: `fn` is a compile error, and so are *(M4)* `struct` and `enum` (a snippet uses the engine's struct
 types and the vector types), `return` (a snippet is not a function) and `break` or `continue` outside a loop.
 
@@ -209,7 +210,31 @@ snippet always means what its text means against the current definitions, and fa
 gone or changed type. Diagnostics of a snippet give lines and columns within its text. In a trap's stack trace, the
 frame of a snippet names `<snippet>` as its module and function.
 
-### 11.3 Modules and imports *(M6, M7)*
+**Console** *(M9)*. A console shows a snippet's value whatever its type: the host's console call takes a snippet with
+no stated type, and returns the static type of its trailing expression with the value's inspection text (`List<i32>`
+and `[1, 2, 3]`), or `()` for both when it has no value. Collections, structs, sum values, `Option`s and `Result`s are
+shown, not refused; `null` alone is still E0254. A large value's text is shortened as inspection shortens it:
+at most 100 entries of a collection, 1,000 entries in all and 10,000 characters, past which it ends with `…`.
+
+**A module's scope** *(M9)*. A snippet may be compiled in the scope of an installed module, for a console or a typed
+evaluation. It then sees what a function body of the module sees (11.3): the module's private and exported names, its
+imports, then the global scope. It may read and assign the module's `var` variables (assigning a `let` is E0216, as in
+the module), call its private functions, methods and operators, construct and match its types and use its functions as
+values. Every other rule of a snippet holds: it declares no function or type, cannot subscribe, and its lambdas are
+called where they are written or passed to a collection member. It runs as the module's code, under the module's
+limits, and its traps in the module's functions are the module's faults. A trap in its own code is no module's
+fault, except a budget trap, which counts against the module whose budget it spent: a mistake typed in a console
+does not bring the module closer to being disabled. In a disabled module, it runs and reaches the
+module's variables, and every call of the module's functions, methods and operators traps `module disabled` (15).
+
+```
+// in the scope of the module `combat`
+hits += 1;
+damage(Enemy { hp: 3 }) + enemies.length
+```
+
+
+### 11.3 Modules and imports *(M6, M7, M9)*
 
 ```
 import-declaration = "import" , identifier , [ "as" , identifier ] , ";"
@@ -283,7 +308,8 @@ an installed module outside the reload that imports the module being replaced is
 import each other (E0304). If a reload fails (a compile error, a refusal, a mismatch between the state and the new code
 that the host does not resolve, or a trap in an initialiser it runs), the VM goes on running the old code on its old
 state; only what the new initialisers did outside it, through host functions, events and Java, stays. A restore installs
-the modules of a save in their saved order, and modules new to the save after them.
+the modules of a save in their saved order, and modules new to the save after them. *(M9)* In an engine built with
+timing, a reloaded module keeps its figures (11.1).
 
 **Loading together.** A host that ships sources together loads them with `vm.loadAll` (or compiles them with
 `engine.compileAll` and installs the result in order), which orders the sources so that each comes after those it

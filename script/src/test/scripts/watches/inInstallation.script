@@ -1,0 +1,9 @@
+// An installation delivers once its module is installed, after its initialiser.
+// setup: variable gold: i32 = 5
+// setup: watch gold
+// module: bank
+gold = 9;
+gold += 1;
+print("installed");
+// expect: installed
+// expect: changed gold

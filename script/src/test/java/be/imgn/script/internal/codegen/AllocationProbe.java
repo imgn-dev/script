@@ -42,8 +42,9 @@ import org.jspecify.annotations.Nullable;
 /// [#MEMBERS] and [#MODULES] for as many calls of the functions of [#FUNCTIONS_MODULE] that bear those names
 /// (milestone 6 design 2.2, 4.3 and 6.6); [#SUBSCRIPTIONS] for as many raises from Java of the event `struck`,
 /// which has ten subscriptions (design 9.7); [#STORED] for as many calls of `store`, which stores a capturing
-/// lambda; and [#STORED_IN_JAVA] for as many function values of the same layout made by Java, the reference for
-/// what `store` must allocate.
+/// lambda; [#STORED_IN_JAVA] for as many function values of the same layout made by Java, the reference for what
+/// `store` must allocate; and [#WATCHED_INT] and [#WATCHED_LIST] for as many calls of [#WATCHED_MODULE]'s `touch` in
+/// a VM that watches its `i32` or its `List<f32>`, which no call changes (milestone 9 design 3.3).
 public final class AllocationProbe {
 
     static final String STEP = "step";
@@ -57,6 +58,8 @@ public final class AllocationProbe {
     static final String SUBSCRIPTIONS = "subscriptions";
     static final String STORED = "stored";
     static final String STORED_IN_JAVA = "storedInJava";
+    static final String WATCHED_INT = "watchedInt";
+    static final String WATCHED_LIST = "watchedList";
 
     /// The names of the lines, in order.
     static final List<String> NAMES = List.of(
@@ -70,7 +73,17 @@ public final class AllocationProbe {
             MODULES,
             SUBSCRIPTIONS,
             STORED,
-            STORED_IN_JAVA);
+            STORED_IN_JAVA,
+            WATCHED_INT,
+            WATCHED_LIST);
+
+    /// The module of the watched workloads (milestone 9 design 3.3): `touch` reads its variables and changes none, so
+    /// that each call compares a watched value that did not change.
+    static final String WATCHED_MODULE = """
+            var hp = 10;
+            var speeds: List<f32> = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5];
+            export fn touch(n: i32) -> i32 { return n + hp + i32(speeds[n % 8]); }
+            """;
 
     /// The module `rules`, which `functions` imports: a call of an exported function and one returning a struct
     /// go through script call sites (milestone 6 design 6.6).
@@ -325,7 +338,22 @@ public final class AllocationProbe {
         workloads.put(SUBSCRIPTIONS, count -> repeat(count, struck));
         workloads.put(STORED, count -> repeat(count, call -> results += store.applyAsInt(call)));
         workloads.put(STORED_IN_JAVA, AllocationProbe::newValuesInJava);
+        workloads.put(WATCHED_INT, watchedCalls("hp"));
+        workloads.put(WATCHED_LIST, watchedCalls("speeds"));
         return workloads;
+    }
+
+    /// Returns calls of `touch` in a VM of its own whose variable `variable` is watched and never changes: each
+    /// call is an outermost host operation, which compares the watched value with its capture (milestone 9 design
+    /// 3.3).
+    private static IntConsumer watchedCalls(String variable) {
+        var vm = Engine.builder().build().newVm(_ -> {});
+        vm.load(Source.of("watched.script", WATCHED_MODULE));
+        vm.watch("watched", variable, () -> {
+            throw new IllegalStateException(variable + " changed");
+        });
+        var touch = vm.function("watched", "touch", IntUnaryOperator.class);
+        return count -> repeat(count, call -> results += touch.applyAsInt(call));
     }
 
     /// Returns the fewest bytes the current thread allocates in [#RUNS] runs of [#MEASURED_CALLS] calls of

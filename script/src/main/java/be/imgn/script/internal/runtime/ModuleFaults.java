@@ -12,6 +12,7 @@ import java.lang.invoke.MutableCallSite;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.ToIntFunction;
@@ -160,6 +161,33 @@ final class ModuleFaults {
         dispatches.setDisabled(index, true);
     }
 
+    /// Retargets, if `module` is disabled, each slot and script call site of it made since it was disabled to the
+    /// `module disabled` trap, recording what each had, so that enabling it puts them back: a unit linking
+    /// the module, an importer installed or reloaded or a console snippet (milestone 9 design 5.2), makes call
+    /// sites and function values in its links, and its calls into a disabled module trap as every other way into
+    /// the module does.
+    void disableNewTargets(InstalledModule module) {
+        var retargeted = replaced.get(module.links().moduleIndex());
+        if (retargeted == null) {
+            return;
+        }
+        // Slots and call sites have identity equality.
+        var known = new HashSet<Object>();
+        retargeted.forEach(target -> known.add(target.subject()));
+        var name = module.name();
+        for (var slot : module.links().ownSlots()) {
+            if (slot.isLinked() && !slot.isRetired() && !known.contains(slot)) {
+                var trap = FunctionSlot.disabledTarget(slot.target().type(), name);
+                retargeted.add(new DisabledSlot(slot, slot.replaceTarget(trap), trap));
+            }
+        }
+        for (var callSite : module.links().sortedCallSites()) {
+            if (!known.contains(callSite)) {
+                retargeted.add(retarget(callSite, name));
+            }
+        }
+    }
+
     /// Enables `module` (design FI3): unless it is enabled already, puts back every target its disabling replaced
     /// and that still traps, then clears its flag.
     void enable(InstalledModule module) {
@@ -195,9 +223,17 @@ final class ModuleFaults {
 
         /// Puts the former target back, if the disabling's target is still there.
         void restore();
+
+        /// Returns the slot or call site retargeted.
+        Object subject();
     }
 
     private record DisabledSlot(FunctionSlot slot, MethodHandle former, MethodHandle trap) implements Retargeted {
+
+        @Override
+        public Object subject() {
+            return slot;
+        }
 
         @Override
         public void restore() {
@@ -209,6 +245,11 @@ final class ModuleFaults {
 
     private record DisabledCallSite(MutableCallSite callSite, MethodHandle former, MethodHandle trap)
             implements Retargeted {
+
+        @Override
+        public Object subject() {
+            return callSite;
+        }
 
         @Override
         public void restore() {

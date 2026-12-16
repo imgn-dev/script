@@ -1,0 +1,15 @@
+// A sum type's value is written as the construction of its variant: named fields, positional ones, or none.
+enum Shape {
+    Circle { radius: f32 },
+    Square(f32),
+    Dot,
+}
+var round = Shape.Circle { radius: 1.0 };
+var square = Shape.Square(2.0);
+var dot = Shape.Dot;
+// inspect: round
+// inspect: square
+// inspect: dot
+// expect: round: Shape = Shape.Circle { radius: 1.0 }
+// expect: square: Shape = Shape.Square(2.0)
+// expect: dot: Shape = Shape.Dot

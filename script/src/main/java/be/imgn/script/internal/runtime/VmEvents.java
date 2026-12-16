@@ -124,6 +124,12 @@ public final class VmEvents {
             callListener(current, path, trap);
             return true;
         }
+        // A timed VM charges what the dispatch consumed before the share changes, and reads the new share after
+        // (milestone 9 design 4.3); the listener's own consumption goes to the handler's module, which trapped.
+        var timer = entryState.timer();
+        if (timer != null) {
+            timer.charge();
+        }
         var steps = meter.stepsLeft();
         var bytes = meter.bytesLeft();
         var owner = meter.shareOwner();
@@ -133,12 +139,21 @@ public final class VmEvents {
         } else {
             meter.resumeShare(listenerSteps, listenerBytes, null);
         }
+        if (timer != null) {
+            timer.rebaseline();
+        }
         try {
             callListener(current, path, trap);
         } finally {
+            if (timer != null) {
+                timer.charge();
+            }
             listenerSteps = meter.stepsLeft();
             listenerBytes = meter.bytesLeft();
             meter.resumeShare(steps, bytes, owner);
+            if (timer != null) {
+                timer.rebaseline();
+            }
         }
         return true;
     }
@@ -214,7 +229,7 @@ public final class VmEvents {
                     + functionalInterface.getName() + ": its method " + method.getName() + " is " + methodType
                     + ", and it must be " + event.methodType());
         }
-        var entry = HostEntry.wrapRaise(boundRaiser(path), entryState);
+        var entry = HostEntry.wrapRaise(boundRaiser(path), entryState, path);
         var parameterTypes = event.parameterTypes();
         for (var index = 0; index < parameterTypes.size(); index++) {
             if (!event.methodType().parameterType(index).isPrimitive()) {
@@ -248,7 +263,7 @@ public final class VmEvents {
             HostTypes.requireValue(
                     type, recordClass, arguments[index], argument, argument + " of event '" + path + "'");
         }
-        var boxedCall = HostEntry.wrapRaise(boundRaiser(path), entryState)
+        var boxedCall = HostEntry.wrapRaise(boundRaiser(path), entryState, path)
                 .asSpreader(Object[].class, arity)
                 .bindTo(arguments);
         // A proxy calls the handle without the engine's Java code catching Throwable, as HostCalls.call does.

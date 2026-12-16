@@ -1,0 +1,20 @@
+// A function value is written 'fn' and the function's name: a lambda by its enclosing function and its ordinal.
+fn heal(amount: i32) -> i32 {
+    return amount + 1;
+}
+fn make() -> fn() -> i32 {
+    let first = fn() => 1;
+    return fn() => 2;
+}
+var named: fn(i32) -> i32 = heal;
+var made = make();
+var top = fn(x: i32) => x * 2;
+var some: List<fn(i32) -> i32> = [heal, top];
+// inspect: named
+// inspect: made
+// inspect: top
+// inspect: some
+// expect: named: fn(i32) -> i32 = fn functionValues.heal
+// expect: made: fn() -> i32 = fn functionValues.make.<lambda>#2
+// expect: top: fn(i32) -> i32 = fn functionValues.<module initialiser>.<lambda>#1
+// expect: some: List<fn(i32) -> i32> = [fn functionValues.heal, fn functionValues.<module initialiser>.<lambda>#1]

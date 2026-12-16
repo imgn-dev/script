@@ -1,0 +1,9 @@
+// A trap in the module's private function, called from a snippet in its scope, is the module's: it counts against it.
+// expect faults: combat=1
+// module: combat
+var divisor = 0;
+fn ratio(n: i32) -> i32 {
+    return n / divisor; // expect trap: integer division by zero
+}
+// snippet in combat: i32
+ratio(4)

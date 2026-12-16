@@ -1,0 +1,19 @@
+// An Option or a Result is written as its construction: 'Some(3)', 'None', 'Ok(1)', 'Err("lost")', 'Some()'.
+var found: Option<i32> = Some(3);
+var missing: Option<i32> = None;
+var done: Result<i32, string> = Ok(1);
+var failed: Result<i32, string> = Err("lost");
+var empty = Some();
+var nested: Option<Option<string>> = Some(Some("deep"));
+// inspect: found
+// inspect: missing
+// inspect: done
+// inspect: failed
+// inspect: empty
+// inspect: nested
+// expect: found: Option<i32> = Some(3)
+// expect: missing: Option<i32> = None
+// expect: done: Result<i32, string> = Ok(1)
+// expect: failed: Result<i32, string> = Err("lost")
+// expect: empty: Option<()> = Some()
+// expect: nested: Option<Option<string>> = Some(Some("deep"))

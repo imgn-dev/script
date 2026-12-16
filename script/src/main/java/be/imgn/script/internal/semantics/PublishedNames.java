@@ -102,6 +102,12 @@ final class PublishedNames implements Scope.SymbolSource {
         return fingerprints;
     }
 
+    /// Forgets every publication used so far: a snippet bound in the scope of a module this context checked uses
+    /// only what it looks up itself (milestone 9 design 5.2).
+    void forgetUses() {
+        uses.clear();
+    }
+
     /// A publication the code looked up.
     ///
     /// @param symbol the symbol it is used through

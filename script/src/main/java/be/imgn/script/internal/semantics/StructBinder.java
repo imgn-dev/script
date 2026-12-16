@@ -42,7 +42,12 @@ final class StructBinder {
         if (type == null) {
             return new BoundExpression.ErrorExpression(construction.span());
         }
-        var fieldValues = bindFieldValues(type.displayName(), type.symbol().fields(), construction, values);
+        var fieldValues = bindFieldValues(
+                type.displayName(),
+                new FieldOwner(type.symbol(), null),
+                type.symbol().fields(),
+                construction,
+                values);
         return fieldValues == null
                 ? new BoundExpression.ErrorExpression(construction.span())
                 : structConstruction(type, fieldValues, construction.span());
@@ -133,14 +138,15 @@ final class StructBinder {
         };
     }
 
-    /// Returns the values of the fields of a construction of `typeName`, a struct or a variant whose fields are
-    /// `fields`: the initialisers in written order, `values` once bound, each checked against its field's type,
-    /// then the defaults of the omitted fields in declaration order. Returns `null` after reporting an unknown
-    /// field (E0230), a field given twice (E0261) or a missing one (E0260); a value or default with an error gives
-    /// `null` silently.
+    /// Returns the values of the fields of a construction of `typeName`, a struct or a variant of `owner` whose
+    /// fields are `fields`: the initialisers in written order, `values` once bound, each checked against the type
+    /// of its field, then the defaults of the omitted fields in declaration order. Returns `null` after reporting
+    /// an unknown field (E0230), a field given twice (E0261) or a missing one (E0260); a value or default with an
+    /// error gives `null` silently.
     @Nullable
     List<BoundFieldValue> bindFieldValues(
             String typeName,
+            FieldOwner owner,
             List<FieldSymbol> fields,
             Expression.ConstructionExpression construction,
             List<BoundExpression> values) {
@@ -162,6 +168,7 @@ final class StructBinder {
                 var value = context.requireType(values.get(index), field.type());
                 valid &= !value.type().isError();
                 fieldValues.add(new BoundFieldValue(field, value));
+                context.recordField(initializer.nameSpan(), field, owner.type(), owner.variant());
             }
         }
         // A misspelt field would also be reported as missing: one mistake, one diagnostic.
@@ -253,6 +260,8 @@ final class StructBinder {
         var field = type.symbol().field(access.name());
         if (field == null) {
             reportNotAMember(type.symbol(), access);
+        } else {
+            context.recordField(access.nameSpan(), field, type.symbol(), null);
         }
         return field;
     }
@@ -304,6 +313,7 @@ final class StructBinder {
             reportNotAMethod(type, access);
             return new BoundExpression.ErrorExpression(call.span());
         }
+        context.recordSymbol(access.nameSpan(), method);
         if (!method.signatureKnown()) {
             return new BoundExpression.ErrorExpression(call.span());
         }
@@ -330,6 +340,10 @@ final class StructBinder {
             reportNotAMethod(type, access);
             return new BoundExpression.ErrorExpression(call.span());
         }
+        context.recordBuiltin(
+                access.nameSpan(),
+                access.name(),
+                new FunctionType(method.parameterTypes(), method.resultType()).displayName());
         var qualifiedName = type.name() + "." + access.name();
         var checked = expressions.checkArguments(qualifiedName, method.parameterTypes(), arguments, call.span());
         if (checked == null) {
@@ -388,6 +402,9 @@ final class StructBinder {
         var operationText =
                 context.sourceText(left.span()) + " " + operator.text() + " " + context.sourceText(right.span());
         var call = expressions.operators().resolveBinary(operator, left, right, operationText, binary.span());
+        if (call instanceof BoundExpression.OperatorCall defined) {
+            context.recordSymbol(binary.operatorSpan(), defined.operator());
+        }
         if (call != null) {
             return call;
         }
@@ -399,4 +416,7 @@ final class StructBinder {
                 right.type().displayName());
         return new BoundExpression.ErrorExpression(binary.span());
     }
+
+    /// The type that declares the fields of a construction: a struct, or `variant` of a sum type.
+    record FieldOwner(TypeSymbol type, @Nullable VariantSymbol variant) {}
 }

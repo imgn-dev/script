@@ -658,8 +658,8 @@ public final class ColumnStorage extends Storage {
 
     /// Sorts the elements, of type `i32`, `f32` or `string`, by their value, ascending or, when `descending`,
     /// descending (milestone 6 design 4.2): `sort()` and `sortDescending()`. The same stable merge sort as
-    /// [#sortByKeys(boolean)], whose keys are the element column itself. Traps, before any change, if the storage
-    /// is pinned or lent.
+    /// [#sortByKeys(boolean)], whose keys are the element column itself, except that `i32` elements are sorted in
+    /// place ([#sortIntsInPlace(int[], boolean)]). Traps, before any change, if the storage is pinned or lent.
     public void sortElements(boolean descending) {
         requireUnpinned();
         if (length > 1) {
@@ -668,7 +668,38 @@ public final class ColumnStorage extends Storage {
             if (meter != null) {
                 meter.allocate(scratchBytes());
             }
-            permuteBy(elementColumn(), descending);
+            var column = elementColumn();
+            if (column instanceof int[] ints) {
+                sortIntsInPlace(ints, descending);
+            } else {
+                permuteBy(column, descending);
+            }
+        }
+    }
+
+    /// Sorts the first `length` entries of `ints`, the column of `i32` elements, with `Arrays.sort`, then reverses
+    /// them when `descending` (milestone 9 design 9, P1). Equal `i32`s cannot be told apart, so an unstable sort
+    /// gives the merge sort's result, without its order array and permutation. A metered VM charges the merge
+    /// sort's steps; the buffer the JDK's sort may allocate for input made of a few long sorted runs is covered by
+    /// the scratch [#sortElements(boolean)] charged.
+    private void sortIntsInPlace(int[] ints, boolean descending) {
+        var meter = shape().meter();
+        if (meter != null) {
+            chargeSort(meter, ints);
+        }
+        Arrays.sort(ints, 0, length);
+        if (descending) {
+            reverse(ints, length);
+        }
+    }
+
+    /// Reverses the first `count` entries of `ints`.
+    private static void reverse(int[] ints, int count) {
+        for (var low = 0; low < count / 2; low++) {
+            var high = count - 1 - low;
+            var held = ints[low];
+            ints[low] = ints[high];
+            ints[high] = held;
         }
     }
 
@@ -684,16 +715,13 @@ public final class ColumnStorage extends Storage {
         return columns.reference(0);
     }
 
-    /// Orders the elements by `keys` and permutes every column into that order. In a metered VM, charges first
-    /// the sort's `n × ceil(log2 n)` comparisons, each weighing one step more per 16 units of the longest string
-    /// key, and the permutation's scalars (milestone 8 design 4.3).
+    /// Orders the elements by `keys` and permutes every column into that order. In a metered VM, charges the sort
+    /// first ([#chargeSort(Meter, Object)]).
     private void permuteBy(Object keys, boolean descending) {
         var shape = shape();
         var meter = shape.meter();
         if (meter != null) {
-            var comparisons = (long) length * (Integer.SIZE - Integer.numberOfLeadingZeros(length - 1));
-            meter.chargeIterations(comparisons, 1 + longestKey(keys) / Meter.UNITS_PER_STEP);
-            meter.chargeWork((long) length * shape.columnCount());
+            chargeSort(meter, keys);
         }
         var order = shape.sortOrder(length);
         KeySort.sort(keys, descending, order, shape.sortScratch(), length);
@@ -701,6 +729,14 @@ public final class ColumnStorage extends Storage {
         if (meter != null) {
             shape.dropLongSortArrays();
         }
+    }
+
+    /// Charges a sort by `keys` to `meter` (milestone 8 design 4.3): its `n × ceil(log2 n)` comparisons, each
+    /// weighing one step more per 16 units of the longest string key, and the permutation's scalars.
+    private void chargeSort(Meter meter, Object keys) {
+        var comparisons = (long) length * (Integer.SIZE - Integer.numberOfLeadingZeros(length - 1));
+        meter.chargeIterations(comparisons, 1 + longestKey(keys) / Meter.UNITS_PER_STEP);
+        meter.chargeWork((long) length * shape().columnCount());
     }
 
     /// Returns the length of the longest of the first `length` keys if they are strings, 0 otherwise.

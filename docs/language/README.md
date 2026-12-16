@@ -6,7 +6,7 @@ script can observe. The architecture behind it is in the [design documents](../d
 **Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
 design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
 milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
-change in its design document. Sections tagged *(M0)* to *(M8)* describe what works today.
+change in its design document. Sections tagged *(M0)* to *(M9)* describe what works today.
 
 ## Contents
 
@@ -52,7 +52,7 @@ One file per chapter, with its subsections listed below it.
   - 8.2 Patterns
   - 8.3 Exhaustiveness and reachability
   - 8.4 `if let` *(M3 subset; M4)*
-- [9. Collections *(M5; members that take a function M6; saves M7; limits M8)*](09-collections.md)
+- [9. Collections *(M5; members that take a function M6; saves M7; limits M8; inspection M9)*](09-collections.md)
   - 9.1 Types
   - 9.2 Literals and creation
   - 9.3 Members and indexing
@@ -75,10 +75,10 @@ One file per chapter, with its subsections listed below it.
   - 10.10 Host arrays *(M5, M7)*
   - 10.11 Functions as Java callbacks *(M6)*
   - 10.12 Java values in saves *(M7)*
-- [11. Scopes, snippets and modules *(M2; modules and publishing M6; reload M7)*](11-scopes-snippets-and-modules.md)
-  - 11.1 The global scope *(M2; publishing and replacement M6)*
-  - 11.2 Snippets *(M2)*
-  - 11.3 Modules and imports *(M6, M7)*
+- [11. Scopes, snippets and modules *(M2; modules and publishing M6; reload M7; console and timing M9)*](11-scopes-snippets-and-modules.md)
+  - 11.1 The global scope *(M2; publishing and replacement M6; timing M9)*
+  - 11.2 Snippets *(M2, console M9)*
+  - 11.3 Modules and imports *(M6, M7, M9)*
 - [12. Events *(M6; restore and reload M7; limits and fault isolation M8)*](12-events.md)
   - 12.1 Declaring events
   - 12.2 Declared handlers
@@ -92,6 +92,6 @@ One file per chapter, with its subsections listed below it.
   - 14.3 Deterministic math *(M1)*
   - 14.4 Vectors and quaternions *(M4)*
   - 14.5 Randomness *(M2)*
-- [15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8)*](15-runtime-errors.md)
+- [15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8, M9)*](15-runtime-errors.md)
 - [16. Grammar summary](16-grammar-summary.md)
   - 16.1 Implemented subset

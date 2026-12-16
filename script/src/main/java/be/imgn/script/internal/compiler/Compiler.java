@@ -1,5 +1,6 @@
 package be.imgn.script.internal.compiler;
 
+import be.imgn.script.Diagnostic;
 import be.imgn.script.Source;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.codegen.ModuleClassEmitter.EmittedModule;
@@ -14,16 +15,22 @@ import be.imgn.script.internal.lowering.HostBridges;
 import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
+import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.semantics.CompilingModule;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.ModulePublications;
+import be.imgn.script.internal.semantics.ModuleScope;
+import be.imgn.script.internal.semantics.SymbolRecorder;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
+import be.imgn.script.internal.syntax.SnippetSyntax;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.syntax.Token;
+import be.imgn.script.internal.vm.DeepLayoutFingerprint;
 import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.GlobalScope;
@@ -66,7 +73,40 @@ public final class Compiler {
         var diagnostics = new DiagnosticBag(sourceText);
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parse(sourceText, tokens, diagnostics);
-        var boundModule = Checker.check(syntax, moduleName, globals, diagnostics, settings.aliasWriteCheck());
+        return compileParsed(
+                source, new ParsedModule(tokens, syntax, diagnostics), moduleName, globals, settings, null);
+    }
+
+    /// Analyses `source` as the module `moduleName` for an editor (milestone 9 design 6): compiles it as
+    /// [#compile(Source, String, GlobalScope, CompilerSettings)] does, every phase with its diagnostics, and keeps
+    /// its comments, its syntax tree and the symbols its names resolve to. Nothing is installed, and no class is
+    /// defined or run.
+    public static Analysis analyze(Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
+        return CompilingModule.compile(moduleName, () -> {
+            var sourceText = new SourceText(source.name(), source.text());
+            var diagnostics = new DiagnosticBag(sourceText);
+            var comments = new ArrayList<SourceSpan>();
+            var tokens = Lexer.tokenizeKeepingComments(sourceText, diagnostics, comments);
+            var syntax = Parser.parse(sourceText, tokens, diagnostics);
+            var symbols = new SymbolRecorder(sourceText, tokens, moduleName, globals);
+            var parsed = new ParsedModule(tokens, syntax, diagnostics);
+            var result = compileParsed(source, parsed, moduleName, globals, settings, symbols);
+            return new Analysis(sourceText, tokens, comments, syntax, result.diagnostics(), symbols);
+        });
+    }
+
+    /// Checks and, without errors, lowers and generates `parsed`, the module `moduleName` parsed from `source`,
+    /// reporting each name it resolves to `symbols` if not `null`.
+    private static CompilationResult compileParsed(
+            Source source,
+            ParsedModule parsed,
+            String moduleName,
+            GlobalScope globals,
+            CompilerSettings settings,
+            @Nullable SymbolRecorder symbols) {
+        var diagnostics = parsed.diagnostics();
+        var syntax = parsed.syntax();
+        var boundModule = Checker.check(syntax, moduleName, globals, diagnostics, settings.aliasWriteCheck(), symbols);
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
@@ -86,13 +126,15 @@ public final class Compiler {
                         boundModule.dependencies(),
                         exportedFunctionsOf(boundModule, structRecords),
                         layouts,
-                        interfaceOf(moduleName, boundModule),
+                        interfaceOf(moduleName, boundModule, parsed.tokens()),
                         boundModule.imports(),
                         boundModule.interfaceUses(),
                         publicationsOf(boundModule.publications()),
                         boundModule.publications().uses(),
                         stateSchema,
-                        globals),
+                        globals,
+                        source,
+                        null),
                 0);
     }
 
@@ -108,12 +150,81 @@ public final class Compiler {
     /// [ScriptStacks#SNIPPET_NAME], and its one class is [SnippetClassEmitter#CLASS_NAME].
     public static CompilationResult compileSnippet(
             Source source, ExpectedResult expected, GlobalScope globals, CompilerSettings settings) {
-        var unitName = ScriptStacks.SNIPPET_NAME;
         var sourceText = new SourceText(source.name(), source.text());
         var diagnostics = new DiagnosticBag(sourceText);
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parseSnippet(sourceText, tokens, diagnostics);
         var boundSnippet = Checker.checkSnippet(syntax, expected, globals, diagnostics, settings.aliasWriteCheck());
+        return generateSnippet(source, syntax, boundSnippet, diagnostics, null, globals, settings);
+    }
+
+    /// Compiles `source` as a snippet that must produce `expected` in the scope of the installed module whose state
+    /// schema is `installed` and whose source is `moduleSource` (milestone 9 design 5.2), with the settings
+    /// `settings`, resolving global names against `globals`, a VM's live definitions on its thread. The module's
+    /// source is checked again to rebuild its top-level scope, its own diagnostics left out; the snippet sees its
+    /// private and exported names, its imports, then the global scope, and calls its functions and uses its
+    /// variables through the module's installation, never through its class. The result's unit is a snippet's, as
+    /// [#compileSnippet(Source, ExpectedResult, GlobalScope, CompilerSettings)] makes it.
+    ///
+    /// @throws IllegalStateException if the module's source no longer compiles against `globals`, or a function,
+    ///     variable or type it rebinds differs from the installation's ([ModuleScopeChecks])
+    public static CompilationResult compileInModule(
+            Source source,
+            ExpectedResult expected,
+            Source moduleSource,
+            ModuleStateSchema installed,
+            GlobalScope globals,
+            CompilerSettings settings) {
+        var moduleName = installed.moduleName();
+        return CompilingModule.compile(moduleName, () -> {
+            var scope = moduleScopeOf(moduleSource, moduleName, globals, settings);
+            var sourceText = new SourceText(source.name(), source.text());
+            var diagnostics = new DiagnosticBag(sourceText);
+            var tokens = Lexer.tokenize(sourceText, diagnostics);
+            var syntax = Parser.parseSnippet(sourceText, tokens, diagnostics);
+            var boundSnippet = scope.bindSnippet(syntax, expected, diagnostics);
+            var compiled = generateSnippet(source, syntax, boundSnippet, diagnostics, moduleName, globals, settings);
+            if (!compiled.hasErrors()) {
+                ModuleScopeChecks.check(scope.module(), installed, compiled.linkage());
+            }
+            return compiled;
+        });
+    }
+
+    /// Returns the top-level scope of the module `moduleName` whose source is `moduleSource`, checked again against
+    /// `globals` with `settings`.
+    ///
+    /// @throws IllegalStateException if the source has errors against `globals`, naming the first
+    private static ModuleScope moduleScopeOf(
+            Source moduleSource, String moduleName, GlobalScope globals, CompilerSettings settings) {
+        var moduleText = new SourceText(moduleSource.name(), moduleSource.text());
+        var moduleDiagnostics = new DiagnosticBag(moduleText);
+        var moduleTokens = Lexer.tokenize(moduleText, moduleDiagnostics);
+        var moduleSyntax = Parser.parse(moduleText, moduleTokens, moduleDiagnostics);
+        var scope = ModuleScope.check(moduleSyntax, moduleName, globals, moduleDiagnostics, settings.aliasWriteCheck());
+        if (moduleDiagnostics.hasErrors()) {
+            var firstError = moduleDiagnostics.diagnostics().stream()
+                    .filter(diagnostic -> diagnostic.severity() == Diagnostic.Severity.ERROR)
+                    .findFirst()
+                    .map(Diagnostic::message)
+                    .orElse("");
+            throw new IllegalStateException("the scope of module '" + moduleName
+                    + "' cannot be rebuilt: its source no longer compiles against the VM's definitions: " + firstError);
+        }
+        return scope;
+    }
+
+    /// Lowers and generates `boundSnippet`, the snippet `source` checked as `syntax` with its problems in
+    /// `diagnostics`, in the scope of the module `scopeModule`, `null` for the global scope, unless it has errors.
+    private static CompilationResult generateSnippet(
+            Source source,
+            SnippetSyntax syntax,
+            BoundSnippet boundSnippet,
+            DiagnosticBag diagnostics,
+            @Nullable String scopeModule,
+            GlobalScope globals,
+            CompilerSettings settings) {
+        var unitName = ScriptStacks.SNIPPET_NAME;
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }
@@ -125,7 +236,7 @@ public final class Compiler {
                 unitName,
                 source.name(),
                 diagnostics,
-                () -> SnippetClassEmitter.emit(loweredSnippet, globals.javaClasses(), settings.metered()),
+                () -> SnippetClassEmitter.emit(loweredSnippet, globals.javaClasses(), settings.metered(), scopeModule),
                 new UnitFacts(
                         boundSnippet.dependencies(),
                         List.of(),
@@ -136,8 +247,27 @@ public final class Compiler {
                         List.of(),
                         List.of(),
                         null,
-                        globals),
+                        globals,
+                        null,
+                        consoleResultOf(boundSnippet)),
                 syntax.body().span().start());
+    }
+
+    /// Returns the hidden variable that holds the value of `snippet`, a console snippet with a value, as its unit
+    /// links it (milestone 9 design 5.2); `null` for any other snippet.
+    private static ModuleStateSchema.@Nullable Variable consoleResultOf(BoundSnippet snippet) {
+        var variable = snippet.consoleResult();
+        if (variable == null) {
+            return null;
+        }
+        var type = variable.type();
+        return new ModuleStateSchema.Variable(
+                variable.name(),
+                type,
+                true,
+                false,
+                StateSchemas.cellNamesOf(variable, new Layouts()),
+                new DeepLayoutFingerprint().ofType(type));
     }
 
     /// Returns the exported functions of `module`, in source order, compiled for an engine whose struct records are
@@ -154,16 +284,19 @@ public final class Compiler {
                 .toList();
     }
 
-    /// Returns the interface of `module`, the module `moduleName` checked: its exports with their fingerprints,
-    /// and the fingerprints of its publications (milestone 6 design 6.5, 7.2).
-    private static ModuleInterface interfaceOf(String moduleName, BoundModule module) {
+    /// Returns the interface of `module`, the module `moduleName` checked from `tokens`: its exports with their
+    /// fingerprints and the locations of their declarations (milestone 9 design 6.1), and the fingerprints of its
+    /// publications (milestone 6 design 6.5, 7.2).
+    private static ModuleInterface interfaceOf(String moduleName, BoundModule module, List<Token> tokens) {
         return ModuleInterface.of(
                 moduleName,
                 module.exports(),
                 InterfaceFingerprints.of(moduleName, module.exports()),
                 InterfaceFingerprints.ofPublications(
                         moduleName, module.publications().published()),
-                module.imports().stream().map(ModuleInterface::moduleName).toList());
+                module.imports().stream().map(ModuleInterface::moduleName).toList(),
+                module.source().name(),
+                DeclarationLocations.of(module, tokens));
     }
 
     /// Returns what installation needs of the publications of a module (milestone 6 design 7.2, 7.3): each
@@ -216,7 +349,9 @@ public final class Compiler {
                     interfaceUses(facts.interfaceUses(), emitted.linkage(), facts.globals()),
                     facts.publications(),
                     facts.publicationUses(),
-                    facts.stateSchema());
+                    facts.stateSchema(),
+                    facts.source(),
+                    facts.consoleResult());
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with
             // this exception, and a script must get a diagnostic, never a JVM error.
@@ -237,6 +372,7 @@ public final class Compiler {
         for (var request : linkage) {
             var module = switch (request) {
                 case LinkageRequest.ImportedFunction function -> function.module();
+                case LinkageRequest.ModuleMethod method -> method.module();
                 case LinkageRequest.ImportedVariable variable -> variable.module();
                 case LinkageRequest.FunctionConstant function -> function.module();
                 case LinkageRequest.LambdaConstant lambda -> lambda.identity().module();
@@ -284,8 +420,8 @@ public final class Compiler {
 
     /// What a compilation result records about a checked unit besides its classes: the global definitions it
     /// uses; for a module, its exported functions, the layouts of its types, its interface, the interfaces of
-    /// the modules it imports, the fingerprints of the exports of other modules it names and its state schema;
-    /// and the definitions it was compiled against.
+    /// the modules it imports, the fingerprints of the exports of other modules it names, its state schema and its
+    /// source; the definitions it was compiled against; and for a console snippet, its hidden result variable.
     private record UnitFacts(
             List<Dependency> dependencies,
             List<ExportedFunction> exportedFunctions,
@@ -296,5 +432,7 @@ public final class Compiler {
             List<Publication> publications,
             List<DefinitionFingerprint> publicationUses,
             @Nullable ModuleStateSchema stateSchema,
-            GlobalScope globals) {}
+            GlobalScope globals,
+            @Nullable Source source,
+            ModuleStateSchema.@Nullable Variable consoleResult) {}
 }

@@ -63,18 +63,21 @@ final class GlobalPathResolver {
                 || !context.isGlobalNamespace(name.name())) {
             return null;
         }
-        var members = new ArrayDeque<String>();
+        var members = new ArrayDeque<Expression.MemberAccess>();
         for (var current = ExpressionBinder.withoutParentheses(expression);
                 current instanceof Expression.MemberAccess access;
                 current = ExpressionBinder.withoutParentheses(access.receiver())) {
-            members.push(access.name());
+            members.push(access);
         }
         var path = name.name();
+        context.recordNamespace(name.span(), path);
         for (var member : members) {
-            path = path + "." + member;
+            context.recordNamespaceMembers(member.nameSpan(), path);
+            path = path + "." + member.name();
             if (!context.isGlobalNamespace(path)) {
                 return null;
             }
+            context.recordNamespace(member.nameSpan(), path);
         }
         return path;
     }
@@ -86,7 +89,11 @@ final class GlobalPathResolver {
         if (!(ExpressionBinder.withoutParentheses(receiver) instanceof Expression.NameExpression name)) {
             return null;
         }
-        return context.reachesGlobalScope(name.name()) ? context.globalClass(name.name()) : null;
+        var declaredClass = context.reachesGlobalScope(name.name()) ? context.globalClass(name.name()) : null;
+        if (declaredClass != null) {
+            context.recordJavaClass(name.span(), declaredClass);
+        }
+        return declaredClass;
     }
 
     /// Binds the global definition or namespace `path`, which [#names(String)], used as a value.
@@ -118,6 +125,7 @@ final class GlobalPathResolver {
 
     /// Binds `namespace.name` used as a value, where `namespace` is the receiver's path.
     BoundExpression bindMember(String namespace, Expression.MemberAccess access) {
+        context.recordNamespaceMembers(access.nameSpan(), namespace);
         var path = namespace + "." + access.name();
         if (!names(path)) {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), namespace, access.name());
@@ -172,6 +180,7 @@ final class GlobalPathResolver {
     /// reporting why it cannot be assigned.
     @Nullable
     GlobalPlace resolveMemberTarget(String namespace, Expression.MemberAccess access) {
+        context.recordNamespaceMembers(access.nameSpan(), namespace);
         var path = namespace + "." + access.name();
         if (!names(path)) {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), namespace, access.name());

@@ -1,14 +1,14 @@
-## 2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7, M8; shape for all milestones)*
+## 2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7, M8, M9; shape for all milestones)*
 
 The embedding API is small and lives in the exported package `be.imgn.script`. Everything else is in
 `be.imgn.script.internal.*`, which `module-info.java` does not export. Planned shape:
 
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
-| `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread. Thread-safe. | M0 (minimal), M2, M3, M6, M7 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8) | M2, M3, M4, M5, M6, M7, M8 |
+| `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread; analyses sources for editors (M9). Thread-safe. | M0 (minimal), M2, M3, M6, M7, M9 |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9) | M2, M3, M4, M5, M6, M7, M8, M9 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8) | M0 (minimal), M2, M5, M6, M7, M8 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9) | M0 (minimal), M2, M5, M6, M7, M8, M9 |
 | `Source`             | A named piece of script text                                                           | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
@@ -27,7 +27,12 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `ValueCodec`         | The host's writer and reader of the objects of one Java class in saves (5.13.7)       | M7        |
 | `Migration`, `Mismatch`, `Resolution` | The host's answers to the differences between saved state and current code (5.13.8) | M7 |
 | `InvalidSaveException`, `StateMismatchException` | Malformed saves; unresolved mismatches (5.13.5, 5.13.8)    | M7        |
-| inspection, timing, watch, tooling API | Debug views, change notifications, editor support                    | M9        |
+| `Inspection`         | A snapshot of everything a VM holds, for debug views: modules with their definitions and values, globals, handlers (5.18.1) | M9 |
+| `Watch`              | A change notification on a variable or a struct field of one, cancellable (5.18.2)    | M9        |
+| `Timing`             | What a module or an entry point consumed: calls, nanoseconds, steps, allocated bytes (5.18.3) | M9 |
+| `ConsoleResult`      | What a console line returned: its result's static type and inspection text (5.18.4)   | M9        |
+| `SourceAnalysis`     | What an editor needs of a module's source: tokens, syntax tree, diagnostics, the symbol at a position and the completions there (3.8) | M9 |
+| `SourceToken`, `SyntaxNode`, `SymbolInfo` | A token with its kind; a node of the syntax tree; what a name refers to, its type and where it is declared (3.8) | M9 |
 
 Milestone 0 provides: `Engine.create()`, `Vm` created by `engine.newVm(PrintSink)`, `vm.load(Source)` (compile,
 install and run the module initialiser), `Source.of(name, text)`, `Diagnostic`, `CompilationException`, `ScriptTrap`
@@ -46,6 +51,8 @@ Milestone 2 adds (milestone 2 design 1.2):
 - calls into scripts (5.5): `vm.function(module, function, interface)`, typed and unboxed, and `vm.call(module,
   function, arguments...)`, boxed;
 - snippets (5.10): `vm.snippet(text, interface)`, a typed handle, and `vm.evaluate(text)`, with no stated type;
+  *(M9)* `vm.console(text)` and `vm.console(module, text)`, a value of any type as text, and
+  `vm.evaluateInModule(module, text)`, in a module's scope (5.18.4);
 - `vm.random()`, the VM's generator (5.14).
 
 Milestone 3 adds (milestone 3 design 1.1, 1.3, 12):
@@ -142,8 +149,8 @@ Milestone 6 adds (milestone 6 design 10.1):
   within what the host entry around a call of it allows. Script functions reach Java as implementations of declared
   functional interfaces (5.12): each call of one is a host entry into its VM, on the VM's thread only, which `Vm`'s
   class Javadoc and `declareClass` warn about. No `ScriptType` names a function type, a `Subscription` or a module's
-  type: the host never holds a function value (it holds proxies) and reads module state only through published variables
-  of host types, until M9.
+  type: the host never holds a function value (it holds proxies) and reads module state through published variables of
+  host types; it sees every value as text through `Vm.inspect()` (M9, 5.18.1).
 
 Milestone 7 adds (5.13.12):
 
@@ -168,6 +175,29 @@ Milestone 7 adds (5.13.12):
   reload's rollback, failed; the methods that change modules or definitions also while a restore or reload runs new
   initialisers (5.13.2, SP3). `TrapKind.FUNCTION_UNAVAILABLE` also covers values bound or loaded unavailable and
   slots and call sites a reload retired.
+
+Milestone 9 adds (5.18, 3.8):
+
+- **Inspection**: `Vm.inspect()`, on the VM's thread inside or outside a call, refused while a save, restore or reload
+  holds the VM; the record `Inspection` with its nested `Module`, `Definition`, `Handler` and `Kind`.
+- **Change notifications**: `Vm.watch(String moduleName, String path, Runnable)` and `Vm.watch(String globalPath,
+  Runnable)`, which throw `IllegalArgumentException` for a path that does not resolve; `Watch`, with `cancel()` and
+  `isActive()`.
+- **Timing**: `Engine.Builder.timing(boolean)`, off by default; `Vm.moduleTimings()`, `Vm.entryPointTimings()` and
+  `Vm.resetTimings()`, which throw `IllegalStateException` in a VM of an untimed engine; the record `Timing(name, calls,
+  nanoseconds, steps, allocatedBytes)`, which rejects a negative figure.
+- **Console**: `Vm.console(String text)`, `Vm.console(String moduleName, String text)` and
+  `Vm.evaluateInModule(String moduleName, String text)`, which throw `IllegalArgumentException` for a module that is
+  not installed and `CompilationException` with the snippet's diagnostics only; the record `ConsoleResult(type, text)`.
+- **Editor API** (3.8): `Engine.analyze(Source, VmDefinitions)`, on any thread against a snapshot, which throws
+  `IllegalArgumentException` for definitions of another engine or a source name that is no module name, and no
+  `CompilationException`; the final class `SourceAnalysis` with `source()`, `tokens()`, `syntaxTree()`,
+  `diagnostics()`, `symbolAt(line, column)` and `completionsAt(line, column)`, which throw `IllegalArgumentException`
+  for a line or a column below 1; the records `SourceToken(kind, location)`, with the enum `SourceToken.Kind`, and
+  `SyntaxNode(kind, location, children)`; the final class `SymbolInfo`, with `name()`, `kind()`, `type()`,
+  `reference()`, `definition()` and `module()`, and the enum `SymbolInfo.Kind`.
+- **Changed behaviour.** The `IllegalArgumentException` of `vm.variable`, `vm.function` and `vm.call` for a type the
+  host cannot hold points to `Vm.console()` and `Vm.inspect()`.
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

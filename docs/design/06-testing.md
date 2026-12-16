@@ -198,6 +198,21 @@
   that every call path is charged at least 1.25 times the stack it takes, and `AllocationBoundTest` that a warmed
   call allocates at most what it was charged plus 4,096 bytes, over adversarial shapes of script code
   (milestone 8 design AL5).
+- *(M9)* **Tooling.** `// inspect: NAME` prints a definition as `Vm.inspect()` gives it, after its section, and
+  `// setup: watch PATH [in MODULE]` prints `changed PATH` each time a watch fires (the suite's README); the files are
+  under `inspection/` and `watches/`. `InspectionTest` covers every definition kind and inspection text form, and
+  `WatchTest` the delivery points, sameness, field paths, reloads, batches, re-entrant listeners and their exceptions.
+  `ReloadUnloadingTest` checks that a pending watch on a function value keeps no replaced loader, and
+  `NoAllocationTest` that an unchanged watched `i32` and an unchanged watched `List<f32>` allocate nothing at delivery.
+  `// snippet in MODULE: TYPE` runs a snippet section in an installed module's scope, as `vm.evaluateInModule` does
+  (files under `console/`); `ConsoleTest`, `ModuleScopeChecksTest` and `SandboxAuditTest` cover the console (5.18.4).
+  **Debugger test.** `DebuggerTest` runs `src/test/debugger/DebuggerProbe.java` with the JDK's source launcher, whose
+  unnamed module resolves `jdk.jdi` by default, so neither the POM nor the test JVM needs it. The probe launches the
+  fixture `DebugTarget` (two modules, a call, a snippet) on the test JVM's class path through JDI's `CommandLineLaunch`
+  connector, which picks a free port, and prints what it sees: a breakpoint by line, variables by name and value, a step
+  over, a step into another module, the script frames and a snippet's breakpoint (5.3). The test waits at most two
+  minutes (the probe takes about two seconds), always destroys the probe and the debuggee, and puts the probe's output
+  in its failure messages. `LocalVariableTableTest` checks the attributes of snippet and handler methods.
 - **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4), `ParticlesExampleTest` (M5),
   `EventsExampleTest` (M6) and `ModsExampleTest` (M8) compare the turrets, particles, events and mods examples' output
   with their transcripts.

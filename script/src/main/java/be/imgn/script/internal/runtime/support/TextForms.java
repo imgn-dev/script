@@ -77,6 +77,45 @@ public final class TextForms {
         return text.append('"').toString();
     }
 
+    /// Appends to `text` as much of the text [#quoted(String)] writes of `value` as `room` characters hold, and
+    /// returns whether it all fit, its closing quote included: what a text cut to a size shows of a string
+    /// (milestone 9 design 2.2). It stops before an escape or a surrogate pair that does not fit whole, and
+    /// reads no more of `value` than fits, however long it is.
+    public static boolean appendQuoted(StringBuilder text, String value, int room) {
+        var limit = text.length() + room;
+        var fits = room > 0;
+        if (fits) {
+            text.append('"');
+        }
+        var index = 0;
+        while (fits && index < value.length()) {
+            var start = text.length();
+            var units = isSurrogatePairAt(value, index) ? 2 : 1;
+            if (units == 2) {
+                text.append(value, index, index + 2);
+            } else {
+                appendEscaped(text, value.charAt(index));
+            }
+            index += units;
+            fits = text.length() <= limit;
+            if (!fits) {
+                text.setLength(start);
+            }
+        }
+        fits = fits && text.length() < limit;
+        if (fits) {
+            text.append('"');
+        }
+        return fits;
+    }
+
+    /// Returns whether a surrogate pair starts at `index` of `value`.
+    private static boolean isSurrogatePairAt(String value, int index) {
+        return Character.isHighSurrogate(value.charAt(index))
+                && index + 1 < value.length()
+                && Character.isLowSurrogate(value.charAt(index + 1));
+    }
+
     /// Appends `character` to `text`, escaped as a string literal needs it. A code unit of a surrogate pair is
     /// above `U+007F`, so it is appended unchanged, as its pair's other half is.
     private static void appendEscaped(StringBuilder text, char character) {

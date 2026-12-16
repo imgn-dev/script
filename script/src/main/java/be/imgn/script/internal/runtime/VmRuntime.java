@@ -1,9 +1,13 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.ConsoleResult;
+import be.imgn.script.Inspection;
 import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
 import be.imgn.script.PrintSink;
 import be.imgn.script.ResourceLimits;
+import be.imgn.script.Source;
+import be.imgn.script.Timing;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.LinkageRequest;
@@ -25,26 +29,32 @@ import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.runtime.support.Storage;
+import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.save.IdentityTable;
 import be.imgn.script.internal.save.SaveWriter;
 import be.imgn.script.internal.save.SavedFunction;
+import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.vm.Cells;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.GlobalState;
+import be.imgn.script.internal.vm.ModuleExport;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import be.imgn.script.internal.vm.Publication;
+import be.imgn.script.internal.vm.Signature;
 import be.imgn.script.internal.vm.Signature.CallableSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.PublishedSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MutableCallSite;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -144,20 +154,32 @@ public final class VmRuntime {
     /// recount until it does (milestone 7 design 10.1 phases 2 and 3).
     private final Set<Subscription> pendingSubscriptions = new LinkedHashSet<>();
 
-    public VmRuntime(EngineState engineState, PrintSink printSink) {
+    /// Creates the runtime of a VM of the engine `engineState`, which times its modules and entry points if `timing`
+    /// (milestone 9 design 4).
+    public VmRuntime(EngineState engineState, PrintSink printSink, boolean timing) {
         this(
                 engineState,
                 printSink,
+                timing,
                 (compiled, linkageTable) -> ModuleInstaller.defineUnit(
                         compiled, linkageTable, engineState.javaClasses().reachableClasses()),
                 GlobalState::addDependant);
     }
 
     /// Creates a runtime that defines units with `unitDefiner` and registers modules as dependants with
-    /// `dependantRegistrar`; tests pass ones that fail.
+    /// `dependantRegistrar`; tests pass ones that fail. It does not time.
     VmRuntime(
             EngineState engineState,
             PrintSink printSink,
+            UnitDefiner unitDefiner,
+            DependantRegistrar dependantRegistrar) {
+        this(engineState, printSink, false, unitDefiner, dependantRegistrar);
+    }
+
+    private VmRuntime(
+            EngineState engineState,
+            PrintSink printSink,
+            boolean timing,
             UnitDefiner unitDefiner,
             DependantRegistrar dependantRegistrar) {
         WarmUp.ensureDone();
@@ -174,7 +196,7 @@ public final class VmRuntime {
             this.meter = null;
         }
         this.hostArrays = new HostArrayBindings(engineState.definitions(), meter);
-        var dispatches = new DispatchStack(meter);
+        var dispatches = new DispatchStack(meter, timing ? newTimer(meter) : null);
         this.faults = new ModuleFaults(dispatches, this::indexOfInstalled);
         this.entryState = new HostEntryState(registers, pinStack, this::countRoots, meter, dispatches, faults);
         this.unitDefiner = unitDefiner;
@@ -183,6 +205,13 @@ public final class VmRuntime {
         this.snippets = new VmSnippets(engineState, globals, entryState, this::defineUnit);
         this.globalBridges = new GlobalBridgeCompiler(engineState.javaClasses());
         this.events = new VmEvents(engineState, entryState, faults);
+    }
+
+    /// Returns the timer of a VM of a timed engine (milestone 9 design 4.3), whose clock is the JVM's, unless a test
+    /// gives another.
+    private static Timer newTimer(@Nullable Meter meter) {
+        TimedWarmUp.ensureDone();
+        return new Timer(meter, RuntimeHooks.clock(System::nanoTime));
     }
 
     /// Returns the state this VM shares with the other VMs of its engine.
@@ -301,7 +330,9 @@ public final class VmRuntime {
     public List<Mismatch> reload(List<CompilationResult> batch, Migration migration) {
         entryState.requireDefinitionsUnlocked();
         entryState.requireBetweenCalls("a VM can be restored or reloaded only between calls into it");
-        return new ReloadInstaller(this, entryState, batch, migration).reload();
+        try (var _ = entryState.beginBatch()) {
+            return new ReloadInstaller(this, entryState, batch, migration).reload();
+        }
     }
 
     /// Returns where this VM's script state holds `null` where its type allows none, `null` if nowhere
@@ -352,8 +383,10 @@ public final class VmRuntime {
     }
 
     /// Puts `module`, a reload's new version of a module or an addition, in the VM's table: in the place of the
-    /// version it replaces, or last.
+    /// version it replaces, or last. The console's snippets that link the version it replaces are
+    /// dropped (milestone 9 design 5.2).
     void putModule(InstalledModule module) {
+        snippets.purgeModule(module.name());
         modulesByName.put(module.name(), module);
     }
 
@@ -391,8 +424,10 @@ public final class VmRuntime {
         pathValues.putAll(former);
     }
 
-    /// Takes the module `moduleName`, a reload's addition, out of the VM's table: the rollback of the reload.
+    /// Takes the module `moduleName`, a reload's addition, out of the VM's table: the rollback of the reload. The
+    /// console's snippets that link it are dropped.
     void removeModule(String moduleName) {
+        snippets.purgeModule(moduleName);
         modulesByName.remove(moduleName);
     }
 
@@ -442,6 +477,45 @@ public final class VmRuntime {
     /// @throws IllegalArgumentException if no module of that name is installed
     public boolean isModuleEnabled(String moduleName) {
         return !faults.isDisabled(installedIndex(moduleName));
+    }
+
+    /// Runs the snippet `text` in the scope of the installed module `moduleName` as a console line (milestone 9
+    /// design 5.1), and returns the static type and the inspection text of its result.
+    ///
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws be.imgn.script.CompilationException if the snippet has compile errors
+    /// @throws be.imgn.script.ScriptTrap if the snippet traps
+    public ConsoleResult console(String moduleName, String text) {
+        return snippets.console(installedModule(moduleName), text);
+    }
+
+    /// Runs the snippet `text` with no stated type in the scope of the installed module `moduleName` (milestone 9
+    /// design 5.1), and returns its result, boxed, or `null` without a value.
+    ///
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws be.imgn.script.CompilationException if the snippet has compile errors
+    /// @throws be.imgn.script.ScriptTrap if the snippet traps
+    public @Nullable Object evaluateInModule(String moduleName, String text) {
+        return snippets.evaluateInModule(installedModule(moduleName), text);
+    }
+
+    /// Compiles the snippet `source`, which must produce `expected`, in the scope of the installed module
+    /// `moduleName`, without the caches; for the script test suite, which compiles snippets with its own source
+    /// names, as [VmSnippets#run(CompilationResult)].
+    ///
+    /// @throws IllegalArgumentException if no module of that name is installed
+    public CompilationResult compileInModule(String moduleName, Source source, ExpectedResult expected) {
+        return snippets.compileInModule(installedModule(moduleName), source, expected);
+    }
+
+    /// Installs `compiled`, a snippet [#compileInModule] compiled without errors in the scope of the installed module
+    /// `moduleName`, without the caches, runs it, and returns its result, boxed, or `null` without a value; for the
+    /// script test suite.
+    ///
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws be.imgn.script.ScriptTrap if the snippet traps
+    public @Nullable Object runInModule(String moduleName, CompilationResult compiled) {
+        return snippets.runInModule(installedModule(moduleName), compiled);
     }
 
     private int installedIndex(String moduleName) {
@@ -556,6 +630,26 @@ public final class VmRuntime {
     ///     definition of another module it uses changed its interface fingerprint (milestone 6 design 6.5)
     /// @throws be.imgn.script.ScriptTrap if the initialiser traps
     public void install(CompilationResult compiled) {
+        try (var _ = entryState.beginBatch()) {
+            installOne(compiled);
+        }
+    }
+
+    /// Installs the modules `batch`, in order, as [#install(CompilationResult)] does each, and delivers the changes of
+    /// watched values once, at the end (milestone 9 design 3.2).
+    ///
+    /// @throws IllegalStateException if a module of the same name as one of them is installed or being installed
+    /// @throws be.imgn.script.DefinitionsChangedException as [#install(CompilationResult)] throws it
+    /// @throws be.imgn.script.ScriptTrap if an initialiser traps, the modules before it installed
+    public void installAll(List<CompilationResult> batch) {
+        try (var _ = entryState.beginBatch()) {
+            for (var compiled : batch) {
+                installOne(compiled);
+            }
+        }
+    }
+
+    private void installOne(CompilationResult compiled) {
         entryState.requireDefinitionsUnlocked();
         if (compiled.hasErrors()) {
             throw new IllegalArgumentException("cannot install a module that has errors: " + compiled.moduleName());
@@ -621,6 +715,7 @@ public final class VmRuntime {
                 globals.removeDependant(moduleName, dependencies);
                 globals.releasePublications(moduleName);
                 modulesByName.remove(moduleName);
+                snippets.purgeModule(moduleName);
                 if (meter != null && entryState.nesting() == 0) {
                     // What the initialiser's trap left unreleased is garbage now, which only a walk leaves out
                     // (milestone 8 design VS2); a failure during a call keeps the size until the next recount.
@@ -685,18 +780,54 @@ public final class VmRuntime {
             return;
         }
         for (var namedCell : cells) {
-            if (!(namedCell.cell() instanceof ReferenceCell cell)) {
-                continue;
+            if (namedCell.cell() instanceof ReferenceCell cell) {
+                releaseCounted(cell.get());
+                cell.set(null);
             }
-            switch (cell.get()) {
-                case ColumnStorage storage -> ColumnStorage.release(storage);
-                case MapStorage storage -> MapStorage.release(storage);
-                case FunctionValue value -> FunctionValue.release(value);
-                case null, default -> {
-                    // Not a counted reference.
+        }
+    }
+
+    /// Empties `cells`, those of a console snippet's hidden result (milestone 9 design 5.2), which are no roots of
+    /// the VM's state: releases the counted reference each holds, unless the counts are dirty, which the next
+    /// recount, which does not see the cells, settles; and in a metered VM, takes back from its size what storing
+    /// their values added (milestone 8 design VS2), a string's or a frozen copy's bytes.
+    static void emptyCells(List<Object> cells, HostEntryState entryState) {
+        var meter = entryState.meter();
+        var countsDirty = entryState.countsDirty();
+        for (var cell : cells) {
+            switch (cell) {
+                case StringCell text -> {
+                    if (meter != null) {
+                        meter.adjust(Meter.stringBytes("") - Meter.stringBytes(text.get()));
+                    }
+                    // The value of a new cell.
+                    text.set("");
+                }
+                case ReferenceCell reference -> {
+                    if (meter != null) {
+                        meter.adjust(-Meter.referenceBytes(reference.get()));
+                    }
+                    if (!countsDirty) {
+                        releaseCounted(reference.get());
+                    }
+                    reference.set(null);
+                }
+                default -> {
+                    // A scalar's cell holds no reference.
                 }
             }
-            cell.set(null);
+        }
+    }
+
+    /// Releases `value` if it is a counted reference: a storage or a function value.
+    private static void releaseCounted(@Nullable Object value) {
+        switch (value) {
+            case ColumnStorage storage -> ColumnStorage.release(storage);
+            case MapStorage storage -> MapStorage.release(storage);
+            case FunctionValue function -> FunctionValue.release(function);
+            case null, default -> {
+                // Not a counted reference.
+            }
         }
     }
 
@@ -718,7 +849,9 @@ public final class VmRuntime {
         if (installations != 0) {
             throw new IllegalStateException("restore needs a VM in which no module was ever installed");
         }
-        return new StateRestorer(this, entryState, bytes, savedModules, modules, migration).restore();
+        try (var _ = entryState.beginBatch()) {
+            return new StateRestorer(this, entryState, bytes, savedModules, modules, migration).restore();
+        }
     }
 
     /// Checks that the VM's modules and definitions may change: that it is usable and no restore is past its first
@@ -779,6 +912,7 @@ public final class VmRuntime {
                 Objects.requireNonNull(compiled.stateSchema(), "stateSchema"),
                 installation,
                 compiled);
+        snippets.purgeModule(moduleName);
         modulesByName.put(moduleName, module);
         dependantRegistrar.register(globals, moduleName, compiled.dependencies());
         var publications = compiled.publications();
@@ -932,11 +1066,121 @@ public final class VmRuntime {
     ///     is unusable; if the rollback throws, the VM then unusable
     public void transaction(Runnable action) {
         entryState.beginTransaction();
+        // Once the transaction ended, committed or rolled back: a rolled-back change is no change (milestone 9
+        // design 3.2).
+        try (var _ = entryState.beginBatch()) {
+            try {
+                runTransaction(action);
+            } finally {
+                entryState.endTransaction();
+            }
+        }
+    }
+
+    /// Runs `action` as the transaction that began; in a timed VM, as the entry point `transaction`, whose code
+    /// belongs to no module until its action enters one (milestone 9 design 4.1, 4.2).
+    private void runTransaction(Runnable action) {
+        var timer = entryState.timer();
+        if (timer == null) {
+            Transaction.run(entryState, roots(), action);
+            return;
+        }
+        var found = timer.enterEntry(timer.entryPointId(EntryPoint.transactionName()), Timer.KEEP_MODULE);
         try {
             Transaction.run(entryState, roots(), action);
         } finally {
-            entryState.endTransaction();
+            timer.exitEntry(found);
         }
+    }
+
+    /// Returns what each module consumed (milestone 9 design 4.1), in installation order.
+    ///
+    /// @throws IllegalStateException if the engine is not timed
+    public List<Timing> moduleTimings() {
+        return requireTimer().moduleTimings();
+    }
+
+    /// Returns what each entry point consumed (milestone 9 design 4.1), in the order of their first use.
+    ///
+    /// @throws IllegalStateException if the engine is not timed
+    public List<Timing> entryPointTimings() {
+        return requireTimer().entryPointTimings();
+    }
+
+    /// Sets every figure of the VM's timing back to 0 (milestone 9 design 4.1).
+    ///
+    /// @throws IllegalStateException if the engine is not timed
+    public void resetTimings() {
+        requireTimer().reset();
+    }
+
+    private Timer requireTimer() {
+        var timer = entryState.timer();
+        if (timer == null) {
+            throw new IllegalStateException("timing needs an engine built with timing(true)");
+        }
+        return timer;
+    }
+
+    /// Delivers the changes of watched values after the host wrote a variable or defined one, outside a call
+    /// (milestone 9 design 3.2).
+    public void afterHostWrite() {
+        entryState.deliverIfWatched(null);
+    }
+
+    /// Returns a new watch of `path`, which calls `listener` once the value changed (milestone 9 design 3): in the
+    /// installed module `moduleName`, a variable's name, then struct field names, joined by `.`; when
+    /// `moduleName` is `null`, the longest prefix of `path` that is a global variable, then struct field names.
+    ///
+    /// @throws IllegalArgumentException if the path does not resolve, saying why
+    /// @throws IllegalStateException if the VM is unusable or being saved
+    public Watches.Watch watch(@Nullable String moduleName, String path, Runnable listener) {
+        entryState.requireUsable();
+        var segments = List.of(path.split("\\.", -1));
+        var variableSegments = moduleName == null ? globalVariableSegments(path, segments) : 1;
+        var variable = String.join(".", segments.subList(0, variableSegments));
+        var fields = segments.subList(variableSegments, segments.size());
+        var watches = entryState.watches();
+        if (watches == null) {
+            watches = new Watches(this);
+            entryState.setWatches(watches);
+        }
+        return watches.add(moduleName, variable, fields, listener);
+    }
+
+    /// Returns how many segments of `path` the longest prefix that is a global variable has.
+    ///
+    /// @throws IllegalArgumentException if no prefix of `path` is a global variable
+    private int globalVariableSegments(String path, List<String> segments) {
+        for (var count = segments.size(); count > 0; count--) {
+            var entry = globals.entry(String.join(".", segments.subList(0, count)));
+            if (entry != null && !entry.retired() && isVariable(entry.record().signature())) {
+                return count;
+            }
+        }
+        throw new IllegalArgumentException("'" + path + "' names no global variable, nor a field of one");
+    }
+
+    private static boolean isVariable(Signature signature) {
+        return signature instanceof VariableSignature
+                || (signature instanceof PublishedSignature(var export)
+                        && export instanceof ModuleExport.VariableExport);
+    }
+
+    /// Returns a description of the VM's modules, definitions and handlers, with the values of its variables
+    /// (milestone 9 design 2).
+    ///
+    /// @throws IllegalStateException if the VM is unusable or being saved
+    public Inspection inspect() {
+        entryState.requireUsable();
+        return new InspectionBuilder(this).build();
+    }
+
+    /// Returns the installed module `moduleName`, `null` if none is installed under that name.
+    @Nullable
+    InstalledModule installedModuleOrNull(String moduleName) {
+        var module = modulesByName.get(moduleName);
+        return module == null || module.state() != State.INSTALLED ? null : module;
     }
 
     /// Checks that the VM may be used: that it is not being saved (milestone 7 design 3.2, SP3).
@@ -1026,8 +1270,8 @@ public final class VmRuntime {
                         case LinkageRequest.ModuleVariable variable -> newCell(variable, links);
                         case LinkageRequest.ImportedVariable variable ->
                             installedLinks(variable.module()).cell(variable.name());
-                        case LinkageRequest.ImportedFunction function ->
-                            installedLinks(function.module()).callSite(function.methodName(), function.descriptor());
+                        case LinkageRequest.ImportedFunction _, LinkageRequest.ModuleMethod _ ->
+                            scriptCallSiteOf(request);
                         case LinkageRequest.GlobalVariable _,
                                 LinkageRequest.GlobalScalar _,
                                 LinkageRequest.GlobalFunction _,
@@ -1048,6 +1292,18 @@ public final class VmRuntime {
                     });
         }
         return entries;
+    }
+
+    /// Returns the script call site `request` names, an imported function or a method of the module whose scope a
+    /// console snippet is compiled in (milestone 9 design 5.2), in the links of the module's installation.
+    private MutableCallSite scriptCallSiteOf(LinkageRequest request) {
+        return switch (request) {
+            case LinkageRequest.ImportedFunction function ->
+                installedLinks(function.module()).callSite(function.methodName(), function.descriptor());
+            case LinkageRequest.ModuleMethod method ->
+                installedLinks(method.module()).callSite(method.methodName(), method.descriptor());
+            default -> throw new IllegalArgumentException("not the request of a script call site: " + request);
+        };
     }
 
     /// Returns the subscriber `request` names, for the installation `installation` of the module `moduleName`.
@@ -1261,13 +1517,22 @@ public final class VmRuntime {
     /// Defines a compiled unit in a new class loader whose linkage table is `linkageTable`, then links the
     /// slots of the functions the unit takes as values to their methods, before any of its code runs. The shape
     /// of each call through a function value it makes is pre-linked first, at the host's depth
-    /// ([HostCallShapes]).
+    /// ([HostCallShapes]). A unit makes call sites and function values of the modules it links that no unit before
+    /// it may have made: those of a disabled module are retargeted to the `module disabled` trap as the module's
+    /// others are, so that an importer installed or reloaded while it is disabled, or a console line in its scope,
+    /// cannot call into it (milestone 8 design FI3, milestone 9 design 5.2).
     private ScriptClassLoader defineAndLink(CompilationResult compiled, List<Object> linkageTable, ModuleLinks links) {
         for (var type : compiled.valueCallTypes()) {
             HostCallShapes.ensureValueCallLinked(type);
         }
         var loader = unitDefiner.define(compiled, linkageTable);
         FunctionConstants.link(loader, links, compiled.linkage(), linkageTable);
+        for (var linked : compiled.linkedModules()) {
+            var module = modulesByName.get(linked);
+            if (module != null) {
+                faults.disableNewTargets(module);
+            }
+        }
         return loader;
     }
 

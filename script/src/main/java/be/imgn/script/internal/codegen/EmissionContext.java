@@ -29,6 +29,9 @@ final class EmissionContext {
 
     private final CodeBuilder code;
     private final String moduleName;
+
+    /// The module whose scope the console snippet being generated is compiled in; `null` for any other unit.
+    private final @Nullable String scopeModule;
     private final SourceText source;
     private final ClassDesc moduleClass;
     private final LocalSlots slots;
@@ -57,6 +60,7 @@ final class EmissionContext {
     EmissionContext(CodeBuilder code, ClassContext shared, int firstFreeSlot) {
         this.code = code;
         this.moduleName = shared.moduleName();
+        this.scopeModule = shared.scopeModule();
         this.source = shared.source();
         this.moduleClass = shared.moduleClass();
         this.slots = new LocalSlots(code, firstFreeSlot);
@@ -73,6 +77,14 @@ final class EmissionContext {
     /// Returns the name of the module being generated, which the identities of its lambdas name.
     String moduleName() {
         return moduleName;
+    }
+
+    /// Returns the module whose scope the console snippet being generated is compiled in (milestone 9 design 5.2),
+    /// whose functions it calls through the console's call sites and whose variables it links as cells of that
+    /// module; `null` for a module and a global-scope snippet.
+    @Nullable
+    String scopeModule() {
+        return scopeModule;
     }
 
     /// Returns the class being generated, which declares the module's functions.

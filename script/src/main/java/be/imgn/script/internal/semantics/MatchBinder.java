@@ -141,7 +141,7 @@ final class MatchBinder {
     /// Declares the variables of a pattern, already checked to be declarable, in the current scope.
     private void declare(List<LocalVariable> bindings) {
         for (var binding : bindings) {
-            context.scope().declare(binding);
+            context.declare(binding, binding.declarationSpan());
         }
     }
 

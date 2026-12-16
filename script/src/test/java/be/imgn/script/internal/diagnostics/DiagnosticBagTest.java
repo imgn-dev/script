@@ -50,6 +50,23 @@ class DiagnosticBagTest {
         assertThat(bag.diagnostics()).extracting(Diagnostic::message).containsExactly("unknown name 'speed'");
     }
 
+    /// Once forwarded, a bag's reports, its source's text and its errors are the target's; what it collected before
+    /// stays its own.
+    @Test
+    void aForwardedBagReportsToItsTarget() {
+        var snippet = new DiagnosticBag(new SourceText("snippet", "speed + 1"));
+        bag.report(DiagnosticCode.UNREACHABLE_CODE, nameOnLine(0));
+
+        bag.forwardTo(snippet);
+        bag.report(DiagnosticCode.UNKNOWN_NAME, new SourceSpan(0, 5), "speed");
+        bag.reportOnce(DiagnosticCode.UNKNOWN_NAME, new SourceSpan(0, 5), "speed");
+
+        assertThat(bag.textOf(new SourceSpan(0, 5))).isEqualTo("speed");
+        assertThat(bag.hasErrors()).isTrue();
+        assertThat(bag.diagnostics()).extracting(Diagnostic::code).containsExactly("W0002");
+        assertThat(snippet.diagnostics()).extracting(Diagnostic::code).containsExactly("E0201");
+    }
+
     private static SourceSpan nameOnLine(int line) {
         var start = line * "print(x);\n".length() + "print(".length();
         return new SourceSpan(start, start + 1);

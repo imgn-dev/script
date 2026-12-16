@@ -1,0 +1,25 @@
+// A host variable and a variable a module publishes are watched by their global paths; a snippet's change is
+// delivered as the snippet returns, before the host prints its result.
+// setup: variable gold: i32 = 5
+// setup: variable player.name: string = "Aria"
+export global var waveNumber = 1;
+export global fn nextWave() {
+    waveNumber += 1;
+}
+// setup: watch gold
+// setup: watch waveNumber
+// setup: watch player.name
+// snippet: i32
+gold += 2;
+nextWave();
+gold
+// expect: changed gold
+// expect: changed waveNumber
+// expect: 7
+// snippet: string
+player.name = "Aria";
+player.name
+// expect: Aria
+// snippet: void
+player.name = "Bryn";
+// expect: changed player.name

@@ -43,6 +43,7 @@ final class MemberResolver {
             return named;
         }
         var receiver = expressions.bindValue(access.receiver());
+        context.recordValueMembers(access.nameSpan(), receiver.type());
         var declaredType = TypeSymbol.of(receiver.type());
         if (declaredType != null) {
             return expressions.structs().bindMember(receiver, declaredType, access);
@@ -209,6 +210,9 @@ final class MemberResolver {
             return expressions.javaMembers().bindStaticCall(declaredClass, access, call);
         }
         var namespace = expressions.globalPaths().namespacePath(access.receiver());
+        if (namespace != null) {
+            context.recordNamespaceMembers(access.nameSpan(), namespace);
+        }
         return namespace == null
                 ? null
                 : expressions.globalPaths().bindCall(namespace + "." + access.name(), access, call);
@@ -239,6 +243,7 @@ final class MemberResolver {
     /// Binds `receiver.name(arguments)` where the receiver is a value: the call of one of its methods.
     private BoundExpression bindMethodCall(Expression.MemberAccess access, Expression.CallExpression call) {
         var receiver = expressions.bindValue(access.receiver());
+        context.recordValueMembers(access.nameSpan(), receiver.type());
         if (NeverOperands.isNever(receiver)) {
             // A value of type `never` never exists, so its method is never called: only the arguments are checked.
             expressions.bindArgumentValues(call.arguments(), List.of());
@@ -293,6 +298,7 @@ final class MemberResolver {
         var declaredType = TypeSymbol.of(receiver.type());
         var functionField = functionFieldOf(declaredType, access);
         if (functionField != null) {
+            context.recordField(access.nameSpan(), functionField, requireNonNull(declaredType), null);
             var read = new BoundExpression.FieldRead(receiver, functionField, access.span());
             return expressions.bindValueCall(read, (FunctionType) functionField.type(), access.name(), call);
         }
@@ -376,6 +382,7 @@ final class MemberResolver {
     /// cannot be assigned.
     private @Nullable FieldTarget resolveFieldOfValue(Expression.MemberAccess access) {
         var receiver = expressions.bindValue(access.receiver());
+        context.recordValueMembers(access.nameSpan(), receiver.type());
         if (JavaMemberBinder.handles(receiver.type())) {
             return javaFieldTarget(expressions.javaMembers().resolveInstanceFieldTarget(receiver, access));
         }
@@ -445,7 +452,9 @@ final class MemberResolver {
             return null;
         }
         var member = BuiltinTable.member(receiver.type(), access.name());
-        if (member == null) {
+        if (member != null) {
+            context.recordBuiltin(access.nameSpan(), access.name(), editorTypeOf(member));
+        } else {
             context.report(
                     DiagnosticCode.MEMBER_NOT_FOUND,
                     access.nameSpan(),
@@ -463,7 +472,12 @@ final class MemberResolver {
         if (context.scope().lookup(name.name()) != null) {
             return null;
         }
-        return PredeclaredNames.lookup(name.name());
+        var predeclared = PredeclaredNames.lookup(name.name());
+        if (predeclared != null && predeclared.available()) {
+            context.recordName(name.name(), name.span());
+            context.recordPredeclaredMembers(access.nameSpan(), name.name());
+        }
+        return predeclared;
     }
 
     /// Binds a member of a predeclared type or namespace used as a value: one of its constants.
@@ -474,6 +488,8 @@ final class MemberResolver {
         }
         var constant = BuiltinTable.constant(receiver.name(), access.name());
         if (constant != null) {
+            var type = constant instanceof Integer ? BuiltinType.I32 : BuiltinType.F32;
+            context.recordBuiltin(access.nameSpan(), qualifiedName(access), type.displayName());
             return ConstantFolder.literalOf(constant, access.span());
         }
         if (CollectionBinder.namesFilled(receiver, access)
@@ -489,6 +505,7 @@ final class MemberResolver {
     /// Binds a call of a function of a namespace (`math.min(a, b)`), choosing its form by the argument types.
     private BoundExpression bindNamespaceCall(
             List<BuiltinFunction> forms, Expression.MemberAccess access, Expression.CallExpression call) {
+        context.recordBuiltin(access.nameSpan(), qualifiedName(access), editorTypeOf(forms.getFirst()));
         var arguments = new ArrayList<BoundExpression>();
         for (var argument : call.arguments()) {
             arguments.add(expressions.bindValue(argument));
@@ -532,6 +549,14 @@ final class MemberResolver {
         }
         context.report(DiagnosticCode.NO_MATCHING_FORM, span, qualifiedName(access), listed.toString());
         return null;
+    }
+
+    /// Returns how an editor writes the type of `member`: the type of its value for a property, its function type
+    /// for a method or a function.
+    static String editorTypeOf(BuiltinFunction member) {
+        return member.property()
+                ? member.resultType().displayName()
+                : new FunctionType(member.parameterTypes(), member.resultType()).displayName();
     }
 
     private static String qualifiedName(Expression.MemberAccess access) {

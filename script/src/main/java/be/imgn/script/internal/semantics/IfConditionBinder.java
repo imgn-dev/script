@@ -74,7 +74,7 @@ final class IfConditionBinder {
     private void declareBindings(BoundCondition condition) {
         if (condition instanceof BoundCondition.PatternMatch match) {
             for (var binding : match.bindings()) {
-                context.scope().declare(binding);
+                context.declare(binding, binding.declarationSpan());
             }
         }
     }

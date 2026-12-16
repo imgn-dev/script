@@ -14,7 +14,7 @@ import java.util.List;
 /// the elements of a collection (milestone 5 design 4.2): which scalars hold each field, and for a sum type, an
 /// `Option` or a `Result`, each variant's tag. Values are rebuilt from it by field and variant names, never by
 /// slot alone: a module's state schema keeps the layout of each type it declares, for restores and reloads
-/// (milestone 7 design 7.3), and inspecting a VM (M9) reads it.
+/// (milestone 7 design 7.3). Inspecting a VM walks values by their semantic types instead (milestone 9 design 2.3).
 ///
 /// @param typeName the type's name
 /// @param fields for a struct, its fields in declaration order; empty for the others

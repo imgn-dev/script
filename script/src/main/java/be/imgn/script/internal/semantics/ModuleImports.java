@@ -46,13 +46,22 @@ final class ModuleImports {
     /// any import, shares its symbol. Only looked up.
     private final Map<String, Symbol> exportSymbols = new HashMap<>();
 
+    /// Where each import and each name it binds go for an editor (milestone 9 design 6.2), or `null`.
+    private final @Nullable SymbolRecorder symbols;
+
     /// Creates the imports of the module `moduleName`, compiled against `globals`, whose scope is inside
-    /// `enclosing`.
-    ModuleImports(DiagnosticBag diagnostics, GlobalScope globals, String moduleName, Scope enclosing) {
+    /// `enclosing`, recording each import to `symbols` if not `null`.
+    ModuleImports(
+            DiagnosticBag diagnostics,
+            GlobalScope globals,
+            String moduleName,
+            Scope enclosing,
+            @Nullable SymbolRecorder symbols) {
         this.diagnostics = diagnostics;
         this.globals = globals;
         this.moduleName = moduleName;
         this.scope = new Scope(enclosing);
+        this.symbols = symbols;
     }
 
     /// Returns the scope of the imported names, which the module's own scope encloses.
@@ -83,6 +92,10 @@ final class ModuleImports {
         var boundBy = new HashMap<String, String>();
         for (var declaration : imports) {
             var imported = interfaceOf(declaration.moduleName(), declaration.moduleSpan());
+            if (symbols != null) {
+                var named = new ModuleSymbol(declaration.moduleName(), declaration.moduleName(), imported);
+                symbols.symbol(declaration.moduleSpan(), named);
+            }
             switch (declaration) {
                 case ImportDeclaration.ModuleImport module -> {
                     var symbol = new ModuleSymbol(module.boundName(), module.moduleName(), imported);
@@ -132,6 +145,9 @@ final class ModuleImports {
         }
         boundBy.put(name, from);
         scope.declare(symbol);
+        if (symbols != null) {
+            symbols.declaration(span, symbol, true);
+        }
         if (symbol instanceof TypeSymbol type) {
             types.put(name, type.type());
         } else if (symbol instanceof ConstantSymbol constant && constant.type().isError()) {
@@ -170,7 +186,7 @@ final class ModuleImports {
         return switch (export) {
             case ModuleExport.FunctionExport function -> function.function();
             case ModuleExport.TypeExport type -> type.type();
-            case ModuleExport.ConstantExport constant -> ConstantSymbol.imported(constant);
+            case ModuleExport.ConstantExport constant -> ConstantSymbol.imported(exporter, constant);
             case ModuleExport.VariableExport variable ->
                 ModuleVariableSymbol.imported(exporter, variable.name(), variable.mutable(), variable.type());
         };

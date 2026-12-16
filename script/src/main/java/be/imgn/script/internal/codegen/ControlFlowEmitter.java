@@ -40,6 +40,19 @@ final class ControlFlowEmitter {
         context.slots().exitBlock();
     }
 
+    /// Emits `body`, a snippet's, as [#emitBlock] does, its trailing value attributed to its own line, as a statement
+    /// is: a debugger stops at it by its line (milestone 9 design 7).
+    void emitSnippetBody(BoundBlock body) {
+        context.slots().enterBlock();
+        statements.emitAll(body.statements());
+        var value = body.value();
+        if (value != null) {
+            context.markLine(value.span());
+            expressions.emit(value);
+        }
+        context.slots().exitBlock();
+    }
+
     /// Emits a switch value as a `tableswitch` on its selector: each case but the last has its label, and the last
     /// is the default, so that no path of the switch is dead code. Each case leaves its value on the stack and
     /// jumps to the end, but the last, which falls through to it.

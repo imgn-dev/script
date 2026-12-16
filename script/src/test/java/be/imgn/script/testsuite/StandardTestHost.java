@@ -2,6 +2,7 @@ package be.imgn.script.testsuite;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
+import be.imgn.script.Inspection;
 import be.imgn.script.Mismatch;
 import be.imgn.script.ResourceLimits;
 import be.imgn.script.ScriptTrap;
@@ -58,6 +59,8 @@ final class StandardTestHost {
     private final List<Outcome.InstallTrap> installTraps = new ArrayList<>();
     private final List<String> roundTripProblems = new ArrayList<>();
     private final List<Outcome.BatchResult> batches = new ArrayList<>();
+    /// The watch steps performed so far, which the host performs again on each VM it goes on in after a restore.
+    private final List<SetupStep.Watch> watches = new ArrayList<>();
 
     /// The classes compiled unmetered so far, in order, for the digest of unmetered classes ([ClassDigests]).
     private final List<GeneratedClass> unmeteredClasses = new ArrayList<>();
@@ -195,19 +198,94 @@ final class StandardTestHost {
         }
         section.setup().forEach(this::perform);
         return switch (section) {
-            case TestScript.ModuleSection module -> loadSection(script.sourceName(), module);
-            case TestScript.SnippetSection snippet -> evaluateSection(script.sourceName(), snippet);
+            case TestScript.ModuleSection module ->
+                loadSection(script.sourceName(), module) && inspect(module.inspections(), module.moduleName());
+            case TestScript.SnippetSection snippet ->
+                evaluateSection(script.sourceName(), snippet) && inspect(snippet.inspections(), null);
             case TestScript.BatchSection _ -> throw new IllegalStateException("a batch runs at its first section");
         };
     }
 
-    /// Performs a setup step: a save and restore, an answer of the restores' migration, or a step performed
+    /// Prints each definition `inspections` name as the VM's inspection describes it (milestone 9 design 2), looked
+    /// up in the module `moduleName` first, if any, then among the globals, then as `MODULE.NAME`; returns `true`,
+    /// the file going on.
+    private boolean inspect(List<TestScript.Inspect> inspections, @Nullable String moduleName) {
+        if (inspections.isEmpty()) {
+            return true;
+        }
+        var inspection = vm.inspect();
+        for (var inspect : inspections) {
+            var definition = findDefinition(inspection, inspect.name(), moduleName);
+            if (definition == null) {
+                throw new TestScriptException(
+                        "line " + inspect.line() + ": the VM's inspection has no definition '" + inspect.name() + "'");
+            }
+            var value = definition.value().map(text -> " = " + text).orElse("");
+            capturePrintedText(inspect.name() + ": " + definition.type() + value);
+        }
+        return true;
+    }
+
+    /// Returns the definition `name` of `inspection`: of the module `moduleName`, if any, else a global one, else
+    /// `MODULE.NAME`'s; `null` if there is none.
+    private static Inspection.@Nullable Definition findDefinition(
+            Inspection inspection, String name, @Nullable String moduleName) {
+        var own = moduleName == null ? null : moduleDefinition(inspection, moduleName, name);
+        if (own != null) {
+            return own;
+        }
+        for (var global : inspection.globals()) {
+            if (global.name().equals(name)) {
+                return global;
+            }
+        }
+        var dot = name.indexOf('.');
+        return dot < 0 ? null : moduleDefinition(inspection, name.substring(0, dot), name.substring(dot + 1));
+    }
+
+    private static Inspection.@Nullable Definition moduleDefinition(
+            Inspection inspection, String moduleName, String name) {
+        for (var module : inspection.modules()) {
+            if (module.name().equals(moduleName)) {
+                for (var definition : module.definitions()) {
+                    if (definition.name().equals(name)) {
+                        return definition;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /// Performs a setup step: a save and restore, an answer of the restores' migration, a watch, or a step performed
     /// through the public API, which the host notes so that it can declare the same bindings on a restored VM.
     private void perform(SetupStep step) {
         switch (step) {
             case SetupStep.SaveAndRestore saveAndRestore -> continueInRestoredVm(saveAndRestore.line());
             case SetupStep.Migrate migrate -> roundTrip.addAnswer(migrate.answer());
+            case SetupStep.Watch watch -> {
+                watches.add(watch);
+                performWatch(vm, watch);
+            }
             default -> roundTrip.recordBinding(step, performOn(vm, hostArrays, step, null));
+        }
+    }
+
+    /// Watches the path of `watch` in `target` (`vm.watch`), printing `changed PATH` each time the watch fires.
+    private void performWatch(Vm target, SetupStep.Watch watch) {
+        Runnable listener = () -> capturePrintedText("changed " + watch.path());
+        var moduleName = watch.moduleName();
+        try {
+            if (moduleName == null) {
+                target.watch(watch.path(), listener);
+            } else {
+                target.watch(moduleName, watch.path(), listener);
+            }
+        } catch (IllegalArgumentException | IllegalStateException rejected) {
+            var failure = new TestScriptException(
+                    "line " + watch.line() + ": the VM rejected the setup directive: " + rejected.getMessage());
+            failure.initCause(rejected);
+            throw failure;
         }
     }
 
@@ -235,7 +313,7 @@ final class StandardTestHost {
                         SetupStep.EventTraps _,
                         SetupStep.Limits _,
                         SetupStep.SwitchModule _ -> configure(target, step);
-                case SetupStep.SaveAndRestore _, SetupStep.Migrate _ ->
+                case SetupStep.SaveAndRestore _, SetupStep.Migrate _, SetupStep.Watch _ ->
                     throw new IllegalArgumentException("not a step performed through the VM: " + step);
             }
             return null;
@@ -347,20 +425,26 @@ final class StandardTestHost {
 
     /// Compiles, checks, installs and runs one snippet, printing the text form of its result as one output line;
     /// returns whether the next section should run. The snippet is compiled with the file's name and line numbers,
-    /// and installed without the caches, whose keys hold only the text (milestone 2 design 12.2).
+    /// and installed without the caches, whose keys hold only the text (milestone 2 design 12.2); in the
+    /// scope of its module, if it names one (milestone 9 design 5).
     private boolean evaluateSection(String sourceName, TestScript.SnippetSection section) {
-        var compiled = Compiler.compileSnippet(
-                Source.of(sourceName, section.text()),
-                section.expectedOn(runtime.engineState().javaClasses()),
-                runtime.globals().scope(),
-                runtime.engineState().compilerSettings());
+        var source = Source.of(sourceName, section.text());
+        var expected = section.expectedOn(runtime.engineState().javaClasses());
+        var module = section.module();
+        var compiled = module == null
+                ? Compiler.compileSnippet(
+                        source,
+                        expected,
+                        runtime.globals().scope(),
+                        runtime.engineState().compilerSettings())
+                : runtime.compileInModule(module, source, expected);
         diagnostics.addAll(compiled.diagnostics());
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
         }
         var before = script.transactional() ? VmInvariants.stateBytes(vm) : null;
         try {
-            var result = runSnippet(compiled);
+            var result = runSnippet(compiled, module);
             if (result != null) {
                 output.add(textForm(result));
             }
@@ -377,19 +461,20 @@ final class StandardTestHost {
         }
     }
 
-    /// Runs the snippet `compiled`, in a transaction of its own under `// setup: transactional` (milestone 8 design
-    /// 16.1), which the sweep's transactional leg may abort once the snippet ran ([Transactions]).
+    /// Runs the snippet `compiled`, in the scope of `module` if it is not `null`, in a transaction of its own under
+    /// `// setup: transactional` (milestone 8 design 16.1), which the sweep's transactional leg may abort once the
+    /// snippet ran ([Transactions]).
     ///
     /// @throws AbortedTransaction if the sweep aborted the transaction
-    private @Nullable Object runSnippet(CompilationResult compiled) {
+    private @Nullable Object runSnippet(CompilationResult compiled, @Nullable String module) {
         if (!script.transactional()) {
-            return runtime.snippets().run(compiled);
+            return runIn(compiled, module);
         }
         var result = new Object[1];
         transactions.running(true);
         try {
             vm.transaction(() -> {
-                result[0] = runtime.snippets().run(compiled);
+                result[0] = runIn(compiled, module);
                 if (transactions.abortAfterSection()) {
                     throw new AbortedTransaction();
                 }
@@ -398,6 +483,10 @@ final class StandardTestHost {
             transactions.running(false);
         }
         return result[0];
+    }
+
+    private @Nullable Object runIn(CompilationResult compiled, @Nullable String module) {
+        return module == null ? runtime.snippets().run(compiled) : runtime.runInModule(module, compiled);
     }
 
     /// Checks that the VM's state is `before`, its bytes before a transaction that rolled back, unless `before` is
@@ -515,6 +604,7 @@ final class StandardTestHost {
             engine = targetEngine;
             moduleSources = sources;
             roundTrip.recordRestored(results, bindings);
+            watchAgain();
         } catch (StateMismatchException unresolved) {
             printMigration(unresolved.unresolved());
             failure = firstLine(unresolved);
@@ -672,7 +762,14 @@ final class StandardTestHost {
             vm = restoredVm;
             runtime = restoredRuntime;
             hostArrays = restoredArrays;
+            watchAgain();
         }
+    }
+
+    /// Watches again, in the VM the host now goes on in, the paths of the watch steps performed so far: watches are
+    /// not saved (milestone 9 design 3.2), so a host that goes on in a restored VM watches it anew.
+    private void watchAgain() {
+        watches.forEach(watch -> performWatch(vm, watch));
     }
 
     /// Performs again on `target`, a new VM whose host arrays are bound to `arrays`, the steps of `bindings`,

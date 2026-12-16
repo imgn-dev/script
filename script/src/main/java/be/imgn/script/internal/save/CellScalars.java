@@ -10,11 +10,12 @@ import org.jspecify.annotations.Nullable;
 
 /// The scalars of one variable: its cells, one per scalar of its type's layout, in layout order (milestone 4
 /// design 7.6). The entry is always 0.
-final class CellScalars implements ScalarSource {
+public final class CellScalars implements ScalarSource {
 
     private final List<Object> cells;
 
-    CellScalars(List<Object> cells) {
+    /// Creates the scalars of the variable whose cells are `cells`, in layout order.
+    public CellScalars(List<Object> cells) {
         this.cells = List.copyOf(cells);
     }
 

@@ -1,4 +1,4 @@
-### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M6, M8)*
+### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M6, M8, M9)*
 
 A trap is a `ScriptTrap` (a `RuntimeException`) with a `TrapKind`, a message, the module at fault, a script stack trace
 and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw them.
@@ -215,7 +215,7 @@ inside it, and the reverse. A raise has no frame of its own. A record accessor o
 adapter unit is no module's fault: the Java caller gets the exception unchanged. A call through a function value of a
 module whose installation failed traps with `function unavailable` (`TrapKind.FUNCTION_UNAVAILABLE`): the retired
 slot's target (5.2) throws a trap that names that module explicitly (`Traps.functionUnavailable(module)`), since it
-has no frame of that module. Per-module **time** is M9's (5.8).
+has no frame of that module. Per-module **time** is measured by timing (5.18.3, M9).
 
 **Traps in event handlers** *(M6)*. The dispatcher (5.12) calls each handler as an inner call that may trap without
 ending the raise: it records the pin stack's depth before the handler, and on a `ScriptTrap` unwinds to it and clears
@@ -254,8 +254,11 @@ disabled` or names none; so a reload keeps the counts. `vm.disableModule` retarg
 to a target that throws `module disabled` (built as the `function unavailable` targets are): its function slots, its
 `ModuleLinks` call sites, its `HostCalls` host call sites and the call sites of the paths it publishes, recording the
 targets it replaced, then sets the module's flag in the `DispatchStack`; `enableModule` puts back each recorded
-target still replaced by the trap target, so a later retargeting wins. No wrapper tests a flag on the call path. The
-runtime calls no operator of a script type (sorting and map keys use built-in orders only), so no operator slot
-needs a target of its own. A disabled module cannot be reloaded, and only an installed module can be disabled.
+target still replaced by the trap target, so a later retargeting wins. A unit linked while the module is disabled (an
+importer installed or reloaded, a console line) may make call sites and slots in its links that did not exist:
+`ModuleFaults.disableNewTargets` retargets and records them once the unit is linked. No wrapper tests a flag on the
+call path. The runtime calls no operator of a script type (sorting and map keys use built-in orders only), so no
+operator slot needs a target of its own. A disabled module cannot be reloaded, and only an installed module can be
+disabled.
 
 

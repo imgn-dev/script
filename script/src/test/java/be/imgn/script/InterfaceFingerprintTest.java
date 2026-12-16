@@ -393,6 +393,51 @@ class InterfaceFingerprintTest {
         VmInvariants.check(second);
     }
 
+    /// Where an export is declared is recorded for an editor (milestone 9 design 6.2) but is no part of the
+    /// interface: an importer compiled against a module installs where the module's declarations moved, and an
+    /// analysis finds each one where it now is.
+    @Test
+    void anImporterInstallsWhereTheExportedDeclarationsMoved() {
+        var combat = source("combat", """
+                export struct Hit { damage: i32 }
+                export const limit = 10;
+                export var hits = 0;
+                export fn strike(h: Hit) -> i32 { hits += 1; return h.damage + limit; }
+                """);
+        var moved = source("combat", """
+                // the same declarations, moved
+
+                export fn strike(h: Hit) -> i32 { hits += 1; return h.damage + limit; }
+
+                export var hits = 0;
+                export const limit = 10;
+                export struct Hit {
+                    damage: i32,
+                }
+                """);
+        var original = engine.newVm(printed::add);
+        original.load(combat);
+        var game = source("game", "import combat;\nprint(combat.strike(combat.Hit { damage: 3 }) + combat.hits);");
+        var compiled = engine.compile(game, original.definitions());
+        var other = engine.newVm(printed::add);
+        other.load(moved);
+
+        other.install(compiled);
+
+        assertThat(printed).containsExactly("14");
+        var strike = engine.analyze(game, other.definitions()).symbolAt(2, 14).orElseThrow();
+        assertThat(strike.definition().orElseThrow())
+                .isEqualTo(new SourceLocation(
+                        "combat.script",
+                        3,
+                        11,
+                        moved.text().indexOf("strike("),
+                        moved.text().indexOf("strike(") + "strike".length()));
+        var damage = engine.analyze(game, other.definitions()).symbolAt(2, 35).orElseThrow();
+        assertThat(damage.definition().orElseThrow().line()).isEqualTo(8);
+        VmInvariants.check(other);
+    }
+
     @Test
     void aPublishedFunctionWhoseSignatureChangedIsRefused() {
         var refusal = refusal(

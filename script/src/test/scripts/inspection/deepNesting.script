@@ -1,0 +1,7 @@
+// A value nested deeper than 16 levels of structs, variants and collections is written '…'.
+var deep = [[[[[[[[[[[[[[[[[[7]]]]]]]]]]]]]]]]]];
+var shallow = [[[[[[[[[[[[[[[[7]]]]]]]]]]]]]]]];
+// inspect: deep
+// inspect: shallow
+// expect: deep: List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<i32>>>>>>>>>>>>>>>>>> = [[[[[[[[[[[[[[[[…]]]]]]]]]]]]]]]]
+// expect: shallow: List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<i32>>>>>>>>>>>>>>>> = [[[[[[[[[[[[[[[[7]]]]]]]]]]]]]]]]

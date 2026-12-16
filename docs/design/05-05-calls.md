@@ -1,4 +1,4 @@
-### 5.5 Calls *(M1, M2, M3, M4, M5, M6)*
+### 5.5 Calls *(M1, M2, M3, M4, M5, M6, M9)*
 
 - Within a module: `invokestatic` of the module class's own methods (direct, inlinable).
 - Across modules (M6): an `invokedynamic` named `$script$<module>$<method>`, through the bootstrap `Linkage.callSite`,
@@ -11,8 +11,11 @@
 - Calls through function values (M6): `FunctionValue.target()`, then `MethodHandle.invokeExact` with the descriptor
   `(FunctionValue, P...)R`, scalarised, so primitives are never boxed (5.12). HotSpot does not inline a handle that is
   not a constant, so such a call costs a few nanoseconds more than a direct one; a named function called by its name
-  stays a direct call. A slot's target is never wrapped by code that runs after the target returns: it is the method
-  itself, `dropArguments` of it, or a call site's dynamic invoker.
+  stays a direct call. *(M9)* The performance pass left these calls as they are (milestone 9 design 9): an inline
+  cache on the slot at each value-call site would be new emitter and linkage machinery that must survive slot
+  retirement, reloads and relinking deep in a recursion, while lambdas passed to built-ins are already inlined. A
+  slot's target is never wrapped by code that runs after the target returns: it is the method itself, `dropArguments`
+  of it, or a call site's dynamic invoker.
 - Calls of declared Java methods and constructors (M3): the JVM instruction Java code would use (`invokevirtual`,
   `invokeinterface`, `invokestatic`, `new` and `invokespecial`), on the member of the declaring declared class
   (3.5), so the JIT inlines Java code into scripts as into Java; no reflection, method handle or boxing.
@@ -105,4 +108,5 @@ the host entry around a call of it stays within the JVM's limits. Script functio
 implementations of declared functional interfaces (5.12): an adapter unit per interface, a static method the VM's
 converter wraps as a host entry, under a `MethodHandleProxies` proxy. Generated adapter classes implementing the host's
 interface for `vm.function` too, one per (interface, function type) in their own unit loader, would save the proxy's few
-nanoseconds; M9's performance pass decides on them with numbers.
+nanoseconds. *(M9)* The performance pass left them out (milestone 9 design 9): about 3 ns per call, for a few calls
+per frame.

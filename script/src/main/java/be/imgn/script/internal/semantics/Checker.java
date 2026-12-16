@@ -62,7 +62,20 @@ public final class Checker {
             GlobalScope globals,
             DiagnosticBag diagnostics,
             boolean aliasWriteCheck) {
-        return check(module, moduleName, new BindingContext(diagnostics, globals, moduleName, aliasWriteCheck));
+        return check(module, moduleName, globals, diagnostics, aliasWriteCheck, null);
+    }
+
+    /// Checks `module` as [#check(ModuleSyntax, String, GlobalScope, DiagnosticBag, boolean)] does, reporting each
+    /// name it resolves and each declaration to `symbols` if not `null` (milestone 9 design 6.2).
+    public static BoundModule check(
+            ModuleSyntax module,
+            String moduleName,
+            GlobalScope globals,
+            DiagnosticBag diagnostics,
+            boolean aliasWriteCheck,
+            @Nullable SymbolRecorder symbols) {
+        var context = new BindingContext(diagnostics, globals, moduleName, aliasWriteCheck, symbols);
+        return check(module, moduleName, context);
     }
 
     /// Checks `module` with `context`, which tests can inspect afterwards, as the compilation of `moduleName`

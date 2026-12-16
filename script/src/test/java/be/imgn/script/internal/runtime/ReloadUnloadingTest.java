@@ -12,6 +12,7 @@ import be.imgn.script.Source;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.IntSupplier;
@@ -84,6 +85,42 @@ class ReloadUnloadingTest {
                 .as("the replaced version's class loader should be collected")
                 .isTrue();
         assertThat(level.get()).isEqualTo(1);
+        VmInvariants.checkAfterReload(vm);
+    }
+
+    /// A watch of a function-valued variable, pending when the reload runs since a listener before it threw,
+    /// compares and stores the variable's value again (milestone 9 design 3.3): its capture keeps nothing of the
+    /// replaced version.
+    @Test
+    void aPendingWatchKeepsNothingOfTheReplacedVersion() throws InterruptedException {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                var n = 0;
+                var f: fn() -> i32 = fn() => 1;
+                export fn bump() {
+                    n += 1;
+                    f = fn() => n;
+                }
+                """;
+        vm.load(Source.of("m.script", source));
+        var failures = new int[] {1};
+        vm.watch("m", "n", () -> {
+            if (failures[0]-- > 0) {
+                throw new IllegalStateException("listener");
+            }
+        });
+        var heard = new ArrayList<String>();
+        vm.watch("m", "f", () -> heard.add("f"));
+        assertThatThrownBy(() -> vm.call("m", "bump")).hasMessage("listener");
+        assertThat(heard).isEmpty();
+        var old = new WeakReference<ClassLoader>(loaderOf(vm, "m"));
+
+        vm.reload(List.of(Source.of("m.script", source)));
+
+        assertThat(heard).containsExactly("f");
+        assertThat(collectUntil(() -> old.get() == null))
+                .as("the replaced version's class loader should be collected")
+                .isTrue();
         VmInvariants.checkAfterReload(vm);
     }
 

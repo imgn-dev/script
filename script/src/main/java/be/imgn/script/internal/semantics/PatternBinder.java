@@ -204,6 +204,7 @@ final class PatternBinder {
             context.reportUnknown(DiagnosticCode.UNKNOWN_TYPE, typeSyntax.span(), typeSyntax.name());
             return new BoundPattern.Invalid(pattern.span());
         }
+        context.recordJavaClass(typeSyntax.span(), declaredClass);
         if (!canBeTestedFor(expected, declaredClass, pattern.span())) {
             return new BoundPattern.Invalid(pattern.span());
         }
@@ -292,6 +293,11 @@ final class PatternBinder {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, pattern.span(), typeName, constant);
             return new BoundPattern.Invalid(pattern.span());
         }
+        context.recordJavaClass(pattern.span(), enumClass);
+        context.javaClasses()
+                .model(enumClass)
+                .field(constant)
+                .ifPresent(field -> context.recordJavaMember(pattern.span(), field));
         return new BoundPattern.EnumConstant(enumClass, constant, pattern.span());
     }
 
@@ -325,6 +331,7 @@ final class PatternBinder {
                 break;
             }
             given[index] = true;
+            recordField(target, fields.get(index), fieldPattern.nameSpan());
             fieldPatterns.set(
                     index, bindAt(patternOf(fieldPattern), fields.get(index).type(), false));
             if (failed) {
@@ -335,6 +342,17 @@ final class PatternBinder {
             failed = true;
         }
         return failed ? new BoundPattern.Invalid(span) : structuralPattern(target, fieldPatterns, span);
+    }
+
+    /// Records for an editor that the name written at `span` refers to `field` of `target`, a struct or a variant
+    /// of a sum type; a field of a built-in variant is not recorded.
+    private void recordField(PatternPaths.Target target, FieldSymbol field, SourceSpan span) {
+        var owner = TypeSymbol.of(target.type());
+        if (owner instanceof SumTypeSymbol sum) {
+            context.recordField(span, field, sum, sum.variants().get(target.tag()));
+        } else if (owner != null) {
+            context.recordField(span, field, owner, null);
+        }
     }
 
     /// Returns the index of the field named `name` among `fields`, or `-1` if there is none.

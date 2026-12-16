@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime.support;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.runtime.Timer;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
@@ -9,15 +10,16 @@ import org.jspecify.annotations.Nullable;
 /// dispatch of an unmetered VM in which no handler traps keeps none, so that it runs nearly what it ran before
 /// metering existed: per handler, [EventRegistry#activeValue] reads the entry's live value instead of its value
 /// and notes the entry's index in its registry, one `int`, which the trap path needs since the bridge tells it
-/// neither the entry nor its value. A metered dispatch pushes its record at
-/// [EventRegistry#snapshot()]; an unmetered one pushes it at its first trap ([#ensureRecord]); either pops it at
+/// neither the entry nor its value. A metered or timed dispatch pushes its record at
+/// [EventRegistry#snapshot()]; any other pushes it at its first trap ([#ensureRecord]); either pops it at
 /// [EventRegistry#finish(be.imgn.script.ScriptTrap)], and so does each method of the dispatch that lets a trap
 /// out, which an outer dispatcher may catch. A dispatch's record is the top record of its registry's kind, since
 /// the records of the dispatches it runs inside are popped before it goes on.
 ///
 /// A **dispatch record** holds its registry; the nesting of host entries the dispatch began in, so that a host entry
 /// a throwable leaves pops the records of the dispatches that began inside it; in a metered VM, the meter's depth
-/// after the dispatch's own units, to which a handler's trap restores it (ED7); the traps it kept and omitted
+/// after the dispatch's own units, to which a handler's trap restores it (ED7); in a timed VM, the depth of the
+/// timer's stack it found, which its end restores (milestone 9 design 4.3); the traps it kept and omitted
 /// (ED4); and, by module index, how many handler traps it counted toward each module's allowance, a table cleared
 /// lazily by the record's serial number, in which a module whose allowance or share is spent is blocked. A **save
 /// record**, pushed when a dispatch begins while another dispatch of the same registry is calling a handler,
@@ -46,10 +48,19 @@ public final class DispatchStack {
     /// The later traps a dispatch without a listener keeps as suppressed exceptions of its first one (ED4).
     private static final int KEPT_TRAPS = 63;
 
+    /// The timer's depth of a record that has none: a save record's, or any record of an untimed VM.
+    private static final int NOT_TIMED = -1;
+
     /// The VM's meter, `null` in an unmetered VM.
     private final @Nullable Meter meter;
 
+    /// The VM's timer, `null` in a VM of an untimed engine (milestone 9 design 4.3).
+    private final @Nullable Timer timer;
+
     private int[] depths = new int[INITIAL_RECORDS];
+
+    /// The depth of the timer's stack each dispatch record found, [#NOT_TIMED] for none.
+    private int[] timerDepths = new int[INITIAL_RECORDS];
     private int[] nestings = new int[INITIAL_RECORDS];
     /// Each record's registry, and whether it is a save record, whose depth holds the entry index it saved.
     private @Nullable EventRegistry[] registries = new EventRegistry[INITIAL_RECORDS];
@@ -114,14 +125,21 @@ public final class DispatchStack {
     /// How many modules are disabled.
     private int disabledCount;
 
-    /// Creates an empty stack of an unmetered VM.
+    /// Creates an empty stack of an unmetered, untimed VM.
     public DispatchStack() {
-        this(null);
+        this(null, null);
     }
 
-    /// Creates an empty stack of a VM whose meter is `meter`, `null` if it is unmetered.
-    public DispatchStack(@Nullable Meter meter) {
+    /// Creates an empty stack of a VM whose meter is `meter`, `null` if it is unmetered, and whose timer is `timer`,
+    /// `null` if its engine is untimed.
+    public DispatchStack(@Nullable Meter meter, @Nullable Timer timer) {
         this.meter = meter;
+        this.timer = timer;
+    }
+
+    /// Returns the VM's timer, `null` if its engine is untimed.
+    public @Nullable Timer timer() {
+        return timer;
     }
 
     /// Adds `registry`, a registry of the VM, whose attention field the disabled modules count in.
@@ -131,9 +149,10 @@ public final class DispatchStack {
         registry.addAttention(disabledCount);
     }
 
-    /// Pushes the record of a metered dispatch of `registry` that begins inside `nesting` host entries, whose
-    /// meter's depth is `depth`, and returns whether it grants per-module shares: the flag a host raise's
-    /// entry set, which it clears. A granting dispatch sets the running share aside.
+    /// Pushes the record of a metered or timed dispatch of `registry` that begins inside `nesting` host entries,
+    /// whose meter's depth is `depth`, 0 in an unmetered VM, and returns whether it grants per-module shares: the
+    /// flag a host raise's entry set, which it clears. A granting dispatch sets the running share aside. In a timed
+    /// VM, the dispatch begins on the timer, whose module its handlers switch.
     boolean push(EventRegistry registry, int depth, int nesting) {
         var granting = grant && meter != null;
         grant = false;
@@ -141,6 +160,9 @@ public final class DispatchStack {
         grantings[size - 1] = granting;
         if (granting) {
             setOuterShareAside();
+        }
+        if (timer != null) {
+            timerDepths[size - 1] = timer.beginDispatch();
         }
         return granting;
     }
@@ -175,6 +197,7 @@ public final class DispatchStack {
         saves[size] = save;
         flagged[size] = false;
         depths[size] = depth;
+        timerDepths[size] = NOT_TIMED;
         nestings[size] = nesting;
         serials[size] = serial;
         grantings[size] = false;
@@ -191,6 +214,7 @@ public final class DispatchStack {
         flagged = Arrays.copyOf(flagged, length);
         versions = Arrays.copyOf(versions, length);
         depths = Arrays.copyOf(depths, length);
+        timerDepths = Arrays.copyOf(timerDepths, length);
         nestings = Arrays.copyOf(nestings, length);
         serials = Arrays.copyOf(serials, length);
         grantings = Arrays.copyOf(grantings, length);
@@ -260,7 +284,8 @@ public final class DispatchStack {
     }
 
     /// Pops the top record, and returns the meter's depth it recorded, or the entry a save record saved; a
-    /// granting dispatch resumes the share it set aside.
+    /// granting dispatch resumes the share it set aside. A timed dispatch ends on the timer first, which charges
+    /// the module of its last handler before the share changes, and reads the share again after.
     int pop() {
         size--;
         var registry = requireNonNull(registries[size], "a record's registry");
@@ -268,8 +293,15 @@ public final class DispatchStack {
         if (flagged[size]) {
             registry.addAttention(-1);
         }
+        var timing = timer;
+        if (timing != null && timerDepths[size] != NOT_TIMED) {
+            timing.endDispatch(timerDepths[size]);
+        }
         if (grantings[size]) {
             endGrant();
+            if (timing != null) {
+                timing.rebaseline();
+            }
         }
         return depths[size];
     }
@@ -294,7 +326,8 @@ public final class DispatchStack {
     /// Looks at `entry`, whose handler is `value`, which the running dispatch, of `registry`, is about to call:
     /// returns whether it is skipped, because its owner or its function's module is disabled (ED3), or because
     /// the dispatch blocked the module of its share (ED1, ED4); otherwise, in a dispatch that grants shares,
-    /// switches the meter to that module's share. What [EventRegistry#activeValue] calls off its fast path.
+    /// switches the meter to that module's share, and in a timed VM makes that module the timer's current one
+    /// (milestone 9 design 4.2). What [EventRegistry#activeValue] calls off its fast path.
     boolean attend(EventRegistry registry, Subscription entry, FunctionValue value) {
         if (disabledCount > 0
                 && (isDisabled(entry.ownerIndex()) || isDisabled(value.slot().moduleIndex()))) {
@@ -307,10 +340,24 @@ public final class DispatchStack {
         if (blockings[size - 1] > 0 && countOf(key) == BLOCKED) {
             return true;
         }
+        startHandler(key);
+        return false;
+    }
+
+    /// Begins a handler of the module of index `key` in the running dispatch: in a dispatch that grants shares,
+    /// switches the meter to that module's share; in a timed VM, makes that module the timer's current one, the
+    /// timer charging the module it leaves before the share changes and reading the new share after.
+    private void startHandler(int key) {
+        var timing = timer;
+        if (timing != null) {
+            timing.charge();
+        }
         if (grantings[size - 1]) {
             switchShare(key);
         }
-        return false;
+        if (timing != null) {
+            timing.startHandler(key);
+        }
     }
 
     /// Switches the meter to the share of the module of index `key` in the granting dispatch (ED1), keeping what is
@@ -399,12 +446,16 @@ public final class DispatchStack {
         return omitted[size - 1];
     }
 
-    /// Names the module of index `moduleIndex` `name`, which shares granted to it name (ED1).
+    /// Names the module of index `moduleIndex` `name`, which shares granted to it name (ED1), and under which a timed
+    /// VM charges it.
     public void nameModule(int moduleIndex, String name) {
         if (moduleIndex >= moduleNames.length) {
             moduleNames = Arrays.copyOf(moduleNames, Math.max(moduleIndex + 1, moduleNames.length * 2));
         }
         moduleNames[moduleIndex] = name;
+        if (timer != null) {
+            timer.nameModule(moduleIndex, name);
+        }
     }
 
     /// Marks the module of index `moduleIndex` disabled or enabled, `disable` saying which (milestone 8 design FI3).

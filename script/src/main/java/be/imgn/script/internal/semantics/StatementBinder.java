@@ -212,7 +212,7 @@ final class StatementBinder {
         var kind = declaration.mutable() ? LocalKind.VAR : LocalKind.LET;
         var variable = new LocalVariable(declaration.name(), initializer.type(), kind, declaration.nameSpan());
         if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
-            context.scope().declare(variable);
+            context.declare(variable, declaration.nameSpan());
         }
         return new BoundStatement.VariableDeclaration(variable, initializer.value(), declaration.span());
     }
@@ -386,7 +386,7 @@ final class StatementBinder {
         try {
             for (var variable : variables) {
                 if (context.checkDeclarable(variable.name(), variable.declarationSpan())) {
-                    context.scope().declare(variable);
+                    context.declare(variable, variable.declarationSpan());
                 }
             }
             return bindStatementBlock(forStatement.body());

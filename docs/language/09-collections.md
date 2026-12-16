@@ -1,4 +1,4 @@
-## 9. Collections *(M5; members that take a function M6; saves M7; limits M8)*
+## 9. Collections *(M5; members that take a function M6; saves M7; limits M8; inspection M9)*
 
 Arrays, lists and maps hold many values of one type. They are **values**, as structs are: assigning one, storing it
 or passing it never lets two places share it (9.5). An array or list of structs or sum types is stored as **columns**,
@@ -473,10 +473,11 @@ elements.
 
 ### 9.9 What comes later
 
-- Collections seen by the host, with M9's inspection of module state. Until then the host cannot define a global
-  variable of a collection type, read a published one (11.1), or call an exported function whose parameters or result
-  hold a collection (it gets an `IllegalArgumentException`; scripts call it freely); modules share collections through
-  exported and published variables and functions (11.3).
+- The host sees collections as text through `Vm.inspect()` (M9) and asks a snippet for a value it can hold
+  (`items.length`); no `ScriptType` names a collection. So the host cannot define a global variable of a collection
+  type, read a published one (11.1), or call an exported function whose parameters or result hold a collection (it
+  gets an `IllegalArgumentException` that points to `Vm.inspect()`; scripts call it freely); modules share collections
+  through exported and published variables and functions (11.3).
 - A configurable cap on a collection's length, and budgets charging allocations and loop iterations (M8).
 - Not planned: list patterns, iterating a `string`, slices, sets, Java arrays as script collections, and sum types or
   references in host arrays.

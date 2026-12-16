@@ -104,7 +104,8 @@ public final class HostCalls {
             case ExportedCall.NotCallable(var function, var type) -> {
                 var reason = type instanceof StructType ? "has no record" : "cannot cross to the host";
                 throw new IllegalArgumentException("function '" + function.name()
-                        + "' cannot be called from the host: its type '" + type.displayName() + "' " + reason);
+                        + "' cannot be called from the host: its type '" + type.displayName() + "' " + reason
+                        + "; call it with Vm.console(), or see the VM's state with Vm.inspect()");
             }
         };
     }
@@ -143,7 +144,10 @@ public final class HostCalls {
                     through + "its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
         }
         var entry = withNullChecks(
-                moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker(), entryState, moduleName));
+                moduleName,
+                call,
+                HostEntry.wrap(
+                        call.callSite().dynamicInvoker(), entryState, EntryPoint.function(moduleName, functionName)));
         if (discardsResult) {
             entry = MethodHandles.dropReturn(entry);
         }
@@ -211,7 +215,8 @@ public final class HostCalls {
                     type, recordClass, arguments[index], argument, argument + " of function '" + function.name() + "'");
         }
         // asType boxes the result, and turns no value into null.
-        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker(), entryState, moduleName)
+        var boxedCall = HostEntry.wrap(
+                        call.callSite().dynamicInvoker(), entryState, EntryPoint.function(moduleName, function.name()))
                 .asSpreader(Object[].class, arity)
                 .asType(BOXED_CALL_TYPE)
                 .bindTo(arguments);

@@ -20,11 +20,12 @@ import org.jspecify.annotations.Nullable;
 /// The engine's event bridge unit dispatches through the members generated code may call (design 9.5): for each
 /// entry of [#snapshot()] that [#activeValue(Subscription[], int)] gives a value of, [#enter(FunctionValue)], the
 /// call, [#trapped(ScriptTrap, int, ScriptTrap)] if it throws a trap, and [#leave(int)]; then
-/// [#finish(ScriptTrap)]. Raising allocates nothing. In an unmetered VM, a dispatch in which no handler traps
-/// and no module is disabled reads each entry's live value and notes its index, one `int`, and nothing else: its
-/// record on the VM's [DispatchStack] is pushed at its first trap. A metered dispatch has one from [#snapshot()] to
-/// [#finish(ScriptTrap)] (milestone 8 design ED2), holding the meter's depth after the dispatch's own units, to which
-/// a handler's trap restores it (ED7). The methods that may let a trap out of the dispatch, where an outer
+/// [#finish(ScriptTrap)]. Raising allocates nothing. In an unmetered, untimed VM, a dispatch in which no handler
+/// traps and no module is disabled reads each entry's live value and notes its index, one `int`, and nothing else:
+/// its record on the VM's [DispatchStack] is pushed at its first trap. A metered or timed dispatch, a **recording**
+/// one, has one from [#snapshot()] to [#finish(ScriptTrap)] (milestone 8 design ED2, milestone 9 design 4.3), holding
+/// the meter's depth after the dispatch's own units, to which a handler's trap restores it (ED7), and the timer's
+/// depth, which its end restores. The methods that may let a trap out of the dispatch, where an outer
 /// dispatcher can catch it, pop it first; any other throwable leaves through a host entry, which unwinds the stack.
 ///
 /// Used on the VM's thread only.
@@ -40,6 +41,10 @@ public final class EventRegistry {
     /// The VM's meter, `null` in an unmetered VM (milestone 8 design MT1).
     private final @Nullable Meter meter;
 
+    /// Whether the VM is metered or timed, so that every dispatch keeps a record (milestone 9 design 4.3); set once,
+    /// so that an unmetered, untimed dispatch pays the test of one final field for it.
+    private final boolean recording;
+
     private final VmEvents events;
 
     /// The active subscriptions each module of the VM owns (milestone 8 design AL7).
@@ -49,8 +54,9 @@ public final class EventRegistry {
     /// The number of subscriptions made so far, which orders them.
     private long subscriptions;
 
-    /// What keeps the entries' handlers off the fast path of [#activeValue] in an unmetered VM: the VM's disabled
-    /// modules and this registry's running dispatch records that blocked a module, which [DispatchStack] counts.
+    /// What keeps the entries' handlers off the fast path of [#activeValue] in an unmetered, untimed VM: the VM's
+    /// disabled modules and this registry's running dispatch records that blocked a module, which [DispatchStack]
+    /// counts.
     private int attention;
 
     /// The index, in its snapshot, of the entry whose handler the running dispatch of this registry called last,
@@ -87,6 +93,7 @@ public final class EventRegistry {
         this.pinStack = pinStack;
         this.dispatches = dispatches;
         this.meter = meter;
+        this.recording = meter != null || dispatches.timer() != null;
         this.events = events;
         this.entries = new Subscription[0];
     }
@@ -118,8 +125,9 @@ public final class EventRegistry {
     }
 
     /// Begins a dispatch, and returns the entries it loops over ([#entries()]): in a metered VM, charges the scan of
-    /// a dispatch that grants no shares (ED8) and adds the dispatch's units to the depth (design CD2), then pushes
-    /// the dispatch's record, holding the depth after them (ED2), so that a depth trap leaves no record. A dispatch
+    /// a dispatch that grants no shares (ED8) and adds the dispatch's units to the depth (design CD2); then, in a
+    /// metered or timed VM, pushes the dispatch's record, holding the depth after them (ED2), so that a depth trap
+    /// leaves no record. A dispatch
     /// that begins while another of this registry calls a handler saves the entry that one calls.
     ///
     /// @throws ScriptTrap `call depth exceeded`, if the dispatch would pass the call depth
@@ -137,8 +145,8 @@ public final class EventRegistry {
             calling = NOT_CALLING;
         }
         dispatchVersion = version;
-        if (current != null) {
-            dispatches.push(this, current.depth(), events.hostNesting());
+        if (recording) {
+            dispatches.push(this, current != null ? current.depth() : 0, events.hostNesting());
         }
         return snapshot;
     }
@@ -152,8 +160,8 @@ public final class EventRegistry {
     /// cancelled, if its owner or the module of its function is disabled (milestone 8 design ED3), or if
     /// the running dispatch blocked the module of its share (ED1, ED4), so that a module disabled before or
     /// during the dispatch loses its handlers from that moment; notes the entry as the one the dispatch calls.
-    /// The entry's live value answers at once: it is its value while the VM is unmetered and nothing needs
-    /// attention ([#isFast()]), `null` otherwise, when [#attended(Subscription, int)] looks further.
+    /// The entry's live value answers at once: it is its value while the VM is neither metered nor timed and
+    /// nothing needs attention ([#isFast()]), `null` otherwise, when [#attended(Subscription, int)] looks further.
     public static @Nullable FunctionValue activeValue(Subscription[] snapshot, int index) {
         var entry = snapshot[index];
         var live = entry.liveValue();
@@ -425,10 +433,10 @@ public final class EventRegistry {
         formers = null;
     }
 
-    /// Returns whether this registry's entries take the fast path of [#activeValue]: the VM is unmetered and nothing
-    /// needs attention.
+    /// Returns whether this registry's entries take the fast path of [#activeValue]: the VM is neither metered nor
+    /// timed, and nothing needs attention.
     boolean isFast() {
-        return meter == null && attention == 0;
+        return !recording && attention == 0;
     }
 
     /// Adds `change` to the registry's attention field (ED3, ED4), which sets the entries' live values when it turns

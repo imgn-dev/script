@@ -1,0 +1,10 @@
+// In a disabled module, a snippet in its scope runs and reaches its variables, and its call of the module's private
+// function traps with `module disabled`. One section, since a restore enables every module.
+// module: combat
+var hits = 3;
+fn triple(n: i32) -> i32 { return n * 3; }
+// setup: disable combat
+// snippet in combat: void
+hits += 1;
+print(hits); // expect: 4
+print(triple(hits)); // expect trap: module disabled

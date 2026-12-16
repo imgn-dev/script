@@ -28,7 +28,7 @@ final class FunctionBinder {
     FunctionSymbol declare(FunctionDeclaration declaration) {
         var symbol = createSymbol(declaration, null, null);
         if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
-            context.scope().declare(symbol);
+            context.declare(symbol, declaration.nameSpan());
         }
         return symbol;
     }
@@ -171,7 +171,7 @@ final class FunctionBinder {
                 var variable = new LocalVariable(
                         parameter.name(), types.get(index), LocalKind.PARAMETER, parameter.nameSpan());
                 if (context.checkDeclarable(parameter.name(), parameter.nameSpan())) {
-                    context.scope().declare(variable);
+                    context.declare(variable, parameter.nameSpan());
                 }
                 parameters.add(variable);
             }
@@ -189,6 +189,9 @@ final class FunctionBinder {
     /// error type, where the event has no parameter.
     private List<Type> handlerParameterTypes(EventHandler handler) {
         var event = context.events().lookup(handler.path());
+        if (event != null) {
+            context.recordEvent(handler.pathSpan(), event);
+        }
         var parameters = handler.parameters();
         reportEventMismatch(handler, event);
         var eventTypes = event == null ? List.<Type>of() : event.parameterTypes();
@@ -271,7 +274,7 @@ final class FunctionBinder {
             var repeatedSelf = parameter.isSelf() && selfDeclared;
             selfDeclared |= parameter.isSelf();
             if (!repeatedSelf && context.checkDeclarable(parameter.name(), parameter.nameSpan())) {
-                context.scope().declare(variable);
+                context.declare(variable, parameter.nameSpan());
             }
             parameters.add(variable);
         }

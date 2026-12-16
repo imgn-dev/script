@@ -2,11 +2,11 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import org.jspecify.annotations.Nullable;
 
 /// The one way the host enters script code (design 5.3): a module initialiser, an exported function called from
 /// Java (a typed entry point or a boxed call), a snippet handle and an evaluation. A host entry turns a
@@ -19,6 +19,12 @@ import org.jspecify.annotations.Nullable;
 /// register writes and its caller's reads, and must not leave a host object reachable through them), unwinds the pin
 /// stack to the recorded depth, so that a trap in a nested entry undoes only that entry's protections, and marks the
 /// counts dirty unless it is an ordinary trap, whose script frames released their counted references (design 8.6).
+/// As the outermost entry exits, last, it delivers the changes of watched values (milestone 9 design 3.3).
+///
+/// In a VM of a timed engine, it composes a timing layer inside all that (milestone 9 design 4.3): after the entry is
+/// entered, so after a metered VM granted the call's share, and before it is exited, so before the delivery, which a
+/// module is never charged for. The layer makes the entry's module the current one for its [Timer], and restores the
+/// timer's module however the entry ends. A VM of an untimed engine gets no timing layer, and pays nothing for it.
 ///
 /// It is built from method handle combinators, so that no Java code catches the error: the handlers run once the
 /// stack has unwound to the entry.
@@ -42,21 +48,34 @@ final class HostEntry {
 
     private static final MethodHandle ABANDON;
 
+    /// The entry and exit of the timing layer of a timed VM (milestone 9 design 4.3).
+    private static final MethodHandle ENTER_TIMED;
+
+    private static final MethodHandle ENTER_TIMED_CALLBACK;
+
+    private static final MethodHandle EXIT_TIMED;
+
     static {
         try {
             var lookup = MethodHandles.lookup();
             CALL_DEPTH_TRAP = lookup.findStatic(
                     CallDepth.class, "trap", MethodType.methodType(ScriptTrap.class, StackOverflowError.class));
             ENTER = lookup.findVirtual(HostEntryState.class, "enter", MethodType.methodType(int.class));
-            EXIT = lookup.findVirtual(HostEntryState.class, "exit", MethodType.methodType(void.class));
+            EXIT = lookup.findVirtual(HostEntryState.class, "exit", MethodType.methodType(void.class, Throwable.class));
             ENTER_METERED = lookup.findVirtual(
                     HostEntryState.class, "enterMetered", MethodType.methodType(int.class, String.class));
-            EXIT_METERED = lookup.findVirtual(HostEntryState.class, "exitMetered", MethodType.methodType(void.class));
+            EXIT_METERED = lookup.findVirtual(
+                    HostEntryState.class, "exitMetered", MethodType.methodType(void.class, Throwable.class));
             ENTER_RAISE = lookup.findVirtual(HostEntryState.class, "enterRaise", MethodType.methodType(int.class));
             ABANDON = lookup.findVirtual(
                     HostEntryState.class,
                     "abandonEntry",
                     MethodType.methodType(void.class, Throwable.class, int.class));
+            ENTER_TIMED = lookup.findVirtual(
+                    Timer.class, "enterEntry", MethodType.methodType(int.class, int.class, int.class));
+            ENTER_TIMED_CALLBACK = lookup.findVirtual(
+                    Timer.class, "enterCallback", MethodType.methodType(int.class, FunctionValue.class));
+            EXIT_TIMED = lookup.findVirtual(Timer.class, "exitEntry", MethodType.methodType(void.class, int.class));
         } catch (ReflectiveOperationException exception) {
             throw new ExceptionInInitializerError(exception);
         }
@@ -66,25 +85,78 @@ final class HostEntry {
 
     /// Returns `target` wrapped as a host entry into the VM whose state is `state`: of the same type, it throws the
     /// `call depth exceeded` trap where `target` throws a [StackOverflowError], and handles every throwable that
-    /// leaves it as the class comment says before it rethrows it. The call's budget goes to no module.
+    /// leaves it as the class comment says before it rethrows it. It runs code of no module, as a global-scope
+    /// snippet does ([EntryPoint#snippet()]): the call's budget goes to no module.
     static MethodHandle wrap(MethodHandle target, HostEntryState state) {
-        return wrap(target, state, (String) null);
+        return wrap(target, state, EntryPoint.snippet());
     }
 
-    /// Returns `target` wrapped as [#wrap(MethodHandle, HostEntryState)] does, the budget of a call it begins
-    /// granted to the module `owner`, `null` for none (milestone 8 design TR2).
-    static MethodHandle wrap(MethodHandle target, HostEntryState state, @Nullable String owner) {
+    /// Returns `target` wrapped as [#wrap(MethodHandle, HostEntryState)] does, as the entry point `entryPoint`: the
+    /// budget of a call it begins is granted to its owner, if any (milestone 8 design TR2), and a timed VM charges
+    /// its owner, or the module whose code runs when it has none.
+    static MethodHandle wrap(MethodHandle target, HostEntryState state, EntryPoint entryPoint) {
         var enter = state.meter() == null
                 ? ENTER.bindTo(state)
-                : MethodHandles.insertArguments(ENTER_METERED, 0, state, owner);
-        return wrapEntering(target, state, enter);
+                : MethodHandles.insertArguments(ENTER_METERED, 0, state, entryPoint.owner());
+        return wrapEntering(timedIfTiming(target, state, entryPoint), state, enter);
     }
 
-    /// Returns `target`, a host raise's dispatch, wrapped as [#wrap(MethodHandle, HostEntryState)] does; in a
-    /// metered VM, an outermost raise, or one a transaction's action makes directly, grants a share to each module
-    /// whose handlers it runs (milestone 8 design ED1, ED2).
-    static MethodHandle wrapRaise(MethodHandle target, HostEntryState state) {
-        return wrapEntering(target, state, (state.meter() == null ? ENTER : ENTER_RAISE).bindTo(state));
+    /// Returns `target`, a Java callback's call of a function value, `(FunctionValue, P...)R`, wrapped as
+    /// [#wrap(MethodHandle, HostEntryState)] does: the call's budget goes to no module (milestone 8 design TR2),
+    /// and a timed VM charges the module of the function the value denotes, read from its slot when it is
+    /// called, and names the entry point after the function (milestone 9 design 4.2).
+    static MethodHandle wrapCallback(MethodHandle target, HostEntryState state) {
+        var timer = state.timer();
+        var inner = timer == null ? target : timed(target, ENTER_TIMED_CALLBACK.bindTo(timer), timer);
+        var enter = state.meter() == null
+                ? ENTER.bindTo(state)
+                : MethodHandles.insertArguments(ENTER_METERED, 0, state, null);
+        return wrapEntering(inner, state, enter);
+    }
+
+    /// Returns `target`, a host raise's dispatch of the event `path`, wrapped as [#wrap(MethodHandle, HostEntryState)]
+    /// does; in a metered VM, an outermost raise, or one a transaction's action makes directly, grants a share to
+    /// each module whose handlers it runs (milestone 8 design ED1, ED2). Its handlers switch a timed VM's module
+    /// themselves.
+    static MethodHandle wrapRaise(MethodHandle target, HostEntryState state, String path) {
+        var enter = (state.meter() == null ? ENTER : ENTER_RAISE).bindTo(state);
+        return wrapEntering(timedIfTiming(target, state, EntryPoint.event(path)), state, enter);
+    }
+
+    /// Returns `target` with the timing layer of the entry point `entryPoint` if the VM whose state is `state` is
+    /// timed, `target` itself otherwise.
+    private static MethodHandle timedIfTiming(MethodHandle target, HostEntryState state, EntryPoint entryPoint) {
+        var timer = state.timer();
+        if (timer == null) {
+            return target;
+        }
+        var owner = entryPoint.owner();
+        var module = owner == null ? Timer.KEEP_MODULE : timer.moduleId(owner);
+        var enter = MethodHandles.insertArguments(ENTER_TIMED, 0, timer, timer.entryPointId(entryPoint.name()), module);
+        return timed(target, enter, timer);
+    }
+
+    /// Returns `target`, `(A...)R`, inside the timing layer of `timer` (milestone 9 design 4.3), of the same type:
+    /// it enters through `enter`, which takes no argument or the first of `target`'s and returns the depth of the
+    /// timer's stack, and exits the timer however `target` ends, restoring that depth.
+    private static MethodHandle timed(MethodHandle target, MethodHandle enter, Timer timer) {
+        var returnType = target.type().returnType();
+        // (int, A...)R: the target, after the timer's depth on entry.
+        var withDepth = MethodHandles.dropArguments(target, 0, int.class);
+        // (int)V: exits the timer, restoring the depth.
+        var exit = EXIT_TIMED.bindTo(timer);
+        MethodHandle cleanup;
+        if (returnType == void.class) {
+            // (Throwable, int)V
+            cleanup = MethodHandles.dropArguments(exit, 0, Throwable.class);
+        } else {
+            // (Throwable, R, int)R: passes the result on, once the timer exited.
+            var passResult = MethodHandles.dropArguments(
+                    MethodHandles.dropArguments(MethodHandles.identity(returnType), 0, Throwable.class), 2, int.class);
+            cleanup = MethodHandles.foldArguments(passResult, 2, exit);
+        }
+        // (A...)R: enters, passing the depth the timer's entry returns to the rest.
+        return MethodHandles.foldArguments(MethodHandles.tryFinally(withDepth, cleanup), enter);
     }
 
     /// Returns `target` wrapped as [#wrap(MethodHandle, HostEntryState)] does, entering through `enter`, `()I`,
@@ -117,11 +189,15 @@ final class HostEntry {
     }
 
     /// Returns the cleanup of [MethodHandles#tryFinally], which runs however the entry ends: it counts the entry as
-    /// left and passes the result on, `(Throwable)V` for a `void` entry, `(Throwable, R)R` otherwise.
+    /// left, delivers the changes of watched values if the entry was the outermost (milestone 9 design 3.3),
+    /// with the throwable leaving it, if any, to which a listener's exception is then added as suppressed, so that
+    /// delivery never replaces a trap; and passes the result on, `(Throwable)V` for a `void` entry,
+    /// `(Throwable, R)R` otherwise.
     private static MethodHandle exitCleanup(HostEntryState state, Class<?> returnType) {
+        // (Throwable)V: exits, the throwable `null` if the entry returned.
         var exit = (state.meter() == null ? EXIT : EXIT_METERED).bindTo(state);
         if (returnType == void.class) {
-            return MethodHandles.dropArguments(exit, 0, Throwable.class);
+            return exit;
         }
         var passResult = MethodHandles.dropArguments(MethodHandles.identity(returnType), 0, Throwable.class);
         return MethodHandles.foldArguments(passResult, exit);
@@ -135,7 +211,8 @@ final class HostEntry {
         // A Runnable proxy lets the initialiser run without the engine's Java code catching Throwable, as invoking a
         // MethodHandle directly would require. A ScriptTrap propagates unchanged.
         MethodHandleProxies.asInterfaceInstance(
-                        Runnable.class, wrap(findInitializer(loader, moduleName), state, moduleName))
+                        Runnable.class,
+                        wrap(findInitializer(loader, moduleName), state, EntryPoint.initializer(moduleName)))
                 .run();
     }
 

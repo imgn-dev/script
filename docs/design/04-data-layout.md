@@ -1,4 +1,4 @@
-## 4. Data layout *(M4, M5, M6, M8)*
+## 4. Data layout *(M4, M5, M6, M8, M9)*
 
 ### 4.1 Scalarisation of structs and sum types *(M4)*
 
@@ -101,8 +101,9 @@ method-handle combinator, instrumentation or call-site wrapper (M6's cross-modul
 M9's per-module timing and breakpoints) may run code that can reach host or script code after a compound-returning
 target returns and before the caller's register reads. Such work wraps the call from the caller's side, around the
 call and its register reads together, or runs before the call. M6's cross-module call sites target the methods
-themselves, never wrapped; M8 emits its metering inline in the caller; M10 returns a compound result of a call that
-may suspend through the coroutine's frame object, since other code runs before the caller resumes.
+themselves, never wrapped; M8 emits its metering inline in the caller; M9 times only at host entries, around the
+whole entry with its exit, and before event handlers (5.18.3); M10 returns a compound result of a call that may suspend
+through the coroutine's frame object, since other code runs before the caller resumes.
 
 **Costs.** Per extra scalar on each side: an `ldc`, a constant, an accessor call that the JIT inlines, and a store or
 load with an array bounds check; the array stores are heap writes the JIT cannot remove, and a reference register
@@ -120,7 +121,7 @@ brief).
 built at the crossing, and comes back by its accessors (5.16): that is the only place a struct allocates, one record
 per struct and nested struct per crossing, and the host avoids it by exposing methods with primitive parameters.
 
-### 4.2 Structure-of-arrays storage *(M5, M6, M8)*
+### 4.2 Structure-of-arrays storage *(M5, M6, M8, M9)*
 
 A collection value ([language 9](../language/09-collections.md)) is one reference scalar (4.1): a **storage**, an
 instance of a fixed runtime support class that is VM data. Arrays, lists and host arrays (5.17) are `ColumnStorage`s,
@@ -448,19 +449,22 @@ So a predicate never sees a half-compacted list, a key function that writes elem
 keys, and a trap in the function removes or moves nothing. The marks (a bit set) and the key arrays are kept by the
 storage, allocated at its first such call with its capacity and grown with it, never copied by a detach; so
 steady-state calls allocate nothing. `sort()` and `sortDescending()` check their place and sort the element column,
-running no script code. Every sort is the same stable, bottom-up merge sort of a permutation (`KeySort`), written in
-the runtime rather than taken from `Arrays.sort` so that every JDK gives the same order, with `f32` keys in
-`Float.compare`'s order; each column is then permuted in place, and a `string` key array is cleared after. Its
-permutation and merge scratch arrays are kept by the storage's `ColumnShape`, which each VM resolves per installation:
-sound because a VM is single-threaded and a sort never re-enters another on the same shape. **Speed**, measured
-against plain Java (milestone 6 benchmarks): `sortBy` of structs is faster than `ArrayList.sort` of records (0.64),
-since it moves no objects; `removeWhere` with an inlined predicate takes 3.4 times a hand-written compaction of Java
-columns, its time in the per-element `markForRemoval` call and in `removeMarked`'s `swapEntries`, which swaps every
-column of each kind so that the removed elements' counted objects stay reachable until their release; and `sort()` of
-an `Array<i32>` takes 1.9 times `Arrays.sort`, since the merge sort compares through `Integer.compare` and then
-permutes, where the JDK sorts the `int[]` in place. Both miss their thresholds (1.25 and 1.10); a compaction
-specialised per shape, and the JDK's sort for a single `i32` or `f32` column, whose stability cannot be observed, are
-the remedies recorded for the implementation review.
+running no script code. *(M9)* Of an `i32` column, they sort it in place with `Arrays.sort(int[], 0, length)`, then
+reverse it for the descending order: equal `i32`s cannot be told apart, so the result is the stable sort's on every
+JDK. The JDK's sort may allocate a merge buffer for input made of a few long sorted runs, outside any budget; a
+metered sort charges the steps, work and scratch the merge sort would, so its budgets do not depend on the JDK. Every
+other sort is the same stable, bottom-up merge sort of a permutation (`KeySort`), written in the runtime rather than
+taken from `Arrays.sort` so that every JDK gives the same order, with `f32` keys in `Float.compare`'s order; each
+column is then permuted in place, and a `string` key array is cleared after. Its permutation and merge scratch arrays
+are kept by the storage's `ColumnShape`, which each VM resolves per installation: sound because a VM is
+single-threaded and a sort never re-enters another on the same shape. **Speed**, measured against plain Java
+(milestone 6 benchmarks): `sortBy` of structs is faster than `ArrayList.sort` of records (0.64), since it moves no
+objects; `removeWhere` with an inlined predicate takes 3.4 times a hand-written compaction of Java columns, its time
+in the per-element `markForRemoval` call and in `removeMarked`'s `swapEntries`, which swaps every column of each kind
+so that the removed elements' counted objects stay reachable until their release. It misses its thresholds (1.25,
+and 2.0 in M9): copying the kept entries of primitive columns instead of swapping them measured no gain (64.7
+against 64.4 µs, milestone 9 benchmarks), so the swaps stay. `sort()` of an `Array<i32>` takes 0.99 times
+`Arrays.sort` (milestone 9 benchmarks; threshold 1.10).
 
 **Later milestones.** Every milestone keeps the register rule (4.1), adding nothing between a call and its register
 reads, releases and pin-stack exits included, and keeps the invariant: whatever it adds that holds a collection is a

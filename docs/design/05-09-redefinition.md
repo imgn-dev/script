@@ -43,7 +43,7 @@ are engine definitions (`StructSignature`), never redefined.
 
 The VM keeps its global definitions in **definition order**: a new path is added at the end, a compatible redefinition
 keeps the definition's place, and a retiring redefinition removes the old definition and adds the new one at the end.
-That is the order snapshots and inspection (M9) see; no hash order is visible. The save format writes host variables
+That is the order snapshots and inspection (5.18.1) see; no hash order is visible. The save format writes host variables
 sorted by path instead (5.13.3), so that a save does not depend on the order the host defined them in.
 
 *(M7)* Replacing a definition together with its dependants, recompiled and installed in the same step, is hot reload

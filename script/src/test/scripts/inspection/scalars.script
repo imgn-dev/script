@@ -1,0 +1,22 @@
+// Inspection writes a scalar in its text form (language 6.10), and a string quoted and escaped as a literal.
+var count = -3;
+var ratio = 0.1;
+var nothing = 0.0 / 0.0;
+var negativeZero = -0.0;
+var ready = true;
+var label = "a\tb \"c\" \$d";
+var maybeLabel: string? = null;
+// inspect: count
+// inspect: ratio
+// inspect: nothing
+// inspect: negativeZero
+// inspect: ready
+// inspect: label
+// inspect: maybeLabel
+// expect: count: i32 = -3
+// expect: ratio: f32 = 0.1
+// expect: nothing: f32 = NaN
+// expect: negativeZero: f32 = -0.0
+// expect: ready: bool = true
+// expect escaped: label: string = "a\\tb \\"c\\" \\\$d"
+// expect: maybeLabel: string? = null

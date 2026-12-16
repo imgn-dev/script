@@ -22,6 +22,37 @@ class TextFormsTest {
         assertThat(TextForms.quoted("\u00E9\u0080\uD83D\uDE00")).isEqualTo("\"\u00E9\u0080\uD83D\uDE00\"");
     }
 
+    /// A quoted string cut to a room keeps whole escapes and surrogate pairs, and says whether its closing quote
+    /// fit.
+    @Test
+    void appendsAsMuchOfAQuotedStringAsFitsItsRoom() {
+        var text = new StringBuilder(">");
+
+        assertThat(TextForms.appendQuoted(text, "a\tb", 5)).isFalse();
+        assertThat(text).hasToString(">\"a\\tb");
+        assertThat(TextForms.appendQuoted(text.delete(1, text.length()), "a\tb", 6))
+                .isTrue();
+        assertThat(text).hasToString(">\"a\\tb\"");
+        assertThat(TextForms.appendQuoted(text.delete(1, text.length()), "a\tb", 3))
+                .isFalse();
+        assertThat(text).hasToString(">\"a");
+        assertThat(TextForms.appendQuoted(text.delete(1, text.length()), "a😀", 3))
+                .isFalse();
+        assertThat(text).hasToString(">\"a");
+        assertThat(TextForms.appendQuoted(text.delete(1, text.length()), "a😀", 4))
+                .isFalse();
+        assertThat(text).hasToString(">\"a😀");
+        assertThat(TextForms.appendQuoted(text.delete(1, text.length()), "a\u001B", 7))
+                .isFalse();
+        assertThat(text).hasToString(">\"a");
+        assertThat(TextForms.appendQuoted(text.delete(1, text.length()), "", 0)).isFalse();
+        assertThat(text).hasToString(">");
+        // A lone surrogate is written as it is, as quoted writes it.
+        assertThat(TextForms.appendQuoted(text.delete(1, text.length()), "\uD83D", 3))
+                .isTrue();
+        assertThat(text).hasToString(">" + TextForms.quoted("\uD83D"));
+    }
+
     @Test
     void writesNullUnquoted() {
         assertThat(TextForms.quoted(null)).isEqualTo("null");

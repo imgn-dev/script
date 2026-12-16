@@ -18,6 +18,19 @@ final class VectorOperators {
     private static final Type VEC3 = new StructType(BuiltinStructs.VEC3);
     private static final Type QUAT = new StructType(BuiltinStructs.QUAT);
 
+    /// The names of the methods of the built-in structs, of one or another of them.
+    private static final List<String> METHOD_NAMES = List.of(
+            "conjugate",
+            "cross",
+            "distance",
+            "dot",
+            "length",
+            "lengthSquared",
+            "lerp",
+            "normalized",
+            "rotate",
+            "slerp");
+
     private VectorOperators() {}
 
     /// Returns the operation `left op right` resolves to when it is one of design 6.1's, or `null` when it is not.
@@ -80,6 +93,14 @@ final class VectorOperators {
     /// Returns `quat.fromAxisAngle`, the one member of a built-in struct named through its type.
     static VectorMethod fromAxisAngle() {
         return new VectorMethod(VectorOperator.FROM_AXIS_ANGLE, List.of(VEC3, BuiltinType.F32), QUAT);
+    }
+
+    /// Returns the names of the methods of values of type `receiverType`, sorted, or none if it is not a built-in
+    /// struct.
+    static List<String> methodNamesOf(Type receiverType) {
+        return METHOD_NAMES.stream()
+                .filter(name -> method(receiverType, name) != null)
+                .toList();
     }
 
     private static @Nullable VectorMethod vectorMethod(Type vector, String name) {

@@ -1,0 +1,19 @@
+// A change a handler makes during a dispatch is delivered once the outermost host operation, the snippet that
+// raised the event, has returned.
+var ticks = 0;
+on tick(dt) {
+    ticks += 1;
+    print("tick ${ticks}");
+}
+let later = events.tick.subscribe(fn(dt) => print("subscribed ${ticks}"));
+// setup: watch ticks in inHandlers
+// snippet: void
+events.tick.raise(0.5);
+events.tick.raise(0.5);
+print("raised");
+// expect: tick 1
+// expect: subscribed 1
+// expect: tick 2
+// expect: subscribed 2
+// expect: raised
+// expect: changed ticks

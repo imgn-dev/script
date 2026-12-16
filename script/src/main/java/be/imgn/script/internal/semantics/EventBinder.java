@@ -3,6 +3,7 @@ package be.imgn.script.internal.semantics;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.vm.EventSignature;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -160,7 +161,51 @@ final class EventBinder {
         if (segments == null) {
             throw new IllegalStateException("not a member of 'events': " + access);
         }
+        if (context.recordsSymbols()) {
+            recordPath(access);
+        }
         return segments;
+    }
+
+    /// Records for an editor what each name of `access`, a chain of members under `events`, refers to: `events`,
+    /// the namespaces and the event it walks through, and `raise` or `subscribe` of the event.
+    private void recordPath(Expression.MemberAccess access) {
+        var members = new ArrayDeque<Expression.MemberAccess>();
+        Expression current = access;
+        while (ExpressionBinder.withoutParentheses(current) instanceof Expression.MemberAccess member) {
+            members.push(member);
+            current = member.receiver();
+        }
+        if (ExpressionBinder.withoutParentheses(current) instanceof Expression.NameExpression root) {
+            context.recordName(root.name(), root.span());
+        }
+        var path = "";
+        EventSignature event = null;
+        for (var member : members) {
+            context.recordEventMembers(member.nameSpan(), event == null ? path : event.path());
+            if (event != null) {
+                recordMember(member, event);
+                return;
+            }
+            path = path.isEmpty() ? member.name() : path + "." + member.name();
+            event = context.events().lookup(path);
+            if (event != null) {
+                context.recordEvent(member.nameSpan(), event);
+            } else if (context.events().isNamespace(path)) {
+                context.recordNamespace(member.nameSpan(), written(path));
+            }
+        }
+    }
+
+    /// Records for an editor that `member` is `raise` or `subscribe` of `event`, if it is either.
+    private void recordMember(Expression.MemberAccess member, EventSignature event) {
+        var handlerType = new FunctionType(event.parameterTypes(), BuiltinType.UNIT);
+        if (member.name().equals(RAISE)) {
+            context.recordBuiltin(member.nameSpan(), RAISE, handlerType.displayName());
+        } else if (member.name().equals(SUBSCRIBE)) {
+            var type = new FunctionType(List.of(handlerType), SubscriptionType.SUBSCRIPTION);
+            context.recordBuiltin(member.nameSpan(), SUBSCRIBE, type.displayName());
+        }
     }
 
     /// Returns the names after `events` in `access`, `[player, enteredArea]` for `events.player.enteredArea`,

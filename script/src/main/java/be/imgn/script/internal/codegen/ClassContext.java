@@ -15,6 +15,9 @@ import org.jspecify.annotations.Nullable;
 /// @param collectionHelpers the helpers of the collection types the unit uses, numbered across all its methods
 /// @param metering the metering of the unit in a metered compile (milestone 8 design 4.2); `null` in an
 /// unmetered one
+/// @param scopeModule the module whose scope a console snippet is compiled in (milestone 9 design 5.2), whose
+///     functions it calls through the console's call sites and whose variables are cells of that module; `null`
+///     for a module and a global-scope snippet
 record ClassContext(
         String moduleName,
         SourceText source,
@@ -22,7 +25,8 @@ record ClassContext(
         LinkageTable linkage,
         MethodDescriptors descriptors,
         CollectionHelpers collectionHelpers,
-        @Nullable MeteringPlan metering) {
+        @Nullable MeteringPlan metering,
+        @Nullable String scopeModule) {
 
     /// Returns the emission context of a new method whose code `code` builds; its locals start at slot 0, since every
     /// method is static.

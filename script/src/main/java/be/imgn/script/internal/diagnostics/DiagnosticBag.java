@@ -6,6 +6,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// Collects the diagnostics of one compilation of one source, in the order they are reported.
 ///
@@ -28,16 +29,36 @@ public final class DiagnosticBag {
     private int errorCount;
     private int warningCount;
 
+    /// The bag every later report goes to, once [#forwardTo(DiagnosticBag)] set it; `null` until then.
+    private @Nullable DiagnosticBag forwarded;
+
     public DiagnosticBag(SourceText sourceText) {
         this.sourceText = sourceText;
     }
 
+    /// Makes every later report, and every later question about the source and its errors, go to `target`, the bag
+    /// of another source; the diagnostics this bag collected so far stay its own. A snippet in a module's scope is
+    /// bound by the binders that checked the module, which hold the module's bag: from then on, what they report is
+    /// the snippet's (milestone 9 design 5.2), and the module's own warnings stay out of the snippet's diagnostics.
+    public void forwardTo(DiagnosticBag target) {
+        forwarded = target;
+    }
+
     /// Returns the text of the source that `span` covers, as diagnostics quote it.
     public String textOf(SourceSpan span) {
+        var target = forwarded;
+        if (target != null) {
+            return target.textOf(span);
+        }
         return sourceText.text().substring(span.start(), span.end());
     }
 
     public void report(DiagnosticCode code, SourceSpan span, Object... messageArguments) {
+        var target = forwarded;
+        if (target != null) {
+            target.report(code, span, messageArguments);
+            return;
+        }
         int count;
         int maximum;
         DiagnosticCode tooMany;
@@ -60,15 +81,23 @@ public final class DiagnosticBag {
     /// Reports as [#report] does, unless the same diagnostic was reported at the same place already: a warning that
     /// several enclosing constructs find, such as W0007 for nested loops over the same collection.
     public void reportOnce(DiagnosticCode code, SourceSpan span, Object... messageArguments) {
-        if (!reports.contains(new Report(code, span, List.of(messageArguments)))) {
+        var target = forwarded;
+        if (target != null) {
+            target.reportOnce(code, span, messageArguments);
+        } else if (!reports.contains(new Report(code, span, List.of(messageArguments)))) {
             report(code, span, messageArguments);
         }
     }
 
     public boolean hasErrors() {
+        var target = forwarded;
+        if (target != null) {
+            return target.hasErrors();
+        }
         return errorCount > 0;
     }
 
+    /// Returns the diagnostics this bag collected itself, formatted, in report order: none that it forwarded.
     public List<Diagnostic> diagnostics() {
         return reports.stream().map(this::toDiagnostic).toList();
     }

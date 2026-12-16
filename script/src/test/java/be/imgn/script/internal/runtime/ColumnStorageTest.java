@@ -15,6 +15,8 @@ import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
@@ -797,7 +799,8 @@ class ColumnStorageTest {
         assertThat(integers.intColumn(0)).containsExactly(1, 2, 0);
     }
 
-    /// The merge sort is bottom-up, so a million elements sort without recursion, in order.
+    /// The merge sort is bottom-up, so a million elements sort without recursion, in order; so do a million `i32`
+    /// elements, which `Arrays.sort` sorts in place.
     @Test
     void aMillionElementsSortWithoutRecursion() {
         var storage = ColumnStorage.create(INTEGERS, CHAIN_DEPTH);
@@ -814,6 +817,189 @@ class ColumnStorageTest {
         storage.sortElements(true);
         assertThat(column[0]).isEqualTo(CHAIN_DEPTH - 1);
         assertThat(column[CHAIN_DEPTH - 1]).isZero();
+        for (var index = 0; index < CHAIN_DEPTH; index++) {
+            storage.setIntKey(index, column[index]);
+        }
+        storage.sortByKeys(false);
+        for (var index = 0; index < CHAIN_DEPTH; index++) {
+            assertThat(column[index]).isEqualTo(index);
+        }
+    }
+
+    /// `sort()` and `sortDescending()` of `i32` elements, which `Arrays.sort` sorts in place (milestone 9 design 9,
+    /// P1), give exactly the merge sort's result ([ColumnStorage#sortByKeys(boolean)] by the same values), metered
+    /// and unmetered, on random, sorted, reversed, run-structured and duplicate-heavy input, short and long: run
+    /// structure over 4,096 elements takes the JDK's run-merging path.
+    @Test
+    void anI32SortGivesTheMergeSortsResult() {
+        var metered = new ColumnShape("I//i32", new Meter());
+        for (var input : sortInputs()) {
+            for (var shape : List.of(INTEGERS, metered)) {
+                for (var descending : List.of(false, true)) {
+                    var sorted = integers(shape, input);
+                    var merged = integers(shape, input);
+                    for (var index = 0; index < input.length; index++) {
+                        merged.setIntKey(index, input[index]);
+                    }
+
+                    sorted.sortElements(descending);
+                    merged.sortByKeys(descending);
+
+                    assertThat(Arrays.copyOf(sorted.intColumn(0), input.length))
+                            .as("%d elements, descending %s, metered %s", input.length, descending, shape == metered)
+                            .containsExactly(Arrays.copyOf(merged.intColumn(0), input.length));
+                }
+            }
+        }
+    }
+
+    /// A metered sort of `i32` elements charges what the merge sort of `f32` elements of the same length charges:
+    /// the same steps, and the same scratch bytes, though `Arrays.sort` needs no order array (design 9, P1).
+    @Test
+    void aMeteredI32SortChargesWhatTheMergeSortCharges() {
+        var meter = new Meter();
+        meter.setLimits(Long.MAX_VALUE / 2, Integer.MAX_VALUE, Long.MAX_VALUE);
+        meter.setAllocationLimits(Long.MAX_VALUE / 2, Integer.MAX_VALUE, Integer.MAX_VALUE);
+        var ints = ColumnStorage.createMetered(new ColumnShape("I//i32", meter), 1000);
+        var floats = ColumnStorage.createMetered(new ColumnShape("F//f32", meter), 1000);
+        for (var index = 0; index < 1000; index++) {
+            ints.intColumn(0)[index] = (index * 7919) % 1000;
+            floats.floatColumn(0)[index] = (index * 7919) % 1000;
+        }
+
+        meter.grant(null);
+        ints.sortElements(false);
+        var intSteps = Long.MAX_VALUE / 2 - meter.stepsLeft();
+        var intBytes = Long.MAX_VALUE / 2 - meter.bytesLeft();
+        meter.grant(null);
+        floats.sortElements(false);
+
+        assertThat(intSteps).isPositive().isEqualTo(Long.MAX_VALUE / 2 - meter.stepsLeft());
+        assertThat(intBytes).isPositive().isEqualTo(Long.MAX_VALUE / 2 - meter.bytesLeft());
+    }
+
+    /// `removeMarked` with marks spread over several words: every column keeps exactly the unmarked entries in
+    /// order, the entries past them are neutral, and each counted object of a removed element, a list or a
+    /// function value, is released once, those of the kept ones not at all.
+    @Test
+    void removeMarkedKeepsTheUnmarkedEntriesOfEveryColumnAndReleasesEachRemovedObjectOnce() {
+        var shape = new ColumnShape("TZIFRCV//Mixed");
+        var length = 300;
+        var storage = ColumnStorage.create(shape, length);
+        var lists = new ColumnStorage[length];
+        var functions = new FunctionValue[length];
+        for (var index = 0; index < length; index++) {
+            lists[index] = ColumnStorage.create(INTEGERS, 0);
+            functions[index] = FunctionValueTest.countingValue(null, null);
+            storage.tagColumn(0)[index] = (byte) index;
+            storage.boolColumn(0)[index] = index % 3 == 0;
+            storage.intColumn(0)[index] = index;
+            storage.floatColumn(0)[index] = index + 0.5f;
+            storage.referenceColumn(0)[index] = "e" + index;
+            storage.referenceColumn(1)[index] = lists[index];
+            storage.referenceColumn(2)[index] = functions[index];
+        }
+        var random = new Random(9);
+        var kept = new ArrayList<Integer>();
+        for (var index = 0; index < length; index++) {
+            var removed = random.nextInt(3) == 0;
+            storage.markForRemoval(index, removed);
+            if (!removed) {
+                kept.add(index);
+            }
+        }
+
+        assertThat(storage.removeMarked()).isEqualTo(length - kept.size());
+
+        assertThat(storage.length()).isEqualTo(kept.size());
+        for (var position = 0; position < kept.size(); position++) {
+            int index = kept.get(position);
+            assertThat(storage.tagColumn(0)[position]).isEqualTo((byte) index);
+            assertThat(storage.boolColumn(0)[position]).isEqualTo(index % 3 == 0);
+            assertThat(storage.intColumn(0)[position]).isEqualTo(index);
+            assertThat(storage.floatColumn(0)[position]).isEqualTo(index + 0.5f);
+            assertThat(storage.referenceColumn(0)[position]).isEqualTo("e" + index);
+            assertThat(storage.referenceColumn(1)[position]).isSameAs(lists[index]);
+            assertThat(storage.referenceColumn(2)[position]).isSameAs(functions[index]);
+        }
+        for (var position = kept.size(); position < length; position++) {
+            assertThat(storage.tagColumn(0)[position]).isZero();
+            assertThat(storage.boolColumn(0)[position]).isFalse();
+            assertThat(storage.intColumn(0)[position]).isZero();
+            assertThat(storage.floatColumn(0)[position]).isZero();
+            assertThat(storage.referenceColumn(0)[position]).isNull();
+            assertThat(storage.referenceColumn(1)[position]).isNull();
+            assertThat(storage.referenceColumn(2)[position]).isNull();
+        }
+        for (var index = 0; index < length; index++) {
+            var expected = kept.contains(index) ? 1 : 0;
+            assertThat(lists[index].holders()).as("list %d", index).isEqualTo(expected);
+            assertThat(functions[index].holders()).as("function %d", index).isEqualTo(expected);
+        }
+    }
+
+    /// `removeMarked` of a metered storage takes from the VM's size exactly the bytes of the removed elements,
+    /// rows and strings, and of a storage of scalars only, their rows (milestone 8 design VS4).
+    @Test
+    void aMeteredRemovalTakesTheRemovedElementsBytesFromTheSize() {
+        for (var descriptor : List.of("IFRZ//Unit", "IFZ//Point")) {
+            var meter = new Meter();
+            var shape = new ColumnShape(descriptor, meter);
+            var storage = ColumnStorage.createMetered(shape, 100);
+            for (var index = 0; index < 100; index++) {
+                storage.intColumn(0)[index] = index;
+                if (shape.referenceColumns() > 0) {
+                    storage.referenceColumn(0)[index] = "name" + "x".repeat(index % 7);
+                }
+            }
+            var removedBytes = 0L;
+            for (var index = 0; index < 100; index++) {
+                var removed = index % 4 != 1;
+                storage.markForRemoval(index, removed);
+                if (removed) {
+                    removedBytes += shape.rowBytes()
+                            + (shape.referenceColumns() > 0
+                                    ? Meter.referenceBytes(storage.referenceColumn(0)[index])
+                                    : 0);
+                }
+            }
+            meter.resetSize(1_000_000);
+
+            storage.removeMarkedMetered();
+
+            assertThat(meter.size()).as(descriptor).isEqualTo(1_000_000 - removedBytes);
+            assertThat(storage.length()).isEqualTo(25);
+            assertThat(storage.intColumn(0)[24]).isEqualTo(97);
+        }
+    }
+
+    /// Returns the inputs of the sort tests: empty, one and two elements, then 10,000 random, sorted, reversed,
+    /// run-structured (eight ascending runs) and duplicate-heavy (four values) ones, negatives among them.
+    private static List<int[]> sortInputs() {
+        var random = new Random(16);
+        var count = 10_000;
+        var randomValues = random.ints(count).toArray();
+        var sorted = randomValues.clone();
+        Arrays.sort(sorted);
+        var reversed = new int[count];
+        for (var index = 0; index < count; index++) {
+            reversed[index] = sorted[count - 1 - index];
+        }
+        var runs = new int[count];
+        for (var index = 0; index < count; index++) {
+            runs[index] = (index % (count / 8)) * 3 - index / (count / 8);
+        }
+        var duplicates = random.ints(count, -2, 2).toArray();
+        return List.of(new int[0], new int[] {-4}, new int[] {7, -7}, randomValues, sorted, reversed, runs, duplicates);
+    }
+
+    /// Returns a storage of `shape`, a shape of `i32` elements, holding `values`.
+    private static ColumnStorage integers(ColumnShape shape, int[] values) {
+        var storage = shape.meter() == null
+                ? ColumnStorage.create(shape, values.length)
+                : ColumnStorage.createMetered(shape, values.length);
+        System.arraycopy(values, 0, storage.intColumn(0), 0, values.length);
+        return storage;
     }
 
     /// A host array's storage is held once and pinned for good (milestone 5 design 6.3): it wraps the host's arrays

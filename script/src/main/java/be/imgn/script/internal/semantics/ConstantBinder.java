@@ -31,7 +31,7 @@ final class ConstantBinder {
     ConstantSymbol declareTopLevel(ConstantDeclaration declaration) {
         var symbol = new ConstantSymbol(declaration.name(), declaration.span());
         if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
-            context.scope().declare(symbol);
+            context.declare(symbol, declaration.nameSpan());
         }
         return symbol;
     }
@@ -77,7 +77,7 @@ final class ConstantBinder {
         var symbol = new ConstantSymbol(declaration.name(), declaration.span());
         bindInitializer(declaration, symbol);
         if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
-            context.scope().declare(symbol);
+            context.declare(symbol, declaration.nameSpan());
         }
         return noCode(declaration);
     }

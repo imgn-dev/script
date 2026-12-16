@@ -149,7 +149,7 @@ final class LambdaBinder {
         try {
             for (var parameter : parameters) {
                 if (context.checkDeclarable(parameter.name(), parameter.declarationSpan())) {
-                    context.scope().declare(parameter);
+                    context.declare(parameter, parameter.declarationSpan());
                 }
             }
             var body = syntax.blockBody()

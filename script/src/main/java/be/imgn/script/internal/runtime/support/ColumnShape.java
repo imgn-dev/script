@@ -4,9 +4,9 @@ import org.jspecify.annotations.Nullable;
 
 /// The description of a storage's columns (milestone 5 design 4.2): how many columns of each kind it has, which
 /// reference columns are counted (hold collections or function values), and the element type's logical layout
-/// and display name, which tools read (inspecting a VM, M9); a save takes no type from them (milestone 7 design
-/// 5.1). Its description is immutable; it also keeps the scratch arrays of the sorts of its storages (milestone
-/// 6 design 4.2, plan refinement 11), its only mutable state.
+/// and display name. Neither a save (milestone 7 design 5.1) nor an inspection (milestone 9 design 2.3) takes a type
+/// from them. Its description is immutable; it also keeps the scratch arrays of the sorts of its storages (milestone 6
+/// design 4.2, plan refinement 11), its only mutable state.
 ///
 /// It is built from a **shape descriptor** (design 8.4), the string the compiler writes into a linkage request:
 /// the column codes in layout order, a `/`, the logical layout, a `/`, and the element type's display name.

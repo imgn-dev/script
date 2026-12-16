@@ -84,7 +84,7 @@ public final class Vm {
 
     Vm(Engine engine, PrintSink printSink) {
         this.engine = engine;
-        this.runtime = new VmRuntime(engine.state(), printSink);
+        this.runtime = new VmRuntime(engine.state(), printSink, engine.timing());
         runtime.setLimits(engine.limits());
         this.random = new VmRandom(runtime.random(), runtime);
         for (var binding : runtime.hostArrays().all()) {
@@ -142,9 +142,8 @@ public final class Vm {
     public List<CompiledModule> loadAll(List<Source> sources) {
         runtime.requireDefinitionsUnlocked();
         var modules = engine.compileAll(sources, definitions());
-        for (var module : modules) {
-            runtime.install(module.compilationResult());
-        }
+        runtime.installAll(
+                modules.stream().map(CompiledModule::compilationResult).toList());
         return modules;
     }
 
@@ -730,6 +729,87 @@ public final class Vm {
         return runtime.snippets().evaluate(text);
     }
 
+    /// Runs the snippet `text` as a console line in the global scope, and returns the static type of its result and
+    /// the inspection text of its value, as [#inspect()] shows values: the developer's view of a value of any type,
+    /// collections, structs and sum values included, which [#evaluate(String)] refuses.
+    ///
+    /// ```java
+    /// vm.console("[1, 2, 3]"); // ConsoleResult[type=List<i32>, text=[1, 2, 3]]
+    /// ```
+    ///
+    /// The snippet is the one [#evaluate(String)] would run, and is cached the same way; without a value, both the
+    /// type and the text are `()`. The value is held only while it is shown: the VM keeps nothing of it.
+    ///
+    /// @param text the snippet's text
+    /// @return the result's type and text
+    /// @throws NullPointerException if `text` is `null`
+    /// @throws CompilationException if the snippet has compile errors; it carries every diagnostic
+    /// @throws ScriptTrap if the snippet traps
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public ConsoleResult console(String text) {
+        runtime.requireUsable();
+        requireNonNull(text, "text");
+        return runtime.snippets().console(text);
+    }
+
+    /// Runs the snippet `text` as a console line in the scope of the installed module `moduleName`, and returns the
+    /// static type of its result and the inspection text of its value, as [#console(String)] does.
+    ///
+    /// ```java
+    /// vm.console("combat", "hits += 1; hits");    // a private variable, read and written
+    /// vm.console("combat", "damage(Enemy { hp: 3 })"); // a private function and type
+    /// ```
+    ///
+    /// The snippet sees what a function body of the module sees: its private and exported names, its imports, then
+    /// the global scope. It can read and assign the module's `var` variables, call its private functions, methods
+    /// and operators, construct and match its types, and take its functions as values; it declares nothing, and
+    /// cannot subscribe, as any snippet. It runs as the module's code, on the module's budget and time. A trap in
+    /// the module's functions, or a budget trap, counts as the module's fault ([#faultCount(String)]); another trap
+    /// in the snippet's own code counts against no module, so that a mistake typed in a console does not bring the
+    /// module closer to being disabled.
+    /// In a disabled module ([#disableModule(String)]), it runs and reaches the module's variables, and every call
+    /// of the module's functions traps with [TrapKind#MODULE_DISABLED]. It is compiled against the module's
+    /// installation, and cached in this VM until that installation ends.
+    ///
+    /// @param moduleName the name of an installed module
+    /// @param text the snippet's text
+    /// @return the result's type and text
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws CompilationException if the snippet has compile errors; it carries the snippet's diagnostics only,
+    ///     never the module's own
+    /// @throws ScriptTrap if the snippet traps
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public ConsoleResult console(String moduleName, String text) {
+        runtime.requireUsable();
+        requireNonNull(moduleName, "moduleName");
+        requireNonNull(text, "text");
+        return runtime.console(moduleName, text);
+    }
+
+    /// Evaluates the snippet `text` with no stated result type in the scope of the installed module `moduleName`,
+    /// and returns its result, as [#evaluate(String)] does: what [#console(String, String)] sees, with the result
+    /// a host can receive.
+    ///
+    /// @param moduleName the name of an installed module
+    /// @param text the snippet's text
+    /// @return the result, boxed as [#evaluate(String)] boxes it; `null` without a value, or for a `null` result
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws CompilationException if the snippet has compile errors, among them a value the host cannot
+    ///     receive; it carries the snippet's diagnostics only
+    /// @throws ScriptTrap if the snippet traps
+    /// @throws IllegalStateException if the VM is unusable
+    /// @since 0.1.0
+    public @Nullable Object evaluateInModule(String moduleName, String text) {
+        runtime.requireUsable();
+        requireNonNull(moduleName, "moduleName");
+        requireNonNull(text, "text");
+        return runtime.evaluateInModule(moduleName, text);
+    }
+
     /// Saves this VM's state: the values of the variables of its installed modules, of its writable host
     /// variables of script-value types (`i32`, `f32`, `bool`, `string`, their nullable forms, and structs whose
     /// fields are of such types), the collections, function values and subscriptions they reach, the
@@ -1059,9 +1139,10 @@ public final class Vm {
     /// host, another module, a snippet, a function value or a Java callback, traps with
     /// [TrapKind#MODULE_DISABLED], and event dispatches skip its handlers and the handlers of other modules whose
     /// function is one of its own, without calling or reporting them, also in a dispatch that runs. Frames of the
-    /// module that run already finish. Its variables stay readable and writable, snippets in its scope run, and a
-    /// save saves its state; the module stays disabled after a transaction's rollback. It can be called between
-    /// calls and during a call, from a host function or the event trap listener; disabling a disabled module does
+    /// module that run already finish. Its variables stay readable and writable, snippets in its scope
+    /// ([#console(String, String)]) run, their calls of its functions trapping too, and a save saves its
+    /// state; the module stays disabled after a transaction's rollback. It can be called between calls and
+    /// during a call, from a host function or the event trap listener; disabling a disabled module does
     /// nothing. A disabled module cannot be reloaded until [#enableModule(String)] enables it.
     ///
     /// @param module the name of an installed module
@@ -1173,6 +1254,119 @@ public final class Vm {
         runtime.transaction(action);
     }
 
+    /// Returns a description of this VM as it is now ([Inspection]): its installed modules, in installation order,
+    /// with their variables and values, functions, types and exported constants; its global definitions, in
+    /// definition order, with the values of its variables, constants and host arrays; and its active event
+    /// handlers. It runs no script code, so it cannot trap, change the VM or charge a budget. It can be called
+    /// between calls and during a call, from a host function. It allocates its result: it is meant for debugging
+    /// tools, not for every frame.
+    ///
+    /// @return the description
+    /// @throws IllegalStateException if the VM is unusable, saved, restored or reloaded
+    /// @since 0.1.0
+    public Inspection inspect() {
+        return runtime.inspect();
+    }
+
+    /// Watches the variable of the installed module `moduleName` that `path` names, private or not, or a struct field
+    /// inside it: `path` is the variable's name, optionally followed by struct field names, joined by `.`
+    /// (`player.position.x`). `listener` is called once the value changed, after the host operation that changed it
+    /// ([Watch]). A sum type, an `Option`, a `Result` or a collection ends a path: it is compared whole.
+    /// Collections are compared with how they share their storages: a value rebuilt with equal contents
+    /// but other sharing (`[a, a]` where it was `[a, b]`, `a` and `b` equal) may notify, though no script
+    /// can tell the two apart.
+    ///
+    /// @param moduleName the name of an installed module
+    /// @param path the variable's name, then struct field names
+    /// @param listener what to call once the value changed
+    /// @return the watch, active
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed, it has no such variable, or a field
+    ///     name is not a field of the struct the path reached
+    /// @throws IllegalStateException if the VM is unusable, saved, restored or reloaded
+    /// @since 0.1.0
+    public Watch watch(String moduleName, String path, Runnable listener) {
+        requireNonNull(moduleName, "moduleName");
+        requireNonNull(path, "path");
+        requireNonNull(listener, "listener");
+        return new Watch(runtime.watch(moduleName, path, listener));
+    }
+
+    /// Watches the global variable that `globalPath` names, a host variable or a variable a module publishes, or a
+    /// struct field inside it: the longest prefix of `globalPath` that is a global variable names the variable, the
+    /// rest struct field names (`player.hp`, `player.position.x`). `listener` is called once the value changed,
+    /// after the host operation that changed it ([Watch]). A sum type, an `Option`, a `Result` or a collection ends
+    /// a path: it is compared whole.
+    /// Collections are compared with how they share their storages: a value rebuilt with equal contents
+    /// but other sharing (`[a, a]` where it was `[a, b]`, `a` and `b` equal) may notify, though no script
+    /// can tell the two apart.
+    ///
+    /// @param globalPath the variable's path, then struct field names
+    /// @param listener what to call once the value changed
+    /// @return the watch, active
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no prefix of `globalPath` is a global variable, or a field name is not a
+    ///     field of the struct the path reached
+    /// @throws IllegalStateException if the VM is unusable, saved, restored or reloaded
+    /// @since 0.1.0
+    public Watch watch(String globalPath, Runnable listener) {
+        requireNonNull(globalPath, "globalPath");
+        requireNonNull(listener, "listener");
+        return new Watch(runtime.watch(null, globalPath, listener));
+    }
+
+    /// Returns what each module consumed, in a VM of an engine built with timing ([Engine.Builder#timing(boolean)]):
+    /// every module charged since this VM's creation or the last [#resetTimings()], in installation order, a module
+    /// reloaded, or removed and installed again, keeping its figures under its name. A save carries no figures: a
+    /// VM restored from one reports what it consumed itself.
+    ///
+    /// **The module whose code was entered last is charged**, inclusive of what that code calls: other modules'
+    /// functions, function values, host functions and Java code. Code is entered by a call from the host of an
+    /// exported function or an initialiser, at any nesting; by a Java callback of a function value, charged to the
+    /// module of the function it denotes; and by each event handler, of a raise from the host or from a script,
+    /// charged to its function's module. A snippet, a transaction and a raise belong to no module: until a handler
+    /// or an entry of a module runs, their time is charged to their entry point only. A module's `calls` counts how
+    /// many times its code was entered. In a metered engine, the steps and allocated bytes of the budgets follow
+    /// the same rule, though the budget of a script raise's handlers is still the raiser's ([ResourceLimits]);
+    /// in an unmetered engine they are 0. The time event trap listeners and code of the host take inside a call
+    /// is charged to the module whose code called them; the listeners of watches ([Watch]) run outside every
+    /// call.
+    ///
+    /// During a call, the figures do not include the calls that have not ended.
+    ///
+    /// @return the figures of each module charged
+    /// @throws IllegalStateException if this VM's engine is not timed
+    /// @since 0.1.0
+    public List<Timing> moduleTimings() {
+        return runtime.moduleTimings();
+    }
+
+    /// Returns what each entry point consumed, in a VM of an engine built with timing
+    /// ([Engine.Builder#timing(boolean)]): every entry point called since this VM's creation or the last
+    /// [#resetTimings()], in the order of their first call. An entry point is a call from the host that is not
+    /// nested in another call into this VM: `function combat.update` for [#function(String, String, Class)] and
+    /// [#call(String, String, Object...)], `initializer combat` for a module's installation, `event entity.hit` for
+    /// a raise, `callback combat.onHit` for a Java callback of a function value, named by its function as
+    /// [Inspection] names it, `snippet` for every snippet and evaluation together, and `transaction`. Each counts
+    /// everything its calls consumed, the calls nested in them included; see [#moduleTimings()] for steps
+    /// and bytes.
+    ///
+    /// @return the figures of each entry point called
+    /// @throws IllegalStateException if this VM's engine is not timed
+    /// @since 0.1.0
+    public List<Timing> entryPointTimings() {
+        return runtime.entryPointTimings();
+    }
+
+    /// Sets every figure of [#moduleTimings()] and [#entryPointTimings()] back to 0; a host wanting figures per frame
+    /// can instead subtract two of their snapshots.
+    ///
+    /// @throws IllegalStateException if this VM's engine is not timed
+    /// @since 0.1.0
+    public void resetTimings() {
+        runtime.resetTimings();
+    }
+
     /// Returns whether a host interface method returning `interfaceType` can return the result of a snippet compiled
     /// for `compiledType`: a Java method's result carries no nullness, so a method returning a class or a `String`
     /// also fits a snippet compiled for the nullable form of its type.
@@ -1199,6 +1393,8 @@ public final class Vm {
     private GlobalVariable define(String name, ScriptType type, @Nullable Object initialValue, boolean readOnly) {
         var signature = DefinitionChecks.checkVariable(
                 name, type, readOnly, initialValue, engine.state().javaClasses());
-        return new GlobalVariable(runtime.defineVariable(name, signature, initialValue), runtime);
+        var variable = new GlobalVariable(runtime.defineVariable(name, signature, initialValue), runtime);
+        runtime.afterHostWrite();
+        return variable;
     }
 }

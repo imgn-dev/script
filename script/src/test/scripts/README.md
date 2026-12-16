@@ -57,7 +57,12 @@ and string, checked before anything is built; `transactions/` for transactional 
 (`// setup: transactional`): what a rollback restores, through every kind of holder, what a commit keeps, and what a
 rollback does not undo; `faults/` for fault counts and disabled modules (`// setup: disable`, `// expect faults:`): every
 way into a disabled module's code, its skipped handlers, its readable data, and which traps count, once, against
-which module.
+which module; `inspection/` for the inspection text of each kind of value (`// inspect:`), one text form per file,
+and the definitions a module and the global scope list; `watches/` for change notifications (`// setup: watch`):
+changes in functions, handlers, snippets and initialisers, field paths, unchanged values, a trap, a transaction's
+rollback and a reload; `console/` for snippets in a module's scope (`// snippet in MODULE: TYPE`): private reads,
+writes, calls and types, imports and globals, the snippet's diagnostics, a trap, a value after a loop that never
+ends and a disabled module.
 A file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword), because
 the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
@@ -65,9 +70,9 @@ Only `.script` files and this README may live under this directory.
 ## Directives
 
 Directives are line comments. A comment is a directive when, after `//` and optional spaces, it starts with the word
-`expect`, `setup`, `module` or `snippet` followed by a space or a colon, or with `reload` or `restore` followed by a
-colon. A directive that does not parse fails the test, so a typo cannot silently drop an expectation. Ordinary comments
-must therefore not start with those words, nor with `reload:` or `restore:`.
+`expect`, `setup`, `module` or `snippet` followed by a space or a colon, or with `reload`, `restore` or `inspect`
+followed by a colon. A directive that does not parse fails the test, so a typo cannot silently drop an expectation.
+Ordinary comments must therefore not start with those words, nor with `reload:`, `restore:` or `inspect:`.
 
 | Comment                                    | Meaning                                                                    |
 |--------------------------------------------|----------------------------------------------------------------------------|
@@ -82,6 +87,7 @@ must therefore not start with those words, nor with `reload:` or `restore:`.
 | `// module: name`                          | starts a new module section (see below)                                    |
 | `// setup: load together`                  | the file's module sections load as one batch, in dependency order (see below) |
 | `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `f32`, `bool`, `string`, `void` and `any`, or a fixture record (see below) |
+| `// snippet in MODULE: TYPE`               | starts a snippet section evaluated in the scope of the installed module `MODULE` (see below) |
 | `// setup: variable PATH: TYPE = VALUE`   | the host defines a global variable (`vm.defineVariable`) (see below)       |
 | `// setup: readonly PATH: TYPE = VALUE`   | the host defines a read-only global variable (`vm.defineReadOnlyVariable`) |
 | `// setup: object PATH = CLASS(ARGS)`     | the host defines a global variable holding a new object of a fixture class (see below); `// setup: readonly object ...` a read-only one |
@@ -108,6 +114,8 @@ must therefore not start with those words, nor with `reload:` or `restore:`.
 | `// expect reload error: message`        | inside a reload batch: the reload fails with this message, the VM saving the same bytes before and after (see below) |
 | `// expect restore error: message`       | inside a restore batch: the restore fails with this message, and the file goes on in the VM it saved (see below) |
 | `// setup: restore engine EDIT`          | the engine of the file's restore batches differs from the file's by `EDIT` (see below) |
+| `// inspect: NAME`                       | after its section, the host prints `NAME: TYPE = TEXT`, the definition `NAME` as `vm.inspect()` gives it (see below) |
+| `// setup: watch PATH [in MODULE]`       | the host watches the global `PATH`, or the variable `PATH` of `MODULE` (`vm.watch`), and prints `changed PATH` each time the watch fires (see below) |
 
 **Output.** Each call of `print` may print several lines: the printed text is split at every `\n`, empty lines
 included. `print("a\n")` prints `a` and an empty line. The expected lines are compared, in file order, with all the
@@ -151,7 +159,10 @@ with a component of a class type (`Placement.owner`), which `print` rejects, fai
 are compared like a module's, at file lines; a trap's frame names the module `<snippet>`, and only its line is
 checked. Each section is compiled afresh, bypassing the snippet caches (their keys hold the text only), so caching is
 tested from Java (`SnippetsTest`, `SnippetCacheTest`), not here. A setup directive between two sections runs between
-them, so a later snippet shows what its text means after a redefinition.
+them, so a later snippet shows what its text means after a redefinition. A `// snippet in MODULE: TYPE` line starts a
+section compiled in the scope of the installed module `MODULE`, as `vm.evaluateInModule` and the console compile
+a line: it sees the module's private names, and runs as the module's code (budget, faults); `MODULE` is a module
+a section before it installed.
 
 **Setup directives.** A setup directive stands alone on its line and defines a global, or seeds the VM's random
 generator, for the sections run after it, through the VM's public API. `PATH` is a global name, dotted or not
@@ -458,6 +469,22 @@ the engine declares the other records first, in the standard order, then those t
 So `// setup: record Position as vec3` makes `AltPosition` the primary record of `vec3`. Struct directives come
 before every section, every other setup directive and all code, at most one per record; a declaration the engine
 rejects fails the test.
+
+**Inspection.** `// inspect: NAME`, alone on its line inside a module or snippet section, has the host inspect the VM
+(`vm.inspect()`) once the section has run and print `NAME: TYPE = TEXT` among the file's output, `TYPE` and `TEXT`
+being the definition's type and inspection text (`= TEXT` left out for a definition without a value). `NAME` is looked
+up among the definitions of a module section's module, then among the globals, then as `MODULE.NAME`; a name the
+inspection lacks fails the test. Several directives of one section print in file order, after the section's own
+output and its result line.
+
+**Watches.** `// setup: watch PATH`, a setup directive performed as the others are (above), has the host watch a
+global variable or a struct field of one (`vm.watch(PATH, listener)`), and `// setup: watch PATH in MODULE` a variable
+of the installed module `MODULE`, private ones included (`vm.watch(MODULE, PATH, listener)`). Each time the watch
+fires, the listener prints `changed PATH` among the file's output, at the end of the outermost host operation that
+changed the value: a module's installation, a snippet section, a transaction. A path that does not resolve fails the
+test. Installations of separate module sections each deliver; a batch of modules delivering once is checked in Java
+(`WatchTest`). Watches are not saved, so when the host goes on in a restored VM (`// setup: save and restore`,
+`// restore:`) it watches the same paths there again, as a host would.
 
 ## Rules
 

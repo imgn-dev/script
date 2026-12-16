@@ -1,0 +1,9 @@
+// A snippet in a module's scope sees the module's imports, then the global scope.
+// module: lib
+export fn bonus() -> i32 { return 5; }
+export global fn shared() -> i32 { return 10; }
+// module: combat
+import lib;
+var hits = 1;
+// snippet in combat: i32
+lib.bonus() + shared() + hits // expect: 16

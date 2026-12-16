@@ -480,6 +480,7 @@ public final class ClassInitialisationProbe {
                 }
                 // warm-up: java-conversion
                 // warm-up: proxy-call
+                // warm-up: timed-callback
                 if path == 15 {
                     let tags = [1, 2, 3];
                     let passed = ProbeGadget.test(fn(n) => n > tags.length, 5);
@@ -492,6 +493,9 @@ public final class ClassInitialisationProbe {
                 // warm-up: event-raise
                 // warm-up: event-record-raise
                 // warm-up: host-raise
+                // warm-up: timed-entry
+                // warm-up: timed-raise
+                // warm-up: timed-switch
                 if path == 18 {
                     events.probe.hit.raise(2);
                     events.probe.spotted.raise(ProbeSpot { x: 1.0, y: 2.0 });
@@ -834,11 +838,13 @@ public final class ClassInitialisationProbe {
 
     public static void main(String[] arguments) {
         var metered = isMetered(arguments);
+        var timed = isTimed(arguments);
         var printed = new ArrayList<String>();
         // A metered engine counts no call depth here: `deep` runs every path 256 frames deep, more units than the
         // default allows; the metered paths set their own limits, and trap on the call depth there.
         var engine = Engine.builder()
                 .metering(metered)
+                .timing(timed)
                 .limits(metered ? ResourceLimits.DEFAULT.withCallDepth(Integer.MAX_VALUE) : ResourceLimits.NONE)
                 .defineFunction("shared.scale", Scale.class, ClassInitialisationProbe::scale)
                 .declareClass(Token.class)
@@ -899,6 +905,7 @@ public final class ClassInitialisationProbe {
         // Mode 4 overflows the stack, whose `call depth exceeded` trap marks the counts dirty: the next call
         // recounts them first.
         // warm-up: recount
+        // warm-up: timed-trap
         for (var mode = 1; mode <= LAST_MODE; mode++) {
             generatedCode(results, module, mode);
         }
@@ -935,6 +942,12 @@ public final class ClassInitialisationProbe {
     /// Returns whether the probe runs a metered engine: its argument is `metered`.
     private static boolean isMetered(String[] arguments) {
         return arguments.length > 0 && arguments[0].equals("metered");
+    }
+
+    /// Returns whether the probe runs a timed engine (milestone 9 design 4.3), whose every path runs through the
+    /// timing layer of its host entries and the timer's switch of its dispatches: its argument is `timed`.
+    private static boolean isTimed(String[] arguments) {
+        return arguments.length > 0 && arguments[0].equals("timed");
     }
 
     /// Loads the module of the metered paths into `vm` if `metered`, and returns its functions, none if not.

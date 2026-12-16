@@ -1,0 +1,17 @@
+// setup: transactional
+// A transaction delivers after its commit or its rollback: a rolled-back change is no change.
+// expect: changed hp
+var hp = 10;
+export global fn heal() {
+    hp += 1;
+}
+export global fn hitHard() {
+    hp = 0;
+    let zero = hp;
+    print("${1 / zero}"); // expect trap: integer division by zero
+}
+// setup: watch hp in rollback
+// snippet: void
+heal();
+// snippet: void
+hitHard();

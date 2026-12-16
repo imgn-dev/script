@@ -141,7 +141,8 @@ public final class ModuleClassEmitter {
                 linkage,
                 new MethodDescriptors(layouts),
                 new CollectionHelpers(layouts),
-                metered ? new MeteringPlan(module.functions(), module.statements()) : null);
+                metered ? new MeteringPlan(module.functions(), module.statements()) : null,
+                null);
         for (var function : module.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
             var symbol = function.symbol();

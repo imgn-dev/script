@@ -1,4 +1,4 @@
-### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6, M7)*
+### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6, M7, M9)*
 
 Each compiled unit installed into a VM gets its own **unit class loader** (`ScriptClassLoader`), which defines the
 unit's classes as ordinary classes in the package `script` (a module `combat` compiles to `script.combat`) and holds the
@@ -76,3 +76,29 @@ a script frame in a trap's stack (5.6).
 Alternatives considered: hidden classes (above); one loader per engine holding every unit's classes (no unloading of
 individual units); defining classes in `be.imgn.script`'s own loader (cannot see host classes from another loader,
 such as a mod loader, and offers no link-time filter).
+
+**Debugging (M9).** Script classes are ordinary classes, not hidden ones, so a Java debugger sees them as it sees
+Java code: each has a `SourceFile` attribute (the source's name), a `LineNumberTable` with a line per statement and per
+snippet value, and a `LocalVariableTable` naming parameters and locals as the script does, a struct local one variable
+per scalar (`position$x`, `position$y`, 3.5). A module's class is `script.<module>`, a snippet's `script.$snippet`.
+`DebuggerTest` confirms it with JDI (6): a breakpoint by line in a module's class, its variables by name and value, a
+step over, a step into another module's function through its call site, the stack's script frames with their source
+names and lines, and a breakpoint on a snippet's value.
+
+- **`jdb`.** Start the host with `-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=*:5005` and attach
+  with `jdb -attach 5005`. `stop at script.combat:12` sets a breakpoint at line 12 of the module `combat`, deferred
+  until its class is loaded; `locals`, `print hits`, `next`, `step`, `where` work as for Java. Set `exclude
+  java.*,javax.*,jdk.*,sun.*,be.imgn.script.*`, so that a `step` into a call of another module's function passes the
+  JDK's call-site frames and the engine's code that links call sites and lands in the other module's code.
+- **An IDE.** Attach a remote JVM debug configuration to the same agent, or debug the host directly. Reach script code
+  by stepping into the host's `vm.call` or `vm.function` handle with the engine's and the JDK's packages in the
+  stepping filters, or by a breakpoint on the class `script.combat` and a line, where the IDE offers one by class name.
+  It shows the source when it finds the file under a source root at the path `script/<source name>`, the classes'
+  package being `script`. The IDE side is not tested; the JDI test covers what an IDE asks of the JVM.
+- **Limits.** Module and global variables are VM cells, not locals: a debugger shows them through the cells' fields,
+  not by name (`vm.inspect()` and `vm.console` do, 5.18). Struct values are scalars: an inspector shows `position$x`
+  and `position$y`, not a `position`. A breakpoint suspends the host thread that called into the VM, usually the game
+  thread, with every engine invariant held mid-call: resuming continues the call, but evaluating script code from
+  the debugger is not supported. Snippet classes come and go with the caches, one per loader and all named
+  `script.$snippet`: a breakpoint on that name and a line stops in every snippet with such a line, the engine's
+  warm-up snippets included.

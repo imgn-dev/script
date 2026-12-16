@@ -1,0 +1,21 @@
+// A list, an array or a map is written as its text form, its strings quoted; an empty map is '[:]'.
+var scores = [1, 2, 3];
+var fixed: Array<f32> = [0.5, 1.5];
+var stock = ["sword": 10, "shield": 5];
+var none: List<string> = [];
+var nobody: Map<string, i32> = [:];
+var groups: Map<string, List<i32>> = ["a": [1, 2], "b": []];
+stock.remove("sword");
+stock["bow"] = 2;
+// inspect: scores
+// inspect: fixed
+// inspect: stock
+// inspect: none
+// inspect: nobody
+// inspect: groups
+// expect: scores: List<i32> = [1, 2, 3]
+// expect: fixed: Array<f32> = [0.5, 1.5]
+// expect: stock: Map<string, i32> = ["shield": 5, "bow": 2]
+// expect: none: List<string> = []
+// expect: nobody: Map<string, i32> = [:]
+// expect: groups: Map<string, List<i32>> = ["a": [1, 2], "b": []]

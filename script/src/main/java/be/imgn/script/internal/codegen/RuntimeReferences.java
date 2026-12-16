@@ -148,6 +148,18 @@ final class RuntimeReferences {
                         DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
     }
 
+    /// Calls the function of the module a console snippet is compiled in that `request` names, private or exported,
+    /// through the console's call site (milestone 9 design 5.2), with the arguments on the stack: an
+    /// `invokedynamic` named as [#invokeScriptFunction] names one, a script call, which writes the return
+    /// registers. The snippet's class names no class of the module.
+    static void invokeModuleMethod(EmissionContext context, LinkageRequest.ModuleMethod request) {
+        var index = context.linkage().indexOf(request);
+        var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + request.module() + "$" + request.methodName();
+        context.code()
+                .invokedynamic(
+                        DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
+    }
+
     /// Calls the function another module published at the path of `request` (milestone 6 design 7.2), with the
     /// arguments on the stack, through the path's call site, whose target is the script call site of the module
     /// that owns the path: an `invokedynamic` of type `type`, the function's method type, named

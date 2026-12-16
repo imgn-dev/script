@@ -209,3 +209,10 @@ as M4's `CompoundEquality`. A text form wraps the collection in a `CollectionTex
 `string(...)` and interpolation share. Patterns on a collection are `_` or a name (E0210 otherwise; `[` in a pattern is
 the parser's E0111). The statement rule counts collection method calls as calls (`list.add(x);`), while `c.length;`
 and `c[0];` stay E0206. A snippet whose value holds a collection is E0279.
+
+*(M9)* For the editor API (3.8), `Checker.check` takes a `SymbolRecorder`, which the `BindingContext` holds and the
+binders report to: each name they resolve, with the symbol, field, variant, global definition, Java member, event or
+predeclared name it refers to; each declaration they put in a scope (`BindingContext.declare`) and each member of the
+module's types; and the receiver of each member access. `compile` passes `null`: the reports are calls that test it
+and return, so compiling resolves names as before. Declarations go through `BindingContext.declare` rather than
+`scope().declare`, which also tells the recorder whether a name is the module's, visible everywhere, or a local.

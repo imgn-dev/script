@@ -2,15 +2,25 @@ package be.imgn.script.internal.codegen;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
+import be.imgn.script.internal.runtime.ScriptStacks;
+import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.attribute.LocalVariableInfo;
 import java.lang.classfile.attribute.MethodParameterInfo;
+import java.lang.classfile.instruction.LineNumber;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
 /// Struct locals and parameters in the debugging attributes (milestone 4 design 7.2, 7.3): one `LocalVariableTable`
@@ -202,6 +212,82 @@ class LocalVariableTableTest {
                         "count I",
                         "points Lbe/imgn/script/internal/runtime/support/ColumnStorage;",
                         "z F");
+    }
+
+    /// A console snippet's method has an entry for each of its locals and a line number for each statement, as a
+    /// function's method does, so that a Java debugger shows a snippet's locals by their names (milestone 9 design
+    /// 7).
+    @Test
+    void aSnippetsLocalsHaveEntriesAndItsStatementsLines() {
+        var moduleSource = Source.of("test.script", SOURCE + "var hits = 2;\n");
+        var module = Compiler.compile(moduleSource, "test", GlobalScope.EMPTY);
+        var result = Compiler.compileInModule(
+                Source.of("line", "let a = hits + 1;\nlet b = Vec { x: 1.0, y: half(2.0) };\nb.x + f32(a)"),
+                ExpectedResult.CONSOLE,
+                moduleSource,
+                Objects.requireNonNull(module.stateSchema()),
+                GlobalScope.EMPTY,
+                CompilerSettings.PRODUCTION);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var method = methodOf(result, ScriptStacks.SNIPPET_METHOD_NAME);
+
+        assertThat(localVariables(method))
+                .extracting(
+                        entry -> entry.name().stringValue() + " " + entry.type().stringValue())
+                .containsExactlyInAnyOrder("a I", "b$x F", "b$y F");
+        assertThat(lineNumbers(method)).contains(1, 2, 3);
+    }
+
+    /// A snippet's trailing value has a line number of its own, as a statement has, so that a debugger stops at it
+    /// by its line (milestone 9 design 7).
+    @Test
+    void aSnippetsTrailingValueHasItsOwnLine() {
+        var result = Compiler.compileSnippet(
+                Source.of("line", "let base = 4;\nbase * 3"), ExpectedResult.ANY, GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+
+        assertThat(lineNumbers(methodOf(result, ScriptStacks.SNIPPET_METHOD_NAME)))
+                .containsExactly(1, 2);
+    }
+
+    /// A handler's method has an entry for its parameter and each of its locals.
+    @Test
+    void aHandlersParametersAndLocalsHaveEntries() {
+        var engine = Engine.builder().declareEvent("tick", ScriptType.F32).build();
+        var globals =
+                ApiAccess.factory().runtimeOf(engine.newVm(_ -> {})).globals().scope();
+        var result = Compiler.compile(
+                Source.of("test.script", "on tick(dt) {\n    let half = dt / 2.0;\n    print(\"${half}\");\n}\n"),
+                "test",
+                globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var method = ClassFile.of().parse(result.classes().getFirst().classBytes()).methods().stream()
+                .filter(candidate -> candidate.methodName().stringValue().contains("tick"))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(localVariables(method))
+                .extracting(
+                        entry -> entry.name().stringValue() + " " + entry.type().stringValue())
+                .containsExactlyInAnyOrder("dt F", "half F");
+        assertThat(lineNumbers(method)).contains(2, 3);
+    }
+
+    private static MethodModel methodOf(CompilationResult result, String name) {
+        return ClassFile.of().parse(result.classes().getFirst().classBytes()).methods().stream()
+                .filter(candidate -> candidate.methodName().equalsString(name))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static List<Integer> lineNumbers(MethodModel method) {
+        var lines = new ArrayList<Integer>();
+        for (var element : method.code().orElseThrow()) {
+            if (element instanceof LineNumber lineNumber) {
+                lines.add(lineNumber.line());
+            }
+        }
+        return lines;
     }
 
     private static LocalVariableInfo entry(List<LocalVariableInfo> entries, String name) {

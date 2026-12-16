@@ -1,0 +1,14 @@
+// A change an installation made before its initialiser trapped is delivered when the installation ends: the listener
+// runs, and the trap still fails the installation.
+// expect: changed hp
+var hp = 10;
+export global fn drain() {
+    hp = 0;
+}
+export global fn level() -> i32 {
+    return hp;
+}
+// setup: watch hp in trap
+// module: crash
+drain();
+print("${1 / level()}"); // expect install trap: integer division by zero

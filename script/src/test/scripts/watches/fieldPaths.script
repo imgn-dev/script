@@ -1,0 +1,26 @@
+// A watch can name a struct field inside a variable: a change elsewhere in the variable does not fire it.
+struct Stats { hp: i32, mana: i32 }
+struct Hero { name: string, stats: Stats, position: vec3 }
+var hero = Hero { name: "Aria", stats: Stats { hp: 10, mana: 3 }, position: vec3(0.0, 0.0, 0.0) };
+export global fn heal() {
+    hero.stats.hp += 1;
+}
+export global fn cast() {
+    hero.stats.mana -= 1;
+}
+export global fn move() {
+    hero.position = vec3(1.0, 0.0, 0.0);
+}
+// setup: watch hero.stats.hp in fieldPaths
+// setup: watch hero.position.x in fieldPaths
+// setup: watch hero.stats in fieldPaths
+// snippet: void
+cast();
+// expect: changed hero.stats
+// snippet: void
+heal();
+// expect: changed hero.stats.hp
+// expect: changed hero.stats
+// snippet: void
+move();
+// expect: changed hero.position.x

@@ -1,0 +1,7 @@
+// A vector or a quaternion is written as its text form: the type's name and its components.
+var position = vec3(1.0, 2.0, 3.0);
+var turn = quat(0.0, 0.0, 0.6, 0.8);
+// inspect: position
+// inspect: turn
+// expect: position: vec3 = vec3(1.0, 2.0, 3.0)
+// expect: turn: quat = quat(0.0, 0.0, 0.6, 0.8)

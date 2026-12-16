@@ -208,6 +208,51 @@ class FaultIsolationTest {
         VmInvariants.check(vm);
     }
 
+    /// An importer installed after its import was disabled gets the import's call sites and function values
+    /// trapping, as those of the importers before the disabling: its calls, values, methods, operators and text
+    /// forms trap `module disabled`; enabling restores them.
+    @Test
+    void anImporterInstalledWhileItsImportIsDisabledTraps() {
+        var vm = newVm();
+        vm.load(Source.of("lib.script", LIB));
+        vm.disableModule("lib");
+
+        vm.load(Source.of("user.script", USER));
+
+        assertImportsTrapThenWorkOnceEnabled(vm);
+    }
+
+    /// A reload of an importer while its import is disabled gets the import's call sites and function values
+    /// trapping, also those no unit had made before; enabling restores them.
+    @Test
+    void anImporterReloadedWhileItsImportIsDisabledTraps() {
+        var vm = newVm();
+        vm.load(Source.of("lib.script", LIB));
+        vm.load(Source.of("user.script", "import lib;\nexport fn one() -> i32 { return 1; }\n"));
+        vm.disableModule("lib");
+
+        vm.reload(List.of(Source.of("user.script", USER)));
+
+        assertImportsTrapThenWorkOnceEnabled(vm);
+    }
+
+    private void assertImportsTrapThenWorkOnceEnabled(Vm vm) {
+        for (var function : List.of("viaImport", "viaValue", "viaMethod", "viaOperator", "viaTextForm", "viaPath")) {
+            assertDisabled(() -> vm.call("user", function));
+        }
+        VmInvariants.check(vm);
+
+        vm.enableModule("lib");
+
+        assertThat(vm.call("user", "viaImport")).isEqualTo(42);
+        assertThat(vm.call("user", "viaValue")).isEqualTo(42);
+        assertThat(vm.call("user", "viaMethod")).isEqualTo(6);
+        assertThat(vm.call("user", "viaOperator")).isEqualTo(3);
+        assertThat(vm.call("user", "viaTextForm")).isEqualTo("coin 4");
+        assertThat(vm.call("user", "viaPath")).isEqualTo(42);
+        VmInvariants.check(vm);
+    }
+
     /// A disabled module's variables stay data that others read, and a value of its type stays a value: its fields
     /// read, and equality, which is field-wise and never its code.
     @Test

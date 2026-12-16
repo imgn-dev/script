@@ -48,6 +48,8 @@ final class SetupDirectiveParser {
 
     private static final Pattern MODULE_SWITCH = Pattern.compile("^setup: (disable|enable) (\\S+)$");
 
+    private static final Pattern WATCH = Pattern.compile("^setup: watch (\\S+)(?: in (\\S+))?$");
+
     private static final Pattern EVENT_TRAPS = Pattern.compile("^setup: event traps (continue|stop)$");
 
     private static final Pattern SAVE_AND_RESTORE = Pattern.compile("^setup: save and restore$");
@@ -114,7 +116,7 @@ final class SetupDirectiveParser {
     }
 
     /// Parses `text`, a stripped directive, as an `event traps`, `disable` or `enable` directive (milestone 8 design
-    /// 16.1); returns `null` if it is neither.
+    /// 16.1), or a `watch` directive (milestone 9 design 3); returns `null` if it is none of them.
     private static @Nullable SetupStep parsePolicy(String text, int line) {
         var eventTraps = EVENT_TRAPS.matcher(text);
         if (eventTraps.matches()) {
@@ -124,6 +126,10 @@ final class SetupDirectiveParser {
         if (moduleSwitch.matches()) {
             return new SetupStep.SwitchModule(
                     line, moduleSwitch.group(2), moduleSwitch.group(1).equals("enable"));
+        }
+        var watch = WATCH.matcher(text);
+        if (watch.matches()) {
+            return new SetupStep.Watch(line, watch.group(1), watch.group(2));
         }
         return null;
     }

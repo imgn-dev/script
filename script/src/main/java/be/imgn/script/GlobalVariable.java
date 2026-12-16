@@ -96,7 +96,8 @@ public final class GlobalVariable {
         if (!HostTypes.isHostVariableType(variableType)) {
             throw new IllegalArgumentException("'" + path + "' is a variable of module '" + publisher + "' of type '"
                     + variableType.displayName() + "', which the host cannot read: only a variable of type i32, f32, "
-                    + "bool, string or a declared class, nullable or not, can be read");
+                    + "bool, string or a declared class, nullable or not, can be read; see its value with Vm.console() "
+                    + "or Vm.inspect()");
         }
         return HostTypes.toScriptType(variableType);
     }
@@ -145,6 +146,7 @@ public final class GlobalVariable {
     public void setInt(int value) {
         runtime.requireUsable();
         ((I32Cell) writableCellOfType(ScriptType.I32)).set(value);
+        runtime.afterHostWrite();
     }
 
     /// Returns the value of an `f32` variable.
@@ -166,6 +168,7 @@ public final class GlobalVariable {
     public void setFloat(float value) {
         runtime.requireUsable();
         ((F32Cell) writableCellOfType(ScriptType.F32)).set(value);
+        runtime.afterHostWrite();
     }
 
     /// Returns the value of a `bool` variable.
@@ -187,6 +190,7 @@ public final class GlobalVariable {
     public void setBoolean(boolean value) {
         runtime.requireUsable();
         ((BoolCell) writableCellOfType(ScriptType.BOOL)).set(value);
+        runtime.afterHostWrite();
     }
 
     /// Returns the value of the variable, boxed: an `Integer`, `Float`, `Boolean` or `String`, or for the type of a
@@ -238,6 +242,7 @@ public final class GlobalVariable {
             // The record's accessors may have retired the definition, whose cells no code reads any more.
             requireLive();
         }
+        runtime.afterHostWrite();
     }
 
     /// Returns a description of the variable, for debugging.

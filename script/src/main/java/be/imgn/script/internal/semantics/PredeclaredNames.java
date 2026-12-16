@@ -1,5 +1,7 @@
 package be.imgn.script.internal.semantics;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -44,6 +46,28 @@ public final class PredeclaredNames {
     /// (design 3.1).
     public static boolean isPredeclared(String name) {
         return NAMES.containsKey(name);
+    }
+
+    /// Returns how an editor writes the type of `name`: its own name for a type or a namespace; for `print` and the
+    /// variants, whose types depend on their use, a type with the placeholders `T` and `E`.
+    static String editorTypeOf(PredeclaredName name) {
+        return switch (name.name()) {
+            case "print" -> "fn(T)";
+            case "Some", "None" -> "Option<T>";
+            case "Ok", "Err" -> "Result<T, E>";
+            default -> name.name();
+        };
+    }
+
+    /// Returns every predeclared name that this milestone supports.
+    static List<PredeclaredName> availableNames() {
+        var names = new ArrayList<PredeclaredName>();
+        for (var name : NAMES.values()) {
+            if (name.available()) {
+                names.add(name);
+            }
+        }
+        return names;
     }
 
     private static Map.Entry<String, PredeclaredName> available(String name, NameKind kind) {

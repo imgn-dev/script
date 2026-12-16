@@ -1,4 +1,4 @@
-### 5.8 Modules, global scope, attribution *(M2, M6, M7)*
+### 5.8 Modules, global scope, attribution *(M2, M6, M7, M9)*
 
 Each module has its own namespace and its own cells. The VM's global scope ([language
 11.1](../language/11-scopes-snippets-and-modules.md)) holds the definitions the host makes, on the VM or on its engine,
@@ -26,6 +26,12 @@ every installed importer outside the batch with the new versions' interfaces, re
 `DefinitionsChangedException` that names each importer and definition that changed (`module 'ui' uses 'combat.Damage',
 whose layout changed in the reload; reload 'ui' with it`).
 
+**Declaration locations** *(M9)*. An interface also keeps the name of its module's source and the `SourceLocation` of
+the name of each exported declaration: by export name, and by `Type.member` for the fields, variants, methods and
+operator functions of its exported types (a variant's fields by `Type.Variant.field`). The editor API (3.8) finds there
+where an import or a publication is defined. The locations are no part of an export nor of any fingerprint: moving a
+declaration, or adding a line above it, changes nothing an importer depends on.
+
 **Installation checks** *(M6)*. A compiled module records, for each definition of another module it uses (each method
 and operator it calls counted on its own), the fingerprint it was compiled against, as it records the host
 definitions it uses. Before it links anything, `install` checks that each module the unit uses is installed in this VM
@@ -48,8 +54,8 @@ the one-segment path of the name of each `export global` declaration:
 | a struct or enum | name, construct and match it, as an imported type | —                                         |
 
 (a) When its type is one a host variable can have (`i32`, `f32`, `bool`, `string` and the declared classes, nullable or
-not); its `set` throws `IllegalStateException`. Other types are refused with `IllegalArgumentException` until M9's
-inspection.
+not); its `set` throws `IllegalStateException`. Other types are refused with `IllegalArgumentException`, whose message
+points to `Vm.console()` (5.18.4) and `Vm.inspect()` (5.18.1), which show a value of any type as text.
 
 A published path that is already defined or is a namespace is E0306 at compile time. The paths are **reserved** when
 the installation starts, so that a host definition of one, or one that would make it a namespace, throws
@@ -85,8 +91,7 @@ which module a runtime error came from, and how much time each module used". *(M
 engine's definitions and for namespaces, and a compiled module's exports are its own; a trap names the module of its
 innermost script frame, a lambda's frame or a handler's belonging to the module whose source contains it, and a call
 through a function value of a failed installation names that module (5.6); an event handler's trap reaches the host's
-listener with its module (5.12). **Time per module is not measured yet: it is M9's**, together with the budgets per
-module and entry point, since it needs a clock read at each boundary between modules, which pays for itself only with
-M8's budgets and M9's inspection. Every transfer of control between modules goes through a VM-owned method handle that
-M9 can wrap in development builds without changing code generation: a script call site, a function slot, the event
-dispatcher or a host entry.
+listener with its module (5.12). *(M9)* The time, steps and bytes each module used are measured in a VM of a timed
+engine (5.18.3): the module whose code was entered last is charged, inclusive of what it calls, so the clock is read
+only where a module is entered, at host entries and before event handlers, and never on a script call site or a
+function-value call, which stay unwrapped (5.5).

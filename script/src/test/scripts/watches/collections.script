@@ -1,0 +1,23 @@
+// A collection is compared element by element: writing an element, adding one or changing a map's value fires
+// the watch; writing the same element again does not.
+var scores = [1, 2, 3];
+var stock = ["sword": 1];
+export global fn setScore(index: i32, value: i32) {
+    scores[index] = value;
+}
+export global fn restock(item: string, count: i32) {
+    stock[item] = count;
+}
+// setup: watch scores in collections
+// setup: watch stock in collections
+// snippet: void
+setScore(0, 1);
+print("same");
+// expect: same
+// snippet: void
+setScore(1, 5);
+// expect: changed scores
+// snippet: void
+restock("sword", 2);
+restock("bow", 1);
+// expect: changed stock

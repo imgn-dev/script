@@ -4,6 +4,7 @@ import be.imgn.script.internal.layout.ColumnLayout;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Storage;
+import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
 /// The scalars of the elements of an array or a list, or of the entries of a map, keys then values: its
@@ -14,8 +15,8 @@ public final class StorageScalars implements ScalarSource {
 
     private static final int TAG_MASK = 0xFF;
 
-    /// Each slot's column, the array of its kind.
-    private final Object[] columns;
+    /// Each slot's column, the array of its kind; a reused instance may have more than its layout's.
+    private Object[] columns;
 
     /// Creates the scalars of `storage`, whose columns `layout` describes.
     StorageScalars(Storage storage, ColumnLayout layout) {
@@ -24,6 +25,30 @@ public final class StorageScalars implements ScalarSource {
         for (var slot = 0; slot < described.size(); slot++) {
             columns[slot] = columnOf(storage, described.get(slot));
         }
+    }
+
+    /// Creates scalars that read no storage until [#readFrom(Storage, ColumnLayout)] points them at one: a walk of
+    /// values that visits many storages reuses one per nesting level rather than allocating one per storage
+    /// (milestone 9 design 3.3).
+    public StorageScalars() {
+        this.columns = new Object[0];
+    }
+
+    /// Makes these the scalars of `storage`, whose columns `layout` describes. Allocates only when `layout` has more
+    /// columns than any storage these scalars read before.
+    public void readFrom(Storage storage, ColumnLayout layout) {
+        var described = layout.columns();
+        if (described.size() > columns.length) {
+            columns = new Object[described.size()];
+        }
+        for (var slot = 0; slot < described.size(); slot++) {
+            columns[slot] = columnOf(storage, described.get(slot));
+        }
+    }
+
+    /// Forgets the columns these scalars read, so that they keep no storage's contents reachable.
+    public void clear() {
+        Arrays.fill(columns, null);
     }
 
     /// Returns the column of `storage` that `column` describes: the array of its kind.

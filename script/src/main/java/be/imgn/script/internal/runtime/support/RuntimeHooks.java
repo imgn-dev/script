@@ -2,13 +2,15 @@ package be.imgn.script.internal.runtime.support;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
 
 /// The test hooks of the runtime's counting code (milestone 5 design 13, plan refinement 5): the points where a test
 /// counts the copies of storages, or injects a JVM `Error` to check that every sequence leaves storages consistent and
 /// counts never too low (design 2.3, R8); and a smaller maximum length of arrays and lists (design 4.3) and number of
 /// entries of maps (4.4), which a test reaches without allocating gigabytes; and the meter of a new metered VM, which
-/// the limit sweep replaces with its own (milestone 8 design 16.2).
+/// the limit sweep replaces with its own (milestone 8 design 16.2); and the clock of a new timed VM, which a test of
+/// timing replaces (milestone 9 design 4.3).
 ///
 /// In production no hook is ever installed: each hook point costs one test of a static field that stays `null`.
 /// Tests install a hook for their own thread only, so that test classes running concurrently never see each other's
@@ -145,6 +147,16 @@ public final class RuntimeHooks {
         return hook == null ? new Meter() : hook.newMeter();
     }
 
+    /// Returns the clock of the timer of a new VM of a timed engine (milestone 9 design 4.3), in nanoseconds:
+    /// `standard`, unless the current thread's hook gives another, so that a test controls the time it reads.
+    public static LongSupplier clock(LongSupplier standard) {
+        if (hooksByThread == null) {
+            return standard;
+        }
+        var hook = hookOfCurrentThread();
+        return hook == null ? standard : hook.clock(standard);
+    }
+
     private static void reachInstalled(String point) {
         var hook = hookOfCurrentThread();
         if (hook != null) {
@@ -191,6 +203,12 @@ public final class RuntimeHooks {
         /// makes another.
         default Meter newMeter() {
             return new Meter();
+        }
+
+        /// Returns the clock of the timer of a new VM of a timed engine that the thread creates: `standard` unless
+        /// the test gives another.
+        default LongSupplier clock(LongSupplier standard) {
+            return standard;
         }
     }
 }

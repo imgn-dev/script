@@ -51,7 +51,8 @@ public final class CompiledSnippet {
         return switch (key.expected()) {
             case ExpectedResult.Exactly(var type) -> Optional.of(HostTypes.toScriptType(type));
             case ExpectedResult.AsRecord(var _, var record) -> Optional.of(ScriptType.of(record));
-            case ExpectedResult.Any _ -> Optional.empty();
+            // A compiled snippet is never a console line, whose result has no host type either.
+            case ExpectedResult.Any _, ExpectedResult.Console _ -> Optional.empty();
         };
     }
 

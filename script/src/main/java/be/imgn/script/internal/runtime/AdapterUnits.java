@@ -7,6 +7,7 @@ import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
+import be.imgn.script.internal.runtime.support.DispatchStack;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.JavaAdapter;
@@ -50,12 +51,13 @@ public final class AdapterUnits {
     /// which makes the JDK define and initialise the interface's proxy class and link its call of the handle;
     /// then the converter's chain of handles around a stand-in for the adapter, called once returning and once
     /// throwing; and the pre-linking of its adapter's value-call shape. So no first conversion or first call
-    /// through a proxy deep in a script's recursion initialises a class (plan amendment 54).
-    public static void warmUp(JavaClasses javaClasses) {
+    /// through a proxy deep in a script's recursion initialises a class (plan amendment 54). The converters of a
+    /// timed engine, `timing`, are warmed up with their timing layer (milestone 9 design 4.3).
+    public static void warmUp(JavaClasses javaClasses, boolean timing) {
         for (var declaredClass : javaClasses.declaredClasses()) {
             if (CallbackInterfaces.mappingOf(declaredClass, javaClasses) instanceof Mapping.Mapped mapped) {
                 warmUpProxy(declaredClass.javaClass(), mapped.method());
-                warmUpEntry(declaredClass.javaClass(), mapped.method());
+                warmUpEntry(declaredClass.javaClass(), mapped.method(), timing);
                 HostCallShapes.ensureValueCallLinked(AdapterEmitter.valueCallTypeOf(mapped.type()));
             }
         }
@@ -93,7 +95,7 @@ public final class AdapterUnits {
     /// the adapter of `method`, the method of `functionalInterface`, of the same basic types, `String` in place
     /// of each class: the JDK shares its `LambdaForm`s by basic type. Each call enters a host entry state of
     /// its own, which nothing else uses.
-    private static void warmUpEntry(Class<?> functionalInterface, Method method) {
+    private static void warmUpEntry(Class<?> functionalInterface, Method method, boolean timing) {
         var parameters = new ArrayList<Class<?>>();
         parameters.add(FunctionValue.class);
         parameters.add(ReturnRegisters.class);
@@ -115,7 +117,13 @@ public final class AdapterUnits {
                         MethodHandles.empty(MethodType.methodType(void.class, FunctionValue.class)))
                 .immortalValue();
         for (var standIn : List.of(MethodHandles.empty(standInType), throwing)) {
-            var entryState = new HostEntryState(new ReturnRegisters(), new PinStack(), List::of);
+            var entryState = new HostEntryState(
+                    new ReturnRegisters(),
+                    new PinStack(),
+                    List::of,
+                    null,
+                    new DispatchStack(null, timing ? new Timer(null, System::nanoTime) : null),
+                    null);
             var entry = entryOf(standIn, functionalInterface, method, null, new ReturnRegisters(), entryState);
             // ()V: the call, which a Runnable proxy makes, as it passes every exception on as it is.
             var call = MethodHandles.insertArguments(entry.bindTo(value), 0, arguments.toArray())
@@ -166,7 +174,7 @@ public final class AdapterUnits {
             HostEntryState entryState) {
         // (FunctionValue, P...)R: the adapter of this VM.
         var bound = MethodHandles.insertArguments(adapter, 1, registers);
-        var entry = HostEntry.wrap(bound, entryState);
+        var entry = HostEntry.wrapCallback(bound, entryState);
         var parameterClasses = method.getParameterTypes();
         for (var index = 0; index < parameterClasses.length; index++) {
             if (!parameterClasses[index].isPrimitive()) {

@@ -1,0 +1,19 @@
+// A struct is written as its construction, fields in declaration order; its own toString is not called.
+struct Point {
+    x: i32,
+    y: i32,
+    fn toString(self) -> string {
+        return "never called";
+    }
+}
+struct Segment {
+    first: Point,
+    last: Point,
+    name: string,
+}
+var origin = Point { x: 1, y: 2 };
+var segment = Segment { first: Point { x: 0, y: 0 }, last: Point { x: 3, y: -4 }, name: "edge" };
+// inspect: origin
+// inspect: segment
+// expect: origin: Point = Point { x: 1, y: 2 }
+// expect: segment: Segment = Segment { first: Point { x: 0, y: 0 }, last: Point { x: 3, y: -4 }, name: "edge" }

@@ -1,0 +1,55 @@
+// Inspection lists a module's variables, functions, types and exported constants, and the global definitions: host
+// variables and functions, events, and what modules publish. A definition without a value has a type only.
+// setup: variable gold: i32 = 5
+// setup: function add
+// module: defs
+export const LIMIT = 10;
+const SECRET = 3;
+export struct Pair { a: i32, b: i32 }
+enum Mood { Calm, Angry(i32) }
+fn helper(pair: Pair) -> Mood {
+    return Mood.Calm;
+}
+export global var waveNumber = 1;
+export global const MAX_WAVE = 12;
+export global struct Wave { size: i32 }
+export global fn spawnWave(size: i32) -> i32 {
+    return size;
+}
+fn twice(x: i32) -> i32 {
+    return x * 2;
+}
+export const DOUBLE: fn(i32) -> i32 = twice;
+// inspect: LIMIT
+// inspect: Pair
+// inspect: Mood
+// inspect: helper
+// inspect: gold
+// inspect: add
+// inspect: events.tick
+// inspect: events.entityHit
+// inspect: waveNumber
+// inspect: MAX_WAVE
+// inspect: Wave
+// inspect: spawnWave
+// inspect: DOUBLE
+// expect: LIMIT: i32 = 10
+// expect: Pair: Pair
+// expect: Mood: Mood
+// expect: helper: fn(Pair) -> Mood
+// expect: gold: i32 = 5
+// expect: add: fn(i32, i32) -> i32
+// expect: events.tick: fn(f32)
+// expect: events.entityHit: fn(Creature, i32)
+// expect: waveNumber: i32 = 1
+// expect: MAX_WAVE: i32 = 12
+// expect: Wave: Wave
+// expect: spawnWave: fn(i32) -> i32
+// expect: DOUBLE: fn(i32) -> i32 = fn defs.twice
+
+// snippet: void
+gold = 7;
+// inspect: gold
+// inspect: defs.waveNumber
+// expect: gold: i32 = 7
+// expect: defs.waveNumber: i32 = 1

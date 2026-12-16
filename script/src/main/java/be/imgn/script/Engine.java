@@ -67,8 +67,12 @@ public final class Engine {
     /// The limits of every new VM ([Builder#limits(ResourceLimits)]).
     private final ResourceLimits limits;
 
+    /// Whether every VM of the engine times its modules and entry points ([Builder#timing(boolean)]).
+    private final boolean timing;
+
     private Engine(Builder builder) {
         this.limits = builder.limitsOfNewVms();
+        this.timing = builder.timing;
         var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
         var definitions = builder.definitions.build(javaClasses);
         var saveConfiguration = builder.saveConfiguration(definitions);
@@ -80,7 +84,7 @@ public final class Engine {
                 EventBridgeCompiler.compile(definitions.events(), javaClasses, builder.unitSink),
                 saveConfiguration,
                 builder.unitSink);
-        AdapterUnits.warmUp(javaClasses);
+        AdapterUnits.warmUp(javaClasses, timing);
     }
 
     /// Creates an engine with the default configuration; the same as `builder().build()`.
@@ -131,6 +135,31 @@ public final class Engine {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
         }
         return compileModule(source, moduleNameOf(source), definitions.scope());
+    }
+
+    /// Analyses `source` as a module against `definitions` for an editor: its tokens, its syntax tree, its
+    /// diagnostics and the symbols of its names. This method may be called on any thread, concurrently with other
+    /// compilations and with the VMs of this engine.
+    ///
+    /// The module is named after the source (see [Source]) and checked as [#compile(Source, VmDefinitions)] checks
+    /// it, but a source with errors throws no exception: its diagnostics are part of the analysis. Nothing is
+    /// installed, and no class is defined or run.
+    ///
+    /// @param source the module's source
+    /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
+    /// @return the analysis of the source
+    /// @throws NullPointerException if `source` or `definitions` is `null`
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, or if the
+    ///     module name derived from the source name is not an identifier, or is a keyword
+    /// @since 0.1.0
+    public SourceAnalysis analyze(Source source, VmDefinitions definitions) {
+        requireNonNull(source, "source");
+        requireNonNull(definitions, "definitions");
+        if (definitions.engine() != this) {
+            throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
+        }
+        var analysis = Compiler.analyze(source, moduleNameOf(source), definitions.scope(), state.compilerSettings());
+        return new SourceAnalysis(source, analysis);
     }
 
     /// Compiles several sources as modules against `definitions`, in an order where each comes after the
@@ -312,6 +341,11 @@ public final class Engine {
         return state.compilerSettings().metered();
     }
 
+    /// Returns whether every VM of this engine times its modules and entry points ([Builder#timing(boolean)]).
+    boolean timing() {
+        return timing;
+    }
+
     /// Returns the limits every new VM of this engine starts with.
     ResourceLimits limits() {
         return limits;
@@ -354,6 +388,9 @@ public final class Engine {
         private final List<String> savedHostArrays = new ArrayList<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
         private CompilerSettings compilerSettings = CompilerSettings.PRODUCTION;
+
+        /// Whether the VMs of the engines this builder builds time their modules and entry points.
+        private boolean timing;
 
         /// Where the engines this builder builds pass the bytes of each unit of their own, the event bridge and the
         /// adapters, by unit name: for the digest of the test suite's classes; `null` for none.
@@ -860,6 +897,20 @@ public final class Engine {
         /// @since 0.1.0
         public Builder metering(boolean metering) {
             compilerSettings = compilerSettings.withMetering(metering);
+            return this;
+        }
+
+        /// Builds engines whose VMs time their modules and their entry points, or do not, the default: each VM then
+        /// reports how much time, and in a metered engine how many steps and allocated bytes of its budgets,
+        /// each module and each entry point consumed ([Vm#moduleTimings()], [Vm#entryPointTimings()]). Timing
+        /// reads the clock twice per call from the host and once per event handler: it is cheap enough to
+        /// leave on in development builds; an engine without it pays nothing for it.
+        ///
+        /// @param timing whether the engine's VMs time their modules and entry points
+        /// @return this builder
+        /// @since 0.1.0
+        public Builder timing(boolean timing) {
+            this.timing = timing;
             return this;
         }
 

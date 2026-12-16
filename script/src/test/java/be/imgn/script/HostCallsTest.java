@@ -22,6 +22,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 @EnumSource(Metering.class)
 class HostCallsTest {
 
+    /// What the refusal of a function the host cannot call points to (milestone 9 design 2.4).
+    private static final String HINT = "; call it with Vm.console(), or see the VM's state with Vm.inspect()";
+
     private final Metering metering;
 
     private final List<String> printed = new ArrayList<>();
@@ -98,7 +101,7 @@ class HostCallsTest {
                 """);
 
         assertThat(printed).containsExactly("6");
-        var message = "function 'sum' cannot be called from the host: its type 'Point' has no record";
+        var message = "function 'sum' cannot be called from the host: its type 'Point' has no record" + HINT;
         assertThatThrownBy(() -> vm.function("game", "sum", IntBinaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);
@@ -120,7 +123,8 @@ class HostCallsTest {
                 """);
 
         assertThat(printed).containsExactly("2");
-        var message = "function 'damage' cannot be called from the host: its type 'Outcome' cannot cross to the host";
+        var message =
+                "function 'damage' cannot be called from the host: its type 'Outcome' cannot cross to the host" + HINT;
         assertThatThrownBy(() -> vm.function("game", "damage", IntBinaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);
@@ -141,8 +145,8 @@ class HostCallsTest {
                 """);
 
         assertThat(printed).containsExactly("3");
-        var message =
-                "function 'bonus' cannot be called from the host: its type 'Option<i32>' cannot cross to the host";
+        var message = "function 'bonus' cannot be called from the host: its type 'Option<i32>' cannot cross to the host"
+                + HINT;
         assertThatThrownBy(() -> vm.function("game", "bonus", IntBinaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);
@@ -171,7 +175,7 @@ class HostCallsTest {
         for (var refusal : refusals) {
             var function = refusal.getFirst();
             var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
-                    + "' " + refusal.get(2);
+                    + "' " + refusal.get(2) + HINT;
             assertThatThrownBy(() -> vm.function("game", function, IntBinaryOperator.class))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);
@@ -203,7 +207,7 @@ class HostCallsTest {
         for (var refusal : refusals) {
             var function = refusal.getFirst();
             var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
-                    + "' " + refusal.get(2);
+                    + "' " + refusal.get(2) + HINT;
             assertThatThrownBy(() -> vm.function("game", function, IntBinaryOperator.class))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);
@@ -237,7 +241,7 @@ class HostCallsTest {
         for (var refusal : refusals) {
             var function = refusal.getFirst();
             var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
-                    + "' " + refusal.get(2);
+                    + "' " + refusal.get(2) + HINT;
             assertThatThrownBy(() -> eventVm.function("game", function, IntBinaryOperator.class))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);

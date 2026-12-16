@@ -15,7 +15,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 6  | Modules, functions as values, events       | complete    |                |              |
 | 7  | Serialization and hot reload               | complete    |                |              |
 | 8  | Limits and fault handling                  | complete    |                |              |
-| 9  | Tooling and performance                    | not started |                |              |
+| 9  | Tooling and performance                    | complete    |                |              |
 | 10 | Coroutines                                 | not started |                |              |
 
 ## Log
@@ -105,3 +105,9 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 8: plan review round 2 done (1 blocker, 8 should fix, 3 minor; all addressed); targeted round on the fixes (1 blocker, 3 should fix, 4 minor; all addressed). Plan approved (10 steps); implementation phase started.
 - Milestone 8: implementation complete (10 steps); implementation review started.
 - Milestone 8: implementation review done, one targeted round (0 blockers, 1 should fix, 2 minor; all addressed). Milestone complete: 11,857 tests, 1,932 script files.
+- Milestone 9: design phase started.
+- Milestone 9: design and plan review done, one round on both documents (0 blockers, 12 should fix, 5 minor; all addressed). Design and plan approved (5 steps); implementation phase started.
+- Milestone 9: implementation complete (5 steps; 12,062 tests); implementation review started.
+- Milestone 9: implementation review round 1 done (1 blocker, 2 should fix, 2 minor; all addressed); round 2 next.
+- Milestone 9: implementation review round 2 done, targeted at the round-1 fixes (0 blockers, 2 should fix, 3 minor; all addressed, amendments 36 to 39). The fixes were not reviewed again. Milestone complete: 12,090 tests, 1,963 script files.
+- Milestone 9, open for the owner: `removeWhere` and the ten-watch row miss their thresholds and `CopyOnWrite.script` is slower than in milestone 8 (`docs/milestones/09-tooling-performance/benchmarks.md`); removing sequential keys from a map is quadratic on a metered engine (reviews.md, round 2); the identity comparison in `ValueCapture.isStoredAt` awaits a decision on Error Prone's `ReferenceEquality`.

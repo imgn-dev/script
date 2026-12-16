@@ -1,0 +1,37 @@
+// A watch follows its variable by name across reloads: a reload that keeps the value does not fire it; one that
+// removes the variable fires it once, and it fires again when the variable returns or changes.
+// module: keeper
+var hp = 10;
+export global fn hit() {
+    hp -= 1;
+}
+// setup: watch hp in keeper
+// reload: keeper
+var hp = 10;
+export global fn hit() {
+    hp -= 2;
+}
+// snippet: void
+hit();
+print("hit");
+// expect: hit
+// expect: changed hp
+// setup: migration drop variable keeper.hp
+// reload: keeper
+export global fn hit() {
+    print("nothing to hit");
+}
+// expect: changed hp
+// expect: migration: module 'keeper': variable 'hp' of type 'i32' is not in the current code
+// snippet: void
+hit();
+// expect: nothing to hit
+// reload: keeper
+var hp = 3;
+export global fn hit() {
+    hp -= 1;
+}
+// expect: changed hp
+// snippet: void
+hit();
+// expect: changed hp

@@ -1,0 +1,12 @@
+// A snippet in a module's scope reads and assigns the module's private variables, which the module's code then sees.
+// module: combat
+var hits = 2;
+let limit = 5;
+var name = "goblin";
+export fn count() -> i32 { return hits; }
+// snippet in combat: i32
+hits += limit;
+hits // expect: 7
+// snippet in combat: string
+name = "${name} ${count()}";
+name // expect: goblin 7

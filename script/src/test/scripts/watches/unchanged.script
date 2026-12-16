@@ -1,0 +1,26 @@
+// Values are compared by sameness: a value changed and changed back within one call, an equal string, or a NaN
+// replaced by another NaN is unchanged; '-0.0' differs from '0.0'.
+var count = 1;
+var label = "calm";
+var ratio = 0.0 / 0.0;
+var zero = 0.0;
+export global fn bounce() {
+    count += 5;
+    count -= 5;
+    label = "cal" + "m";
+    ratio = f32.nan;
+}
+export global fn flip() {
+    zero = -0.0;
+}
+// setup: watch count in unchanged
+// setup: watch label in unchanged
+// setup: watch ratio in unchanged
+// setup: watch zero in unchanged
+// snippet: void
+bounce();
+print("bounced");
+// expect: bounced
+// snippet: void
+flip();
+// expect: changed zero

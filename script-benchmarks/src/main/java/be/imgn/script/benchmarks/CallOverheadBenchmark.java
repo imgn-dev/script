@@ -16,7 +16,8 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
 /// The cost of calling a tiny script function from Java: through an entry point of `Vm.function`, against a direct
-/// call of a Java static method and a call of that method through the same kind of method-handle proxy.
+/// call of a Java static method and a call of that method through the same kind of method-handle proxy; and through
+/// the same entry point in a VM of a timed engine.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -56,6 +57,13 @@ public class CallOverheadBenchmark {
         return script.add(left, right);
     }
 
+    /// The script function, in a VM of a timed engine (milestone 9 design 4), whose entry charges the module's
+    /// time: a state of its own, so that the other benchmarks' forks build no timed engine.
+    @Benchmark
+    public int scriptTimed(TimedScript timed) {
+        return timed.function().add(left, right);
+    }
+
     /// The Java method, called directly.
     @Benchmark
     public int javaDirect() {
@@ -70,6 +78,19 @@ public class CallOverheadBenchmark {
 
     private static int add(int a, int b) {
         return a + b;
+    }
+
+    /// The script function loaded in a VM of a timed engine.
+    @State(Scope.Benchmark)
+    public static class TimedScript {
+
+        private final Addition function = Scripts.loaded(
+                        Scripts.builder().timing(true).build(), "calls", SCRIPT)
+                .function("calls", "add", Addition.class);
+
+        Addition function() {
+            return function;
+        }
     }
 
     /// The signature of the script function.

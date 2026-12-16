@@ -4,6 +4,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.PatternAnalysis;
 import be.imgn.script.internal.patterns.PatternResults;
@@ -16,6 +17,7 @@ import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.DefinitionRecord;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.EngineEvents;
+import be.imgn.script.internal.vm.EventSignature;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
@@ -99,6 +101,10 @@ final class BindingContext {
     /// iterated.
     private final IdentityHashMap<LocalVariable, ElementPlace> aliasPlaces = new IdentityHashMap<>();
 
+    /// Where each name resolved and each declaration go for an editor (milestone 9 design 6.2); `null` when
+    /// compiling, which costs a binder one test of it per name.
+    private final @Nullable SymbolRecorder symbols;
+
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
         this(diagnostics, globals, ScriptStacks.SNIPPET_NAME, true);
     }
@@ -106,6 +112,18 @@ final class BindingContext {
     /// Creates the context of binding the module or snippet `moduleName` ([ScriptStacks#SNIPPET_NAME] for a
     /// snippet) against `globals`.
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals, String moduleName, boolean aliasWriteCheck) {
+        this(diagnostics, globals, moduleName, aliasWriteCheck, null);
+    }
+
+    /// Creates the context of binding the module `moduleName` against `globals`, reporting each name it resolves
+    /// and each declaration to `symbols` if not `null` (milestone 9 design 6.2).
+    BindingContext(
+            DiagnosticBag diagnostics,
+            GlobalScope globals,
+            String moduleName,
+            boolean aliasWriteCheck,
+            @Nullable SymbolRecorder symbols) {
+        this.symbols = symbols;
         this.diagnostics = diagnostics;
         this.aliasWriteCheck = aliasWriteCheck;
         this.globals = globals;
@@ -120,8 +138,8 @@ final class BindingContext {
         }
         // The imported names are found after the module's own and before the global scope (milestone 6 design
         // 6.3); they hide the engine's struct types too.
-        this.imports = new ModuleImports(diagnostics, globals, moduleName, engineScope);
-        this.types = new TypeResolver(diagnostics, globals, imports, publishedNames);
+        this.imports = new ModuleImports(diagnostics, globals, moduleName, engineScope, symbols);
+        this.types = new TypeResolver(diagnostics, globals, imports, publishedNames, symbols);
         this.moduleScope = new Scope(imports.scope());
         this.scope = moduleScope;
         // The built-in structs are types of every module and snippet, found where a module's own types are
@@ -170,7 +188,11 @@ final class BindingContext {
         if (ExpressionBinder.withoutParentheses(expression) instanceof Expression.MemberAccess access
                 && ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name
                 && scope.lookup(name.name()) instanceof ModuleSymbol module) {
-            return imports.export(module, access.name(), access.nameSpan());
+            var export = imports.export(module, access.name(), access.nameSpan());
+            recordSymbol(name.span(), module);
+            recordSymbol(access.nameSpan(), export);
+            recordModuleMembers(access.nameSpan(), module);
+            return export;
         }
         return null;
     }
@@ -181,7 +203,11 @@ final class BindingContext {
     TypeSymbol typeNamedBy(Expression expression) {
         var unwrapped = ExpressionBinder.withoutParentheses(expression);
         if (unwrapped instanceof Expression.NameExpression name) {
-            return scope.lookup(name.name()) instanceof TypeSymbol type ? type : null;
+            if (scope.lookup(name.name()) instanceof TypeSymbol type) {
+                recordSymbol(name.span(), type);
+                return type;
+            }
+            return null;
         }
         return exportNamedBy(unwrapped) instanceof TypeSymbol type ? type : null;
     }
@@ -191,7 +217,8 @@ final class BindingContext {
         return imports.isForeign(type);
     }
 
-    /// Returns the name of the module being bound, or [ScriptStacks#SNIPPET_NAME] for a snippet.
+    /// Returns the name of the module being bound, or [ScriptStacks#SNIPPET_NAME] for a snippet in the global scope;
+    /// a snippet in a module's scope is bound under that module's name.
     String moduleName() {
         return imports.moduleName();
     }
@@ -202,9 +229,16 @@ final class BindingContext {
     }
 
     /// Records that the code being bound is a snippet's, where a lambda is never scoped (milestone 6 design
-    /// 6.8).
+    /// 6.8). In a context that has just checked a module, the snippet is bound in that module's top-level scope
+    /// (milestone 9 design 5.2), and nothing the module's binding recorded is the snippet's: its global
+    /// dependencies, its lambdas, the publications it used and whether its top-level code completes.
     void enterSnippet() {
         inSnippet = true;
+        dependencies.clear();
+        boundLambdas.clear();
+        boundSyntax.clear();
+        publishedNames.forgetUses();
+        reachable = true;
     }
 
     /// Returns whether the code being bound is a snippet's.
@@ -225,13 +259,19 @@ final class BindingContext {
     }
 
     /// Returns the global definition of `path`, used at `span`, recording it as a dependency of the module unless the
-    /// engine defines it (design 4.2: an engine's definitions cannot change), or `null` if there is none.
+    /// engine defines it (design 4.2: an engine's definitions cannot change), or `null` if there is none. An editor
+    /// records the use too.
     @Nullable
     DefinitionRecord resolveGlobal(String path, SourceSpan span) {
         var definition = globals.lookup(path);
         if (definition != null && !definition.engineLevel()) {
             var use = new FirstUse(new Dependency(path, definition.signature()), span.start());
             dependencies.merge(path, use, (first, second) -> first.start() <= second.start() ? first : second);
+        }
+        if (definition != null) {
+            recordGlobal(span, path, definition);
+        } else if (symbols != null && globals.isNamespace(path)) {
+            symbols.namespace(symbols.nameIn(span, path), path);
         }
         return definition;
     }
@@ -308,10 +348,11 @@ final class BindingContext {
                 .sorted(Comparator.comparingInt(FirstUse::start))
                 .map(FirstUse::dependency)
                 .toList();
-        if (!moduleName().equals(ScriptStacks.SNIPPET_NAME)) {
+        if (!inSnippet) {
             return resolved;
         }
-        // A snippet, which records no fingerprints of its own, depends on each publication it uses as on a host
+        // A snippet, in the global scope or a module's, which records no fingerprints of its own, depends on each
+        // publication it uses as on a host
         // definition, but by the publication's fingerprint: a compiled snippet runs only where the path has the
         // definition it was compiled against, the layouts its signature reaches included, in any VM.
         var all = new ArrayList<>(resolved);
@@ -399,6 +440,196 @@ final class BindingContext {
 
     Scope scope() {
         return scope;
+    }
+
+    /// Declares `symbol`, whose name is written at `nameSpan`, in the current scope.
+    void declare(Symbol symbol, SourceSpan nameSpan) {
+        scope.declare(symbol);
+        if (symbols != null) {
+            symbols.declaration(symbols.nameIn(nameSpan, symbol.name()), symbol, scope == moduleScope);
+        }
+    }
+
+    /// Returns whether an editor's analysis records what the names refer to, for a binder whose recording costs
+    /// more than a call.
+    boolean recordsSymbols() {
+        return symbols != null;
+    }
+
+    /// Records for an editor what `name`, written at `span` or last in it, refers to in the current scope, or as a
+    /// predeclared name if the scope declares none; a local that a lambda captures is recorded as the local itself.
+    void recordName(String name, SourceSpan span) {
+        if (symbols == null) {
+            return;
+        }
+        var nameSpan = symbols.nameIn(span, name);
+        var symbol = scope.lookup(name);
+        if (symbol != null) {
+            symbols.symbol(nameSpan, symbol);
+            return;
+        }
+        var predeclared = PredeclaredNames.lookup(name);
+        if (predeclared != null && predeclared.available()) {
+            symbols.builtin(nameSpan, name, PredeclaredNames.editorTypeOf(predeclared));
+        }
+    }
+
+    /// Records for an editor that the first name written in `span` refers to the imported `module`.
+    void recordModuleIn(SourceSpan span, ModuleSymbol module) {
+        if (symbols != null) {
+            symbols.symbol(symbols.firstNameIn(span, module.name()), module);
+        }
+    }
+
+    /// Records for an editor the declarations of the members of `type`, a type of the module: its fields, or its
+    /// variants and their fields, its methods and its operator definitions.
+    void recordMemberDeclarations(TypeSymbol type) {
+        if (symbols == null) {
+            return;
+        }
+        if (type instanceof StructSymbol struct) {
+            for (var field : struct.fields()) {
+                symbols.field(field.span(), field, type, null);
+            }
+        } else if (type instanceof SumTypeSymbol sum) {
+            for (var variant : sum.variants()) {
+                symbols.variant(variant.span(), variant, sum);
+                for (var field : variant.fields()) {
+                    symbols.field(field.span(), field, type, variant);
+                }
+            }
+        }
+        for (var method : type.methods()) {
+            symbols.symbol(method.nameSpan(), method);
+        }
+        for (var operator : type.operators()) {
+            symbols.symbol(operator.function().nameSpan(), operator.function());
+        }
+    }
+
+    /// Records for an editor that the name written at `span` refers to `symbol`.
+    void recordSymbol(SourceSpan span, Symbol symbol) {
+        if (symbols != null) {
+            symbols.symbol(span, symbol);
+        }
+    }
+
+    /// Records for an editor that the name `name`, written somewhere in `span`, refers to `symbol`.
+    void recordSymbolIn(SourceSpan span, String name, Symbol symbol) {
+        if (symbols != null) {
+            symbols.symbol(symbols.nameIn(span, name), symbol);
+        }
+    }
+
+    /// Records for an editor that the name written at `span` refers to `field` of `owner`, of its variant
+    /// `variant` if not `null`.
+    void recordField(SourceSpan span, FieldSymbol field, TypeSymbol owner, @Nullable VariantSymbol variant) {
+        if (symbols != null) {
+            symbols.field(span, field, owner, variant);
+        }
+    }
+
+    /// Records for an editor that the name `variant`, written somewhere in `span`, refers to that variant of
+    /// `owner`.
+    void recordVariant(SourceSpan span, VariantSymbol variant, SumTypeSymbol owner) {
+        if (symbols != null) {
+            symbols.variant(symbols.nameIn(span, variant.name()), variant, owner);
+        }
+    }
+
+    /// Records for an editor that the last segment of `path`, written somewhere in `span`, refers to the global
+    /// definition `definition`.
+    void recordGlobal(SourceSpan span, String path, DefinitionRecord definition) {
+        if (symbols != null) {
+            symbols.global(symbols.nameIn(span, path), path, definition);
+        }
+    }
+
+    /// Records for an editor that the name written at `span` refers to the declared Java class `declaredClass`.
+    void recordJavaClass(SourceSpan span, DeclaredClass declaredClass) {
+        if (symbols != null) {
+            symbols.javaClass(symbols.nameIn(span, declaredClass.scriptName()), declaredClass);
+        }
+    }
+
+    /// Records for an editor that the name written at `span`, or last in it, refers to `member` of a declared Java
+    /// class.
+    void recordJavaMember(SourceSpan span, JavaMember member) {
+        if (symbols != null) {
+            symbols.javaMember(symbols.nameIn(span, member.name()), member);
+        }
+    }
+
+    /// Records for an editor that the last name written in `span` refers to the event `event`.
+    void recordEvent(SourceSpan span, EventSignature event) {
+        if (symbols != null) {
+            symbols.event(symbols.nameIn(span, event.path()), event);
+        }
+    }
+
+    /// Records for an editor that the name written at `span` is `name`, of the type written `type`, which the
+    /// language defines.
+    void recordBuiltin(SourceSpan span, String name, String type) {
+        if (symbols != null) {
+            symbols.builtin(span, name, type);
+        }
+    }
+
+    /// Records for an editor that the member named at `span` is looked up on a value of type `type`.
+    void recordValueMembers(SourceSpan span, Type type) {
+        if (symbols != null) {
+            symbols.members(span, new SymbolRecorder.Receiver.OfValue(type));
+        }
+    }
+
+    /// Records for an editor that the member named at `span` is looked up in the sum type `type`.
+    void recordSumTypeMembers(SourceSpan span, SumTypeSymbol type) {
+        if (symbols != null) {
+            symbols.members(span, new SymbolRecorder.Receiver.OfSumType(type));
+        }
+    }
+
+    /// Records for an editor that the member named at `span` is looked up in the imported `module`.
+    void recordModuleMembers(SourceSpan span, ModuleSymbol module) {
+        var moduleInterface = module.moduleInterface();
+        if (symbols != null && moduleInterface != null) {
+            symbols.members(span, new SymbolRecorder.Receiver.OfModule(moduleInterface));
+        }
+    }
+
+    /// Records for an editor that the member named at `span` is looked up in the global namespace `path`.
+    void recordNamespaceMembers(SourceSpan span, String path) {
+        if (symbols != null) {
+            symbols.members(span, new SymbolRecorder.Receiver.OfNamespace(path));
+        }
+    }
+
+    /// Records for an editor that the name written at `span` is the global namespace `path`.
+    void recordNamespace(SourceSpan span, String path) {
+        if (symbols != null) {
+            symbols.namespace(span, path);
+        }
+    }
+
+    /// Records for an editor that the member named at `span` is looked up under `events`, at `path` after it.
+    void recordEventMembers(SourceSpan span, String path) {
+        if (symbols != null) {
+            symbols.members(span, new SymbolRecorder.Receiver.OfEvents(path));
+        }
+    }
+
+    /// Records for an editor that the member named at `span` is a static member of `declaredClass`.
+    void recordClassMembers(SourceSpan span, DeclaredClass declaredClass) {
+        if (symbols != null) {
+            symbols.members(span, new SymbolRecorder.Receiver.OfClass(declaredClass));
+        }
+    }
+
+    /// Records for an editor that the member named at `span` is looked up in the predeclared `name`.
+    void recordPredeclaredMembers(SourceSpan span, String name) {
+        if (symbols != null) {
+            symbols.members(span, new SymbolRecorder.Receiver.OfPredeclared(name));
+        }
     }
 
     void enterScope() {
@@ -554,9 +785,11 @@ final class BindingContext {
 
     /// Returns whether a use at `use` of a top-level name declared at `declaration` comes before its declaration
     /// in top-level code, which may use a top-level constant or module variable only after its declaration;
-    /// functions and field defaults may use it anywhere (design 2, milestone 4 design 1.8).
+    /// functions and field defaults may use it anywhere (design 2, milestone 4 design 1.8), and so may a snippet in
+    /// the module's scope, which runs once the module is installed (milestone 9 design 5.2): its positions are
+    /// in another source.
     boolean isUsedBeforeDeclaration(SourceSpan use, SourceSpan declaration) {
-        return currentFunction == null && !bindingFieldDefault && use.start() < declaration.end();
+        return currentFunction == null && !bindingFieldDefault && !inSnippet && use.start() < declaration.end();
     }
 
     /// Runs `binder` as the binding of a constant's initialiser, outside any field's default, then restores what

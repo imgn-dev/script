@@ -1,4 +1,5 @@
-### 5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5, M6, M7)*
+| module method `module, method, descriptor` (M9) | the `MutableCallSite` the module's current installation keeps for that method, exported or private, created on first use over a private lookup in its class, which disabling the module retargets (5.18.4) | calls of a module's functions, methods and operators from a console line in its scope |
+; *(M9)* reads and writes of a console line, private variables included, in its module's scope (5.18.4)### 5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5, M6, M7, M9)*
 
 State lives in VM-owned objects, never in static fields or instances of generated classes. Each compiled unit (a
 module version or a snippet) carries a **symbolic linkage list**: what it needs from the VM, by name and type.
@@ -21,7 +22,8 @@ source gives the same bytes. The kinds (`internal.compiler.LinkageRequest`):
 | empty collection `descriptor` (M5)      | this installation's immortal empty storage of that shape (4.3) | `[]` and `[:]` |
 | host array `name: signature` (M5)       | the VM's storage of that engine host array (5.17)         | element access, loops |
 | script call site `module, method, descriptor` (M6) | the `MutableCallSite` of an exported function, method or operator of that module's current installation, whose target is the method itself (5.5) | calls of another module's functions |
-| imported variable `module, name: type` (M6) | the cell of that variable in that module's current installation, or of a published variable's owner (5.8); one per scalar of a compound variable | reads |
+| imported variable `module, name: type` (M6) | the cell of that variable in that module's current installation, or of a published variable's owner (5.8); one per scalar of a compound variable; *(M9)* also a console line's private variables in its module's scope (5.18.4) | reads; *(M9)* writes of a console line |
+| module method `module, method, descriptor` (M9) | the `MutableCallSite` the module's current installation keeps for that method, exported or private, created on first use over a private lookup in its class, which disabling the module retargets (5.18.4) | calls of a module's functions, methods and operators from a console line in its scope |
 | function constant `module, function` (M6) | the immortal value of a named function, one per function per installation of its module (5.12) | a named function used as a value |
 | published function value `path: signature` (M6) | the VM's immortal value of the path, whose target is the dynamic invoker of the path's call site (5.8) | a published function used as a value |
 | lambda constant `identity` (M6)         | the immortal value of a lambda that captures nothing, one per installation | a lambda without captures |
@@ -72,8 +74,8 @@ variable is one too, read with a `checkcast` to its storage class, and *(M6)* so
 scalar of a compound variable has the cell of its scalar's type: `I32Cell` for an `i32` field, a tag and an `int` pool
 slot, `BoolCell` for a `bool` field, `F32Cell` for an `f32` field and a `float` pool slot, `StringCell` for a non-null
 `string` field, and `ReferenceCell` for every other reference slot, those of sum types included, since they hold `null`
-when unused. Writing is a single field store; for watched values (M9), it may go through a call site that can be
-switched to a notifying setter. Cell types are fixed per variable type, so a cell can be handed to a new class version
+when unused. Writing is a single field store, watched or not: watches compare values at the end of each outermost host
+operation instead (5.18.2). Cell types are fixed per variable type, so a cell can be handed to a new class version
 on hot reload and to snippets compiled later: **the cell is the identity of a variable's storage in the VM**,
 independent of the code that uses it. A module's cells belong to one installation in one VM: a module installed in two
 VMs has two sets of cells. A redefinition of a global variable with another type is rejected while an installed module

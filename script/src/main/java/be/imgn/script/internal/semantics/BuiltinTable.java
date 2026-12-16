@@ -7,6 +7,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -137,6 +138,32 @@ public final class BuiltinTable {
         var functions = NAMESPACE_FUNCTIONS.get(namespace);
         var forms = functions == null ? null : functions.get(name);
         return forms == null ? List.of() : forms;
+    }
+
+    /// Returns the methods and properties of values of type `receiverType`, sorted by name.
+    static List<BuiltinFunction> membersOf(Type receiverType) {
+        var members = new ArrayList<BuiltinFunction>();
+        for (var member : MEMBERS.values()) {
+            if (receiverType.equals(member.receiverType())) {
+                members.add(member);
+            }
+        }
+        members.sort(Comparator.comparing(BuiltinFunction::name));
+        return members;
+    }
+
+    /// Returns the names of the constants of the built-in type or namespace `owner`, sorted.
+    static List<String> constantNamesOf(String owner) {
+        return CONSTANTS.getOrDefault(owner, Map.of()).keySet().stream()
+                .sorted()
+                .toList();
+    }
+
+    /// Returns the names of the functions of the namespace `namespace`, sorted.
+    static List<String> namespaceFunctionNamesOf(String namespace) {
+        return NAMESPACE_FUNCTIONS.getOrDefault(namespace, Map.of()).keySet().stream()
+                .sorted()
+                .toList();
     }
 
     /// Groups the forms of the functions of a namespace, static helpers on `int` and `float`, by name.

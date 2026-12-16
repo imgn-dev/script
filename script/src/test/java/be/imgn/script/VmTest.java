@@ -145,11 +145,12 @@ class VmTest {
         assertThat(vm.call("game", "score", 1)).isEqualTo(20);
         assertThatThrownBy(() -> vm.function("game", "hit", IntUnaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("function 'hit' cannot be called from the host: its type 'Hit' has no record");
+                .hasMessage("function 'hit' cannot be called from the host: its type 'Hit' has no record; call it with "
+                        + "Vm.console(), or see the VM's state with Vm.inspect()");
         assertThatThrownBy(() -> vm.function("game", "judge", IntUnaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("function 'judge' cannot be called from the host: its type 'Outcome' cannot cross to the"
-                        + " host");
+                        + " host; call it with Vm.console(), or see the VM's state with Vm.inspect()");
     }
 
     @Test

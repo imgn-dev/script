@@ -130,6 +130,9 @@ final class AssignmentBinder {
             var operationText = context.sourceText(assignment.target().span()) + " "
                     + assignment.operator().text() + " " + context.sourceText(value.span());
             function = expressions.operators().single(lookup, operationText, assignment.span());
+            if (function != null) {
+                context.recordSymbol(assignment.operatorSpan(), function);
+            }
             if (function == null) {
                 return target.store(erroneous, assignment.span());
             }
@@ -352,6 +355,7 @@ final class AssignmentBinder {
     /// variable, looked up in that order (design 3.1).
     private @Nullable AssignmentTarget resolveNameTarget(Expression.NameExpression target) {
         var symbol = context.scope().resolve(target.name(), target.span());
+        context.recordName(target.name(), target.span());
         if (symbol instanceof LocalVariable variable) {
             return resolveLocal(variable, target);
         }

@@ -438,6 +438,7 @@ final class ExpressionBinder {
     /// value.
     private BoundExpression bindNameAsValue(Expression.NameExpression name, @Nullable Type expected) {
         var symbol = context.scope().resolve(name.name(), name.span());
+        context.recordName(name.name(), name.span());
         if (symbol != null) {
             return bindSymbolAsValue(symbol, name);
         }
@@ -570,6 +571,9 @@ final class ExpressionBinder {
             var call = BuiltinStructs.isBuiltin(operand.type())
                     ? VectorOperators.bindNegation(operand, unary.span())
                     : operators.resolveNegation(operand, unary.span());
+            if (call instanceof BoundExpression.UnaryOperatorCall defined) {
+                context.recordSymbol(unary.operatorSpan(), defined.operator());
+            }
             if (call != null) {
                 return call;
             }
@@ -685,6 +689,7 @@ final class ExpressionBinder {
     private BoundExpression bindCallOfName(
             Expression.NameExpression name, Expression.CallExpression call, @Nullable Type expected) {
         var symbol = context.scope().lookup(name.name());
+        context.recordName(name.name(), name.span());
         if (symbol instanceof FunctionSymbol function) {
             return bindFunctionCall(function, call);
         }

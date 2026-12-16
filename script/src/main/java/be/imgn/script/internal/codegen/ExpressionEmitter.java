@@ -5,6 +5,7 @@ import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
 import java.lang.constant.ConstantDescs;
@@ -178,13 +179,7 @@ final class ExpressionEmitter {
         }
         var module = function.module();
         if (module != null && !module.equals(context.moduleName())) {
-            // A function of another module: through its script call site, never by its class (milestone 6
-            // design 6.6).
-            var request = new LinkageRequest.ImportedFunction(
-                    module,
-                    FunctionEmitter.methodNameOf(function),
-                    context.descriptors().of(function));
-            RuntimeReferences.invokeScriptFunction(context, request);
+            emitCallInto(module, function);
             return;
         }
         context.code()
@@ -192,6 +187,22 @@ final class ExpressionEmitter {
                         context.moduleClass(),
                         FunctionEmitter.methodNameOf(function),
                         context.descriptors().of(function));
+    }
+
+    /// Emits the call of `function` of the module `module`, which is not the unit's: through the console's call site
+    /// of its method if it is the module a console snippet is compiled in, private or not, which disabling the
+    /// module retargets (milestone 9 design 5.2); otherwise through its script call site, never by its class
+    /// (milestone 6 design 6.6).
+    private void emitCallInto(String module, FunctionSymbol function) {
+        var methodName = FunctionEmitter.methodNameOf(function);
+        var descriptor = context.descriptors().of(function);
+        if (module.equals(context.scopeModule())) {
+            RuntimeReferences.invokeModuleMethod(
+                    context, new LinkageRequest.ModuleMethod(module, methodName, descriptor));
+        } else {
+            RuntimeReferences.invokeScriptFunction(
+                    context, new LinkageRequest.ImportedFunction(module, methodName, descriptor));
+        }
     }
 
     /// Emits a call through a function value (milestone 6 design 2.3): the callee, whose target is read while

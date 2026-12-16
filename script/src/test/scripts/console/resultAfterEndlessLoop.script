@@ -1,0 +1,7 @@
+// A value that follows a loop that never ends is never computed: the snippet runs until its budget is spent and
+// traps there, as a console line such as `while true {} 1` does (the console itself is tested from Java).
+// setup: limits executionBudget=10000
+var hits = 0;
+// snippet in resultAfterEndlessLoop: i32
+while true { hits += 1; } // expect trap: execution budget exceeded (limit 10000 steps)
+hits // expect warning W0002: unreachable code

@@ -1,7 +1,11 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.ConsoleResult;
+import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.SnippetClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
+import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalState;
@@ -10,14 +14,17 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
-/// The snippets of one VM (milestone 2 design 6): its cache of installed snippets, their installation, and the two
-/// ways the host runs them, handles and `evaluate`. Used on the VM's thread only.
+/// The snippets of one VM (milestone 2 design 6): its cache of installed snippets, their installation, and the ways
+/// the host runs them: handles, `evaluate` and the console, in the global scope or a module's (milestone 9 design 5).
+/// Used on the VM's thread only.
 ///
 /// A snippet is looked up in the VM's cache, then in the engine's (installing the bytes), and compiled against the
-/// VM's live definitions only when both miss (design 6.5).
+/// VM's live definitions only when both miss (design 6.5). A snippet in a module's scope is compiled against that
+/// module's installation, and cached in the VM's cache only, until that installation ends.
 public final class VmSnippets {
 
     private final EngineState engineState;
@@ -58,7 +65,7 @@ public final class VmSnippets {
         globals.validate(compiled.dependencies(), "snippet");
         var installed = cache.lookup(key, globals).orElse(null);
         if (installed == null) {
-            installed = install(compiled);
+            installed = install(compiled, EntryPoint.snippet(), null);
             cache.store(key, installed);
         }
         return handleOn(key, installed, functionalInterface);
@@ -69,7 +76,42 @@ public final class VmSnippets {
     /// @throws be.imgn.script.CompilationException if the snippet has compile errors
     /// @throws be.imgn.script.ScriptTrap if the snippet traps
     public @Nullable Object evaluate(String text) {
-        return installed(new SnippetKey(text, ExpectedResult.ANY)).evaluator().get();
+        var cached = cache.lookupUntyped(text, globals);
+        var installed = cached != null ? cached : installed(new SnippetKey(text, ExpectedResult.ANY));
+        return installed.evaluator().get();
+    }
+
+    /// Runs the snippet `text` in the global scope as a console line (milestone 9 design 5.1), and returns the static
+    /// type and the inspection text of its result.
+    ///
+    /// @throws be.imgn.script.CompilationException if the snippet has compile errors
+    /// @throws be.imgn.script.ScriptTrap if the snippet traps
+    public ConsoleResult console(String text) {
+        return installed(new SnippetKey(text, ExpectedResult.CONSOLE)).runInConsole();
+    }
+
+    /// Runs the snippet `text` in the scope of `module`, an installed module, as a console line, and returns the
+    /// static type and the inspection text of its result.
+    ///
+    /// @throws be.imgn.script.CompilationException if the snippet has compile errors
+    /// @throws be.imgn.script.ScriptTrap if the snippet traps
+    /// @throws IllegalStateException if the module's scope cannot be rebuilt ([Compiler#compileInModule])
+    ConsoleResult console(InstalledModule module, String text) {
+        return installedInModule(new SnippetKey(text, ExpectedResult.CONSOLE, module.name()), module)
+                .runInConsole();
+    }
+
+    /// Runs the snippet `text` with no stated type in the scope of `module`, an installed module, and returns its
+    /// result, boxed, or `null` without a value.
+    ///
+    /// @throws be.imgn.script.CompilationException if the snippet has compile errors
+    /// @throws be.imgn.script.ScriptTrap if the snippet traps
+    /// @throws IllegalStateException if the module's scope cannot be rebuilt ([Compiler#compileInModule])
+    @Nullable
+    Object evaluateInModule(InstalledModule module, String text) {
+        return installedInModule(new SnippetKey(text, ExpectedResult.ANY, module.name()), module)
+                .evaluator()
+                .get();
     }
 
     /// Installs `compiled`, a snippet compiled without errors against this VM's live definitions, without the caches,
@@ -79,15 +121,34 @@ public final class VmSnippets {
     /// @throws be.imgn.script.ScriptTrap if the snippet traps
     public @Nullable Object run(CompilationResult compiled) {
         globals.validate(compiled.dependencies(), "snippet");
-        return install(compiled).evaluator().get();
+        return install(compiled, EntryPoint.snippet(), null).evaluator().get();
+    }
+
+    /// Installs `compiled`, a snippet compiled without errors in the scope of `module` against this VM's live
+    /// definitions, without the caches, runs it, and returns its result, boxed, or `null` without a value: for the
+    /// script test suite, as [#run(CompilationResult)].
+    ///
+    /// @throws be.imgn.script.ScriptTrap if the snippet traps
+    @Nullable
+    Object runInModule(InstalledModule module, CompilationResult compiled) {
+        globals.validate(compiled.dependencies(), "snippet");
+        return install(compiled, EntryPoint.console(module.name()), module)
+                .evaluator()
+                .get();
+    }
+
+    /// Drops the snippets of the VM's cache compiled in a module's scope that link the installation of the module
+    /// `moduleName`, which ends (milestone 9 design 5.2).
+    void purgeModule(String moduleName) {
+        cache.purgeModule(moduleName);
     }
 
     GlobalState globals() {
         return globals;
     }
 
-    /// Returns a valid installation of the snippet `key`: from the VM's cache, or installed from the engine's cache
-    /// or a new compilation, and then stored in the VM's cache.
+    /// Returns a valid installation of the snippet `key`, in the global scope: from the VM's cache, or installed from
+    /// the engine's cache or a new compilation, and then stored in the VM's cache.
     ///
     /// @throws be.imgn.script.CompilationException if the snippet must be compiled and has compile errors
     InstalledSnippet installed(SnippetKey key) {
@@ -95,9 +156,42 @@ public final class VmSnippets {
         if (cached.isPresent()) {
             return cached.get();
         }
-        var installed = install(SnippetCompiler.compile(engineState, key, globals.scope()));
+        var entryPoint = key.expected() instanceof ExpectedResult.Console ? EntryPoint.console() : EntryPoint.snippet();
+        var installed = install(SnippetCompiler.compile(engineState, key, globals.scope()), entryPoint, null);
         cache.store(key, installed);
         return installed;
+    }
+
+    /// Returns a valid installation of the snippet `key` in the scope of `module`, an installed module: from the
+    /// VM's cache if it was compiled against that installation, or compiled now and stored in the VM's cache only,
+    /// since the engine's cache shares snippets by fingerprints that do not cover a module's private names.
+    ///
+    /// @throws be.imgn.script.CompilationException if the snippet has compile errors
+    /// @throws IllegalStateException if the module's scope cannot be rebuilt ([Compiler#compileInModule])
+    private InstalledSnippet installedInModule(SnippetKey key, InstalledModule module) {
+        var cached = cache.lookup(key, globals).orElse(null);
+        var scope = cached == null ? null : cached.scope();
+        if (cached != null && scope != null && scope.loader() == module.loader()) {
+            return cached;
+        }
+        var source = Source.of(ScriptStacks.SNIPPET_NAME, key.text());
+        var compiled = compileInModule(module, source, key.expected());
+        if (compiled.hasErrors()) {
+            throw ApiAccess.factory().newCompilationException(source.name(), compiled.diagnostics());
+        }
+        var installed = install(compiled, EntryPoint.console(module.name()), module);
+        cache.store(key, installed);
+        return installed;
+    }
+
+    /// Compiles the snippet `source`, which must produce `expected`, in the scope of `module`, an installed module,
+    /// with the engine's settings: its diagnostics, its classes if it has no error.
+    ///
+    /// @throws IllegalStateException if the module's scope cannot be rebuilt ([Compiler#compileInModule])
+    CompilationResult compileInModule(InstalledModule module, Source source, ExpectedResult expected) {
+        var moduleSource = Objects.requireNonNull(module.compiled().source(), "the source of an installed module");
+        return Compiler.compileInModule(
+                source, expected, moduleSource, module.schema(), globals.scope(), engineState.compilerSettings());
     }
 
     /// Returns the class loaders of the snippets in the VM's cache; for tests.
@@ -120,12 +214,14 @@ public final class VmSnippets {
         return MethodHandleProxies.asInterfaceInstance(functionalInterface, HostEntry.wrap(slot.invoker(), entryState));
     }
 
-    /// Installs a snippet validated against the current definitions: defines its unit, and records the definitions it
-    /// links against.
-    private InstalledSnippet install(CompilationResult compiled) {
+    /// Installs a snippet validated against the current definitions, compiled in the scope of `scope`, `null` for
+    /// the global scope: defines its unit, and records the definitions it links against; its evaluations
+    /// and console runs enter the VM as `entryPoint`.
+    private InstalledSnippet install(
+            CompilationResult compiled, EntryPoint entryPoint, @Nullable InstalledModule scope) {
         var records = globals.currentRecords(compiled.dependencies());
         var loader = unitDefiner.apply(compiled);
-        return new InstalledSnippet(compiled, loader, findMethod(loader), records, entryState);
+        return new InstalledSnippet(compiled, loader, findMethod(loader), records, entryState, entryPoint, scope);
     }
 
     private static MethodHandle findMethod(ScriptClassLoader loader) {

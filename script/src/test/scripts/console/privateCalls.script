@@ -1,0 +1,21 @@
+// A snippet in a module's scope calls the module's private functions, methods and operators, and takes its functions
+// as values.
+// module: combat
+struct Coin {
+    value: i32,
+
+    fn doubled(self) -> i32 { return self.value * 2; }
+
+    operator +(self, other: Coin) -> Coin { return Coin { value: self.value + other.value }; }
+}
+fn coin(value: i32) -> Coin { return Coin { value: value }; }
+fn triple(n: i32) -> i32 { return n * 3; }
+// snippet in combat: i32
+triple(2) // expect: 6
+// snippet in combat: i32
+coin(4).doubled() // expect: 8
+// snippet in combat: i32
+(coin(1) + coin(2)).value // expect: 3
+// snippet in combat: i32
+let f = triple;
+f(5) // expect: 15

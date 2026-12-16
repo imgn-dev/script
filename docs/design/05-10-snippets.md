@@ -1,17 +1,18 @@
-### 5.10 Snippets *(M2, M4, M5, M6)*
+### 5.10 Snippets *(M2, M4, M5, M6, M9)*
 
 A snippet ([language 11.2](../language/11-scopes-snippets-and-modules.md)) is compiled in the global scope against the
 VM's definitions, with an expected result (`ExpectedResult`: a type, `()` for `void`, any, or a struct record), into a
 unit of its own: a class `script.$snippet` with one public static method `$snippet` returning the result's JVM type,
-defined in its own unit loader `script:<snippet>` and initialised when it is installed (5.3). Snippets in a module's
-scope, seeing its private names, need access to another unit's cells and private functions, which the console path of
-M9 adds, extending the linkage kinds M6 built for imports (5.2). *(M6)* A snippet sees what modules publish into the
-global scope and no module's exports: published functions are callable and are values, published variables readable,
-and `events.e.raise(...)` works. It depends on each publication it uses as on a host definition, but by
-the publication's fingerprint (its signature's text and the layouts it reaches, 5.8), so the engine's cache never gives a
-VM a snippet compiled against a different publication, and gives it one compiled in another VM with the same module. A snippet owns
-no subscription (E0309 for `subscribe`), and a lambda written in one must be inlined or direct (E0294), since a
-function value would keep alive the snippet's class, which the cache evicts, and would have no stable identity.
+defined in its own unit loader `script:<snippet>` and initialised when it is installed (5.3). *(M9)* A snippet may also
+be compiled in an installed module's scope, seeing its private names, for the console (5.18.4): it reaches the
+module's cells and private methods through the linkage kinds of imports and `ModuleMethod` (5.2), never through the
+module's class. *(M6)* A snippet sees what modules publish into the global scope and no module's exports: published
+functions are callable and are values, published variables readable, and `events.e.raise(...)` works. It depends on
+each publication it uses as on a host definition, but by the publication's fingerprint (its signature's text and the
+layouts it reaches, 5.8), so the engine's cache never gives a VM a snippet compiled against a different publication,
+and gives it one compiled in another VM with the same module. A snippet owns no subscription (E0309 for `subscribe`),
+and a lambda written in one must be inlined or direct (E0294), since a function value would keep alive the snippet's
+class, which the cache evicts, and would have no stable identity.
 
 *(M4)* A typed snippet whose expected type is the token of a record declared or mapped as a struct returns an instance
 of that record: its expected result is `ExpectedResult.AsRecord(struct, record)`, so the record class is part of the
@@ -19,8 +20,9 @@ of that record: its expected result is `ExpectedResult.AsRecord(struct, record)`
 classes. An untyped snippet (`vm.evaluate`) whose value is a struct with a primary record returns that record, the
 binder recording it as the snippet's result record; a snippet whose value is any other compound value is E0279. The
 lowering builds the record from the value's scalars as the block's value, so `$snippet` returns it, and a
-constructor's trap reports the line of the snippet's value (5.16). Snippets cannot declare types (E0110): they use
-built-in and engine struct types.
+constructor's trap reports the line of the snippet's value (5.16). *(M9)* The snippet's value gets a line number of its
+own, as a statement does, so a debugger stops at it by its line (5.3). Snippets cannot declare types (E0110): they
+use built-in and engine struct types.
 
 *(M5)* Snippets use collections freely, under the rules of functions (4.3): literals, locals, members, loops, and the
 engine's host arrays, which they see as every module does (`vm.snippet("particles.length > 0", ...)`) and whose
@@ -29,7 +31,11 @@ of type 'List<i32>' cannot be returned to the host`), for a collection and for a
 host array is an engine definition, so it is never a dependency of a snippet and never retires one.
 
 **Caches.** Two caches, both keyed by the snippet's text and expected result (`SnippetKey`), both evicting the least
-recently used entry beyond the engine's `snippetCacheCapacity` (default 1024):
+recently used entry beyond the engine's `snippetCacheCapacity` (default 1024). *(M9)* The key also names the module
+of a snippet compiled in a module's scope; such a snippet is in the VM cache only, valid while the installation it was
+compiled against is the module's, and purged as soon as that installation ends (5.18.4). A console line's expected
+result, `ExpectedResult.CONSOLE`, keeps a value of any type in a hidden variable instead of returning it, and is a
+key of its own:
 
 - **Engine: compiled snippets** (`EngineSnippetCache`, thread-safe, shared by every VM of the engine and by
   `Engine.compileSnippet`). An entry holds only what compilation produced: class bytes, linkage list, dependencies
@@ -45,7 +51,9 @@ recently used entry beyond the engine's `snippetCacheCapacity` (default 1024):
 `vm.snippet(text, ...)` and `vm.evaluate(text)` look in the VM cache, then in the engine cache (installing the
 bytes), and compile only when both miss; a snippet that fails to compile is not cached, so its errors are reported
 each time. An installed snippet keeps the boxed host entry `evaluate` calls once it has built it, so evaluating a
-cached text is a lookup and one interface call.
+cached text is a lookup and one interface call. *(M9)* The VM cache keys an untyped snippet outside any module by its
+text alone and every other snippet by its `SnippetKey`, in its one map: `evaluate` finds a cached text without
+building a key, and both kinds share one capacity and one least-recently-used order.
 
 **Handles.** A handle from `vm.snippet` is a proxy over a host entry (5.6) around a **snippet slot** (`SnippetSlot`):
 a `MutableCallSite` whose target is the installed snippet's method guarded by the VM's **redefinition switch point**.
@@ -72,5 +80,8 @@ than the same condition in Java (milestone 2 benchmarks). *(M6)* `vm.evaluate` o
 slower than in M5 (29.2 against 26.1 ns; about 2 ns of the difference remain when both are measured in one session),
 although its code path is unchanged: the JIT no longer removes the cache key's 24-byte allocation in any fork, which
 points to inlining around the larger classes the path reaches; a cached handle costs what it did (milestone 6
-benchmarks). M9 decides from these numbers whether a direct evaluator is
-needed (brief).
+benchmarks). *(M9)* The limits of milestone 9 design 8 hold, so there is no direct evaluator: a snippet compiled
+before installs and runs once in 76 µs in a warm VM (median 64 µs; limit 100 µs), a cold snippet takes 113 µs there
+(median 98 µs; limit 500 µs), and the first snippet of a fresh JVM 1.15 ms (median 1.05 ms; limit 5 ms), of which
+its installation and first call 0.75 ms. A cached `vm.evaluate` takes 26 ns and allocates nothing, a cached handle
+4.9 ns (milestone 9 benchmarks).

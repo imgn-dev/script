@@ -21,9 +21,9 @@ import org.jspecify.annotations.Nullable;
 /// its value type apart.
 final class CollectionBinder {
 
-    private static final String ARRAY = "Array";
+    static final String ARRAY = "Array";
 
-    private static final String LIST = "List";
+    static final String LIST = "List";
 
     /// The static member of `Array` and `List` that makes a collection of copies of a value.
     private static final String FILLED = "filled";
@@ -492,7 +492,20 @@ final class CollectionBinder {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), type.displayName(), access.name());
             return null;
         }
+        context.recordBuiltin(access.nameSpan(), access.name(), memberTypeOf(member, type));
         return member;
+    }
+
+    /// Returns how an editor writes the type of `member` of a collection of type `type`: the type of its value for
+    /// a property, its function type for a method, the key's type named `K` for `sortBy` and `sortByDescending`.
+    static String memberTypeOf(CollectionMember member, CollectionType type) {
+        if (member.property()) {
+            return resultTypeOf(member, type).displayName();
+        }
+        if (member.sortsByKey()) {
+            return "fn(fn(" + type.elementType().displayName() + ") -> K)";
+        }
+        return new FunctionType(parameterTypesOf(member, type), resultTypeOf(member, type)).displayName();
     }
 
     private static List<Type> parameterTypesOf(CollectionMember member, CollectionType type) {

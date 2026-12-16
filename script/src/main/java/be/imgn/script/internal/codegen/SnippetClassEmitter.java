@@ -13,6 +13,7 @@ import java.lang.classfile.attribute.SourceFileAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// Generates the class of a snippet (milestone 2 design 6.2): a public final class `script.$snippet` with no
 /// fields and no constructor, whose public static method `$snippet` runs the snippet and returns its result, or
@@ -39,18 +40,34 @@ public final class SnippetClassEmitter {
     /// @throws IllegalStateException if the code of `snippet` has dead code, which lowering should have removed
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
     public static EmittedModule emit(BoundSnippet snippet, JavaClasses javaClasses, boolean metered) {
+        return emit(snippet, javaClasses, metered, null);
+    }
+
+    /// Returns the class of `snippet`, compiled for an engine declaring `javaClasses`, metered if `metered`, in the
+    /// scope of the module `scopeModule` if it is not `null` (milestone 9 design 5.2): the snippet calls that
+    /// module's functions through the console's call sites and uses its variables' cells, so that its class names
+    /// no class of the module; and its linkage list.
+    ///
+    /// @throws IllegalStateException if the code of `snippet` has dead code, which lowering should have removed
+    /// @throws IllegalArgumentException if the class exceeds a JVM limit
+    public static EmittedModule emit(
+            BoundSnippet snippet, JavaClasses javaClasses, boolean metered, @Nullable String scopeModule) {
         var linkage = new LinkageTable();
         var classBytes = ModuleClassEmitter.build(
                 CLASS_NAME,
                 "a snippet",
                 javaClasses,
-                classBuilder -> emitClass(classBuilder, snippet, linkage, metered));
+                classBuilder -> emitClass(classBuilder, snippet, linkage, metered, scopeModule));
         return new EmittedModule(
                 new GeneratedClass(CLASS_NAME, classBytes), linkage.requests(), linkage.valueCallTypes());
     }
 
     private static void emitClass(
-            ClassBuilder classBuilder, BoundSnippet snippet, LinkageTable linkage, boolean metered) {
+            ClassBuilder classBuilder,
+            BoundSnippet snippet,
+            LinkageTable linkage,
+            boolean metered,
+            @Nullable String scopeModule) {
         classBuilder
                 .withVersion(ClassFile.JAVA_25_VERSION, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
@@ -65,7 +82,8 @@ public final class SnippetClassEmitter {
                 linkage,
                 new MethodDescriptors(layouts),
                 new CollectionHelpers(layouts),
-                metered ? new MeteringPlan(snippet.functions(), bodyCode) : null);
+                metered ? new MeteringPlan(snippet.functions(), bodyCode) : null,
+                scopeModule);
         for (var function : snippet.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
         }
@@ -82,7 +100,7 @@ public final class SnippetClassEmitter {
                     }
                     context.slots().enterBlock();
                     CleanupHandlerEmitter.emit(context, body, () -> {
-                        new StatementEmitter(context).controlFlow().emitBlock(body);
+                        new StatementEmitter(context).controlFlow().emitSnippetBody(body);
                         // A body that cannot complete normally, such as `while true { }`, needs no return.
                         if (body.completesNormally()) {
                             context.leaveMeter();

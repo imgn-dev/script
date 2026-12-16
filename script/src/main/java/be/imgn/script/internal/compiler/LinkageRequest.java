@@ -101,6 +101,17 @@ public sealed interface LinkageRequest {
     /// @param descriptor the method's type
     record ImportedFunction(String module, String methodName, MethodTypeDesc descriptor) implements LinkageRequest {}
 
+    /// The console's call site of a function, method or operator of the module whose scope a snippet is compiled
+    /// in, private or exported (milestone 9 design 5.2): a `MutableCallSite` of the method's type, one per method
+    /// per installation of that module, created the first time a snippet asks for it, whose target is the method
+    /// itself, reached with private access to the module class, and which disabling the module retargets to the
+    /// `module disabled` trap. An exported method's is its script call site ([ImportedFunction]).
+    ///
+    /// @param module the name of the module that declares the function
+    /// @param methodName the name of the function's method in that module's class
+    /// @param descriptor the method's type
+    record ModuleMethod(String module, String methodName, MethodTypeDesc descriptor) implements LinkageRequest {}
+
     /// The cell of a variable another module exports (milestone 6 design 6.6), which the unit only reads: the
     /// cell of the installation of that module, by name; for a variable of a compound type, one per scalar, named
     /// after its path (`position$x`), as the module's own [ModuleVariable] cells are.

@@ -1,0 +1,5 @@
+// A snippet in a module's scope declares no type, as any snippet.
+// module: combat
+struct Enemy { hp: i32 }
+// snippet in combat: void
+struct Boss { hp: i32 } // expect error E0110: types can only be declared at the top level of a module

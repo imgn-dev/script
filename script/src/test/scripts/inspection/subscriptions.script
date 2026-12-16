@@ -1,0 +1,8 @@
+// A subscription is written with its event's path, or as cancelled.
+var listening = events.tick.subscribe(fn(dt) => print("tick"));
+var stopped = events.named.subscribe(fn(name) => print(name));
+stopped.cancel();
+// inspect: listening
+// inspect: stopped
+// expect: listening: Subscription = subscription tick
+// expect: stopped: Subscription = subscription cancelled

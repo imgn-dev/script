@@ -95,7 +95,7 @@ class GlobalPublishingTest {
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("'sizes' is a variable of module 'waves' of type 'List<i32>', which the host cannot read: "
                         + "only a variable of type i32, f32, bool, string or a declared class, nullable or not, can "
-                        + "be read");
+                        + "be read; see its value with Vm.console() or Vm.inspect()");
         assertThatThrownBy(() -> vm.variable("origin")).isExactlyInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> vm.variable("spawnWave"))
                 .isExactlyInstanceOf(IllegalArgumentException.class)

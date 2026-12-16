@@ -180,7 +180,8 @@ public final class Lowerer {
                 functions,
                 List.of(),
                 snippet.dependencies(),
-                snippet.patterns());
+                snippet.patterns(),
+                snippet.consoleResult());
     }
 
     /// Lowers `body`, the body of a snippet whose struct value the host receives as an instance of `recordClass`:

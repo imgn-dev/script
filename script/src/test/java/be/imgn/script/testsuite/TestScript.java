@@ -178,14 +178,18 @@ record TestScript(
     /// @param text the file's text with every line outside the section blanked
     /// @param setup the setup steps the host performs before loading the module, in file order
     /// @param installTrap the trap its installation is expected to raise, if any (milestone 6 plan, refinement 3)
+    /// @param inspections the definitions the host inspects after loading the module, in file order
     record ModuleSection(
             String moduleName,
             String text,
             List<SetupStep> setup,
-            @Nullable ExpectedInstallTrap installTrap) implements Section {
+            @Nullable ExpectedInstallTrap installTrap,
+            List<Inspect> inspections)
+            implements Section {
 
         ModuleSection {
             setup = List.copyOf(setup);
+            inspections = List.copyOf(inspections);
         }
     }
 
@@ -197,11 +201,16 @@ record TestScript(
     ///     `// snippet: RECORD` line names one (milestone 4 design 8.3); `null` otherwise
     /// @param text the file's text with every line outside the section blanked
     /// @param setup the setup steps the host performs before evaluating the snippet, in file order
+    /// @param inspections the definitions the host inspects after evaluating the snippet, in file order
+    /// @param module the installed module in whose scope the snippet runs as a console line, from its
+    ///     `// snippet in MODULE: TYPE` line (milestone 9 design 5); `null` for the global scope
     record SnippetSection(
             @Nullable ExpectedResult expected,
             @Nullable Class<? extends Record> record,
             String text,
-            List<SetupStep> setup)
+            List<SetupStep> setup,
+            List<Inspect> inspections,
+            @Nullable String module)
             implements Section {
 
         SnippetSection {
@@ -209,6 +218,7 @@ record TestScript(
                 throw new IllegalArgumentException("a snippet section expects either a result or a record");
             }
             setup = List.copyOf(setup);
+            inspections = List.copyOf(inspections);
         }
 
         /// Returns the result the snippet must produce on an engine whose classes and records are `classes`: a
@@ -220,6 +230,15 @@ record TestScript(
             return requireNonNull(expected);
         }
     }
+
+    /// `// inspect: NAME` (milestone 9 design 2): after its section ran, the host inspects the VM (`vm.inspect()`) and
+    /// prints the definition `NAME` as `NAME: TYPE = VALUE`, or `NAME: TYPE` for one without a value: a
+    /// definition of the section's module, or else a global one, or else `MODULE.NAME` for a definition of an
+    /// installed module.
+    ///
+    /// @param line the 1-based line of the directive
+    /// @param name the definition's name
+    record Inspect(int line, String name) {}
 
     /// The way a batch of sections replaces and adds modules (milestone 7 design 16.6).
     enum Route {
