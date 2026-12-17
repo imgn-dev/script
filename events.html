@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Events · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html" aria-current="page">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="events">Events</h1>
+<h2 id="handling-an-event">Handling an event</h2>
+<p>An event is something that happens in the game, such as an enemy killed or an area entered, that any number of
+scripts may react to. The game <a href="host-events.html">declares its events</a>, with the types of their parameters, and raises
+them; a script handles one with an <code>on</code> declaration at the top level of a module:</p>
+<pre><code class="language-script"><span class="keyword">var</span> experience = <span class="number">0</span>;
+
+<span class="keyword">on</span> player.enteredArea(area) {
+    print(<span class="string">&quot;Entering ${</span>area<span class="string">}&quot;</span>);
+}
+
+<span class="keyword">on</span> enemyKilled(kind, xp) {
+    experience += xp;
+    print(<span class="string">&quot;${</span>kind<span class="string">} slain, ${</span>experience<span class="string">} xp&quot;</span>);
+}
+
+<span class="comment">// The game raises player.enteredArea, then enemyKilled three times:</span>
+<span class="comment">// expect: Entering the hills</span>
+<span class="comment">// expect: wolf slain, 12 xp</span>
+<span class="comment">// expect: wolf slain, 24 xp</span>
+<span class="comment">// expect: bear slain, 64 xp</span>
+</code></pre>
+<p>On this page, the game declares <code>enemyKilled(string, i32)</code>, <code>player.enteredArea(string)</code> and <code>questCompleted(string)</code>.
+A handler's parameters take the event's types, which may also be written (<code>on enemyKilled(kind: string, xp: i32)</code>).
+The compiler checks the name and the parameters against the declaration:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">on</span> enemyKilled(kind) { <span class="comment">// expect error E0308: event 'enemyKilled' has 2 parameters, but this handler takes 1</span>
+    print(kind);
+}
+
+<span class="keyword">on</span> enemyDied(kind, xp) { <span class="comment">// expect error E0307: no event named 'enemyDied' is declared</span>
+    print(kind);
+}
+</code></pre>
+<p>A module may have several handlers for one event, and many modules may handle it: each runs, module by module in the
+order the modules were installed, and in a module in the order they are written. A handler has no name and returns
+nothing; an event notifies, it does not ask for an answer.</p>
+<p>A module's handlers start to listen once its top-level statements have run, so they never see an event raised by
+those statements.</p>
+<h2 id="raising-an-event">Raising an event</h2>
+<p>A script raises an event with <code>events.name.raise(arguments)</code>. The handlers run at once, in the raise, and the statement
+after it runs once they have all returned. Scripts cannot declare events of their own: a module that wants to tell
+others about something raises one of the game's events, or calls functions they gave it.</p>
+<h2 id="subscriptions">Subscriptions</h2>
+<p>A handler declared with <code>on</code> listens for the life of the module. To listen for a while, as a quest does while it is
+active, a script <strong>subscribes</strong> a function and keeps the <code>Subscription</code> it gets, whose <code>cancel()</code> ends it:</p>
+<pre><code class="language-script"><span class="keyword">var</span> wolvesLeft = <span class="number">2</span>;
+<span class="keyword">var</span> tracking: Option&lt;Subscription&gt; = None;
+
+<span class="keyword">fn</span> onKill(kind: string, xp: i32) {
+    <span class="keyword">if</span> kind != <span class="string">&quot;wolf&quot;</span> {
+        <span class="keyword">return</span>;
+    }
+    wolvesLeft -= <span class="number">1</span>;
+    print(<span class="string">&quot;A wolf falls, ${</span>wolvesLeft<span class="string">} left&quot;</span>);
+    <span class="keyword">if</span> wolvesLeft == <span class="number">0</span> {
+        <span class="keyword">if</span> <span class="keyword">let</span> Some(subscription) = tracking {
+            subscription.cancel();
+        }
+        events.questCompleted.raise(<span class="string">&quot;Wolf hunt&quot;</span>);
+    }
+}
+
+<span class="keyword">on</span> questCompleted(quest) {
+    print(<span class="string">&quot;Quest completed: ${</span>quest<span class="string">}&quot;</span>);
+}
+
+tracking = Some(events.enemyKilled.subscribe(onKill));
+
+<span class="comment">// expect: A wolf falls, 1 left</span>
+<span class="comment">// expect: A wolf falls, 0 left</span>
+<span class="comment">// expect: Quest completed: Wolf hunt</span>
+</code></pre>
+<p>The bear killed after the wolves reaches no handler of this module: the subscription was cancelled. The function
+subscribed may be a named function or a lambda, whose parameter types then come from the event
+(<code>events.enemyKilled.subscribe(fn(kind, xp) =&gt; print(kind))</code>). A subscription stays active until it is cancelled, even
+when nothing holds its <code>Subscription</code> any more. Subscriptions are state, like module variables: they are saved with
+the game and survive a reload of their module, running its new code.</p>
+<h2 id="when-a-handler-traps">When a handler traps</h2>
+<p>A trap in a handler ends that handler only: the other handlers of the event still run. Then the trap reaches whoever
+raised the event, the game or the script, unless the game chose to <a href="host-events.html#when-a-handler-traps">collect handler traps
+itself</a>:</p>
+<pre class="trap"><code class="language-script"><span class="keyword">on</span> questCompleted(quest) {
+    <span class="keyword">let</span> rewards = [<span class="string">&quot;Wolf hunt&quot;</span>: <span class="number">50</span>];
+    print(<span class="string">&quot;${</span>quest<span class="string">} pays ${</span>rewards[quest]<span class="string">} gold&quot;</span>); <span class="comment">// expect trap: key not found</span>
+}
+
+<span class="keyword">on</span> questCompleted(quest) {
+    print(<span class="string">&quot;${</span>quest<span class="string">} is done&quot;</span>); <span class="comment">// expect: Lost ring is done</span>
+}
+
+<span class="comment">// module: quests</span>
+events.questCompleted.raise(<span class="string">&quot;Lost ring&quot;</span>);
+</code></pre>
+<p>A handler that raises its own event runs again, nested, and endless nesting ends with a trap, <code>call depth exceeded</code>.</p>
+<p>The reference has the full rules, the order of handlers in every case included:
+<a href="reference/12-events.html">events</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

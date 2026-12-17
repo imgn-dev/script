@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Functions and lambdas · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html" aria-current="page">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="functions-and-lambdas">Functions and lambdas</h1>
+<h2 id="functions-as-values">Functions as values</h2>
+<p>A function is a value of a function type, written <code>fn(parameter types) -&gt; result</code>. A named function can be stored,
+passed and called through a variable, and so can a <strong>lambda</strong>, a function written where it is used:</p>
+<pre><code class="language-script"><span class="keyword">fn</span> poisoned(hp: i32) -&gt; i32 {
+    <span class="keyword">return</span> hp - <span class="number">2</span>;
+}
+
+<span class="keyword">fn</span> applyTurns(hp: i32, turns: i32, effect: <span class="keyword">fn</span>(i32) -&gt; i32) -&gt; i32 {
+    <span class="keyword">var</span> current = hp;
+    <span class="keyword">for</span> <span class="keyword">_</span> <span class="keyword">in</span> <span class="number">0</span>..turns {
+        current = effect(current);
+    }
+    <span class="keyword">return</span> current;
+}
+
+<span class="keyword">let</span> regenerating = <span class="keyword">fn</span>(hp: i32) =&gt; hp + <span class="number">3</span>;
+
+print(applyTurns(<span class="number">20</span>, <span class="number">3</span>, poisoned)); <span class="comment">// expect: 14</span>
+print(applyTurns(<span class="number">20</span>, <span class="number">3</span>, regenerating)); <span class="comment">// expect: 29</span>
+print(applyTurns(<span class="number">20</span>, <span class="number">2</span>, <span class="keyword">fn</span>(hp) =&gt; hp * <span class="number">2</span>)); <span class="comment">// expect: 80</span>
+</code></pre>
+<p>A lambda is <code>fn(parameters) =&gt; expression</code>, or <code>fn(parameters) { statements }</code> for a body of several statements, which
+returns with <code>return</code>. Where a function type is expected, as for the last argument above, its parameter types may be
+left out; elsewhere they are written: <code>let regenerating = fn(hp: i32) =&gt; hp + 3;</code>. A function without a result has a
+type without <code>-&gt;</code>, as <code>fn(string)</code>, and <code>fn()</code> takes nothing.</p>
+<p>Function types fit wherever a type does: a struct field, a list element, a map value. A table of abilities is a map
+of names to functions:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Fighter { name: string, hp: i32 }
+
+<span class="keyword">let</span> abilities: Map&lt;string, <span class="keyword">fn</span>(Fighter) -&gt; Fighter&gt; = [
+    <span class="string">&quot;heal&quot;</span>: <span class="keyword">fn</span>(f) =&gt; Fighter { name: f.name, hp: f.hp + <span class="number">5</span> },
+    <span class="string">&quot;rage&quot;</span>: <span class="keyword">fn</span>(f) =&gt; Fighter { name: <span class="string">&quot;${</span>f.name<span class="string">} (raging)&quot;</span>, hp: f.hp - <span class="number">1</span> },
+];
+
+<span class="keyword">var</span> hero = Fighter { name: <span class="string">&quot;Vira&quot;</span>, hp: <span class="number">10</span> };
+<span class="keyword">for</span> <span class="keyword">_</span>, ability <span class="keyword">in</span> abilities {
+    hero = ability(hero);
+}
+print(<span class="string">&quot;${</span>hero.name<span class="string">}: ${</span>hero.hp<span class="string">}&quot;</span>); <span class="comment">// expect: Vira (raging): 14</span>
+</code></pre>
+<p>Function values have no <code>==</code> and no text form. Methods of structs, the built-in functions (<code>print</code>, <code>math.sqrt</code>...)
+and the functions the host defines are not values: wrap one in a lambda, <code>fn(x: f32) =&gt; math.sqrt(x)</code>, which costs
+nothing when it captures nothing.</p>
+<h2 id="captures">Captures</h2>
+<p>A lambda may use the local variables around it. It <strong>captures</strong> them by value: it keeps a copy of each, made when the
+lambda is created, so a later change of the variable does not reach the lambda, and the lambda cannot change the
+variable. The compiler warns when the code looks like it expects otherwise:</p>
+<pre><code class="language-script"><span class="keyword">fn</span> countdown() {
+    <span class="keyword">var</span> seconds = <span class="number">3</span>;
+    <span class="keyword">let</span> announce = <span class="keyword">fn</span>() =&gt; print(<span class="string">&quot;${</span>seconds<span class="string">} seconds left&quot;</span>); <span class="comment">// expect warning W0008: 'seconds' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created</span>
+    seconds = <span class="number">1</span>;
+    announce(); <span class="comment">// expect: 3 seconds left</span>
+}
+
+countdown();
+</code></pre>
+<p>Assigning a captured local inside the lambda is a compile error:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">fn</span> counter() -&gt; <span class="keyword">fn</span>() -&gt; i32 {
+    <span class="keyword">var</span> count = <span class="number">0</span>;
+    <span class="keyword">return</span> <span class="keyword">fn</span>() {
+        count += <span class="number">1</span>; <span class="comment">// expect error E0216: cannot assign to 'count' because it is captured by value</span>
+        <span class="keyword">return</span> count;
+    };
+}
+</code></pre>
+<p>State that must live on between calls belongs to a module variable, which lambdas read and write as it is when they
+run, as functions do:</p>
+<pre><code class="language-script"><span class="keyword">var</span> kills = <span class="number">0</span>;
+
+<span class="keyword">let</span> onKill = <span class="keyword">fn</span>(name: string) {
+    kills += <span class="number">1</span>;
+    print(<span class="string">&quot;${</span>name<span class="string">} defeated, ${</span>kills<span class="string">} so far&quot;</span>);
+};
+onKill(<span class="string">&quot;wolf&quot;</span>); <span class="comment">// expect: wolf defeated, 1 so far</span>
+onKill(<span class="string">&quot;bear&quot;</span>); <span class="comment">// expect: bear defeated, 2 so far</span>
+</code></pre>
+<p>A loop variable is new at each turn, so lambdas made in a loop each keep their own value.</p>
+<h2 id="generics">Generics</h2>
+<p>Scripts cannot declare generic functions or types. The generic types are the built-in ones: <code>Option</code>, <code>Result</code>, and
+the <a href="collections.html">collections</a>. A helper that must work over several element types is written once per type, or
+takes a function that does the type-specific part.</p>
+<h2 id="cost">Cost</h2>
+<p>A named function, and a lambda that captures nothing, is one value made once. A lambda passed straight to a collection
+member such as <code>removeWhere</code> is compiled into its loop, and one passed straight to a script function and only called
+there is lent to the call: neither allocates. A capturing lambda kept anywhere else, in a variable or a list, is
+allocated where it is created. A call through a function value costs a few nanoseconds more than a call by name.</p>
+<p>The reference has the full rules:
+<a href="reference/06-expressions.html#611-lambdas-and-function-values-m6-m7">lambdas and function values</a>
+and <a href="reference/04-types.html#41-overview">function types</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tooling · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html" aria-current="page">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="tooling">Tooling</h1>
+<p>The engine gives a game's development build what an editor, a console, a watch panel and a profiler need. The
+examples on this page work on one module, <code>hero</code>:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Position {
+    x: f32,
+    y: f32,
+}
+
+<span class="keyword">var</span> gold = <span class="number">0</span>;
+<span class="keyword">var</span> position = Position { x: <span class="number">0.0</span>, y: <span class="number">0.0</span> };
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> rest(seconds: f32) {
+    <span class="keyword">wait</span> seconds;
+    print(<span class="string">&quot;The hero wakes up&quot;</span>);
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> loot(amount: i32) {
+    gold += amount;
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> walk(dx: f32) {
+    position.x += dx;
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> sleep() {
+    <span class="keyword">start</span> rest(<span class="number">8.0</span>);
+}
+</code></pre>
+<h2 id="diagnostics">Diagnostics</h2>
+<p>A <a href="api/latest/be.imgn.script/be/imgn/script/Diagnostic.html"><code>Diagnostic</code></a> has a code, a severity, a message and a location. Its <code>toString</code> is
+one line, for a log or a problems panel:</p>
+<pre><code class="language-text">hero.script:15:13: error E0202: operator '*' cannot be applied to 'i32' and 'f32'
+</code></pre>
+<p>and <code>render()</code> the form a terminal or an in-game console shows, the source line marked:</p>
+<pre><code class="language-text">error[E0202]: operator '*' cannot be applied to 'i32' and 'f32'
+  --&gt; hero.script:15:13
+   |
+15 |     gold += amount * 1.5;
+   |             ^^^^^^^^^^^^
+</code></pre>
+<p>A <a href="api/latest/be.imgn.script/be/imgn/script/CompilationException.html"><code>CompilationException</code></a> carries every diagnostic of the batch, warnings
+included; the <a href="errors.html">errors</a> page shows what scripters see.</p>
+<h2 id="an-editor">An editor</h2>
+<p><code>engine.analyze</code> reads a source as an editor holds it, broken or not, against the definitions of a running VM, and
+returns a <a href="api/latest/be.imgn.script/be/imgn/script/SourceAnalysis.html"><code>SourceAnalysis</code></a>: its tokens, for highlighting; its syntax tree; its
+diagnostics; and the symbols under a position, for hovers, go-to-definition and completion. It does not install
+anything, and runs on any thread:</p>
+<pre><code class="language-java">/// Analyses the text of an open editor against the definitions of the running VM.
+SourceAnalysis analyze(String name, String text) {
+    return engine.analyze(Source.of(name, text), vm.definitions());
+}
+
+/// Returns the problems panel's lines: one per diagnostic.
+static List&lt;String&gt; problems(SourceAnalysis analysis) {
+    return analysis.diagnostics().stream().map(Diagnostic::toString).toList();
+}
+
+/// Returns what a hover over the name at `line` and `column` shows.
+static String hover(SourceAnalysis analysis, int line, int column) {
+    return analysis.symbolAt(line, column)
+            .map(symbol -&gt; symbol.kind() + &quot; &quot; + symbol.name() + &quot;: &quot; + symbol.type())
+            .orElse(&quot;&quot;);
+}
+
+/// Returns the names a completion list offers at `line` and `column`.
+static List&lt;String&gt; complete(SourceAnalysis analysis, int line, int column) {
+    return analysis.completionsAt(line, column).stream()
+            .map(SymbolInfo::name)
+            .toList();
+}
+</code></pre>
+<p>On <code>hero</code>, a hover over <code>gold</code> at line 15 shows <code>MODULE_VARIABLE gold: i32</code>, and its
+<a href="api/latest/be.imgn.script/be/imgn/script/SymbolInfo.html"><code>SymbolInfo</code></a>'s <code>definition()</code> is line 6. Lines and columns start at 1, columns
+count UTF-16 code units, as most editors do. After <code>position.</code>, completion offers the fields <code>x</code> and <code>y</code>. Elsewhere it
+offers every name visible there, locals first, not filtered by what the scripter started to type: the editor filters.
+A source that ends at the <code>.</code> does not parse as a member access, so an editor completing <code>position.</code> analyses the
+text with a placeholder name after the dot, and asks at its end.</p>
+<h2 id="a-console">A console</h2>
+<p><code>vm.console(module, line)</code> runs a line in the scope of an installed module, private names included, and returns the
+type of the result and its text as a developer wants to see it, structs and collections included:</p>
+<pre><code class="language-java">String console(String module, String line) {
+    try {
+        var result = vm.console(module, line);
+        return result.text() + &quot; : &quot; + result.type();
+    } catch (CompilationException e) {
+        return e.diagnostics().stream().map(Diagnostic::render).collect(Collectors.joining());
+    } catch (ScriptTrap trap) {
+        return &quot;trap: &quot; + trap.getMessage();
+    }
+}
+</code></pre>
+<p><code>gold += 5; gold</code> shows <code>17 : i32</code>, <code>position</code> shows <code>Position { x: 0.0, y: 0.0 } : Position</code>, <code>gold / 0</code> the trap.
+A trap in the line's own code counts against no module: a typo in the console does not bring a mod closer to being
+disabled. <code>vm.console(line)</code> runs in the global scope. Each distinct line is compiled once and cached, as a
+<a href="snippets.html">snippet</a> is.</p>
+<h2 id="watches-and-inspection">Watches and inspection</h2>
+<p><code>vm.watch(module, path, listener)</code> calls <code>listener</code> after each call into the VM that changed a variable, or a field
+inside it; <code>vm.watch(globalPath, listener)</code> does the same for a global variable. A value changed and changed back in
+one call has not changed, and nothing is compared during a call:</p>
+<pre><code class="language-java">Watch watch(String module, String path) {
+    return vm.watch(module, path, () -&gt; changes.add(path + &quot; = &quot; + console(module, path)));
+}
+</code></pre>
+<p>Watching <code>position.x</code> while the hero walks 1.5, loots, and walks 2 records <code>position.x = 1.5 : f32</code> and
+<code>position.x = 3.5 : f32</code>, and nothing for the loot. A <a href="api/latest/be.imgn.script/be/imgn/script/Watch.html"><code>Watch</code></a> stops at <code>cancel()</code>. A
+watch follows its variable by name across a reload. One watch that did not change costs about 17 ns per call into
+the VM (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/09-tooling-performance/benchmarks.md">milestone 9 benchmarks</a>).</p>
+<p><code>vm.inspect()</code> describes the whole VM at once, as an <a href="api/latest/be.imgn.script/be/imgn/script/Inspection.html"><code>Inspection</code></a>: each module with
+its variables and their values, whether it is enabled and its fault count; the global definitions; the event
+handlers in dispatch order; the live coroutines. It runs no script code and can be called during a call, from a host
+function, but allocates all of it: it is for a debug overlay, not for every frame.</p>
+<pre><code class="language-java">List&lt;String&gt; coroutines() {
+    return vm.inspect().coroutines().stream().map(Object::toString).toList();
+}
+</code></pre>
+<p>After <code>sleep</code>, it lists <code>hero.rest from hero: waiting 8.0 s at hero.script:10</code>.</p>
+<h2 id="a-profiler">A profiler</h2>
+<p>An engine built with <code>timing(true)</code> measures, in each VM, the time each module took and how often it was entered,
+and in a metered engine, the steps and bytes of <a href="limits.html">budgets</a> it spent:</p>
+<pre><code class="language-java">List&lt;String&gt; profile() {
+    var report = vm.moduleTimings().stream()
+            .map(timing -&gt;
+                    timing.name() + &quot;: &quot; + timing.calls() + &quot; calls, &quot; + timing.nanoseconds() / 1_000 + &quot; µs&quot;)
+            .toList();
+    vm.resetTimings();
+    return report;
+}
+</code></pre>
+<p>A module is charged for everything its code calls, other modules' functions and host functions included, so the
+figures answer &quot;which mod slows the frame&quot;. <code>vm.entryPointTimings()</code> answers &quot;which call from the game&quot;: each
+exported function, event and initialiser called from Java. Timing reads the clock twice per call from the game, and
+once per event handler: about 45 ns more per call, and 380 ns more for a raise to ten handlers on the milestone 9
+benchmarks. That is cheap enough for a development build; a release build leaves it off and pays nothing.</p>
+<h2 id="a-java-debugger">A Java debugger</h2>
+<p>A module compiles to an ordinary class, <code>script.&lt;module&gt;</code>, with its source's name, a line number per statement and
+the script's names for parameters and locals. A Java debugger stops in it as in Java code. With <code>jdb</code>, start the game
+with the debug agent and attach:</p>
+<pre><code class="language-text">java -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=*:5005 -jar game.jar
+jdb -attach 5005
+&gt; exclude java.*,javax.*,jdk.*,sun.*,be.imgn.script.*
+&gt; stop at script.hero:15
+&gt; cont
+&gt; locals
+&gt; next
+</code></pre>
+<p>The exclusions make <code>step</code> into another module's function skip the engine's and the JDK's frames. An IDE attaches the
+same way, and shows the source when it finds the file at <code>script/&lt;source name&gt;</code> under a source root. A breakpoint
+after a <code>wait</code> stops when the coroutine resumes. Module variables are not locals, so the debugger does not show them
+by name; <code>vm.inspect()</code> and the console do. Struct locals show as one variable per field (<code>position$x</code>). Evaluating
+script code from the debugger is not supported.</p>
+<p>The design records the details: <a href="https://github.com/imgn-dev/script/blob/main/docs/design/03-08-editor-api.md">the editor API</a>, <a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-18-tooling.md">tooling</a>
+and <a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-03-class-loading.md">debugging</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

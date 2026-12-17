@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9. Collections · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html" aria-current="page">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="9-collections-m5-members-that-take-a-function-m6-saves-m7-limits-m8-inspection-m9">9. Collections <em>(M5; members that take a function M6; saves M7; limits M8; inspection M9)</em></h2>
+<p>Arrays, lists and maps hold many values of one type. They are <strong>values</strong>, as structs are: assigning one, storing it
+or passing it never lets two places share it (9.5). An array or list of structs or sum types is stored as <strong>columns</strong>,
+one primitive array per field (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/04-data-layout.md">design 4.2</a>), so a loop over it reads plain arrays, as
+hand-written Java over <code>float[]</code> would.</p>
+<h3 id="91-types">9.1 Types</h3>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Array&lt;T&gt;</code></td>
+<td>a sequence whose length is fixed when it is made</td>
+</tr>
+<tr>
+<td><code>List&lt;T&gt;</code></td>
+<td>a growable sequence</td>
+</tr>
+<tr>
+<td><code>Map&lt;K, V&gt;</code></td>
+<td>keys mapped to values, iterated in insertion order</td>
+</tr>
+</tbody>
+</table>
+<p>Each takes exactly its type arguments: <code>'List' takes one type argument, found 0</code>, <code>'Map' takes two type arguments, found 1</code> (E0277).</p>
+<p><strong>Element types.</strong> <code>T</code> and <code>V</code> may be any type a local can hold: <code>i32</code>, <code>f32</code>, <code>bool</code>, <code>string</code>, <code>string?</code>, declared
+Java classes and their nullable forms, opaque types (inferred only, since they cannot be written), structs, sum types,
+<code>Option</code>, <code>Result</code>, the vector types, <code>quat</code> and collections. Not <code>()</code>: <code>List&lt;()&gt;</code> is a compile error, while
+<code>List&lt;Option&lt;()&gt;&gt;</code> is valid.</p>
+<p><strong>Key types.</strong> <code>K</code> is <code>i32</code>, <code>f32</code>, <code>bool</code>, <code>string</code>, <code>string?</code>, or a struct, sum type, <code>Option</code> or <code>Result</code> whose
+fields are, at any depth, of those types (<code>vec3</code> and <code>Option&lt;i32&gt;</code> included). Anything else is a compile error:
+<code>'List&lt;i32&gt;' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of those</code>. Keys compare by the identity rule of 6.3: every NaN is one key, <code>0.0</code> and <code>-0.0</code> are two, and <code>null</code> is one
+<code>string?</code> key. A Java object has no key that does not depend on its identity, and a collection key could change
+through another holder, so neither is a key.</p>
+<p><strong>Invariance.</strong> Type arguments are invariant (4.2): a <code>List&lt;Hero&gt;</code> is not a <code>List&lt;Entity&gt;</code>, and a <code>List&lt;i32&gt;</code> is not
+an <code>Array&lt;i32&gt;</code>. Literals take their element type from the type expected where they stand (9.2), so
+<code>let all: List&lt;Entity&gt; = [hero];</code> is valid.</p>
+<p><strong>Nesting and recursion.</strong> Collections nest freely: <code>List&lt;List&lt;i32&gt;&gt;</code>, <code>Map&lt;string, Array&lt;vec3&gt;&gt;</code>, a struct with a
+<code>List</code> field, a <code>List</code> of such structs. A collection holds its elements in a storage of its own and may be empty, so
+a type may contain itself through one: <code>struct Node { value: i32, children: List&lt;Node&gt; }</code> is valid, while
+<code>Option&lt;Node&gt;</code> as a field of <code>Node</code> is still an error (5.4). A collection is one level deeper than its element type
+for the nesting limit of 5.4, except that a type met again through a collection (recursive data, such as <code>Node</code>
+above) counts no level: <code>Node</code> is two levels deep. A collection field counts one value toward the 127 values of its
+struct, whatever its contents.</p>
+<h3 id="92-literals-and-creation">9.2 Literals and creation</h3>
+<pre><code>list-literal = <span class="string">&quot;[&quot;</span> , [ expression , { <span class="string">&quot;,&quot;</span> , expression } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;]&quot;</span> ;
+map-literal  = <span class="string">&quot;[&quot;</span> , <span class="string">&quot;:&quot;</span> , <span class="string">&quot;]&quot;</span> | <span class="string">&quot;[&quot;</span> , map-entry , { <span class="string">&quot;,&quot;</span> , map-entry } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;]&quot;</span> ;
+map-entry    = expression , <span class="string">&quot;:&quot;</span> , expression ;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[a, b, c]</code></td>
+<td><code>List&lt;T&gt;</code>, or <code>Array&lt;T&gt;</code> when an <code>Array</code> is expected</td>
+</tr>
+<tr>
+<td><code>[]</code></td>
+<td>the <code>List&lt;T&gt;</code> or <code>Array&lt;T&gt;</code> expected; a compile error without one</td>
+</tr>
+<tr>
+<td><code>[&quot;sword&quot;: 10, &quot;shield&quot;: 5]</code></td>
+<td><code>Map&lt;K, V&gt;</code></td>
+</tr>
+<tr>
+<td><code>[:]</code></td>
+<td>the <code>Map&lt;K, V&gt;</code> expected; a compile error without one</td>
+</tr>
+<tr>
+<td><code>Array.filled(n, v)</code></td>
+<td><code>Array&lt;T&gt;</code> of <code>n</code> copies of <code>v</code></td>
+</tr>
+<tr>
+<td><code>List.filled(n, v)</code></td>
+<td><code>List&lt;T&gt;</code> of <code>n</code> copies of <code>v</code></td>
+</tr>
+</tbody>
+</table>
+<p>A literal whose first item is an entry <code>key: value</code> is a map literal; mixing elements and entries is a compile error
+(<code>a literal cannot mix list elements and map entries</code>). Literals are primary expressions: they need no parentheses in
+the head of an <code>if</code>, <code>while</code>, <code>for</code> or <code>match</code>, since <code>[</code> cannot start a block. A map literal with a key written twice
+keeps the key's first position and its last value, as successive insertions do (9.3). <code>filled</code> traps with <code>invalid argument</code> for a negative <code>n</code>, and with <code>collection too large</code> above the maximum length (9.3).</p>
+<p><strong>Types of literals.</strong> The expected type of each element of a literal is the element type of the <code>List</code> or <code>Array</code>
+expected for the literal, and of each key and value the <code>K</code> and <code>V</code> of the <code>Map</code> expected; expected types flow on into
+nested literals and into <code>Some</code>, <code>None</code>, <code>Ok</code> and <code>Err</code> (5.6):</p>
+<pre><code><span class="keyword">let</span> slots: Array&lt;Option&lt;i32&gt;&gt; = [None, Some(<span class="number">2</span>)];
+<span class="keyword">let</span> groups: Map&lt;string, List&lt;i32&gt;&gt; = [<span class="string">&quot;a&quot;</span>: [], <span class="string">&quot;b&quot;</span>: [<span class="number">1</span>]];
+<span class="keyword">var</span> queue: List&lt;Option&lt;i32&gt;&gt; = [];
+queue.add(None);                    <span class="comment">// the parameter of 'add' expects an Option&lt;i32&gt;</span>
+</code></pre>
+<p>A type is expected where 5.6 says, and also by <code>add</code>, <code>insert</code> and <code>filled</code> for their element and by the place of an
+element or map value assigned (<code>list[i] = None</code>, <code>map[key] = []</code>). Without an expected type, a literal takes its
+element type from its first element whose type needs no expected type and is not <code>never</code>; the other elements then
+expect that type: <code>[None, Some(1)]</code> is a <code>List&lt;Option&lt;i32&gt;&gt;</code>. Keys and values are inferred separately. A literal all of
+whose elements need an expected type, or are <code>never</code>, is a compile error: <code>the type of '[None]' cannot be inferred here; store it in a typed variable first</code>. <code>filled</code> takes its type from where it stands, and otherwise from <code>v</code>.</p>
+<p><strong>Constants.</strong> The empty literals <code>[]</code> and <code>[:]</code> are constant expressions (5.2), so <code>struct Bag { items: List&lt;i32&gt; = [] }</code> and <code>const none: Map&lt;string, i32&gt; = [:];</code> are valid, and making one never allocates. A literal with elements and
+<code>filled</code> are not constant: <code>the initialiser of constant 'SOME' is not a constant expression: collection literals with elements are not constant</code>.</p>
+<h3 id="93-members-and-indexing">9.3 Members and indexing</h3>
+<p>Indexing is the postfix operator <code>[]</code> (6.1). An index is an <code>i32</code>; indexing any other type is a compile error
+(<code>cannot index a value of type 'string'</code>), Java arrays included (10.2). In the tables, <code>c</code> is an array or a list.</p>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Result</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>c.length</code></td>
+<td><code>i32</code></td>
+<td>the number of elements</td>
+</tr>
+<tr>
+<td><code>c[i]</code></td>
+<td><code>T</code></td>
+<td>element <code>i</code>; traps with <code>index out of bounds</code> unless <code>0 &lt;= i &lt; length</code></td>
+</tr>
+<tr>
+<td><code>c.get(i)</code></td>
+<td><code>Option&lt;T&gt;</code></td>
+<td><code>Some</code> of element <code>i</code>, or <code>None</code> outside <code>0..length</code></td>
+</tr>
+<tr>
+<td><code>c[i] = v</code>, <code>c[i] op= v</code></td>
+<td>—</td>
+<td>writes element <code>i</code>; <code>c[i].f = v</code> writes a field of it</td>
+</tr>
+<tr>
+<td><code>array.toList()</code></td>
+<td><code>List&lt;T&gt;</code></td>
+<td>a list of the same elements</td>
+</tr>
+<tr>
+<td><code>list.toArray()</code></td>
+<td><code>Array&lt;T&gt;</code></td>
+<td>an array of the same elements</td>
+</tr>
+<tr>
+<td><code>list.add(v)</code></td>
+<td>—</td>
+<td>appends <code>v</code></td>
+</tr>
+<tr>
+<td><code>list.insert(i, v)</code></td>
+<td>—</td>
+<td>inserts <code>v</code> before element <code>i</code>; traps unless <code>0 &lt;= i &lt;= length</code></td>
+</tr>
+<tr>
+<td><code>list.removeAt(i)</code></td>
+<td><code>T</code></td>
+<td>removes element <code>i</code>, moving the later ones down; returns it</td>
+</tr>
+<tr>
+<td><code>list.swapRemove(i)</code></td>
+<td><code>T</code></td>
+<td>removes element <code>i</code>, moving the last one into its place; returns it</td>
+</tr>
+<tr>
+<td><code>list.removeLast()</code></td>
+<td><code>Option&lt;T&gt;</code></td>
+<td>removes and returns the last element; <code>None</code> when the list is empty</td>
+</tr>
+<tr>
+<td><code>list.clear()</code></td>
+<td>—</td>
+<td>removes every element</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Result</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>map.length</code></td>
+<td><code>i32</code></td>
+<td>the number of entries</td>
+</tr>
+<tr>
+<td><code>map[key]</code></td>
+<td><code>V</code></td>
+<td>the value of <code>key</code>; traps with <code>key not found</code> when it is absent</td>
+</tr>
+<tr>
+<td><code>map.get(key)</code></td>
+<td><code>Option&lt;V&gt;</code></td>
+<td><code>Some</code> of the value of <code>key</code>, or <code>None</code></td>
+</tr>
+<tr>
+<td><code>map.contains(key)</code></td>
+<td><code>bool</code></td>
+<td>whether <code>key</code> is present</td>
+</tr>
+<tr>
+<td><code>map[key] = v</code></td>
+<td>—</td>
+<td>replaces the value of <code>key</code>, keeping its position, or appends an entry</td>
+</tr>
+<tr>
+<td><code>map[key] op= v</code></td>
+<td>—</td>
+<td>updates the value of a present key; <code>map[key].f = v</code> a field of it</td>
+</tr>
+<tr>
+<td><code>map.remove(key)</code></td>
+<td><code>Option&lt;V&gt;</code></td>
+<td>removes the entry and returns its value, or <code>None</code> when the key is absent</td>
+</tr>
+<tr>
+<td><code>map.clear()</code></td>
+<td>—</td>
+<td>removes every entry</td>
+</tr>
+</tbody>
+</table>
+<p><code>length</code> is a field and the others are methods, as for strings (6.5); an unknown member is a compile error
+(<code>'Array&lt;i32&gt;' has no member 'add'</code>: an array has no method that changes its length). Reading <code>map[key]</code>, or updating
+it with <code>op=</code> or through a field, traps with <code>key not found</code> when the key is absent; <code>get</code>, <code>contains</code>, <code>remove</code> and
+<code>map[key] = v</code> never do. <code>removeAt</code> and <code>swapRemove</code> trap with <code>index out of bounds</code> unless <code>0 &lt;= i &lt; length</code>. A
+removed key inserted again goes to the end of the map's order.</p>
+<p><strong>Changing members need a place.</strong> The methods that change their collection (<code>add</code>, <code>insert</code>, the removals and
+<code>clear</code>), assignments through <code>[]</code> and <code>for var</code> (9.4) change the place that holds the collection, as an assignment
+does (7): a <code>var</code> local, a module <code>var</code>, a global variable, or a field or element of one, at any depth. On a <code>let</code>
+local, a parameter, <code>self</code> or a loop variable, they are a compile error (<code>cannot change 'items' because it is a 'let' variable</code>); on a value that is not a place, such as a call's result, too (<code>'add' changes its collection, so it needs a variable or field that can be assigned</code>), since the change would be lost at once.</p>
+<p><em>(M6)</em> <strong>Members that take a function.</strong> On arrays and lists (<code>c</code>), and on lists only (<code>list</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Result</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list.removeWhere(f)</code></td>
+<td><code>i32</code></td>
+<td>removes the elements for which <code>f</code> is true; returns how many</td>
+</tr>
+<tr>
+<td><code>c.sort()</code></td>
+<td>—</td>
+<td>sorts elements of type <code>i32</code>, <code>f32</code> or <code>string</code> in ascending order</td>
+</tr>
+<tr>
+<td><code>c.sortDescending()</code></td>
+<td>—</td>
+<td>the same, in descending order</td>
+</tr>
+<tr>
+<td><code>c.sortBy(key)</code></td>
+<td>—</td>
+<td>sorts by <code>key: fn(T) -&gt; K</code>, <code>K</code> one of <code>i32</code>, <code>f32</code> and <code>string</code></td>
+</tr>
+<tr>
+<td><code>c.sortByDescending(key)</code></td>
+<td>—</td>
+<td>the same, in descending order</td>
+</tr>
+<tr>
+<td><code>c.indexWhere(f)</code></td>
+<td><code>Option&lt;i32&gt;</code></td>
+<td>the index of the first element for which <code>f</code> is true</td>
+</tr>
+<tr>
+<td><code>c.find(f)</code></td>
+<td><code>Option&lt;T&gt;</code></td>
+<td>the first element for which <code>f</code> is true</td>
+</tr>
+<tr>
+<td><code>c.any(f)</code></td>
+<td><code>bool</code></td>
+<td>whether <code>f</code> is true for some element; <code>false</code> for an empty collection</td>
+</tr>
+</tbody>
+</table>
+<p><code>f</code> is a <code>fn(T) -&gt; bool</code>. Any function of the right type works, a named function or a value held anywhere, and a
+lambda without parameter types takes them from the element type: <code>enemies.removeWhere(fn(e) =&gt; e.hp &lt;= 0)</code>,
+<code>units.sortBy(fn(u) =&gt; u.distance)</code>. A lambda written as the argument is compiled into the member's loop, where it
+allocates nothing (6.11).</p>
+<ul>
+<li><strong>Orders.</strong> <code>i32</code> by value; <code>f32</code> by the identity rule's total order (6.3): <code>-0.0</code> before <code>0.0</code>, every NaN after
+positive infinity; <code>string</code> by code unit, as <code>&lt;</code> orders strings. Every sort is <strong>stable</strong>: elements with equal keys,
+or equal elements, keep their order, so a two-key order is two sorts, the second key first. Sorting any other
+element type, or by a key of another type, is a compile error (<code>'List&lt;vec3&gt;' cannot be sorted: 'sort' needs elements of type i32, f32 or string; use 'sortBy'</code>, <code>a sort key must be of type i32, f32 or string, found 'vec3'</code>); <code>string?</code>
+is not ordered. There are no comparators: a key function never runs while elements move.</li>
+<li><strong>Keys first.</strong> <code>sortBy</code> calls <code>key</code> once per element, in index order, before any element moves, then sorts. The
+collection and its path are pinned while <code>key</code> runs, as for <code>removeWhere</code> below, and a key function that writes
+elements changes the elements, not their keys. <code>sort()</code> and <code>sortDescending()</code> run no script code.</li>
+<li><strong><code>removeWhere</code> in two passes.</strong> <code>f</code> is called once per element, in index order, and sees the whole list as it was
+before the call, through any variable that holds it; only then are the elements it chose removed, the others keeping
+their order. While <code>f</code> runs, the list and every collection on its path are pinned, as by a <code>for var</code> loop (9.6), so a
+change of the list's length or a replacement of a collection on that path traps with <code>collection modified during iteration</code>; a write of an element is kept and seen by the later calls. A trap in <code>f</code> removes nothing.</li>
+<li><strong>Searches</strong> stop at the first match, which <code>find</code> returns as a copy. While <code>f</code> runs the collection is not pinned:
+a change <code>f</code> makes is made to a copy if the collection is held elsewhere, so the search goes on over the elements it
+started with; <code>f</code> changing a collection a <code>for var</code> loop pins traps with <code>collection is borrowed</code>.</li>
+<li><strong>Places.</strong> <code>removeWhere</code> and the sorts change their collection, so they need a place, as <code>add</code> does (<code>'sort' changes its collection, so it needs a variable or field that can be assigned</code>), and not a host array (<code>'scores' is a host array: its elements can be changed, but not the array itself</code>). In the body of a <code>for var</code> loop over the same
+collection, <code>removeWhere</code> is a compile error (<code>cannot change the length of 'list' while a 'for var' loop iterates it</code>), and so is a sort (<code>cannot reorder 'list' while a 'for var' loop iterates it</code>); reached through a call, either
+traps with <code>collection modified during iteration</code>.</li>
+<li><strong>Not members:</strong> <code>removeWhere</code> on an array (its length is fixed), these members on maps, and <code>sort()</code> of structs:
+sort them with <code>sortBy</code>.</li>
+</ul>
+<pre><code><span class="keyword">struct</span> Unit { name: string, hp: i32, distance: f32 }
+
+<span class="keyword">var</span> units: List&lt;Unit&gt; = [];
+units.sortBy(<span class="keyword">fn</span>(u) =&gt; u.name);                  <span class="comment">// by name, then</span>
+units.sortByDescending(<span class="keyword">fn</span>(u) =&gt; u.distance);    <span class="comment">// by distance, farthest first, equal distances by name</span>
+<span class="keyword">let</span> wounded = units.removeWhere(<span class="keyword">fn</span>(u) =&gt; u.hp &lt;= <span class="number">0</span>);
+<span class="keyword">if</span> <span class="keyword">let</span> Some(i) = units.indexWhere(<span class="keyword">fn</span>(u) =&gt; u.hp &lt; <span class="number">10</span>) {
+    print(<span class="string">&quot;${</span>units[i].name<span class="string">} is weak&quot;</span>);
+}
+</code></pre>
+<h3 id="94-loops">9.4 Loops</h3>
+<pre><code><span class="keyword">for</span>-statement = <span class="string">&quot;for&quot;</span> , <span class="keyword">for</span>-variables , <span class="string">&quot;in&quot;</span> , head-expression , block ;
+<span class="keyword">for</span>-variables = [ <span class="string">&quot;var&quot;</span> ] , loop-name | loop-name , <span class="string">&quot;,&quot;</span> , [ <span class="string">&quot;var&quot;</span> ] , loop-name ;
+loop-name     = identifier | <span class="string">&quot;_&quot;</span> ;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Over</th>
+<th>Variables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>for e in c</code></td>
+<td>array, list</td>
+<td><code>e</code>, a copy of each element in turn</td>
+</tr>
+<tr>
+<td><code>for i, e in c</code></td>
+<td>array, list</td>
+<td>also <code>i</code>, the element's index</td>
+</tr>
+<tr>
+<td><code>for var e in c</code>, <code>for i, var e in c</code></td>
+<td>array, list</td>
+<td><code>e</code>, an <strong>alias</strong> of the element (9.6)</td>
+</tr>
+<tr>
+<td><code>for k, v in m</code></td>
+<td>map</td>
+<td>each key and its value, in insertion order</td>
+</tr>
+<tr>
+<td><code>for k, var v in m</code></td>
+<td>map</td>
+<td><code>v</code>, an alias of the value; a key is always a copy</td>
+</tr>
+</tbody>
+</table>
+<p><code>_</code> takes no variable (<code>for _, v in m</code>, <code>for i, _ in c</code>). The collection is evaluated once, before the first
+iteration. Index variables are <code>i32</code>, key variables <code>K</code>; loop variables are immutable (<code>cannot assign to 'e' because it is a loop variable</code>), except a <code>var</code> alias, which is a place, as are its fields. <code>break</code>, <code>continue</code> and <code>return</code>
+work as in any loop.</p>
+<p>Errors: a loop over a value that is neither a range nor a collection (<code>cannot iterate over a value of type 'string'</code>); a map with one variable (<code>a map is iterated with two variables: 'for key, value in map'</code>, write <code>_</code> for
+the one not needed); <code>for var i, e in c</code> (<code>'var' applies to the element: write 'for i, var e in c'</code>). <code>for var</code> needs
+its collection to be a place (9.3): <code>for var e in make()</code> and a <code>for var</code> over a <code>let</code> are compile errors.</p>
+<p>A loop without <code>var</code> iterates the collection as it was when the loop began, a value (9.5); a <code>for var</code> loop changes
+the elements in place (9.6). For hot loops, <code>for var</code> and <code>for e in c</code> compile to a plain indexed loop over the columns
+the body uses; <code>for i in 0..c.length</code> with <code>c[i]</code> checks the index at each access.</p>
+<p>In a coroutine (13.3), a loop without <code>var</code> may suspend in its body: it then holds the collection it iterates, as a
+copy would, so that a change other code makes to the collection, or to the variable it was read from, while the
+coroutine waits copies first and does not reach the loop; its element and key variables own what they hold for their
+iteration. A <code>for var</code> loop cannot suspend: its alias is a place, which a change made meanwhile could move or remove
+(E0313).</p>
+<h3 id="95-value-semantics">9.5 Value semantics</h3>
+<p>Assigning a collection, storing it in a field, an element or a map value, returning it, binding it in a pattern and
+passing it give an independent value: changing one never changes another. A parameter holds the value passed in for
+the whole call, whatever the callee does to the variable it came from, and a loop without <code>var</code> iterates the value its
+collection had when the loop began. Changing the variable during such a loop is allowed and changes the variable, not
+what the loop sees:</p>
+<pre><code><span class="keyword">var</span> log = [<span class="number">1</span>, <span class="number">2</span>];
+<span class="keyword">for</span> entry <span class="keyword">in</span> log {
+    log.add(entry);          <span class="comment">// warning W0007 (below); the loop sees 1 and 2 only</span>
+}
+print(log);                  <span class="comment">// [1, 2, 1, 2]</span>
+</code></pre>
+<p><strong>Copy-on-write.</strong> Values share their storage until one is about to change while another still holds it; that change
+copies it first. A collection held in one place and changed there is never copied, and reading never copies. So the
+cost of value semantics is the copies, each of the whole collection being changed (one level of a nested collection:
+<code>grid[0].add(1)</code> copies <code>grid</code> and <code>grid[0]</code> only if each is shared). Which changes copy depends only on what holds the
+storages, the same on every machine and every run:</p>
+<ul>
+<li>
+<p>A local holds its value until the end of the last statement of its block that mentions it (a loop or an <code>if</code> counts
+as one statement). A function that reads a module variable into a local and changes the variable after its last
+mention copies nothing:</p>
+<pre><code><span class="keyword">fn</span> update() {
+    <span class="keyword">let</span> es = enemies;
+    <span class="keyword">for</span> e <span class="keyword">in</span> es { ... }      <span class="comment">// the last mention of 'es'</span>
+    enemies.add(spawn());    <span class="comment">// no copy: 'es' no longer holds the list</span>
+}
+</code></pre>
+<p>A local mentioned after the change keeps its old value, which costs one copy.</p>
+</li>
+<li>
+<p><strong>A function returning a changed copy of its argument copies at every call.</strong> In <code>fn grown(xs: List&lt;i32&gt;) -&gt; List&lt;i32&gt; { var ys = xs; ys.add(1); return ys; }</code>, the caller still holds the argument when <code>ys.add</code> runs, so
+<code>items = grown(items);</code> copies <code>items</code> each time, even though the caller then drops the old value. To change a
+collection without copying, change it where it is held: change the module variable or the field directly, or use
+<code>for var</code>.</p>
+</li>
+<li>
+<p><strong>A loop without <code>var</code> whose body changes its collection</strong> copies it once, at the first change, so the loop goes on
+over the old value. In the body, a change of the loop's collection, of a place on its path or of one inside it, is
+warning W0007 (<code>the loop iterates the value 'log' had when it began, and its body changes 'log': write 'for var' to change elements in place</code>). W0007 sees only the body's own statements: a change made by a function the body calls
+is not reported, yet copies all the same. <code>for message in inbox { handle(message); }</code>, where <code>handle</code> adds to
+the module variable <code>inbox</code>, copies <code>inbox</code> at each loop. The copy-free form takes the messages out first:</p>
+<pre><code><span class="keyword">let</span> batch = inbox;
+inbox = [];
+<span class="keyword">for</span> message <span class="keyword">in</span> batch { handle(message); }
+</code></pre>
+</li>
+</ul>
+<p><strong>Order of evaluation.</strong> Reads are left to right, as every expression is (6.7): <code>ys[f()]</code>, <code>m.get(k())</code> and
+<code>c.contains(x)</code> read their collection, then their indices, keys and arguments, so <code>ys[f()]</code> reads <code>ys</code> as it was before
+<code>f</code> ran, even if <code>f</code> assigns it, and <code>stack[popIndex()]</code>, where <code>popIndex</code> removes the last element and returns its
+index, reads the old top. A collection read as an operand keeps the value it had when it was read while the later
+operands run: in <code>show(log, push())</code>, where <code>push</code> adds to <code>log</code>, <code>show</code> receives the old <code>log</code>. Places are different:
+for <code>place = v</code>, <code>place op= v</code> and a changing method, the indices and keys along the place come first, left to right,
+then the value and the arguments, and only then is the place <strong>resolved</strong>, so a change goes into the collection as it is
+when the change is made:</p>
+<pre><code><span class="keyword">var</span> list = [<span class="number">1</span>, <span class="number">2</span>];
+list[<span class="number">0</span>] = { list.clear(); <span class="number">5</span> };     <span class="comment">// traps: index out of bounds, since the list is empty when the store is made</span>
+</code></pre>
+<p>Each index and key is evaluated exactly once. A value holding the collection being changed is stored as a copy, so
+no collection ever contains itself: <code>n.children.add(n)</code> adds a copy of <code>n</code> whose <code>children</code> is the old list.</p>
+<p><strong>Patterns.</strong> A collection is matched only by <code>_</code> and a name: there are no list patterns (<code>[a, b]</code> in a pattern is a
+compile error), and any other pattern on a collection is a type error. A struct or variant pattern binds a collection
+field by name (<code>Squad { members, .. }</code>), as a copy. <code>get</code>, <code>removeLast</code> and <code>remove</code> return <code>Option</code>s of copies. A
+<code>match</code> or <code>if let</code> whose arms have guards reads its scrutinee once and keeps it unchanged until an arm is chosen: a
+guard that changes the variable it came from makes that variable copy first.</p>
+<p><strong>Equality and text form.</strong> <code>==</code> and <code>!=</code> compare two collections of one type element by element, when the element
+types have <code>==</code>; maps compare as equal when they have the same keys with equal values, in any order (6.3). Arrays,
+lists and maps have a text form when their element types have one: <code>[1, 2, 3]</code>, <code>[&quot;sword&quot;: 10, &quot;shield&quot;: 5]</code> in
+insertion order, <code>[]</code>, <code>[:]</code> (6.10). A struct or sum type holding a collection has a text form only through its own
+<code>toString</code>.</p>
+<h3 id="96-element-access-and-for-var">9.6 Element access and <code>for var</code></h3>
+<p>A collection of structs is stored as columns, so there is no object to hold a reference to. The rules of this section
+make a stale reference to an element impossible:</p>
+<ol>
+<li>
+<p><strong>No element reference outlives its statement.</strong> <code>c[i]</code> and <code>m[k]</code> name an element for the operation they are part
+of, and are resolved again at each use. An index or a key is a plain value: it never goes stale, it can only be out
+of range (<code>index out of bounds</code>) or absent (<code>key not found</code>). So elements are addressed by index:
+<code>squads[i].members[j].hp -= 1;</code>.</p>
+</li>
+<li>
+<p><strong><code>for var</code> aliases.</strong> The variable of <code>for var e in c</code> (and of <code>for i, var e in c</code>, <code>for k, var v in m</code>) is the
+element itself for one iteration: reading <code>e.hp</code> reads the element, <code>e.hp -= 1</code> writes it, at once, and <code>e = x</code>
+replaces it. A <code>for var</code> loop makes its collection unique (copying it if another value shares it) and <strong>pins</strong> it
+until the loop ends, with every collection on the path of its place: <code>for var m in squads[i].members</code> pins both
+<code>squads</code> and that <code>members</code>.</p>
+</li>
+<li>
+<p><strong>A pinned collection cannot change its length or be replaced.</strong> <code>add</code>, <code>insert</code>, <code>removeAt</code>, <code>swapRemove</code>,
+<code>removeLast</code>, <code>clear</code>, a map insertion of a new key and <code>remove</code> trap with <code>collection modified during iteration</code>
+before changing anything, and so does an assignment that would replace the collection in its holder (its variable,
+its field, or the element or map value holding it). Writing its elements, and replacing values of present keys,
+is allowed. In the loop's own body, a change of the loop's place or of a place on its path is a compile error
+(<code>cannot change the length of 'enemies' while a 'for var' loop iterates it</code>, <code>cannot assign 'enemies' while a 'for var' loop iterates it</code>), where the indices are the same literal or the same local that cannot be assigned; other
+changes, and those made by called functions, trap when they run. Two cases trap where the code might seem harmless:
+<code>remove</code> on a pinned map traps even when the key is absent, and <code>removeAt</code> or <code>swapRemove</code> with an index out of
+range traps with <code>index out of bounds</code> rather than with <code>collection modified during iteration</code>.</p>
+</li>
+<li>
+<p><strong>The body of a <code>for var</code> reads what it pins as it is now.</strong> A loop without <code>var</code>, written in the body of a <code>for var</code> loop of the same function, over a collection that loop pins, iterates it <strong>live</strong>: it reads each element when
+it reaches it, so it sees the writes made through the alias. Its variable is a copy of the element made at the start
+of each iteration. This is the n-body loop, which neither copies nor traps:</p>
+<pre><code><span class="keyword">for</span> <span class="keyword">var</span> a <span class="keyword">in</span> bodies {
+    <span class="keyword">for</span> b <span class="keyword">in</span> bodies {
+        a.velocity += force(a, b);
+    }
+}
+</code></pre>
+<p>The rule is lexical: the inner loop must be written in the body. Moved into a function that receives <code>bodies</code>,
+the inner loop iterates its parameter, a value, and the <code>for var</code> lends <code>bodies</code> to the call (rule 5); the function
+sees the alias writes made before the call, and a change of the module variable <code>bodies</code> inside it traps:</p>
+<pre><code><span class="keyword">fn</span> pull(a: Body, all: List&lt;Body&gt;) -&gt; vec3 {
+    <span class="keyword">var</span> total = vec3(<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>);
+    <span class="keyword">for</span> b <span class="keyword">in</span> all { total += force(a, b); }
+    <span class="keyword">return</span> total;
+}
+
+<span class="keyword">for</span> <span class="keyword">var</span> a <span class="keyword">in</span> bodies {
+    a.velocity += pull(a, bodies);     <span class="comment">// 'bodies' is lent: no copy</span>
+}
+</code></pre>
+<p>An inner loop over an element of a pinned collection is live only when the element is reached through literal or
+local indices (<code>squads[0].members</code>, <code>grid[k]</code>); through any other index (<code>grid[k + 1]</code>, <code>grid[next()]</code>), it
+iterates a copy of that element made at its start.</p>
+</li>
+<li>
+<p><strong>Elsewhere, a pinned collection is lent, or copied.</strong> Where a pinned collection is passed to a call, iterated by a
+loop that rule 4 does not cover, or read as an operand that later operands could change, it is <strong>lent</strong> for that
+operation: nothing is copied, and any change to it during the loan, or to a collection inside it, traps with
+<code>collection is borrowed</code> (an element write, a changing method or an assignment through any place, and the start of a
+non-empty <code>for var</code> over it). So the callee or the loop sees exactly what a copy would hold, or the program traps.
+<strong>Storing a pinned collection copies it</strong>, every time, with no warning: into a local, a field, an element or a
+module variable, and into every temporary value: a construction or literal holding it, a block, <code>if</code> or <code>match</code>
+value, a returned value. In the body of <code>for var e in enemies</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nearest(enemies, e.pos)</code></td>
+<td><code>enemies</code> is lent; no copy</td>
+</tr>
+<tr>
+<td><code>for other in enemies { ... }</code></td>
+<td>live (rule 4); no copy</td>
+</tr>
+<tr>
+<td><code>pick(Context { all: enemies, me: e.id })</code></td>
+<td>copies <code>enemies</code> at each iteration</td>
+</tr>
+<tr>
+<td><code>nearest(if flee { allies } else { enemies }, e.pos)</code></td>
+<td>copies <code>enemies</code> at each iteration</td>
+</tr>
+<tr>
+<td><code>let snapshot = enemies;</code></td>
+<td>copies <code>enemies</code> at each iteration</td>
+</tr>
+</tbody>
+</table>
+<p>To avoid the copies, pass the collection itself and the other values as separate arguments.</p>
+</li>
+<li>
+<p><strong>Writes through the alias in a later operand</strong> of an operation that read the alias's collection are a compile
+error, since the alias write would change what the earlier operand holds: in the body of <code>for var x in xs</code>,
+<code>show(xs, { x += 1; 0 })</code> is <code>'x' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first</code>. The alias's collection is every collection on the way to it: in <code>for var row in grid { for var x in row { ... } }</code>, the inner alias writes into an element of <code>grid</code>, so an operand that reads
+<code>grid</code> before one that writes <code>x</code> is the same error. A <code>match</code> is such an operation too, its scrutinee read first
+and each guard a later operand: <code>match xs { l if { x += 1; true } =&gt; l.length, _ =&gt; 0 }</code> is the same error.</p>
+</li>
+<li>
+<p><strong>Nothing stays pinned or lent across a suspension</strong> (13.3). A <code>wait</code> in the body of a <code>for var</code> loop is a compile
+error (<code>'wait' is not allowed in a 'for var' loop: its alias cannot outlive the suspension</code>), at any depth, since
+the code that runs while the coroutine waits could otherwise not change the pinned collections. A loop without
+<code>var</code> whose body suspends holds its collection instead of borrowing it (9.4): changing the collection meanwhile
+neither traps nor reaches the loop.</p>
+</li>
+</ol>
+<p><strong>Removing while iterating.</strong> <code>for i, e in list { if e.dead { list.removeAt(i); } }</code> is W0007 and wrong: the loop
+iterates the old value, so after the first removal <code>i</code> no longer indexes the same element. Remove with a backward
+index loop, which <code>swapRemove</code> makes cheap when the order does not matter:</p>
+<pre><code><span class="keyword">var</span> i = list.length;
+<span class="keyword">while</span> i &gt; <span class="number">0</span> {
+    i -= <span class="number">1</span>;
+    <span class="keyword">if</span> list[i].dead {
+        list.swapRemove(i);
+    }
+}
+</code></pre>
+<p><strong>After a trap.</strong> Writes made before the trap stay (15), element writes through an alias and partial loops
+included; no collection is left pinned or lent, so the next call from the host may change any of them.</p>
+<h3 id="97-host-arrays">9.7 Host arrays</h3>
+<p>A host may declare an <code>Array</code> whose elements live in its own primitive arrays (10.10). To scripts it is a global
+<code>Array&lt;T&gt;</code> (11.1) of <code>i32</code>, <code>f32</code>, <code>bool</code> or a struct of those, whose length the host sets:</p>
+<ul>
+<li>its elements are places, read and written in place: <code>particles[i].hp -= 1;</code>, <code>for var p in particles { ... }</code>;</li>
+<li>the name itself cannot be assigned, with <code>=</code> or a compound assignment (<code>'particles' is a host array: its elements can be changed, but not the array itself</code>), and an <code>Array</code> has no method that changes its length;</li>
+<li>storing it copies its elements into a script-owned array (<code>let snapshot = particles;</code>, a field, <code>toList()</code>), which
+is then an ordinary value, independent of the host's later writes;</li>
+<li>a host array is always pinned, so rule 5 of 9.6 applies to it everywhere: passing it to a function lends it, and so
+does a loop without <code>var</code> over it whose body has an effect (a call, an interpolation, or a change of anything but
+the function's own locals), so a script write to it during the call or the loop traps with <code>collection is borrowed</code>. A snapshot loop that writes it gets W0007 and traps.</li>
+</ul>
+<p>The host's own writes are not changes made by the script: every reader, a lent parameter and a loop included, sees
+each element as the host left it when it reads it. A host function called from a script may write the host's arrays,
+and the script sees the writes. A host array is visible to every module and snippet of the VM, which may write its
+elements.</p>
+<h3 id="98-cost-and-limits">9.8 Cost and limits</h3>
+<ul>
+<li><strong>Allocation.</strong> Element reads and writes, <code>length</code>, <code>get</code>, <code>contains</code>, map lookups and updates of present keys, every
+loop over a collection held in one place, counting and loans allocate nothing. A non-empty literal and <code>filled</code>
+allocate a storage of exactly their length; <code>add</code>, <code>insert</code> and a map insertion that find their storage full double
+it; a copy allocates a storage of the same capacity (of the length, for a host array); a text form allocates its
+strings. Removals and <code>clear</code> never shrink a storage. Capacity is not part of a value: no member shows it, and it
+decides only when an allocation happens, never a result. <em>(M8)</em> In a metered engine, a storage's capacity follows
+its length instead, so that what it holds stays within what its allocation budget charged (15): a copy allocates
+the capacity its length needs, a removal that leaves a quarter of the capacity used halves it, and <code>clear</code> drops
+any storage of more than 256 bytes; a sort's shared scratch is kept only up to 4,096 elements. A map addition or
+removal that moves the length across a power of two (8, 16, 32...) also charges the new index it builds, 8 bytes
+per entry of the new power of two, so adding and removing one key there back and forth pays for every index.</li>
+<li><em>(M7)</em> <strong>Saves.</strong> A collection is saved with the VM as its length and its elements, a map as its entries in insertion
+order, each storage once however many variables, elements and captures share it, so a restored VM shares and copies
+exactly as the saved one did (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design 5.13</a>). Capacities and removed
+map entries are not saved: a restored collection has a capacity equal to its length, so its next growth may allocate
+where the saved one's would not have, with the same result. A host array's contents are saved only if the host opts in
+(10.10).</li>
+<li><strong>Loops.</strong> A <code>for var</code> loop pays a fixed cost to pin its collection and unpin it at its end, a few nanoseconds,
+which only a loop over a handful of elements shows: in a hot inner loop, a struct (a <code>vec4</code>, say) is cheaper than a
+list of four elements. Loops over a collection held in one place run as fast as the same loop over Java arrays.</li>
+<li><strong>Changing methods.</strong> <code>add</code>, <code>insert</code>, the removals and <code>clear</code> are calls into the runtime, which checks pins and
+loans, may grow the storage, and moves every column of the element: a list of structs costs more per <code>add</code> than a
+hand-written Java array per field.</li>
+<li><em>(M6)</em> <strong>Members that take a function</strong> allocate nothing at a steady capacity: <code>removeWhere</code>'s marks and <code>sortBy</code>'s
+keys are kept with the storage, made at its first use and grown with it, and the order a sort computes is kept per
+element layout, grown to the longest list sorted, so the first sort of a longer list allocates. Their speed, measured
+by the milestone 6 benchmarks (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/06-modules-functions-events/benchmarks.md">benchmarks</a>): <code>sortBy</code> over
+10,000 structs is faster than <code>ArrayList.sort</code> of Java records; <code>removeWhere</code> of half of 10,000 structs, with the
+refill that follows it, takes about 1.8 times as long as a hand-written compaction of Java arrays (milestone 10
+<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/10-coroutines/benchmarks.md">benchmarks</a>, after the milestone); and <code>sort()</code> of an <code>Array&lt;i32&gt;</code> about
+as long as <code>Arrays.sort</code> of an <code>int[]</code> (milestone 9).</li>
+<li><em>(M8)</em> <strong>Runtime work under limits.</strong> In a metered engine (15), what a collection's members do in proportion to
+its length is charged to the execution budget before they start, one step per 16 elements (counting each field of
+a struct element): <code>filled</code>, a literal and a copy charge their elements, <code>insert</code> and the removals the elements they
+shift, <code>sort</code> and <code>sortBy</code> their <code>n × ceil(log2 n)</code> comparisons (more for long string keys) and the reordering,
+<code>removeWhere</code> its last pass, and the text form its result. Such a member traps before it changes anything. A map
+lookup is charged the slots it probes and the string keys it compares; a metered map lays out its index from its
+live keys alone, rebuilding it in insertion order each time its length crosses a power of two (8, 16, 32...),
+which is charged too, so a lookup probes the same slots and costs the same after removals, a save and restore or a
+reload as in the map built afresh from its entries, on every machine (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/04-data-layout.md">design
+4.2</a>). A removal costs a few slots of the index whatever the order the keys are
+removed in, sequential keys oldest first included; only keys chosen to collide make it move, and be charged, as
+many slots as the colliding keys inserted after it. Rebuilding the index, when the length crosses a power of two
+either way, or copying the map takes time in proportion to its length whatever the keys, so no key
+set makes a map do more work than its charges cover. An unmetered engine charges nothing and keeps the faster
+layout of M5.</li>
+<li><strong>Maximum length.</strong> A collection holds at most <code>2147483639</code> elements (<code>Integer.MAX_VALUE - 8</code>, the largest array
+the JVM allocates), a map at most 2^29 entries; going beyond traps with <code>collection too large</code>. Long before that,
+an allocation the JVM's heap cannot satisfy reaches the host as an <code>OutOfMemoryError</code>. <em>(M8)</em> A metered engine's
+VM can cap the length lower (15): <code>filled</code>, a literal, an addition or an insertion that would pass the cap traps with
+<code>collection too large</code> before it changes anything, and the allocation budget and the VM size bound the heap a
+script takes.</li>
+<li><strong>Function size.</strong> The compiler bounds the code of a function (<code>module is too large to compile</code>, E0209) by an
+estimate of at most about 1.4 times the real code of collection code: a function reaches the limit at about 30 to
+50 KiB of real code, such as 295 <code>for var</code> loops, or 229 repetitions of a pair of statements writing fields of list
+elements. Split such code into functions.</li>
+<li><strong>Equality and text form of recursive data</strong> go as deep as the data: past the call depth, they trap with <code>call depth exceeded</code> (15): <code>==</code> at its own line, a text form at the line of the innermost <code>toString</code> it ran.</li>
+</ul>
+<h3 id="99-what-is-not-supported">9.9 What is not supported</h3>
+<ul>
+<li>The host sees collections as text through <code>Vm.inspect()</code> (M9) and asks a snippet for a value it can hold
+(<code>items.length</code>); no <code>ScriptType</code> names a collection. So the host cannot define a global variable of a collection
+type, read a published one (11.1), or call an exported function whose parameters or result hold a collection (it
+gets an <code>IllegalArgumentException</code> that points to <code>Vm.inspect()</code>; scripts call it freely); modules share collections
+through exported and published variables and functions (11.3).</li>
+<li>Not planned: list patterns, iterating a <code>string</code>, slices, sets, Java arrays as script collections, and sum types or
+references in host arrays.</li>
+</ul>
+
+</main>
+</div>
+</body>
+</html>

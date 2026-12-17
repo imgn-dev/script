@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14. Standard library · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html" aria-current="page">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="14-standard-library">14. Standard library</h2>
+<h3 id="141-printing-m0">14.1 Printing <em>(M0)</em></h3>
+<p><code>print(value)</code> writes the text form of an <code>i32</code>, <code>f32</code>, <code>bool</code> or <code>string</code> value (6.10) to the VM's print sink, which
+the host provides, as one call of the sink. The text may itself contain line breaks (<code>print(&quot;a\nb&quot;)</code>). Java
+references and <code>string?</code> values have no text form and cannot be printed (6.10). <em>(M4)</em> <code>print</code> also prints the vector
+types, and the structs and sum types that define <code>toString</code>.</p>
+<h3 id="142-numbers-m1">14.2 Numbers <em>(M1)</em></h3>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i32.min</code>, <code>i32.max</code></td>
+<td>−2147483648, 2147483647</td>
+</tr>
+<tr>
+<td><code>f32.nan</code></td>
+<td>NaN</td>
+</tr>
+<tr>
+<td><code>f32.infinity</code></td>
+<td>positive infinity (<code>-f32.infinity</code> is negative infinity)</td>
+</tr>
+<tr>
+<td><code>f32.max</code></td>
+<td>the largest finite value, <code>3.4028235E38</code></td>
+</tr>
+<tr>
+<td><code>f32.min</code></td>
+<td>the most negative finite value, <code>-3.4028235E38</code></td>
+</tr>
+<tr>
+<td><code>f32.minPositive</code></td>
+<td>the smallest positive normal value, <code>1.1754944E-38</code></td>
+</tr>
+<tr>
+<td><code>f32.epsilon</code></td>
+<td>the difference between 1.0 and the next larger <code>f32</code>, 2⁻²³ (<code>1.1920929E-7</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>These are constants, not functions: <code>i32.max()</code> is a compile error. <em>(M4)</em> They are also patterns, negated or not (8.2):
+<code>i32.max</code> and <code>-f32.infinity</code> match those values. <code>i32.parse</code> and <code>f32.parse</code> read numbers from text (6.8).
+On an <code>f32</code> value, <code>x.isNaN()</code> returns whether <code>x</code> is NaN, and <code>x.isFinite()</code> whether it is neither infinite nor NaN.</p>
+<p>No operation exposes the sign or payload bits of a NaN: comparisons treat every NaN alike, <code>string(...)</code> gives <code>NaN</code>,
+and there is no bit-level conversion.</p>
+<h3 id="143-deterministic-math-m1">14.3 Deterministic math <em>(M1)</em></h3>
+<p>The <code>math</code> namespace, called as <code>math.sqrt(x)</code>. <code>math</code> is not a value, and its functions are not function
+values: wrap one in a lambda (6.11). Every function returns the same bits on every machine:</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Types</th>
+<th>Definition and guaranteed precision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>abs(x)</code></td>
+<td><code>i32</code>, <code>f32</code></td>
+<td><code>i32</code>: <code>abs(i32.min)</code> is <code>i32.min</code> (wraps); <code>f32</code>: clears the sign bit. Exact</td>
+</tr>
+<tr>
+<td><code>min(a, b)</code>, <code>max(a, b)</code></td>
+<td><code>i32</code>, <code>f32</code></td>
+<td><code>f32</code>: NaN if either is NaN; <code>-0.0 &lt; 0.0</code>. Exact</td>
+</tr>
+<tr>
+<td><code>clamp(x, low, high)</code></td>
+<td><code>i32</code>, <code>f32</code></td>
+<td><code>max(low, min(x, high))</code>, so <code>low</code> wins if <code>low &gt; high</code>. Exact</td>
+</tr>
+<tr>
+<td><code>sign(x)</code></td>
+<td><code>i32</code>, <code>f32</code></td>
+<td>−1, 0, 1 (<code>f32</code>: keeps the sign of zero, NaN gives NaN). Exact</td>
+</tr>
+<tr>
+<td><code>floor</code>, <code>ceil</code>, <code>trunc</code></td>
+<td><code>f32</code></td>
+<td>exact</td>
+</tr>
+<tr>
+<td><code>round(x)</code></td>
+<td><code>f32</code></td>
+<td>to the nearest integer, halves away from zero, <code>-0.3</code> gives <code>-0.0</code>. Exact</td>
+</tr>
+<tr>
+<td><code>sqrt(x)</code></td>
+<td><code>f32</code></td>
+<td>correctly rounded</td>
+</tr>
+<tr>
+<td><code>pow</code>, <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>, <code>atan</code>, <code>atan2(y, x)</code>, <code>hypot(x, y)</code></td>
+<td><code>f32</code></td>
+<td>faithfully rounded: less than 1 ulp from the exact result whenever that result is finite in <code>f32</code>; a result beyond <code>f32.max</code> gives infinity (<code>math.exp(89.0)</code>)</td>
+</tr>
+<tr>
+<td><code>lerp(a, b, t)</code></td>
+<td><code>f32</code></td>
+<td>exactly <code>a + (b - a) * t</code> in <code>f32</code> arithmetic (three roundings); <code>lerp(a, b, 1.0)</code> need not equal <code>b</code></td>
+</tr>
+<tr>
+<td><code>pi</code>, <code>tau</code></td>
+<td><code>f32</code> constants</td>
+<td>the <code>f32</code> nearest to π and 2π</td>
+</tr>
+</tbody>
+</table>
+<p>The form of a function defined on both types is chosen by the argument types; mixing <code>i32</code> and <code>f32</code> arguments is a
+compile error (no implicit conversion). The basis is <code>StrictMath</code> (fdlibm, whose results the Java specification fixes
+bit for bit) evaluated in double precision and rounded once to <code>f32</code>.</p>
+<h3 id="144-vectors-and-quaternions-m4">14.4 Vectors and quaternions <em>(M4)</em></h3>
+<p><code>vec2</code>, <code>vec3</code> and <code>vec4</code> (fields <code>x</code>, <code>y</code>, <code>z</code>, <code>w</code>, in that order) and <code>quat</code> (fields <code>x</code>, <code>y</code>, <code>z</code>, <code>w</code>) are
+built-in structs of <code>f32</code> fields. Everything of 5.4 applies to them: their fields are places in a <code>var</code>, <code>==</code>
+compares them with IEEE comparisons, they have struct patterns (<code>vec2 { x: 0.0, .. }</code>), they may be fields of other
+types and constants. Their names are predeclared types (3.2), and scripts cannot add methods or operators to them.</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Types</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vec3(x, y, z)</code>, <code>vec3 { x: .., y: .., z: .. }</code></td>
+<td><code>f32</code> values (likewise each type)</td>
+<td>construction</td>
+</tr>
+<tr>
+<td><code>a + b</code>, <code>a - b</code>, <code>a * b</code>, <code>a / b</code></td>
+<td>two vectors of one size</td>
+<td>component by component</td>
+</tr>
+<tr>
+<td><code>a * s</code>, <code>s * a</code>, <code>a / s</code></td>
+<td>a vector and an <code>f32</code></td>
+<td>each component times, or divided by, <code>s</code></td>
+</tr>
+<tr>
+<td><code>-a</code></td>
+<td>a vector or a <code>quat</code></td>
+<td>each component negated</td>
+</tr>
+<tr>
+<td><code>a.dot(b)</code></td>
+<td>two vectors of one size</td>
+<td><code>f32</code></td>
+</tr>
+<tr>
+<td><code>a.cross(b)</code></td>
+<td>two <code>vec3</code></td>
+<td><code>vec3</code></td>
+</tr>
+<tr>
+<td><code>a.lengthSquared()</code>, <code>a.length()</code></td>
+<td>a vector</td>
+<td><code>f32</code></td>
+</tr>
+<tr>
+<td><code>a.normalized()</code></td>
+<td>a vector or a <code>quat</code></td>
+<td>the same type</td>
+</tr>
+<tr>
+<td><code>a.distance(b)</code></td>
+<td>two vectors of one size</td>
+<td><code>f32</code></td>
+</tr>
+<tr>
+<td><code>a.lerp(b, t)</code></td>
+<td>two vectors of one size, an <code>f32</code></td>
+<td>the same type</td>
+</tr>
+<tr>
+<td><code>quat.fromAxisAngle(axis, angle)</code></td>
+<td>a <code>vec3</code>, an <code>f32</code> (radians)</td>
+<td><code>quat</code></td>
+</tr>
+<tr>
+<td><code>q * r</code></td>
+<td>two <code>quat</code></td>
+<td>the Hamilton product</td>
+</tr>
+<tr>
+<td><code>q.conjugate()</code></td>
+<td>a <code>quat</code></td>
+<td><code>quat</code></td>
+</tr>
+<tr>
+<td><code>q.rotate(v)</code></td>
+<td>a <code>quat</code>, a <code>vec3</code></td>
+<td><code>vec3</code></td>
+</tr>
+<tr>
+<td><code>q.slerp(r, t)</code></td>
+<td>two <code>quat</code>, an <code>f32</code></td>
+<td><code>quat</code></td>
+</tr>
+</tbody>
+</table>
+<p>The computed members are methods, called with parentheses: <code>v.length()</code>, unlike a string's <code>s.length</code>, which reads its
+stored count (<code>v.length</code> alone is a compile error). Compound assignment works for every operator of the table whose
+result has the place's type: <code>position += velocity * dt;</code>, <code>v *= 2.0;</code>, <code>q *= r;</code>. No other operator is defined: not
+<code>%</code>, <code>&lt;</code> or <code>s / a</code>, and on a <code>quat</code> only <code>-q</code> and <code>q * r</code>. The text form is the type's name and its components,
+<code>vec3(1.0, 2.0, 3.0)</code> (6.10), so vectors print and interpolate.</p>
+<pre><code><span class="keyword">var</span> position = vec2(<span class="number">1.0</span>, <span class="number">1.0</span>);
+position += vec2(<span class="number">0.5</span>, -<span class="number">1.0</span>) * <span class="number">2.0</span>;
+print(position);                                  <span class="comment">// vec2(2.0, -1.0)</span>
+print(vec3(<span class="number">3.0</span>, <span class="number">4.0</span>, <span class="number">0.0</span>).length());              <span class="comment">// 5.0</span>
+<span class="keyword">let</span> quarterTurn = quat.fromAxisAngle(vec3(<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">1.0</span>), math.pi / <span class="number">2.0</span>);
+print(quarterTurn.rotate(vec3(<span class="number">1.0</span>, <span class="number">2.0</span>, <span class="number">3.0</span>)));   <span class="comment">// vec3(-1.9999998, 1.0000001, 3.0)</span>
+</code></pre>
+<p><strong>Exact definitions.</strong> Every operation is a sequence of <code>f32</code> operations, each rounded once and evaluated left to
+right, and calls of the functions of 14.3, so every result is the same, bit for bit, on every machine. Sums associate
+to the left: <code>p + q + r</code> is <code>(p + q) + r</code>. With <code>ac</code>, <code>bc</code> the components of <code>a</code> and <code>b</code>:</p>
+<ul>
+<li><code>a + b</code>, <code>a - b</code>, <code>a * b</code>, <code>a / b</code>: per component <code>ac + bc</code>, <code>ac - bc</code>, <code>ac * bc</code>, <code>ac / bc</code>; <code>a * s</code> is <code>ac * s</code>,
+<code>s * a</code> is <code>s * ac</code>, <code>a / s</code> is <code>ac / s</code>, and <code>-a</code> is <code>-ac</code>.</li>
+<li><code>dot(b)</code>: <code>ax*bx + ay*by</code> for <code>vec2</code>, <code>ax*bx + ay*by + az*bz</code> for <code>vec3</code>, <code>ax*bx + ay*by + az*bz + aw*bw</code> for
+<code>vec4</code> (and for the four components of <code>quat</code>, in <code>slerp</code>).</li>
+<li><code>lengthSquared()</code> is <code>a.dot(a)</code>; <code>length()</code> is <code>math.sqrt(a.lengthSquared())</code>, correctly rounded, with no scaling,
+so it overflows to infinity beyond about <code>1.8E19</code>; <code>distance(b)</code> is <code>(a - b).length()</code>.</li>
+<li><code>normalized()</code>: with <code>l = a.length()</code>, <code>a</code> itself if <code>l == 0.0</code>, else each component divided by <code>l</code> (a NaN or
+infinite length gives what the divisions give). For a <code>quat</code>, the length is that of its four components.</li>
+<li><code>lerp(b, t)</code>: per component <code>ac + (bc - ac) * t</code>, as <code>math.lerp</code>.</li>
+<li><code>cross(b)</code>: <code>(ay*bz - az*by, az*bx - ax*bz, ax*by - ay*bx)</code>.</li>
+<li><code>quat.fromAxisAngle(v, angle)</code>: <code>h = angle * 0.5</code>, <code>s = math.sin(h)</code>, then <code>(vx*s, vy*s, vz*s, math.cos(h))</code>. The
+axis is used as given, and should have length one.</li>
+<li><code>q * r</code>: <code>x = qw*rx + qx*rw + qy*rz - qz*ry</code>, <code>y = qw*ry - qx*rz + qy*rw + qz*rx</code>,
+<code>z = qw*rz + qx*ry - qy*rx + qz*rw</code>, <code>w = qw*rw - qx*rx - qy*ry - qz*rz</code>.</li>
+<li><code>conjugate()</code>: <code>(-qx, -qy, -qz, qw)</code>.</li>
+<li><code>rotate(v)</code>, for a unit <code>q</code>: <code>t = ((qy*vz - qz*vy) * 2.0, (qz*vx - qx*vz) * 2.0, (qx*vy - qy*vx) * 2.0)</code>, then
+<code>v + t * qw + (qy*tz - qz*ty, qz*tx - qx*tz, qx*ty - qy*tx)</code>, component by component.</li>
+<li><code>slerp(r, t)</code>: <code>d</code> is the four-component dot product of <code>q</code> and <code>r</code>; if <code>d &lt; 0.0</code>, <code>r</code> becomes <code>-r</code> and <code>d</code>
+becomes <code>-d</code>; if <code>d &gt; 0.9995</code>, the result is the component-wise <code>lerp</code> of the four components of <code>q</code> and <code>r</code>,
+normalized; else <code>θ = math.acos(d)</code>, <code>s = math.sin(θ)</code>, <code>a = math.sin((1.0 - t) * θ) / s</code>,
+<code>b = math.sin(t * θ) / s</code>, and each component is <code>qc*a + rc*b</code>.</li>
+</ul>
+<p>A host keeps its own vector classes: a Java record whose components match a vector type is mapped to it, and crosses
+as that vector (10.9).</p>
+<p><strong>Quaternions are included, matrices are not.</strong> Rotating and turning things toward targets is everyday gameplay
+logic, and a quaternion is four <code>f32</code> that cost no more than a <code>vec4</code>. Matrices are left out: composing transforms is
+the host engine's work, a <code>mat4</code> would be sixteen values in every local, parameter and field, and a host that wants
+matrix operations in scripts can expose them as Java methods on its own matrix class.</p>
+<h3 id="145-randomness-m2">14.5 Randomness <em>(M2)</em></h3>
+<p>The <code>random</code> namespace draws from the VM's deterministic generator:</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Result</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>random.nextI32(bound)</code></td>
+<td><code>i32</code></td>
+<td>uniform in <code>0..bound</code> (<code>bound</code> excluded); traps with <code>invalid argument</code> if <code>bound &lt;= 0</code></td>
+</tr>
+<tr>
+<td><code>random.nextF32()</code></td>
+<td><code>f32</code></td>
+<td>uniform in <code>[0, 1)</code>, a multiple of 2⁻²⁴</td>
+</tr>
+<tr>
+<td><code>random.range(min, max)</code></td>
+<td><code>i32</code></td>
+<td>uniform in <code>min..=max</code> (both included: <code>random.range(1, 6)</code> rolls a die); traps with <code>invalid argument</code> if <code>min &gt; max</code></td>
+</tr>
+<tr>
+<td><code>random.range(min, max)</code></td>
+<td><code>f32</code></td>
+<td><code>min + (max - min) * random.nextF32()</code> in <code>f32</code> arithmetic, but at most <code>max</code>, so in <code>[min, max]</code>; traps with <code>invalid argument</code> unless <code>min &lt;= max</code> and <code>max - min</code> is finite (so if either is NaN)</td>
+</tr>
+</tbody>
+</table>
+<p>The form of <code>range</code> is chosen by the argument types, as for <code>math</code>; mixing <code>i32</code> and <code>f32</code> is a compile error. <code>random</code>
+is not a value, and its functions are not function values: wrap one in a lambda (6.11).</p>
+<p>The generator is <strong>PCG32</strong> (PCG-XSH-RR with a 64-bit state, on PCG's default stream), with Lemire's method for the
+bounded draws (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-14-determinism.md">design 5.14</a>): its results are a function of its seed and of the draws
+made, in order, the same on every machine and every Java release. Each VM has one generator, which scripts and the host
+share: a host function such as a dice roller draws from the same sequence. A new VM's generator is seeded with <code>0</code>; only
+the host seeds it (<code>vm.random().seed(...)</code>), so a script cannot. <em>(M7)</em> A save holds its state, so a restored VM draws
+what the saved VM would have; a reload does not change it.</p>
+
+</main>
+</div>
+</body>
+</html>

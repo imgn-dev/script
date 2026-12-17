@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java classes · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html" aria-current="page">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="java-classes">Java classes</h1>
+<h2 id="declaring-classes">Declaring classes</h2>
+<p>Scripts use the game's own Java classes once the engine declares them. These are the declarations this page uses:</p>
+<pre><code class="language-java">static Engine declare() {
+    return Engine.builder()
+            .declareClass(Entity.class)
+            .declareClass(Monster.class)
+            .declareClass(Dragon.class)
+            .declareClass(Element.class)
+            .declareClass(Spellbook.class, book -&gt; book.mapException(&quot;element&quot;, UnknownSpellException.class))
+            .declareClass(World.class)
+            .declareStruct(Stats.class)
+            .mapRecord(Position.class, &quot;vec3&quot;)
+            .declareStruct(Torch.class)
+            .declareHostArray(&quot;torches&quot;, ScriptType.of(Torch.class))
+            .build();
+}
+</code></pre>
+<p>A declared class is a type of the scripts, named by its simple name: they construct it with <code>new</code>, call its methods,
+read and assign its public fields, and use its static members and enum constants. The VM of this page also has a
+read-only global <code>world</code>, a <code>World</code> the game defined with
+<code>vm.defineReadOnlyVariable(&quot;world&quot;, ScriptType.of(World.class), world)</code>:</p>
+<pre><code class="language-script"><span class="keyword">let</span> wolf = world.spawn(<span class="keyword">new</span> Monster(<span class="string">&quot;wolf&quot;</span>, <span class="number">20</span>));
+<span class="keyword">let</span> zmiy = <span class="keyword">new</span> Dragon(<span class="string">&quot;Zmiy&quot;</span>);
+world.spawn(zmiy);
+wolf.hit(zmiy.breath() / <span class="number">4</span>);
+print(<span class="string">&quot;${</span>wolf.name()<span class="string">} has ${</span>wolf.health()<span class="string">} health&quot;</span>); <span class="comment">// expect: wolf has 10 health</span>
+print(<span class="string">&quot;${</span>world.monsterCount()<span class="string">} monsters&quot;</span>); <span class="comment">// expect: 2 monsters</span>
+</code></pre>
+<p>The calls compile to the JVM instructions Java code would use: no reflection and no boxing. An object is shared, not
+copied, so the game sees the wolf's health change. A result has the type of its Java signature: <code>world.spawn(zmiy)</code> returns a <code>Monster</code>, even for a dragon. The class must be public, in a package its module exports (every
+package of the class path is), and the builder checks it. <a href="api/latest/be.imgn.script/be/imgn/script/ClassDeclaration.html"><code>ClassDeclaration</code></a>,
+the configuration of <code>declareClass</code>, renames a class for scripts (<code>name(&quot;Bag&quot;)</code>), narrows it to some members
+(<code>expose</code>) or hides some (<code>hide</code>), and states nullness.</p>
+<h2 id="types-across-the-boundary">Types across the boundary</h2>
+<p><code>int</code>, <code>float</code>, <code>boolean</code> and <code>String</code> are <code>i32</code>, <code>f32</code>, <code>bool</code> and <code>string</code>; a declared class is itself, and a value of
+it is also a value of each declared superclass and interface. Java <code>long</code>, <code>double</code>, <code>short</code>, <code>byte</code> and <code>char</code> are no
+script types: a script converts them where it gets them, with <code>i32.fromLong(...)</code>, <code>f32.fromDouble(...)</code> and their
+siblings, and an <code>i32</code> goes into a <code>long</code> or <code>double</code> parameter as it is:</p>
+<pre><code class="language-script">print(<span class="string">&quot;${</span>i32.fromLong(Spellbook.size())<span class="string">} spells&quot;</span>); <span class="comment">// expect: 3 spells</span>
+</code></pre>
+<pre class="invalid"><code class="language-script"><span class="keyword">let</span> spells = Spellbook.size(); <span class="comment">// expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'</span>
+</code></pre>
+<p><strong>Nullness.</strong> A reference that Java may return as <code>null</code> is a <code>T?</code> to scripts, which have no members until a test
+gives a <code>T</code>. JSpecify annotations decide it: this page's package is <code>@NullMarked</code>, so its types are non-null except
+where they say <code>@Nullable</code>, as <code>leader</code> does:</p>
+<pre><code class="language-java">public @Nullable Monster leader() {
+    return leader;
+}
+</code></pre>
+<pre><code class="language-script"><span class="keyword">let</span> wolf = <span class="keyword">new</span> Monster(<span class="string">&quot;wolf&quot;</span>, <span class="number">20</span>);
+wolf.follow(<span class="keyword">new</span> Monster(<span class="string">&quot;alpha&quot;</span>, <span class="number">40</span>));
+<span class="keyword">if</span> <span class="keyword">let</span> leader = wolf.leader() {
+    print(<span class="string">&quot;${</span>wolf.name()<span class="string">} follows ${</span>leader.name()<span class="string">}&quot;</span>); <span class="comment">// expect: wolf follows alpha</span>
+}
+</code></pre>
+<pre class="invalid"><code class="language-script"><span class="keyword">let</span> wolf = <span class="keyword">new</span> Monster(<span class="string">&quot;wolf&quot;</span>, <span class="number">20</span>);
+print(wolf.leader().name()); <span class="comment">// expect error E0243: 'Monster?' may be null; check it with 'if let' before using its members</span>
+wolf.follow(<span class="keyword">null</span>); <span class="comment">// expect error E0210: expected a value of type 'Monster', found 'null'</span>
+</code></pre>
+<p>Without annotations, every Java reference type is nullable, the safe reading of an unannotated API; <code>nullMarked()</code> on
+the declaration makes a class's own members non-null. A non-null result is checked when it comes back: a <code>null</code> there
+traps with <code>java returned null</code> at the call, so it never travels into script code.</p>
+<p><strong>Records.</strong> <code>declareStruct(Stats.class)</code> makes a record a struct of every module, built and read as scripts build
+theirs; <code>mapRecord(Position.class, &quot;vec3&quot;)</code> makes the game's own vector record a <code>vec3</code>. A record crosses by copy: from
+Java, its components are read; to Java, a new record is built, the one allocation of the boundary.</p>
+<pre><code class="language-script"><span class="keyword">let</span> stats = world.heroStats();
+world.setHeroStats(Stats { hp: stats.hp + <span class="number">5</span>, mana: stats.mana });
+print(world.heroStats().hp); <span class="comment">// expect: 35</span>
+world.moveHero(vec3(<span class="number">1.0</span>, <span class="number">2.0</span>, <span class="number">3.0</span>));
+print(world.heroPosition().y); <span class="comment">// expect: 2.0</span>
+</code></pre>
+<p><strong>Collections.</strong> A script's <code>List</code>, <code>Array</code> and <code>Map</code> stay in the VM: a Java collection is not one, and a Java method
+that returns a <code>List&lt;Monster&gt;</code> returns an opaque value, which scripts can hold and pass back to Java but not use. A
+game gives scripts its data through methods (<code>world.monster(i)</code>), or through a host array.</p>
+<pre class="invalid"><code class="language-script">print(world.monsters().size()); <span class="comment">// expect error E0230: '&lt;opaque java.util.List&gt;' has no member 'size'</span>
+</code></pre>
+<h2 id="exceptions">Exceptions</h2>
+<p>A Java exception thrown into a script traps with <code>java exception</code>, its cause the exception. A failure the script
+should handle is mapped to a result instead: with <code>mapException(&quot;element&quot;, UnknownSpellException.class)</code>, a call of
+<code>Spellbook.element</code> returns a <code>Result</code>, whose error is the exception's message:</p>
+<pre><code class="language-script"><span class="keyword">for</span> spell <span class="keyword">in</span> [<span class="string">&quot;frost&quot;</span>, <span class="string">&quot;teleport&quot;</span>] {
+    <span class="keyword">match</span> Spellbook.element(spell) {
+        Ok(Element.ICE) =&gt; print(<span class="string">&quot;${</span>spell<span class="string">}: ice&quot;</span>),
+        Ok(<span class="keyword">_</span>) =&gt; print(<span class="string">&quot;${</span>spell<span class="string">}: another element&quot;</span>),
+        Err(problem) =&gt; print(problem),
+    }
+}
+<span class="comment">// expect: frost: ice</span>
+<span class="comment">// expect: no spell named teleport</span>
+</code></pre>
+<h2 id="type-patterns">Type patterns</h2>
+<p>A <code>match</code> tests a Java object's class as <code>instanceof</code> does, with a type pattern, which binds the object as that
+class:</p>
+<pre><code class="language-script"><span class="keyword">fn</span> describe(entity: Entity) -&gt; string {
+    <span class="keyword">return</span> <span class="keyword">match</span> entity {
+        Dragon dragon =&gt; <span class="string">&quot;${</span>dragon.name()<span class="string">} breathes for ${</span>dragon.breath()<span class="string">}&quot;</span>,
+        Monster monster =&gt; <span class="string">&quot;${</span>monster.name()<span class="string">} has ${</span>monster.health()<span class="string">} health&quot;</span>,
+        <span class="keyword">_</span> =&gt; entity.name(),
+    };
+}
+
+print(describe(<span class="keyword">new</span> Dragon(<span class="string">&quot;Zmiy&quot;</span>))); <span class="comment">// expect: Zmiy breathes for 40</span>
+print(describe(<span class="keyword">new</span> Monster(<span class="string">&quot;wolf&quot;</span>, <span class="number">20</span>))); <span class="comment">// expect: wolf has 20 health</span>
+</code></pre>
+<p><code>Entity</code> is an interface the game may implement with other classes, so the <code>match</code> needs its last arm. A type pattern
+never matches <code>null</code>; on a <code>Monster?</code>, <code>null</code> is an arm of its own.</p>
+<h2 id="host-arrays">Host arrays</h2>
+<p>A host array is an <code>Array</code> whose elements live in the game's own primitive arrays, one per component of the element:
+scripts and the game work on the same data, in place, with no object per element. The engine declares it; each VM
+binds the game's arrays to it:</p>
+<pre><code class="language-java">var torches = vm.hostArray(&quot;torches&quot;);
+// torches.columns(): fuel, a float[], then lit, a boolean[]
+torches.bind(3, fuel, lit);
+</code></pre>
+<pre><code class="language-script"><span class="keyword">export</span> <span class="keyword">fn</span> burn(dt: f32) {
+    <span class="keyword">for</span> <span class="keyword">var</span> torch <span class="keyword">in</span> torches {
+        torch.fuel = math.max(torch.fuel - dt, <span class="number">0.0</span>);
+        <span class="keyword">if</span> torch.fuel == <span class="number">0.0</span> {
+            torch.lit = <span class="keyword">false</span>;
+        }
+    }
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> report() {
+    <span class="keyword">var</span> burning = <span class="number">0</span>;
+    <span class="keyword">for</span> torch <span class="keyword">in</span> torches {
+        <span class="keyword">if</span> torch.lit {
+            burning += <span class="number">1</span>;
+        }
+    }
+    print(<span class="string">&quot;${</span>burning<span class="string">} of ${</span>torches.length<span class="string">} torches burn&quot;</span>); <span class="comment">// expect: 1 of 3 torches burn</span>
+}
+</code></pre>
+<p>The game's <code>lit</code> array now says <code>true, false, false</code>, and its fourth torch, beyond the bound length, was not touched.
+A script cannot assign <code>torches</code> itself, and its contents are not saved with the VM unless the engine opts it in.</p>
+<h2 id="what-scripts-cannot-reach">What scripts cannot reach</h2>
+<p>Scripts reach Java only through what the engine declares: no class can be named by its Java name, and there is no
+reflection, class loading or I/O unless a declared class offers it. Declaring <code>System</code> would give scripts
+<code>System.exit</code>: what a declared class exposes is the game's choice, so declare the classes made for scripts, not the
+game's internals. Within a declared class:</p>
+<ul>
+<li>members declared only by undeclared classes are not visible, <code>Object</code>'s <code>toString</code> and <code>hashCode</code> included;</li>
+<li>a member whose signature mentions reflection, class loading or method handles (<code>Class</code>, <code>ClassLoader</code>, the types of
+<code>java.lang.reflect</code> and <code>java.lang.invoke</code>) is never visible, and those classes cannot be declared;</li>
+<li>a method whose parameter is an erased type variable, such as <code>add(E)</code> of a <code>List&lt;E&gt;</code>, is hidden, since a script
+could put a value of the wrong type through it, unless the declaration allows it (<code>allowErasedParameters()</code>);</li>
+<li><code>hide</code> hides a member through that class's type only: a declared superclass that exposes it still reaches it.</li>
+</ul>
+<p>A record declared as a struct is a struct to scripts, not a class, built with braces:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">let</span> stats = <span class="keyword">new</span> Stats(<span class="number">30</span>, <span class="number">10</span>); <span class="comment">// expect error E0251: 'Stats' cannot be constructed: it is a struct; write 'Stats { ... }'</span>
+</code></pre>
+<p>The reference has the full rules: <a href="reference/10-java-integration.html">Java integration</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

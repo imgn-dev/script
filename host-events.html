@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host events · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html" aria-current="page">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="host-events">Host events</h1>
+<h2 id="declaring-events">Declaring events</h2>
+<p>The engine declares the game's events, each with a path and the types of its parameters; scripts cannot declare
+their own. This page's game has two:</p>
+<pre><code class="language-java">static Engine engine() {
+    return Engine.builder()
+            .declareClass(Hit.class)
+            .declareEvent(&quot;combat.hit&quot;, ScriptType.of(Hit.class))
+            .declareEvent(&quot;quest.completed&quot;, ScriptType.STRING, ScriptType.I32)
+            .build();
+}
+</code></pre>
+<p>A parameter is an <code>i32</code>, <code>f32</code>, <code>bool</code>, <code>string</code>, a declared class or a record declared as a struct, never nullable.
+Events have a namespace of their own, which scripts reach as <code>events.combat.hit</code>, so an event's path never conflicts
+with a global of the same name. The <a href="events.html">events</a> page shows how scripts handle, raise and subscribe to them.</p>
+<h2 id="raising-an-event">Raising an event</h2>
+<p>The game raises an event through an interface of its own, whose one method takes the event's Java types and returns
+<code>void</code>:</p>
+<pre><code class="language-java">public interface HitEvent {
+
+    /// Raises the event.
+    void raise(Hit hit);
+}
+</code></pre>
+<p><code>vm.event</code> implements it once; each call then runs the handlers and returns once all of them have:</p>
+<pre><code class="language-java">Combat(Vm vm) {
+    this.vm = vm;
+    hitEvent = vm.event(&quot;combat.hit&quot;, HitEvent.class);
+}
+</code></pre>
+<p>An event has no result: handlers notify, they do not answer. When the game wants the scripts' say, as armour softening
+a blow, it passes an object they act on, and reads it once the raise returns:</p>
+<pre><code class="language-java">int strike(String target, int damage) {
+    var hit = new Hit(target, damage);
+    hitEvent.raise(hit);
+    return hit.damage();
+}
+</code></pre>
+<p><code>vm.raise</code> takes boxed arguments instead, for tools and tests, or for events raised now and then:</p>
+<pre><code class="language-java">void complete(String quest, int reward) {
+    vm.raise(&quot;quest.completed&quot;, quest, reward);
+}
+</code></pre>
+<p>A typed raise allocates nothing when the event takes no record; a record argument is read before any handler runs.
+A raise is a call into the VM: on the VM's thread, like every other.</p>
+<h2 id="the-order-of-handlers">The order of handlers</h2>
+<p>Handlers run module by module, in the order the modules were installed, and in a module in the order they are written;
+subscriptions run in the order they were made, after the declared handlers of their module. Here the game strikes
+Oksana for 12, then completes the wolf hunt:</p>
+<pre><code class="language-script"><span class="comment">// module: armor</span>
+<span class="keyword">on</span> combat.hit(hit) {
+    hit.reduce(<span class="number">3</span>);
+}
+
+<span class="comment">// module: shield</span>
+<span class="keyword">on</span> combat.hit(hit) {
+    <span class="keyword">if</span> hit.target() == <span class="string">&quot;Oksana&quot;</span> {
+        hit.reduce(hit.damage() / <span class="number">2</span>);
+    }
+}
+
+<span class="keyword">on</span> combat.hit(hit) {
+    print(<span class="string">&quot;${</span>hit.target()<span class="string">} takes ${</span>hit.damage()<span class="string">}&quot;</span>); <span class="comment">// expect: Oksana takes 5</span>
+}
+
+<span class="keyword">on</span> quest.completed(quest, reward) {
+    print(<span class="string">&quot;${</span>quest<span class="string">}: ${</span>reward<span class="string">} gold&quot;</span>); <span class="comment">// expect: Wolf hunt: 50 gold</span>
+}
+</code></pre>
+<p>The armour takes 3 off, then the shield halves what is left. A reload keeps a module's place, so its handlers keep
+theirs. A script's own <code>events.quest.completed.raise(...)</code> runs the same handlers, at once, in the middle of the
+script; so does a host function that raises an event while a script runs.</p>
+<h2 id="when-a-handler-traps">When a handler traps</h2>
+<p>A trap ends its handler, not the raise. By default the other handlers still run, then the raise throws the first trap,
+with the later ones as suppressed exceptions; <a href="api/latest/be.imgn.script/be/imgn/script/ScriptTrap.html"><code>ScriptTrap.subscriber()</code></a> names the
+module whose handler it was:</p>
+<pre class="trap"><code class="language-script"><span class="comment">// module: armor</span>
+<span class="keyword">on</span> combat.hit(hit) {
+    hit.reduce(<span class="number">100</span> / (hit.damage() - <span class="number">12</span>)); <span class="comment">// expect trap: integer division by zero</span>
+}
+
+<span class="comment">// module: log</span>
+<span class="keyword">on</span> combat.hit(hit) {
+    print(<span class="string">&quot;${</span>hit.target()<span class="string">} takes ${</span>hit.damage()<span class="string">}&quot;</span>); <span class="comment">// expect: Oksana takes 12</span>
+}
+</code></pre>
+<p>What the handlers did before the trap stays done, as for every trap, and the <code>quest.completed</code> raise after it never
+happened, since the trap left the game's <code>strike</code>. A game that would rather go on decides itself, with an
+<a href="api/latest/be.imgn.script/be/imgn/script/EventTrapListener.html"><code>EventTrapListener</code></a>, called once per handler that traps; returning goes on with
+the next handler, throwing stops the raise. This one logs each trap, and disables a module at its third fault:</p>
+<pre><code class="language-java">void forgiveTraps() {
+    vm.setEventTrapListener((event, trap) -&gt; {
+        faults.add(event + &quot;: &quot; + trap.getMessage());
+        if (vm.faultCount(trap.moduleName()) &gt;= 3) {
+            vm.disableModule(trap.moduleName());
+        }
+    });
+}
+</code></pre>
+<pre><code class="language-script"><span class="comment">// module: bounty</span>
+<span class="keyword">let</span> bonus = [<span class="string">&quot;Wolf hunt&quot;</span>: <span class="number">5</span>];
+
+<span class="keyword">on</span> quest.completed(quest, reward) {
+    print(<span class="string">&quot;${</span>quest<span class="string">} pays ${</span>reward + bonus[quest]<span class="string">}&quot;</span>);
+}
+
+<span class="comment">// module: journal</span>
+<span class="keyword">on</span> quest.completed(quest, reward) {
+    print(<span class="string">&quot;Journal: ${</span>quest<span class="string">}&quot;</span>);
+}
+
+<span class="comment">// The game completes five quests; the bounty traps from the second on, and is disabled at its third fault:</span>
+<span class="comment">// expect: Wolf hunt pays 15</span>
+<span class="comment">// expect: Journal: Wolf hunt</span>
+<span class="comment">// expect: Journal: Lost ring</span>
+<span class="comment">// expect: Journal: Old mill</span>
+<span class="comment">// expect: Journal: Bandit camp</span>
+<span class="comment">// expect: Journal: Dark tower</span>
+</code></pre>
+<p><a href="api/latest/be.imgn.script/be/imgn/script/Vm.html"><code>vm.faultCount</code></a> counts the traps of a module since the VM was created. A disabled module's
+handlers are skipped, its coroutines wait, and every call of its functions traps with <code>module disabled</code>, while its
+variables keep their values and are saved; <code>enableModule</code> turns it back on, and must come before a reload of the fixed module, which a disabled module refuses.</p>
+<p>A handler that raises its own event runs again, nested, and endless nesting ends with <code>call depth exceeded</code>. Handlers
+and subscriptions are state: a save holds the subscriptions, and a restore lists them again in their order.</p>
+<p>The reference has the full rules: <a href="reference/12-events.html">events</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

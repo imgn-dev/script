@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Source files and modules · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html" aria-current="page">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="2-source-files-and-modules-m0-m1-module-variables-m2-modules-m6-restore-and-reload-m7">2. Source files and modules <em>(M0, M1; module variables M2, modules M6, restore and reload M7)</em></h2>
+<p>A script source is UTF-8 text. By convention script files use the extension <code>.script</code>. Each source is compiled as one
+<strong>module</strong>; the host gives the module its name when it loads the source (the file name has no meaning to the
+language). A module's name is a single identifier that is not a keyword: it is the name other modules import it by
+(11.3). A module body is a sequence of imports, then declarations and statements:</p>
+<pre><code><span class="keyword">module</span>-body = { <span class="keyword">import</span>-declaration } , { top-level-item } ;
+</code></pre>
+<p>Top-level statements form the module's <strong>initialiser</strong>. It runs once, in source order, when the module is first
+installed into a VM, interleaved with the initialisers of top-level variables. Declarations (functions, types) are
+visible throughout the module regardless of order. Top-level variables and constants are visible in every function,
+and in top-level code (top-level statements and the initialisers of top-level variables and constants) only after
+their declaration: using one earlier is a compile error (<code>'limit' is used before its declaration</code>).</p>
+<p><em>(M1, M2)</em> A module body holds functions (5.3), constants (5.2), module variables (5.1), <em>(M4)</em> structs and sum types
+(5.4, 5.5), <em>(M6)</em> imports (11.3) and event handlers (12), and statements:</p>
+<pre><code><span class="keyword">const</span> rounds = <span class="number">3</span>;
+<span class="keyword">var</span> total = <span class="number">0</span>;
+
+<span class="keyword">fn</span> square(x: i32) -&gt; i32 {
+    <span class="keyword">return</span> x * x;
+}
+
+<span class="keyword">for</span> i <span class="keyword">in</span> <span class="number">0</span>..rounds {
+    total += square(i);
+}
+print(total);
+</code></pre>
+<p><em>(M6)</em> A module's top-level names are private to it unless a declaration is marked <code>export</code>, which lets other modules
+import it (11.3), or <code>export global</code>, which also publishes it into the global scope (11.1). Imports come before every
+other item.</p>
+<p><em>(M2)</em> Installation is all or nothing. If the initialiser traps, the module is not installed: its variables are
+dropped, its functions were never callable, and the host can load it again, with fresh variables. What the
+initialiser did to state outside the module, such as assigning a global variable (11.1) or calling a host function,
+is not undone. <em>(M6)</em> What the initialiser gave away of the module does not survive it either:</p>
+<ul>
+<li>a function value of the module held elsewhere (stored into another module's variable, captured by another value,
+or held by Java as a callback, 10.11) stays a value, but calling it traps with <code>function unavailable</code> (15), at the
+line of the call;</li>
+<li>the collections and function values the module's variables held are released, so another module that was given one
+keeps its own copy and nothing else;</li>
+<li>the subscriptions the module made (12) are cancelled, and so is every subscription of another module whose handler
+is a function value of the failed module; a subscription whose handler is a lambda of another module that calls such
+a value stays, and traps with <code>function unavailable</code> at each raise;</li>
+<li>the global paths the module would have published (11.1) are free again, and its declared handlers were never
+registered.</li>
+</ul>
+<p>The initialiser runs <strong>only on first installation</strong>. <em>(M7)</em> When the host restores a module's state from a save, or
+hot-reloads a new version of an installed module, the top-level statements do not run again: each <code>let</code> and <code>var</code>
+module variable keeps its saved or current value, even if its initialiser changed, and only the initialisers of the
+variables that are new, or that the host's migration resets, run, each on its own, in declaration order. A module that
+is new to the VM runs its whole initialiser. Module variables are <strong>state</strong>; <code>const</code> declarations are <strong>code</strong>: after a
+restore or a reload, a constant has the value the current code gives it. So a value meant to be tuned between versions
+belongs in a <code>const</code>, and effects that must happen on every load belong in an exported function the host calls after
+it (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design 5.13</a>):</p>
+<pre><code><span class="keyword">const</span> RATE: i32 = <span class="number">2</span>;
+<span class="keyword">let</span> base: i32 = <span class="number">10</span>;
+<span class="keyword">var</span> count: i32 = <span class="number">0</span>;
+print(<span class="string">&quot;loaded&quot;</span>);
+<span class="keyword">export</span> <span class="keyword">fn</span> tick() -&gt; i32 {
+    count += <span class="number">1</span>;
+    <span class="keyword">return</span> base + count * RATE;
+}
+</code></pre>
+<p>After two calls of <code>tick()</code>, the host reloads this version:</p>
+<pre><code><span class="keyword">const</span> RATE: i32 = <span class="number">3</span>;
+<span class="keyword">let</span> base: i32 = <span class="number">20</span>;
+<span class="keyword">var</span> count: i32 = <span class="number">0</span>;
+<span class="keyword">var</span> bonus: i32 = <span class="number">5</span>;
+print(<span class="string">&quot;loaded&quot;</span>);
+<span class="keyword">export</span> <span class="keyword">fn</span> tick() -&gt; i32 {
+    count += <span class="number">1</span>;
+    <span class="keyword">return</span> base + bonus + count * RATE;
+}
+</code></pre>
+<p>The reload prints nothing: <code>base</code> stays 10 and <code>count</code> 2, <code>bonus</code> is new and initialised to 5, and <code>RATE</code> is now 3, so
+the next <code>tick()</code> returns 10 + 5 + 3 × 3 = 24. A restore of a save of version 1 into version 2 does the same.</p>
+<p><em>(M10)</em> A restore or a reload keeps the module's suspended coroutines (13) too, since their frames are state: those of
+a coroutine function the new version leaves as it was go on where they stopped, now calling the new version's code; the
+host decides, once per edited coroutine function, whether its coroutines are cancelled or restarted with the arguments
+they were started with (13.6).</p>
+<p><em>(M6)</em> <strong>Loading order.</strong> A module can import only modules already installed in its VM (11.3), so a host that loads
+modules one at a time loads each after the modules it imports. A host that loads several sources at once uses
+<code>vm.loadAll</code>, which orders them so that each comes after the ones it imports and installs them in that order,
+stopping at the first initialiser that traps: the modules before it stay installed, and it and the ones after it are
+not (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/02-public-api.md">design 2</a>). Imports form no cycle: a cycle in such a batch is a compile error (11.3).</p>
+<p><strong>No read before initialisation</strong> <em>(M2)</em>. A module variable may be used by a function declared anywhere, but the
+initialiser must not reach a variable before its declaration has run. The compiler checks this conservatively over the
+module's call graph: a top-level statement or variable initialiser that calls a function of the same module counts as
+using (reading or assigning) every module variable that function uses, directly or through the functions it calls.
+If one of those variables is declared later in the module, or is the one whose initialiser makes the call, the call
+is a compile error:</p>
+<pre><code><span class="keyword">fn</span> total() -&gt; i32 {
+    <span class="keyword">return</span> score * <span class="number">2</span>;
+}
+
+print(total());   <span class="comment">// error: 'score' is used before its initialiser runs (through the call of 'total')</span>
+<span class="keyword">var</span> score = <span class="number">1</span>;
+</code></pre>
+<p>A call on a path that never runs (inside <code>if false { ... }</code>) still counts. <em>(M6)</em> Since a function value may run at any
+time, a function also uses every module variable used by the lambdas written in it, at any depth, and by every
+function of the module it takes as a value (6.11); top-level code is such a body too, so taking a function as a value
+there counts as calling it:</p>
+<pre><code><span class="keyword">fn</span> make() -&gt; <span class="keyword">fn</span>() -&gt; List&lt;i32&gt; {
+    <span class="keyword">return</span> <span class="keyword">fn</span>() =&gt; items;
+}
+
+<span class="keyword">let</span> f = make();   <span class="comment">// error: 'items' is used before its initialiser runs (through the call of 'make')</span>
+<span class="keyword">var</span> items: List&lt;i32&gt; = [<span class="number">1</span>];
+</code></pre>
+<p>Event handlers run after the initialiser has returned (12), so their bodies are not top-level code. Imported modules
+are always fully initialised first (11.3), so only the module's own variables matter.</p>
+<p><em>(M7)</em> On a restore or a reload, only the initialisers of new or reset variables run (above), and the state the save
+brought may hold function values and subscriptions of the module that run while they do: an initialiser that calls such
+a value, or raises an event one of them handles, can reach a new variable before its initialiser ran. The compiler
+cannot see that call, since it comes from the state, not the code, so the rule above holds at run time: any use of such
+a variable before its initialiser ran, a read or an assignment, of any type, whatever the code does with the value, and
+whether the call comes through a function value, an event, a Java callback or another module, fails the host's restore
+or reload, with an error naming the variable used and the initialiser that was running, for example <code>the initialiser of 'game.wave' used 'game.bonus' before its initialiser ran</code>. No code ever sees the variable without its value. A failed
+reload leaves the VM as it was; a failed restore leaves it unusable (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design
+5.13.9</a>). An event an initialiser raises reaches, on a restore, only
+the subscriptions and handlers listed so far: those of the modules before it and the subscriptions its own initialisers
+made; on a reload, every subscription the reload kept, and the declared handlers of the modules outside the reload and
+of those it reloaded before.</p>
+
+</main>
+</div>
+</body>
+</html>

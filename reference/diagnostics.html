@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnostics · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html" aria-current="page">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="diagnostics">Diagnostics</h1>
+<p>Every compile error and warning the compiler reports. Codes are stable: a code is never reused for another problem.
+Messages are meant for people and may be reworded. Errors are <code>E</code> followed by four digits, warnings <code>W</code>: <code>E00xx</code> for
+lexical errors, <code>E01xx</code> for syntax errors, <code>E02xx</code> for semantic errors, <code>E03xx</code> for errors about modules, the global
+scope and events. Each code has at least one test in the script test suite (<code>script/src/test/scripts/</code>), and
+<code>ScriptSuiteCoverageTest</code> checks that this page and the suite list every code.</p>
+<p>A diagnostic is shown on one line as <code>source:line:column: error CODE: message</code> (<code>Diagnostic.toString()</code>), or in a
+terminal with the source line and carets under the problem (<code>Diagnostic.render()</code>, <a href="https://github.com/imgn-dev/script/blob/main/docs/design/03-06-diagnostics.md">design 3.6</a>). The diagnostics of a
+snippet have the source name <code>&lt;snippet&gt;</code>, and lines and columns within its text. Every list of diagnostics the API
+returns is in source order.</p>
+<h2 id="lexical-errors">Lexical errors</h2>
+<h3 id="e0001">E0001</h3>
+<p><code>unexpected character '#'</code>: a character that cannot start any token. Invisible characters are shown by code point,
+such as <code>U+0007</code>.</p>
+<pre><code>print(<span class="number">1</span> # <span class="number">2</span>);
+</code></pre>
+<h3 id="e0002">E0002</h3>
+<p><code>unterminated string literal</code>: a string literal without its closing quote on the same line. The string ends at the
+end of the line, so the next line is read normally.</p>
+<pre><code>print(&quot;never closed);
+</code></pre>
+<h3 id="e0003">E0003</h3>
+<p><code>unterminated block comment</code>: a <code>/*</code> without a matching <code>*/</code>. Block comments do not nest.</p>
+<h3 id="e0004">E0004</h3>
+<p><code>invalid escape sequence '\q'</code>: a backslash followed by a character that is not an escape (<a href="03-lexical-structure.html">language 3.3</a>).</p>
+<h3 id="e0005">E0005</h3>
+<p><code>invalid unicode escape '\u{D800}'</code>: a <code>\u{...}</code> escape without digits, with more than six, naming a surrogate or a
+value above <code>10FFFF</code>, or missing its braces.</p>
+<h3 id="e0007">E0007</h3>
+<p><code>malformed number literal '1.'</code>: a number with a stray point (<code>1.</code>), an exponent without digits (<code>1e</code>, <code>1e+</code>), a
+prefix without digits (<code>0x</code>), misplaced underscores (<code>1__0</code>, <code>1_</code>, <code>0x_FF</code>), an upper-case prefix (<code>0X1F</code>), or letters
+glued to it (<code>1abc</code>, <code>0b102</code>).</p>
+<h3 id="e0008">E0008</h3>
+<p><code>integer literal '2147483649' is too large</code>: a decimal literal above 2147483648, or a hexadecimal or binary literal
+with more than 32 bits.</p>
+<h3 id="e0009">E0009</h3>
+<p><code>float literal '1e39' is out of range</code>: a float literal that rounds to infinity.</p>
+<h3 id="e0010">E0010</h3>
+<p><code>string is too long for a constant: 70000 bytes, the limit is 65535</code>: a class file stores a string constant in at most
+65535 bytes of modified UTF-8 (one byte for most ASCII characters, two or three for others). This applies to a string
+literal, to each piece of text of an interpolated string, and to the value of a <code>const</code> built by concatenation or
+interpolation, where it is reported at the initialiser and the constant gets no value.</p>
+<h3 id="e0011">E0011</h3>
+<p><code>unterminated string interpolation; close it with '}' on the same line</code>: a line ends inside a <code>${...}</code> of a string.
+A string, its interpolations included, lies on one line; the rest of the line is skipped.</p>
+<h2 id="syntax-errors">Syntax errors</h2>
+<h3 id="e0101">E0101</h3>
+<p><code>expected an expression, found ')'</code>: an operand is missing.</p>
+<pre><code>print(<span class="number">1</span> + );
+</code></pre>
+<h3 id="e0102">E0102</h3>
+<p><code>expected ';', found identifier 'print'</code>: a required token is missing. The error is placed just after the previous
+token, on the line where the missing token was due. Tokens without fixed text are named in words: <code>expected an identifier, found '='</code>.</p>
+<h3 id="e0103">E0103</h3>
+<p><code>comparison operators cannot be chained; use '&amp;&amp;' to combine comparisons</code>: <code>a &lt; b &lt; c</code> or <code>a == b != c</code>.</p>
+<h3 id="e0104">E0104</h3>
+<p><code>integer literal '2147483648' is out of range for 'i32'</code>: 2147483648 is only valid directly after a <code>-</code>
+(<code>-2147483648</code>).</p>
+<h3 id="e0105">E0105</h3>
+<p><code>code is nested too deeply; the limit is 256 levels</code>: blocks, <code>if</code>, <code>while</code> and <code>for</code> statements, parentheses, prefix
+operators, calls, struct constructions, member accesses, string interpolations and chains of binary operators (each
+operator of <code>1 + 1 + 1</code> counts as a level) nested more than 256 deep. A call, construction or member access is a level
+around all that comes before it: the arguments of <code>vec3(a, b, c).x</code> are two levels deeper than the expression, so
+<code>vec3(vec3(…).x, 0.0, 0.0).x</code> nests two levels per <code>vec3</code>. An <code>else if</code> chain counts as one level however long it is.
+The limit keeps a hostile script from overflowing the compiler's stack; the rest of the top-level statement is skipped,
+so the error is reported once.</p>
+<h3 id="e0106">E0106</h3>
+<p><code>functions can only be declared at the top level of a module</code>: <code>fn</code> inside a block, or in a snippet. The declaration
+is skipped.</p>
+<h3 id="e0107">E0107</h3>
+<p><code>only a variable can be assigned</code>: the target of <code>=</code> or of a compound assignment is not a place: a name, or names
+separated by <code>.</code> (a global variable such as <code>character.current.gold</code>), with elements of arrays and lists
+(<code>grid[y][x]</code>, <code>units[i].hp</code>) along the way. The checker reports it too for a member of a value, such as a string's
+or a list's <code>length</code>, and for an element or a field of a value that is not held in a variable, such as
+<code>make()[0] = 1</code> or <code>make()[0].x += 1</code>: a call's value is a temporary that nothing keeps.</p>
+<pre><code>f() = <span class="number">2</span>;
+</code></pre>
+<h3 id="e0108">E0108</h3>
+<p><code>only declarations of functions, types, constants and variables can be exported</code>: <code>export</code> at the top level of a
+module before anything but <code>fn</code>, <code>struct</code>, <code>enum</code>, <code>const</code>, <code>let</code> or <code>var</code> (<code>let _</code> declares nothing), such as an
+<code>import</code>, an <code>on</code> handler or a statement, or <code>export</code> inside a block or a snippet, where nothing is exported. Only the
+<code>export</code> is wrong: what follows it is checked as without it. <code>export global</code> before such an item is reported and
+skipped as a whole.</p>
+<pre><code><span class="keyword">var</span> speed = <span class="number">1</span>;
+<span class="keyword">export</span> speed = <span class="number">2</span>;
+</code></pre>
+<h3 id="e0109">E0109</h3>
+<p><code>ranges cannot be chained</code>: <code>0..1..2</code>. A range has one start and one end.</p>
+<h3 id="e0110">E0110</h3>
+<p><code>types can only be declared at the top level of a module</code>: <code>struct</code> inside a block, a function or a snippet. The
+declaration is skipped.</p>
+<pre><code><span class="keyword">fn</span> f() {
+    <span class="keyword">struct</span> Point { x: i32 }
+}
+</code></pre>
+<h3 id="e0111">E0111</h3>
+<p><code>expected a pattern, found '+'</code>: a token that cannot start a pattern where one is due, in a <code>match</code> arm or after
+<code>if let</code>. It is reported just after the previous token. A string literal with interpolations is not a pattern
+either (<code>expected a pattern, found interpolated string</code>), reported on the whole string: a string pattern is a plain
+literal.</p>
+<pre><code><span class="keyword">match</span> n {
+    + =&gt; <span class="number">1</span>,
+    <span class="keyword">_</span> =&gt; <span class="number">0</span>,
+}
+</code></pre>
+<h3 id="e0112">E0112</h3>
+<p><code>a method must take 'self' as its first parameter</code>: a <code>fn</code> in a struct body is a method, called on a value of the
+struct, which it receives as <code>self</code>, its first parameter. A function that needs no value is declared at the top level.</p>
+<pre><code><span class="keyword">struct</span> Money {
+    cents: i32
+    <span class="keyword">fn</span> zero() -&gt; Money { <span class="keyword">return</span> Money { cents: <span class="number">0</span> }; }
+}
+</code></pre>
+<h3 id="e0113">E0113</h3>
+<p><code>'self' can only be the first parameter of a method or a parameter of an operator</code>: <code>self</code> is the value a method is
+called on, so it is the first parameter of a method, or one of the parameters of an operator definition (only once),
+and appears in no other parameter list.</p>
+<pre><code><span class="keyword">fn</span> describe(<span class="keyword">self</span>) -&gt; string { <span class="keyword">return</span> <span class="string">&quot;nothing&quot;</span>; }
+</code></pre>
+<h3 id="e0114">E0114</h3>
+<p><code>'Point' needs at least one field</code>: a struct declares at least one field.</p>
+<pre><code><span class="keyword">struct</span> Point { }
+</code></pre>
+<p>The same holds for a sum type and its variants: <code>'Outcome' needs at least one variant</code>.</p>
+<pre><code><span class="keyword">enum</span> Outcome { }
+</code></pre>
+<h3 id="e0115">E0115</h3>
+<p><code>a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses</code>: in the condition of <code>if</code> and
+<code>while</code>, the scrutinee of <code>match</code> and the collection of <code>for</code>, a <code>{</code> after a name opens the body, so a construction
+there is written in parentheses. The parser reports a construction whose first field (<code>x:</code> or <code>x,</code>) shows it is not
+the body, and reads it as if it had them.</p>
+<pre><code><span class="keyword">if</span> position == Point { x: <span class="number">0.0</span>, y: <span class="number">0.0</span> } { print(<span class="string">&quot;origin&quot;</span>); }
+</code></pre>
+<p>Write <code>if (position == Point { x: 0.0, y: 0.0 }) { ... }</code>.</p>
+<h3 id="e0116">E0116</h3>
+<p><code>a literal cannot mix list elements and map entries</code>: a literal in <code>[...]</code> is a list literal, whose items are values,
+or a map literal, whose items are entries <code>key: value</code>; its first item decides which. An item of the other form is
+reported and left out.</p>
+<pre><code><span class="keyword">let</span> stock = [<span class="string">&quot;sword&quot;</span>: <span class="number">1</span>, <span class="number">2</span>];
+</code></pre>
+<h3 id="e0117">E0117</h3>
+<p><code>imports must come before every other item of a module</code>: every <code>import</code> and <code>from ... import</code> comes before the
+module's declarations and statements, and an import never stands in a block or a snippet, whose scope is the global
+scope. A misplaced import at the top level still binds its names, so that their uses report nothing more.</p>
+<pre><code><span class="keyword">let</span> x = <span class="number">1</span>;
+<span class="keyword">import</span> combat;
+</code></pre>
+<h3 id="e0118">E0118</h3>
+<p><code>event handlers can only be declared at the top level of a module</code>: a declared handler <code>on path(...) { ... }</code> stands
+at the top level of a module, where installation registers it
+(<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/06-modules-functions-events/design.md">design 9.2 of milestone 6</a>), never in a block, a function's body
+or a snippet. The misplaced handler is skipped up to its closing brace.</p>
+<pre><code><span class="keyword">fn</span> setup() {
+    <span class="keyword">on</span> tick(dt) { }
+}
+</code></pre>
+<h2 id="semantic-errors">Semantic errors</h2>
+<h3 id="e0201">E0201</h3>
+<p><code>unknown name 'x'</code>: a name defined nowhere: not a local, a top-level name of the module, a global definition of
+the VM nor a predeclared name. For a path such as <code>characters.current.MOD</code>, the first name is reported.</p>
+<h3 id="e0202">E0202</h3>
+<p><code>operator '+' cannot be applied to 'i32' and 'f32'</code>: a binary operator used on operand types it does not accept.
+There are no implicit conversions. On Java references, only <code>==</code> and <code>!=</code> apply: between two declared class types of
+which one is assignable to the other (identity), between <code>string?</code> and <code>string</code> or <code>string?</code> (content), and between
+a nullable value and <code>null</code>. So <code>hero == counter</code>, <code>aria == &quot;Aria&quot;</code>, <code>==</code> on opaque values and <code>name == null</code> for a
+<code>name</code> that cannot be null are this error (<a href="06-expressions.html">language 6.3</a>). On a struct or an enum, <code>==</code>
+and <code>!=</code> compare two values of one type, and the other operators apply only as the operands' types define them
+(operator definitions): <code>money * money</code> without a definition of <code>*</code> for two <code>Money</code> values is this error. Two
+collections of one type compare with <code>==</code> and <code>!=</code> element by element, as do structs and sum types holding them, but
+only when every element type has <code>==</code>: <code>[a] == [b]</code> on opaque Java values, <code>[1] == [1.0]</code>, a <code>List&lt;i32&gt;</code> compared
+with an <code>Array&lt;i32&gt;</code>, and <code>list &lt; other</code> are this error. A function value and a <code>Subscription</code> have no <code>==</code>, so
+neither have the collections, structs and sum types holding one (<code>[s] == [s]</code>). A compound assignment <code>a op= b</code> is
+also this error when the operator's result does not have <code>a</code>'s type. So is a range pattern whose bounds have different
+types, or are not <code>i32</code>, <code>f32</code> or <code>string</code>: <code>operator '..' cannot be applied to 'i32' and 'f32'</code> (<code>'..='</code> for an
+inclusive range).</p>
+<h3 id="e0203">E0203</h3>
+<p><code>operator '!' cannot be applied to 'i32'</code>: a prefix operator used on an operand type it does not accept.</p>
+<h3 id="e0204">E0204</h3>
+<p><code>'add' expects 2 arguments but got 1</code>: a call passes one argument per parameter, for <code>print</code> (one argument) as
+for the module's functions, the host functions of the global scope, and the Java methods and constructors that have
+one form of that name (<code>'new Hero' expects 1 argument but got 0</code>), and the variants of sum types
+with positional fields (<code>'Shape.Rectangle' expects 2 arguments but got 1</code>).</p>
+<h3 id="e0205">E0205</h3>
+<p><code>cannot print a value of type '()'</code>: <code>print</code> takes an <code>i32</code>, <code>f32</code>, <code>bool</code> or <code>string</code>; <code>()</code> is the type of no value,
+such as the result of a call of <code>print</code> or of a function without a result. A Java object, a <code>string?</code> and <code>null</code> have
+no text form either (<code>cannot print a value of type 'Hero?'</code>), nor have <code>Option</code> and <code>Result</code> values. A struct or a sum
+type has a text form only when it declares <code>fn toString(self) -&gt; string</code>, which <code>print</code> calls. A collection has a
+text form when each of its element types has one, <code>string?</code> included (a <code>null</code> element is written <code>null</code>): a
+<code>List&lt;Option&lt;i32&gt;&gt;</code>, a map whose keys are a struct without <code>toString</code>, and an <code>Array&lt;Hero&gt;</code> are this error, and so is
+a struct holding a collection that declares no <code>toString</code>. A function value and a <code>Subscription</code> have no text form.</p>
+<pre><code>print(print(<span class="number">1</span>));
+</code></pre>
+<h3 id="e0206">E0206</h3>
+<p><code>expression result is unused</code>: a value that is thrown away is not a call (<code>new</code> included), a block, an <code>if</code> or a
+<code>match</code>. That holds for an expression statement, such as <code>1 + 2;</code>; the trailing expression of a block used as a
+statement, such as the body of a function without a result or of an <code>if</code> statement (<code>if ready { 1 }</code>); the body of an
+arm of a <code>match</code> or of a branch of an <code>if</code> used as a statement; and such a trailing expression in a snippet that must
+produce no value. A construction is a value, not a call: <code>Some(x);</code>, <code>Outcome.Heal(5);</code> and <code>Point { x, y };</code> are
+reported. To evaluate a value and discard it on purpose, write <code>let _ = value;</code>.</p>
+<pre><code><span class="keyword">match</span> ready { <span class="keyword">true</span> =&gt; <span class="number">1</span> + <span class="number">2</span>, <span class="keyword">false</span> =&gt; <span class="number">0</span> }
+</code></pre>
+<h3 id="e0207">E0207</h3>
+<p><code>'print' is a function and must be called</code>: a function that is not a value used as one: a built-in one such as
+<code>print</code>, a host function (named by its path, <code>'dice.roll' is a function and must be called</code>), or a method of a
+declared Java class (<code>'Counter.startingAt'</code> for a static one) or of a struct (<code>money.dollars</code>). A function the module
+declares is a value of its function type (<code>let f = tick;</code>, <code>handlers.add(onDeath)</code>), and so are a constant of
+function type and a function another module published (<code>let f = spawnWave;</code>). A host function stays no value even
+after a module replaced it with the host's permission. A <code>Subscription</code>'s <code>cancel</code> is a method, called as
+<code>s.cancel()</code>: <code>let stop = s.cancel;</code> is this error. The message ends with a hint, <code>; to use it as a value, wrap it in a lambda</code>: <code>fn(x: f32) =&gt; math.sqrt(x)</code> is a value that calls the function.</p>
+<h3 id="e0208">E0208</h3>
+<p><code>a value of type 'i32' cannot be called</code>: a call of something that is not a function, such as a field of a Java
+object (<code>counter.value()</code>), or the result of a call without a value (<code>a value of type '()' cannot be called</code>).</p>
+<pre><code>print(<span class="number">1</span>)(<span class="number">2</span>);
+</code></pre>
+<h3 id="e0209">E0209</h3>
+<p><code>module is too large to compile: this statement generates too much code</code>: a statement or a function whose code cannot
+fit in one JVM method (64 KiB; the reason then names the function), a function whose locals need more than 65,535 JVM
+local slots (<code>module is too large to compile: function 'f' needs more than 65535 local slots</code>: each scalar of a struct
+local takes a slot of its own), a module with too many distinct constants for one class file, or one whose distinct
+string constants take more than 8 MiB. Large modules are otherwise split across several methods. A snippet compiles to
+one method, estimated like a function's: one too large for it gets <code>module is too large to compile: the snippet generates too much code</code> at its start, and one whose locals need more than 65,535 slots <code>module is too large to compile: the snippet needs more than 65535 local slots</code>. The estimate is an upper bound, close to the real code: for
+collection code at most about 1.4 times it, so a function holds about 30 to 50 KiB of real code, such as 295 <code>for var</code>
+loops, or 229 repetitions of a pair of statements that index several collections each
+(<a href="09-collections.html">language 9.8</a>); split such a function into smaller ones. Tested from Java
+(<code>CompilerLimitsTest</code>), since its script would be megabytes. <em>(M8)</em> An engine built with metering adds the meter's
+checks to the functions that need them, every loop and every heavy branch, and counts them, its locals and its constants in the estimate, so a
+function within a few percent of the limit can compile unmetered and get <code>E0209</code> from a metered engine only;
+<code>ModuleSizeCheckTest</code> checks the metered estimate against the real code of every function of the script suite.</p>
+<h3 id="e0210">E0210</h3>
+<p><code>expected a value of type 'f32', found 'i32'</code>: a value of the wrong type where one type is required: an
+initialiser with a type annotation, an assigned value, a condition (<code>bool</code>). There are no implicit conversions: the
+value's type must be the required type or assignable to it (<a href="04-types.html">language 4.4</a>), so a <code>Hero?</code> or <code>null</code> is not a <code>Hero</code>,
+and an <code>Entity</code> is not a <code>Hero</code>.
+A value stored in a Java field must have a type whose Java class the field's type accepts, and is <code>null</code> or a
+nullable value only for a nullable field (<a href="10-java-integration.html">language 10.6</a>). A Java parameter or field of type <code>short</code>, <code>byte</code> or
+<code>char</code> takes an argument form or a Java value of a type it accepts: <code>expected a value of type 'short', found 'i32'</code>.
+An <code>Ok</code> or <code>Err</code> pattern of <code>if let</code> matches a <code>Result</code> only, so on any other value, a nullable one included, it
+is <code>expected a value of type 'Result&lt;_, _&gt;', found 'Hero?'</code>. Conversely a name or <code>_</code> pattern tests for <code>null</code>, so on a
+<code>Result</code> it is <code>expected a value of type 'T?', found 'Result&lt;i32, string&gt;'</code>: match it with <code>Ok</code> or <code>Err</code>.</p>
+<pre><code><span class="keyword">let</span> speed: f32 = <span class="number">2</span>;
+</code></pre>
+<h3 id="e0211">E0211</h3>
+<p><code>'if' branches have different types: 'i32' and 'string'</code>: the branches of an <code>if</code> used as a value must all have the
+same type, or types assignable to the widest of them (<code>string</code> and <code>string?</code> give <code>string?</code>; <code>string</code> and <code>null</code> have
+no common type). The arms of a <code>match</code> used as a value follow the same rule: <code>'match' arms have different types: 'string' and 'i32'</code>. A branch or arm that cannot complete normally, of type <code>never</code>, is ignored.</p>
+<h3 id="e0212">E0212</h3>
+<p><code>'if' used as a value needs an 'else' branch</code>: without one, the <code>if</code> would have no value when no condition holds.</p>
+<h3 id="e0213">E0213</h3>
+<p><code>this expression produces no value</code>: a value is needed, but the expression is a call of a function without a return
+type or of a Java method without a result (<code>void</code>), or a block without a trailing expression.</p>
+<pre><code><span class="keyword">let</span> x = print(<span class="string">&quot;hi&quot;</span>);
+</code></pre>
+<h3 id="e0214">E0214</h3>
+<p><code>'x' is already defined in this scope</code>: a name declared twice in the same block, or by two top-level declarations of a
+module (types, functions, constants and module variables share one namespace), or two members of a struct with the
+same name (its fields and methods share one namespace). The same goes for two variants of a sum type, two fields of
+one variant, a method named like a variant of its sum type, and two definitions of one operator with the same
+parameter types (<code>'operator +' is already defined in this scope</code>). An inner block may shadow a name, but not the
+name of a type of the module or of a struct type the engine declares: no local, parameter, function, constant or
+module variable may be named like one.</p>
+<h3 id="e0215">E0215</h3>
+<p><code>'math' is a built-in name and cannot be redefined</code>: the predeclared names (built-in types, functions, namespaces
+and variants) cannot be declared by a script. A variant of a sum type cannot be named <code>Some</code>, <code>None</code>, <code>Ok</code> or <code>Err</code>
+either.</p>
+<h3 id="e0216">E0216</h3>
+<p><code>cannot assign to 'x' because it is a 'let' variable</code>: only <code>var</code> variables, global variables that are not
+read-only, writable fields of declared Java classes and the fields of a struct held in a <code>var</code> can be assigned. The
+message says what the name is: a <code>let</code> variable, a parameter, a loop variable, a constant (a script's, a global one,
+or a built-in one such as <code>math.pi</code>), a function, a struct, a declared Java class, or a method of one; for a <code>final</code>
+Java field, it says so, naming the field with the type of its receiver: <code>cannot assign to 'Counter.LIMIT' because it is final</code>. The variable an <code>if let</code> pattern binds is immutable, and is named as a <code>let</code> variable. In a lambda's body,
+a local the lambda captures is immutable too: <code>cannot assign to 'count' because it is captured by value</code>, and so
+for a changing method (<code>cannot change 'xs' ...</code>) or a <code>for var</code> over it.</p>
+<p>A field of a struct, at any depth, is assigned only when the struct is held in a <code>var</code> local or a module <code>var</code>; the
+message names the whole place and its variable: <code>cannot assign to 'p.x' because 'p' is a 'let' variable</code>, or <code>... because 'body' is a parameter</code>; <code>self</code>, in a method, is a parameter. A struct constant is a value, not a variable:
+<code>cannot assign to 'origin.x' because it is not a variable</code>.</p>
+<p>An element of an array or a list, or a value of a map, at any depth, follows the same rule, and so do a method that
+changes its collection in place and a <code>for var</code> loop: all change the collection, and the message says so, naming the
+variable at the root of the place: <code>cannot change 'values' because it is a 'let' variable</code>, for <code>values[0] = 3</code>, for
+<code>values.add(3)</code> and for <code>for var v in values</code>.</p>
+<pre><code><span class="keyword">struct</span> Point { x: i32, y: i32 }
+<span class="keyword">let</span> p = Point { x: <span class="number">0</span>, y: <span class="number">0</span> };
+p.x = <span class="number">1</span>;
+</code></pre>
+<h3 id="e0217">E0217</h3>
+<p><code>'break' can only be used inside a loop</code>: <code>break</code> or <code>continue</code> outside any <code>while</code> or <code>for</code>.</p>
+<h3 id="e0218">E0218</h3>
+<p><code>'break' cannot leave a block that is used as a value</code>: <code>break</code> or <code>continue</code> inside a block or <code>if</code> used as a value,
+targeting a loop outside it: <code>let v = { break; 1 };</code>. The value being computed would be abandoned half-way. A loop
+written inside the block may use them.</p>
+<h3 id="e0219">E0219</h3>
+<p><code>'return' can only be used inside a function</code>: <code>return</code> in top-level code or in a snippet, which are not functions.</p>
+<h3 id="e0220">E0220</h3>
+<p><code>function 'score' returns a value of type 'i32', so 'return' needs one</code>: <code>return;</code> in a function with a return type.</p>
+<h3 id="e0221">E0221</h3>
+<p><code>function 'show' does not return a value, so 'return' cannot have one</code>: <code>return value;</code> in a function without a
+return type.</p>
+<h3 id="e0222">E0222</h3>
+<p><code>function 'score' must return a value of type 'i32' on every path</code>: the end of the body of a function with a
+return type can be reached. Reachability follows Java's rules: an <code>if</code> without <code>else</code> may skip its block, a <code>for</code>
+loop may run no iteration, and only a <code>while true</code> loop without a reachable <code>break</code> never ends.</p>
+<h3 id="e0223">E0223</h3>
+<p><code>use 'return' to return a value from a function</code>: the body of a function with a return type ends with an expression
+without <code>;</code>, which does not return it, a call of a <code>Result</code> included. Write <code>return x * 2;</code>.</p>
+<h3 id="e0225">E0225</h3>
+<p><code>'limit' is used before its declaration</code>: top-level code (top-level statements and the initialisers of top-level
+constants and module variables) may use a top-level constant or module variable only after its declaration, so a
+module variable's initialiser cannot read the variable itself. Functions may use every top-level constant and module
+variable, wherever it is declared; a call from top-level code is checked by E0239.</p>
+<h3 id="e0226">E0226</h3>
+<p><code>the initialiser of constant 'limit' is not a constant expression</code>: a <code>const</code> is initialised with literals, other
+constants, and operators applied to them; not with variables or calls. Constructions of structs from constant
+expressions, and fields of struct constants, are constant too; methods, and <code>==</code> between two structs, are not. A
+field of a struct constant is a constant expression on its own when its type is a struct, <code>i32</code>, <code>f32</code>, <code>bool</code> or
+<code>string</code>; a field of another type (<code>string?</code>, a Java class) is constant only as a value copied into a construction.</p>
+<p>The default of a struct's field is a constant expression too, or <code>null</code> for a nullable field: <code>the default of field 'Spawn.count' is not a constant expression</code>. It may use every constant of the module, wherever it is declared.</p>
+<p>A constant of function type holds a function the module declares (<code>const pick: fn(i32) -&gt; i32 = square;</code>), another
+constant of function type, or a struct constant whose function fields are such; any other initialiser of function
+type is not constant, such as a call returning a function or a variable of function type.</p>
+<p>The empty collection literal <code>[]</code> is a constant expression; a list literal with elements is not, nor is
+<code>List.filled(n, v)</code> or <code>Array.filled(n, v)</code>, and the message says so: <code>the initialiser of constant 'SOME' is not a constant expression: collection literals with elements are not constant</code>.</p>
+<pre><code><span class="keyword">fn</span> initialCount() -&gt; i32 { <span class="keyword">return</span> <span class="number">3</span>; }
+<span class="keyword">struct</span> Spawn { count: i32 = initialCount() }
+</code></pre>
+<h3 id="e0227">E0227</h3>
+<p><code>a range can only be used in a 'for' loop</code>: <code>..</code> and <code>..=</code> make the range of a <code>for</code> loop and nothing else; a range
+is not a value.</p>
+<pre><code><span class="keyword">let</span> r = <span class="number">0</span>..<span class="number">10</span>;
+</code></pre>
+<h3 id="e0228">E0228</h3>
+<p><code>cannot iterate over a value of type 'string'</code>: a <code>for</code> loop iterates an <code>i32</code> range, an array, a list or a map; a
+string, a struct or any other value has nothing to iterate.</p>
+<h3 id="e0229">E0229</h3>
+<p><code>unknown type 'float'</code>: a type annotation names no type. The types that can be written are <code>i32</code>, <code>f32</code>, <code>bool</code>,
+<code>string</code>, <code>vec2</code>, <code>vec3</code>, <code>vec4</code>, <code>quat</code>, <code>Option&lt;T&gt;</code>, <code>Result&lt;T, E&gt;</code>, the structs and sum types of the module, and the
+struct types and Java classes the engine declares, by their script names; a type of the module hides an engine type of
+the same name. <code>new</code> names a Java class: <code>new Monstr()</code> is this error, and so is <code>new Position(...)</code> for a record the
+engine maps to a struct, which is no class to scripts. Patterns name types too: a type pattern names a declared class
+or <code>string</code>, so <code>Point p</code> for a struct or <code>Position p</code> for a mapped record is this error, as are <code>Point { .. }</code> and
+<code>Monstr.NORTH</code> when no such struct or type exists.</p>
+<h3 id="e0230">E0230</h3>
+<p><code>'f32' has no member 'length'</code>: the type, the namespace, or the type of the value before the <code>.</code> has no member of
+that name. For a global namespace, the message names its path: <code>'character.current' has no member 'level'</code>. The
+members of milestone 1 are <code>i32.min</code>, <code>i32.max</code>, the constants of <code>f32</code> (<code>f32.nan</code>, <code>f32.infinity</code>, <code>f32.max</code>,
+<code>f32.min</code>, <code>f32.minPositive</code>, <code>f32.epsilon</code>), <code>isNaN()</code> and <code>isFinite()</code> on <code>f32</code> values, <code>length</code> and the string
+methods (<code>substring</code>, <code>contains</code>, <code>startsWith</code>, <code>endsWith</code>, <code>trim</code>) on <code>string</code> values, and the functions and
+constants of <code>math</code> (<a href="14-standard-library.html">language 14.3</a>). Milestone 2 adds the functions of <code>random</code>: <code>nextI32</code>, <code>nextF32</code> and
+<code>range</code> (<a href="14-standard-library.html">language 14.5</a>); scripts cannot seed the generator, so <code>random.seed(1)</code> is this error.
+For a declared Java class, the member is looked up among the visible members of the class and its declared
+supertypes (<a href="10-java-integration.html">language 10.3</a>): <code>'Monster' has no member 'create'</code>. A member that only an undeclared class declares
+(<code>toString</code> or <code>getClass</code> of <code>Object</code>, a method of an undeclared superclass), a member the declaration hides or does
+not expose, and a member with a type scripts cannot use are not visible. A static method of a superclass is not a
+member of its subclasses: call it through the class that declares it. An opaque value has no members at all
+(<code>'&lt;opaque java.util.List&gt;' has no member 'size'</code>). Assigning a member that the class does not have is this error
+too.</p>
+<p>Milestone 4 adds the fields of structs, read with <code>p.x</code> and named in constructions: <code>'Point' has no member 'z'</code>.
+The members of a sum type are its variants, named through it (<code>'Outcome' has no member 'Crit'</code>), and its methods; a
+value of a sum type has no fields to read: <code>outcome.damage</code> is <code>'Outcome' has no member 'damage'</code>.</p>
+<p>Milestone 5 adds the members of collections (<a href="09-collections.html">language 9.3</a>): <code>length</code> and <code>get</code> on all
+three, <code>toList</code> on arrays, <code>toArray</code>, <code>add</code>, <code>insert</code>, <code>removeAt</code>, <code>swapRemove</code>, <code>removeLast</code> and <code>clear</code> on lists, and
+<code>contains</code>, <code>remove</code> and <code>clear</code> on maps; an array has none of the methods that change a length (<code>'Array&lt;i32&gt;' has no member 'add'</code>), and a map has no <code>add</code> (<code>m[k] = v</code> inserts). Milestone 6 adds the members that take a function
+(<a href="09-collections.html">language 9.3</a>): <code>indexWhere</code>, <code>find</code>, <code>any</code>, <code>sort</code>, <code>sortDescending</code>, <code>sortBy</code> and
+<code>sortByDescending</code> on arrays and lists, and <code>removeWhere</code> on lists only, since it changes the length: <code>'Array&lt;i32&gt;' has no member 'removeWhere'</code>. Maps have none of them. An event's members are <code>raise</code> and <code>subscribe</code> (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/06-modules-functions-events/design.md">design 9.3 and 9.4
+of milestone 6</a>): <code>'events.tick' has no member 'fire'</code>. A
+<code>Subscription</code>'s one member is <code>cancel()</code>: <code>'Subscription' has no member 'pause'</code>.</p>
+<h3 id="e0231">E0231</h3>
+<p><code>'i32' is a type, not a value</code>: a type or a namespace used where a value is expected, or assigned. A global namespace
+is named by its path: <code>'character.current' is a namespace, not a value</code>. A declared Java class is not a value either:
+<code>'Monster' is a class, not a value</code>. Nor is a struct of the module: <code>'Point' is a struct, not a value</code>, a sum type:
+<code>'Outcome' is an enum, not a value</code>, nor one of their methods named through them: <code>'Money.dollars' is a method, not a value</code> (a method is called on a value: <code>money.dollars()</code>). Nor is a module an import binds: <code>'combat' is a module, not a value</code> (its exports are reached through it: <code>combat.lastHit</code>). Nor is anything under <code>events</code>: <code>'events' is a namespace, not a value</code>, <code>'events.tick' is an event, not a value</code> (an event is raised: <code>events.tick.raise(0.5)</code>),
+and <code>'events.tick.raise' is a method, not a value</code> (<code>subscribe</code> too).</p>
+<h3 id="e0232">E0232</h3>
+<p><code>cannot convert 'bool' to 'i32'</code>: <code>i32(...)</code> and <code>f32(...)</code> convert between numbers, and <code>string(...)</code> converts an
+<code>i32</code>, <code>f32</code> or <code>bool</code> to its text form, a struct with a <code>toString</code> method to the text it returns, and a collection
+whose element types have a text form to its text form (<code>[1, 2]</code>, <code>[&quot;a&quot;: 1]</code>, see E0205); converting a
+value to its own type does nothing. No other conversion exists: parsing a number from text arrives with <code>Option</code>.
+An interpolated part is converted the same way, so <code>&quot;${name}&quot;</code> with a <code>name</code> of type <code>string?</code> reports
+<code>cannot convert 'string?' to 'string'</code> at the part.</p>
+<h3 id="e0233">E0233</h3>
+<p><code>division by zero in a constant expression</code>: a <code>const</code> initialiser divides an <code>i32</code> by zero, which has no value; at
+run time, the same division would trap. The right operand of <code>false &amp;&amp; ...</code> or <code>true || ...</code> is not evaluated, so it
+may divide by zero.</p>
+<h3 id="e0234">E0234</h3>
+<p><code>function 'wide' needs 256 parameter slots, the limit is 255</code>: the JVM's limit on a method's parameters. A parameter
+takes one slot per value of its type: one for <code>i32</code> or a Java class, and one per value a struct holds.</p>
+<p>What another module or the host calls has a lower limit, which the message names:
+<code>function 'wide' needs 252 parameter slots, the limit is 251 for an exported function</code>, since the host calls an
+exported function, a published one included, through a host entry whose handlers take four slots of a call with a
+result; and <code>function 'Pair.wide' needs 254 parameter slots, the limit is 253 for a method of an exported type</code>, since
+an importer calls a method through a call site that passes the method handle too. A function value is limited the
+same way, by E0258.</p>
+<h3 id="e0235">E0235</h3>
+<p><code>constant expressions are too large in total; the limit is 1048576 bytes</code>: folding constants may build and compare at
+most 1 MiB of strings in one compilation, so that a script cannot make the compiler use unbounded memory or time. The
+error is reported once, at the constant whose folding exceeded the budget; that constant and later ones that need
+string work get no value, without further errors.</p>
+<h3 id="e0236">E0236</h3>
+<p><code>too many errors; stopping after 100</code>: the script has more than 100 errors. The compiler keeps the first 100 in report
+order, reports this error at the place of the 101st, and drops the rest, so a broken or hostile script cannot make the
+error list grow without bound. The stages report in their own order (the lexer, the parser, then the checker's passes)
+and the list is sorted by position afterwards, so the errors kept are not always the first ones in the source, and
+this error appears where its place sorts. Fix the errors shown and compile again.</p>
+<h3 id="e0238">E0238</h3>
+<p><code>no form of 'math.min' accepts ('i32', 'f32')</code>: a function with an <code>i32</code> and an <code>f32</code> form (<code>math.abs</code>, <code>min</code>, <code>max</code>,
+<code>clamp</code>, <code>sign</code>, <code>random.range</code>) was called with arguments that match neither. Arguments are never converted
+implicitly: write <code>math.min(f32(n), 2.0)</code>.</p>
+<p>The same error reports a call of an overloaded Java method or constructor (several visible candidates, none or
+several of them of the call's arity) that no candidate accepts: <code>no form of 'pick' accepts ('i32')</code>, or <code>no form of 'new Monster' accepts ('bool')</code> for a constructor. A candidate accepts the call when each argument is assignable to
+its parameter, <code>null</code> and a nullable value only to a nullable parameter. A name with one candidate of the call's
+arity reports each argument instead (E0204, E0210).</p>
+<pre><code><span class="keyword">let</span> overloads = <span class="keyword">new</span> Overloads();
+overloads.pick(<span class="number">1</span>);
+</code></pre>
+<h3 id="e0239">E0239</h3>
+<p><code>'score' is used before its initialiser runs (through the call of 'total')</code>: top-level code calls a function that
+uses (reads or assigns) a module variable, directly or through the functions it calls, before the variable's
+declaration has run. A variable's own initialiser runs before its declaration. The check is conservative: a call on a
+path that never runs still counts. Declare the variable before the call. Each call is reported once per variable, in
+declaration order. Taking a function as a value counts as calling it, since the value may be called at any time:
+<code>let f = total;</code> in top-level code before <code>var score = 3;</code> is reported <code>(through the call of 'total')</code> too.
+The check sees code only: on a restore or a reload, a function value or a subscription the saved state holds may still
+reach a new variable before its initialiser runs, and the use fails the restore or the reload at run time with an
+<code>IllegalStateException</code> naming the variable and the initialiser running (<code>the initialiser of 'm.n2' used 'm.fresh' before its initialiser ran</code>) (<a href="02-source-files-and-modules.html">language 2</a>, <a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design
+5.13.9</a>).</p>
+<h3 id="e0240">E0240</h3>
+<p><code>cannot assign to 'character.current.level' because it is read-only</code>: the host defined this global variable as
+read-only (<code>Vm.defineReadOnlyVariable</code>), so scripts can read it but not assign it; the host sets it.
+A variable another module exports is read-only in the modules that import it, which can read it but never assign it,
+change its collection or its fields, or iterate it with <code>for var</code>: <code>cannot assign to 'combat.lastHit' because it belongs to module 'combat'</code>; only its own module changes it, which its exported functions may do. The same holds for
+a variable another module published with <code>export global var</code>, in modules and snippets: <code>cannot assign to 'waveNumber' because it belongs to module 'waves'</code>.
+The fields of a read-only global variable of a struct type are read-only too, at any depth (<code>cannot assign to 'character.position.x' because it is read-only</code>): the variable can only change as a whole, through the host.
+A field of a declared Java class is read-only too when writing it could break the host's types: its generic type
+mentions a type variable of its class or a parameterized type (<code>cannot assign to 'Escapes.item' because it is read-only</code>), unless the declaration allows erased parameters, or its type is a class that scripts cannot access.</p>
+<pre><code>character.current.level += <span class="number">1</span>;
+character.position.x = <span class="number">0.0</span>;
+</code></pre>
+<h3 id="e0241">E0241</h3>
+<p><code>the snippet must produce a value of type 'bool' but produces 'i32'</code>: the host asked for a snippet of a type
+(<code>Vm.snippet</code> with an interface returning <code>boolean</code>, or <code>Engine.compileSnippet</code> with <code>ScriptType.BOOL</code>), and the
+snippet's trailing expression has another type. There are no implicit conversions. Reported at the trailing
+expression.</p>
+<pre><code>roll(<span class="string">&quot;1d20&quot;</span>) + character.current.MOD
+</code></pre>
+<h3 id="e0242">E0242</h3>
+<p><code>the snippet must produce a value of type 'bool' but produces no value</code>: the host asked for a snippet of a type, and
+the snippet has no trailing expression, or one without a value, such as a call of <code>print</code>. Reported at an empty span
+at the end of the snippet's last token (after its last <code>;</code>, for example), since nothing is missing anywhere else.</p>
+<pre><code><span class="keyword">let</span> roll = roll(<span class="string">&quot;1d20&quot;</span>);
+</code></pre>
+<h3 id="e0243">E0243</h3>
+<p><code>'Hero?' may be null; check it with 'if let' before using its members</code>: a method or field used on a value of a
+nullable type (<code>Hero?</code>, <code>string?</code>). Reported at the receiver. Check the value first, or give it a non-null type.</p>
+<pre><code><span class="keyword">let</span> hero: Hero? = <span class="keyword">new</span> Hero(<span class="string">&quot;Aria&quot;</span>);
+print(hero.name());
+</code></pre>
+<h3 id="e0244">E0244</h3>
+<p><code>call of 'meet' is ambiguous: both 'meet(Entity)' and 'meet(Named)' apply</code>: several overloads of a Java method or
+constructor accept the arguments, and none is more specific than all the others. As in Java, an overload is more
+specific than another when each of its Java parameter types is a subtype of the other's, so a <code>Hero</code>, which is both
+an <code>Entity</code> and a <code>Named</code>, chooses neither <code>meet(Entity)</code> nor <code>meet(Named)</code>. The message names two of them, in the
+order of their Java descriptors, with the simple names of their Java parameter types. Give the argument the type of
+the overload you mean, such as a variable of type <code>Named</code>.</p>
+<pre><code><span class="keyword">let</span> overloads = <span class="keyword">new</span> Overloads();
+overloads.meet(<span class="keyword">new</span> Hero(<span class="string">&quot;Aria&quot;</span>));
+</code></pre>
+<h3 id="e0245">E0245</h3>
+<p><code>a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'</code>: a Java method or field gives
+a <code>long</code>, <code>double</code>, <code>short</code>, <code>byte</code> or <code>char</code>, which scripts can only use where it is converted at once: as the
+argument of a result form (<code>i32.fromLong(counter.asLong())</code>), directly as an argument of a Java call or the value of
+a Java field assignment whose type accepts it (<code>numbers.total = JavaNumbers.sum(1, 2);</code>, also when Java would widen
+it without loss, as a <code>short</code> to an <code>int</code> parameter), or as a statement whose value is discarded. The message names
+the conversion forms of the Java type. A compound assignment of such a field (<code>numbers.total += 1;</code>) is reported
+too, since its operator applies to the field's value: assign the converted value instead
+(<code>numbers.total = i32.fromLong(numbers.total) + 1;</code>).</p>
+<pre><code><span class="keyword">let</span> n = counter.asLong();
+</code></pre>
+<h3 id="e0247">E0247</h3>
+<p><code>'if let' needs a pattern that can fail; this one matches every value of type 'Hero'</code>: an <code>if let</code> whose pattern
+matches every value of the scrutinee's type always takes its branch, so it says nothing that a <code>let</code> would not. A
+name or <code>_</code> matches every value that is not <code>null</code> at the top of a pattern, so it can fail only on a nullable value
+(<code>Hero?</code>, <code>string?</code>), whose binding then has the non-null type; on a <code>Result</code>, whatever its origin, it matches both
+outcomes. A struct pattern whose fields all match everything, such as <code>Point { .. }</code>, cannot fail either. Use the
+value directly, or a <code>let</code>; on the literal <code>null</code>, the type is <code>null</code>, whose one value every name matches.</p>
+<pre><code><span class="keyword">let</span> hero = <span class="keyword">new</span> Hero(<span class="string">&quot;Aria&quot;</span>);
+<span class="keyword">if</span> <span class="keyword">let</span> named = hero { print(named.name()); }
+</code></pre>
+<h3 id="e0248">E0248</h3>
+<p><code>the result of 'parse' is discarded; it can fail with BadInputException or QuietException</code>: the value of a call that is
+a <code>Result</code> is thrown away, where the statement rule applies (E0206): an expression statement, the trailing expression of
+a block used as a statement, or the body of an arm or branch of a <code>match</code> or <code>if</code> used as a statement. The call may be
+of a Java method or constructor that maps exceptions to results, whose mapped exception types the message names, or of
+a script function or method that returns a <code>Result</code>, whose error type it names in quotes (<code>the result of 'load' is discarded; it can fail with 'string'</code>). An error is an expected failure, which the script must handle. A call whose
+value only contains a <code>Result</code>, such as a struct with a <code>Result</code> field, is not reported.</p>
+<pre><code>Quests.parse(text);
+</code></pre>
+<p>Match the result (<code>if let Ok(number) = Quests.parse(text) { ... }</code>), store it and read it later, or, to ignore the
+error on purpose, write <code>let _ = Quests.parse(text);</code>.</p>
+<h3 id="e0250">E0250</h3>
+<p><code>'i32.toShort' can only be used directly as an argument of a Java call or the value of a Java field assignment</code>: an
+argument form (<code>i32.toShort</code>, <code>i32.toByte</code>, <code>i32.toChar</code>) gives a Java <code>short</code>, <code>byte</code> or <code>char</code>, which is not a
+script type: only a Java parameter or field can take it. Pass it directly to the Java method or store it directly in
+the Java field.</p>
+<pre><code><span class="keyword">let</span> small = i32.toShort(<span class="number">5</span>);
+</code></pre>
+<h3 id="e0251">E0251</h3>
+<p><code>'Named' cannot be constructed: it is an interface</code>: <code>new</code> names a declared class that has no visible constructor, an
+abstract class or interface, or a type that is not a Java class (<code>new string()</code>: <code>it is not a Java class</code>). An
+unknown name is E0229.</p>
+<p><code>new</code> on a struct of the module says how to build it: <code>'Point' cannot be constructed: it is a struct; write 'Point { ... }'</code>. A construction <code>Name { ... }</code> whose name is a type but not a struct is this error too: <code>it is not a struct</code>,
+or, for a declared Java class, <code>it is a Java class; write 'new Hero(...)'</code>.</p>
+<pre><code><span class="keyword">let</span> named = <span class="keyword">new</span> Named();
+</code></pre>
+<h3 id="e0252">E0252</h3>
+<p><code>'startingAt' is a static member; use it through the class 'Counter'</code>: a static method or field used through a
+value, or an instance method or field used through the class name (<code>'value' is an instance member; use it through a value of type 'Counter'</code>).</p>
+<pre><code><span class="keyword">let</span> counter = <span class="keyword">new</span> Counter(<span class="number">1</span>);
+counter.startingAt(<span class="number">2</span>);
+</code></pre>
+<h3 id="e0253">E0253</h3>
+<p><code>only Java class types and 'string' can be nullable</code>: <code>?</code> after a type makes it nullable, and only Java values can
+be <code>null</code>: a Java class the engine declares (<code>Monster?</code>) or <code>string</code> (<code>string?</code>). <code>i32?</code>, <code>f32?</code> and <code>bool?</code> are
+errors wherever a type is written.</p>
+<pre><code><span class="keyword">let</span> count: i32? = <span class="number">1</span>;
+</code></pre>
+<h3 id="e0254">E0254</h3>
+<p><code>the type of 'null' cannot be inferred; write the variable's type</code>: a variable without a type annotation takes its
+initialiser's type, and <code>null</code> alone does not say which nullable type is meant. The same holds for a snippet with no
+stated type (<code>vm.evaluate</code>) whose value is <code>null</code> alone, whose message ends <code>state the snippet's result type</code>: evaluate
+it with a stated result type instead.</p>
+<pre><code><span class="keyword">let</span> target = <span class="keyword">null</span>;      <span class="comment">// write: let target: Monster? = null;</span>
+</code></pre>
+<h3 id="e0255">E0255</h3>
+<p><code>'i32.fromLong' is a result form and needs a Java call or field read of type 'long' as its argument</code>: a result form
+(<code>i32.fromLong</code>, <code>i32.wrapLong</code>, <code>f32.fromDouble</code>, <code>i32.fromShort</code>, <code>i32.fromByte</code>, <code>i32.fromChar</code>) converts the
+value of a Java method or field of the Java type it names, and its argument must be that call or field read itself,
+not a script value nor any other expression.</p>
+<pre><code><span class="keyword">let</span> count = <span class="number">5</span>;
+print(i32.fromLong(count));
+</code></pre>
+<h3 id="e0256">E0256</h3>
+<p><code>'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'</code>: the field of <code>Ok</code>, <code>Err</code> or <code>Some</code> has
+the type <code>()</code> (a <code>Result&lt;(), E&gt;</code>, an <code>Option&lt;()&gt;</code>, or a mapped method without a result, <code>void</code> in Java), which holds
+no value for a name to bind. Match it with <code>_</code>, or with nothing between the parentheses.</p>
+<pre><code><span class="keyword">if</span> <span class="keyword">let</span> Ok(nothing) = quests.launch(<span class="number">1</span>) { }
+</code></pre>
+<h3 id="e0257">E0257</h3>
+<p><code>'Node' contains itself through 'next' (Node); a struct or sum type cannot contain itself</code>: a struct holds its
+fields by value, so a struct that contains itself, directly or through a chain of fields, would have infinite size.
+Each cycle is reported once, on the struct declared first among those of the cycle, with the path from it back to
+itself: <code>'Room' contains itself through 'exit' (Door), then 'room' (Room)</code>. A struct that contains such a struct is
+not reported again. An <code>Option</code> or a <code>Result</code> holds its value by value too: <code>'Node' contains itself through 'next' (Option&lt;Node&gt;)</code>.
+A sum type holds the fields of its variants by value too, and its steps name the variant: <code>'Tree' contains itself through 'Node.1' (Tree)</code> for a positional field, <code>'Shape' contains itself through 'Group.inner' (Shape)</code> for a named
+one. An array or a list holds its elements in a storage, not by value, and may be empty, so a cycle through one is
+not an error: <code>struct Node { value: i32, children: List&lt;Node&gt; }</code> is valid, while a struct holding an <code>Option</code> of
+itself next to such a list still contains itself.</p>
+<pre><code><span class="keyword">struct</span> Node { value: i32, next: Node }
+</code></pre>
+<h3 id="e0258">E0258</h3>
+<p><code>'Wide' has too many values: 128, the limit is 127</code>: a struct holds at most 127 values, counting the values of the
+structs it contains (a <code>Segment</code> of two <code>Point</code>s of two <code>f32</code> holds four). A sum type holds its tag and the slots its
+variants share (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/04-data-types/design.md">design 7.1 of milestone 4</a>), and has at most 256 variants:
+<code>'Big' has too many variants: 257, the limit is 256</code>. An <code>Option</code> or a <code>Result</code> written or inferred in code is measured
+the same way, as a sum type of its two variants: <code>'Option&lt;Wide&gt;' has too many values: 128, the limit is 127</code> for a
+<code>Wide</code> of 127 values, written <code>Option&lt;Wide&gt;</code> or formed by <code>Some(wide)</code>.</p>
+<p>A function type takes at most 253 parameter slots, one per value of its parameters, since a call through a function
+value passes the method handle and the value too: <code>'fn(Block, Block, Block, Quad, Quad, Quad, vec4, vec4, vec4, i32, i32)' has too many parameter slots: 254, the limit is 253</code>, for a function type written so, a lambda, or a function
+used as a value; a function that needs more can still be called by its name. A struct or enum whose fields hold
+such a function type, at any depth, is reported at its name, the values of a recursive type counted in full: <code>struct Node { ..., combine: Option&lt;fn(Node, Node)&gt; }</code> with <code>Node</code> of 127 values gives <code>'Node' has too many parameter slots: 254, the limit is 253</code>.</p>
+<h3 id="e0259">E0259</h3>
+<p><code>'Level1' nests types too deeply: 33 levels, the limit is 32</code>: a struct of scalar fields is one level deep, and a
+struct holding another struct is one level deeper than it, and so is an <code>Option</code> or a <code>Result</code> around a type, wherever
+it is written: <code>'Option&lt;Level32&gt;' nests types too deeply: 33 levels, the limit is 32</code>. Types nest at most 32 levels
+deep. An array or a list is one level deeper than its element type (<code>List&lt;Level32&gt;</code> is 33 levels deep), except
+that a struct or sum type that holds the collection's holder in turn, met again through the collection as recursive
+data, counts no level there: in <code>struct Node { value: i32, children: List&lt;Node&gt; }</code>, <code>Node</code> is two levels deep.</p>
+<h3 id="e0260">E0260</h3>
+<p><code>'Point' needs a value for 'y'</code>: a construction gives a value to every field that has no default. The first field
+missing, in declaration order, is reported.</p>
+<pre><code><span class="keyword">struct</span> Point { x: i32, y: i32 }
+<span class="keyword">let</span> p = Point { x: <span class="number">0</span> };
+</code></pre>
+<h3 id="e0261">E0261</h3>
+<p><code>field 'x' is given twice</code>: a construction, or a struct or named-variant pattern, gives each field at most once.</p>
+<pre><code><span class="keyword">struct</span> Point { x: i32, y: i32 }
+<span class="keyword">let</span> p = Point { x: <span class="number">0</span>, y: <span class="number">0</span>, x: <span class="number">1</span> };
+</code></pre>
+<h3 id="e0262">E0262</h3>
+<p><code>the type of 'None' cannot be inferred here; store it in a typed variable first</code>: <code>None</code> says nothing of the type of
+the value it lacks, nor <code>Ok(...)</code> and <code>Err(...)</code> of the type of the other side of their <code>Result</code>, so they take their
+type from the position they stand in: the written type of a variable or constant, a parameter, a field, a function's
+return type, the parameter of a Java method or constructor when all its overloads with that many arguments agree on
+it, the place assigned, the other operand of <code>==</code> or <code>!=</code>, the other branches of an <code>if</code>, or the field of an
+enclosing <code>Some</code>, <code>Ok</code> or <code>Err</code>. Where no type is expected, or the type expected is not an <code>Option</code> (for <code>None</code>) or a
+<code>Result</code> (for <code>Ok</code> and <code>Err</code>), their type cannot be inferred; the operands of other operators, such as <code>+</code>, and the
+argument of <code>print</code> expect none. <code>Some(v)</code> takes its type from <code>v</code> when no <code>Option</code> is expected, except <code>Some(null)</code>,
+since <code>null</code> says nothing of its type either.</p>
+<p>A list or map literal takes its type from the same positions, and from the argument of <code>add</code> and <code>insert</code>, the element
+or map value assigned, and the elements, keys and values of an enclosing literal; where no collection type is expected,
+a list literal takes its element type from its first element that needs no expected type and is neither <code>never</code> nor
+<code>null</code>, and a map literal its key type and its value type from its first such key and its first such value. The empty
+literals <code>[]</code> and <code>[:]</code>, and a literal with no such element, key or value, have no type to take: <code>the type of '[]' cannot be inferred here</code>. <code>List.filled(n, v)</code> and <code>Array.filled(n, v)</code> take their type from the same positions, and
+otherwise from <code>v</code>, so <code>List.filled(3, None)</code> and <code>List.filled(3, null)</code> are this error too.</p>
+<pre><code><span class="keyword">let</span> nothing = None;
+<span class="keyword">let</span> total = <span class="number">1</span> + None;
+</code></pre>
+<h3 id="e0263">E0263</h3>
+<p><code>cannot assign to a field of 'vec3', a struct read from Java; assign the whole value</code>: a struct read from a Java
+field is a copy of the record the field holds, so assigning one of its fields would change only the copy, and the
+record in Java would stay as it is. Assign the whole value instead, which builds a new record:
+<code>settings.origin = vec3(1.0, settings.origin.y, settings.origin.z);</code>. A compound assignment of one of its fields
+(<code>settings.origin.x += 1.0;</code>) is reported too; one of the whole field (<code>settings.origin += v;</code>) is allowed.</p>
+<pre><code><span class="keyword">let</span> settings = <span class="keyword">new</span> Settings();
+settings.origin.x = <span class="number">1.0</span>;
+</code></pre>
+<h3 id="e0264">E0264</h3>
+<p><code>operator '*' of 'Meters' needs a parameter of type 'Meters'</code>: an operator definition in a struct or enum body defines
+the operator for its declaring type, so one of its parameters is <code>self</code> or a parameter of that type. The other may be
+of any type, which allows both <code>meters * 2.0</code> and <code>2.0 * meters</code> as two definitions.</p>
+<pre><code><span class="keyword">struct</span> Meters {
+    value: f32
+    <span class="keyword">operator</span> *(a: f32, b: f32) -&gt; Meters { <span class="keyword">return</span> Meters { value: a * b }; }
+}
+</code></pre>
+<h3 id="e0265">E0265</h3>
+<p><code>operator '+' takes two parameters</code>: the binary operators <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code> and <code>&lt;</code> take two parameters, unary
+<code>-</code> one; so <code>-</code> takes <code>one or two parameters</code>, and the others two. Uses of a definition with a wrong count report
+nothing more.</p>
+<pre><code><span class="keyword">struct</span> Money {
+    cents: i32
+    <span class="keyword">operator</span> +(<span class="keyword">self</span>) -&gt; Money { <span class="keyword">return</span> <span class="keyword">self</span>; }
+}
+</code></pre>
+<h3 id="e0266">E0266</h3>
+<p><code>operator '&lt;' must return 'bool'</code>: defining <code>&lt;</code> also defines <code>&gt;</code>, <code>&lt;=</code> and <code>&gt;=</code> from it (<code>a &gt;= b</code> is <code>!(a &lt; b)</code>), so it
+must answer the comparison with a <code>bool</code>. Uses of the definition report nothing more.</p>
+<pre><code><span class="keyword">struct</span> Rank {
+    value: i32
+    <span class="keyword">operator</span> &lt;(<span class="keyword">self</span>, other: Rank) -&gt; i32 { <span class="keyword">return</span> <span class="keyword">self</span>.value - other.value; }
+}
+</code></pre>
+<h3 id="e0267">E0267</h3>
+<p><code>'m * r' is ambiguous: both 'Meters' and 'Ratio' define it</code>: an operator is looked for in the types of both operands,
+and here each defines it for these operand types. Remove one of the two definitions, or call a method instead.</p>
+<pre><code><span class="keyword">struct</span> Meters {
+    value: f32
+    <span class="keyword">operator</span> *(<span class="keyword">self</span>, ratio: Ratio) -&gt; Meters { <span class="keyword">return</span> <span class="keyword">self</span>; }
+}
+<span class="keyword">struct</span> Ratio {
+    value: f32
+    <span class="keyword">operator</span> *(meters: Meters, <span class="keyword">self</span>) -&gt; Meters { <span class="keyword">return</span> meters; }
+}
+<span class="keyword">let</span> m = Meters { value: <span class="number">2.0</span> } * Ratio { value: <span class="number">0.5</span> };
+</code></pre>
+<h3 id="e0268">E0268</h3>
+<p><code>'toString' must take only 'self' and return 'string'</code>: a method named <code>toString</code> gives its struct a text form, which
+<code>print</code>, <code>string(...)</code> and interpolation use, so it has exactly that signature.</p>
+<pre><code><span class="keyword">struct</span> Point {
+    x: i32
+    <span class="keyword">fn</span> toString(<span class="keyword">self</span>) -&gt; i32 { <span class="keyword">return</span> <span class="keyword">self</span>.x; }
+}
+</code></pre>
+<h3 id="e0269">E0269</h3>
+<p><code>this 'match' does not cover every value: missing case 'Outcome.Hit { critical: false, .. }'</code>: a <code>match</code>, used as a
+value or not, has an arm for every value of its scrutinee. The message names a value no arm covers, written as a
+pattern: a variant with the fields that matter and <code>..</code> for the others, <code>None</code>, <code>null</code>, a Java enum constant, the
+smallest <code>i32</code> no arm covers, or <code>_</code> when any further value would do, as for <code>f32</code> and <code>string</code>, whose values no
+list of literals covers. A guarded arm does not count, since its guard may be <code>false</code>; a <code>match</code> with no arms covers
+nothing. Add the missing arms, or a last arm <code>_ =&gt; ...</code>; on a nullable value, <code>null | _</code> covers everything.</p>
+<pre><code><span class="keyword">enum</span> Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
+<span class="keyword">let</span> score = <span class="keyword">match</span> outcome {
+    Outcome.Hit { damage, critical: <span class="keyword">true</span> } =&gt; damage * <span class="number">2</span>,
+    Outcome.Heal(<span class="keyword">_</span>) | Outcome.Miss =&gt; <span class="number">0</span>,
+};
+</code></pre>
+<h3 id="e0270">E0270</h3>
+<p><code>the alternatives of this pattern bind different names or types: 'x' is not bound in every alternative</code>: each
+alternative of <code>p | q</code> binds the same names, each with the same type, since the arm's guard and body use them
+whatever alternative matched. The first alternative that differs from the first one is reported, with the first
+difference: a name one of them does not bind, or <code>'x' has type 'Hero' in one alternative and 'Villain' in another</code>.</p>
+<pre><code><span class="keyword">match</span> named { Hero x | Villain x =&gt; print(x.name()), <span class="keyword">_</span> =&gt; {} }
+</code></pre>
+<h3 id="e0271">E0271</h3>
+<p><code>'x' is bound twice in this pattern</code>: a pattern binds each name once, since the arm could not tell which value the
+name means. Alternatives are not concerned: each binds the same names (E0270).</p>
+<pre><code><span class="keyword">match</span> point { Point { x, y: x } =&gt; print(x) }
+</code></pre>
+<h3 id="e0272">E0272</h3>
+<p><code>this range matches no value</code>: a range pattern must contain a value. <code>5..5</code> and <code>&quot;a&quot;..&quot;a&quot;</code> exclude their only value,
+<code>5..=4</code> and <code>&quot;b&quot;..&quot;a&quot;</code> go downwards, and a range with a NaN bound contains no <code>f32</code>, since NaN is not ordered.</p>
+<pre><code><span class="keyword">match</span> n { <span class="number">5</span>..<span class="number">5</span> =&gt; print(<span class="string">&quot;five&quot;</span>), <span class="keyword">_</span> =&gt; {} }
+</code></pre>
+<h3 id="e0273">E0273</h3>
+<p><code>'Shape.Rectangle' has 2 fields, but the pattern gives 1</code>: a positional variant pattern gives one pattern per field,
+in declaration order; <code>_</code> matches a field that does not matter.</p>
+<pre><code><span class="keyword">match</span> shape { Shape.Rectangle(w) =&gt; print(w), <span class="keyword">_</span> =&gt; {} }
+</code></pre>
+<h3 id="e0274">E0274</h3>
+<p><code>the pattern of 'Point' does not mention 'x'; add it or '..'</code>: a struct or named-variant pattern lists every field,
+or ends with <code>..</code> to match the others whatever their values. The first field missing in declaration order is named.</p>
+<pre><code><span class="keyword">match</span> point { Point { y } =&gt; print(y) }
+</code></pre>
+<h3 id="e0275">E0275</h3>
+<p><code>a value of type 'Entity' is never a 'Villain'</code>: a type pattern tests for a class that no value of the matched type
+can be an instance of. That is the case when both are classes and neither extends the other, or when one is a final
+class (a record or an enum included) that does not implement the other, an interface. A pattern of an interface on a
+class that is not final, or of a subclass, can match.</p>
+<pre><code><span class="keyword">match</span> entity { Villain villain =&gt; print(<span class="string">&quot;villain&quot;</span>), <span class="keyword">_</span> =&gt; {} }
+</code></pre>
+<h3 id="e0276">E0276</h3>
+<p><code>this pattern match is too complex to check; split it</code>: checking the patterns of a <code>match</code> or <code>if let</code> costs more
+than its budget, 1,600,000 units, one per pattern of each matrix the check builds and one per row it scans to build
+it. Alternatives multiply the cases to check (each field of <code>Some(true) | Some(false) | None</code> triples them), so a
+match with many fields of alternatives can pass it, and so can a pattern of thousands of alternatives
+(<code>Some(0 | 1 | ... | 1999)</code>) or a match of more than about 850 literal arms. The match is not checked, nor compiled;
+split it into several matches, or write a catch-all for fields whose alternatives cover everything (<code>_</code> rather than
+<code>true | false</code>). The matches of a module also share a budget of 20,000,000 units: past it, <code>the pattern matches of this module are too complex to check in total; split them</code> is reported once, at the match that passes it, and later
+matches are not checked.</p>
+<pre><code><span class="keyword">struct</span> Flags { a: Option&lt;bool&gt;, b: Option&lt;bool&gt;, ... }
+<span class="keyword">match</span> flags { Flags { a: Some(<span class="keyword">true</span>) | Some(<span class="keyword">false</span>) | None, b: Some(<span class="keyword">true</span>) | Some(<span class="keyword">false</span>) | None, ... } =&gt; <span class="number">1</span> }
+</code></pre>
+<h3 id="e0277">E0277</h3>
+<p><code>'Point' takes no type arguments, found 1</code>: only <code>Option</code>, <code>Result</code>, <code>Array</code>, <code>List</code> and <code>Map</code> take type arguments,
+between <code>&lt;</code> and <code>&gt;</code>: one for <code>Option&lt;T&gt;</code> (<code>'Option' takes one type argument, found 0</code> for a bare <code>Option</code>), <code>Array&lt;T&gt;</code>
+and <code>List&lt;T&gt;</code> (<code>'List' takes one type argument, found 0</code>), and two for <code>Result&lt;T, E&gt;</code> (<code>'Result' takes two type arguments, found 1</code>) and <code>Map&lt;K, V&gt;</code> (<code>'Map' takes two type arguments, found 1</code>).</p>
+<pre><code><span class="keyword">fn</span> f(p: Point&lt;i32&gt;) { }
+</code></pre>
+<h3 id="e0278">E0278</h3>
+<p><code>variant 'Hit' has named fields; write 'Outcome.Hit { ... }'</code>: a variant is constructed in the form it is declared
+with: braces for named fields, parentheses for positional fields (<code>variant 'Heal' has positional fields; write 'Outcome.Heal(...)'</code>), and nothing for a unit variant (<code>variant 'Miss' has no fields; write 'Outcome.Miss'</code>). The variants of <code>Option</code> and <code>Result</code> likewise: <code>Some</code>, <code>Ok</code> and <code>Err</code> with parentheses, <code>None</code>
+alone (<code>variant 'None' has no fields; write 'None'</code>).</p>
+<p>A pattern names a variant in the same form, the path as written (<code>variant 'Hit' has named fields; write 'Hit { ... }'</code>), so a variant with fields is never matched by its name alone, and a struct pattern has only the named form:
+<code>'Point' is a struct; write 'Point { ... }'</code>. So has the pattern of a built-in struct, although
+<code>vec2(0.0, 1.0)</code> constructs one: <code>'vec2' is a struct; write 'vec2 { ... }'</code>.</p>
+<pre><code><span class="keyword">enum</span> Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+<span class="keyword">let</span> o = Outcome.Hit(<span class="number">12</span>);
+</code></pre>
+<h3 id="e0279">E0279</h3>
+<p><code>a value of type 'Option&lt;i32&gt;' cannot be returned to the host</code>: a snippet gives its value to the host as one Java value.
+A struct with a primary record (the record the engine declares as that struct, or for a built-in vector type or <code>quat</code>
+the first record mapped to it) is returned as a new instance of that record; a sum type, an <code>Option</code>, a <code>Result</code>, or a
+struct without a primary record (such as <code>vec2</code> when no record is mapped to it) cannot be returned, nor an array, a list
+or a map, nor a value holding one, nor a <code>Subscription</code> (a handle the module's code keeps, <a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/06-modules-functions-events/design.md">design 9.3 of milestone
+6</a>).</p>
+<pre><code>Some(<span class="number">1</span>)
+</code></pre>
+<h3 id="e0280">E0280</h3>
+<p><code>'()' can only be a type argument of 'Option' or 'Result'</code>: the empty type <code>()</code> is written only as a type argument
+of <code>Option</code> or <code>Result</code>, as in <code>Result&lt;(), string&gt;</code>. A function without a value has no return type, and an array or a
+list holds values a local can hold, so <code>List&lt;()&gt;</code> is an error too.</p>
+<pre><code><span class="keyword">fn</span> f() -&gt; () { }
+</code></pre>
+<h3 id="e0281">E0281</h3>
+<p><code>'base' depends on itself through the default of 'Config.size'</code>: constants and the defaults of fields are folded when
+they are first needed, and a constant may construct a struct and so use its defaults. A chain of constants and
+defaults that leads back to where it started has no value. The cycle is reported once, on its first constant in
+source order (on its first default when it has no constant), with the path back to it: a constant as <code>'b'</code>, a default
+as <code>the default of 'S.f'</code>, steps joined by <code>, then </code>.</p>
+<pre><code><span class="keyword">struct</span> Config { size: i32 = base.size }
+<span class="keyword">const</span> base = Config {};
+</code></pre>
+<h3 id="e0282">E0282</h3>
+<p><code>the type of 'spin' cannot be inferred: its initialiser never completes; write the variable's type</code>: a module
+variable without a type annotation takes its initialiser's type, and an initialiser that never completes (a block
+that loops forever) has the type <code>never</code>, which no value has. Write the type; the variable still never gets a value,
+since the module's top-level code does not get past it. A local variable may have the type <code>never</code>: the statements
+after its declaration are unreachable.</p>
+<pre><code><span class="keyword">var</span> spin = { <span class="keyword">while</span> <span class="keyword">true</span> {} };
+</code></pre>
+<h3 id="e0283">E0283</h3>
+<p><code>'List&lt;i32&gt;' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of those</code>: a map finds a key by its value, so a key type is one whose values compare by their contents: <code>i32</code>, <code>f32</code>,
+<code>bool</code>, <code>string</code>, <code>string?</code>, and structs, sum types, <code>Option</code>s and <code>Result</code>s whose fields are all such types. The
+built-in vectors and <code>quat</code> are structs of <code>f32</code> and can be keys. A collection, a Java class type, an opaque value, a
+function type, a <code>Subscription</code> or <code>()</code> is not one. The error is reported at the key type of <code>Map&lt;K, V&gt;</code>, and at the
+first key of a map literal whose key type is inferred or expected: a map literal stored into a variable declared
+<code>Map&lt;List&lt;i32&gt;, i32&gt;</code> gets it twice, once at the type and once at the literal.</p>
+<pre><code><span class="keyword">fn</span> f(byItems: Map&lt;List&lt;i32&gt;, i32&gt;) { }
+</code></pre>
+<h3 id="e0284">E0284</h3>
+<p><code>'add' changes its collection, so it needs a variable or field that can be assigned</code>: a method that changes an array, a
+list or a map in place changes the place that holds it, so its receiver is a variable, a field or an element, as for an
+assignment; a call's value, or any other temporary, is not one, and changing it would be lost at once.</p>
+<pre><code><span class="keyword">fn</span> make() -&gt; List&lt;i32&gt; { <span class="keyword">return</span> [<span class="number">1</span>]; }
+make().add(<span class="number">2</span>);
+</code></pre>
+<p>The same holds for a <code>for var</code> loop, which changes the elements it iterates: <code>'for var' changes the elements it iterates, so it needs a variable or field that can be assigned</code>.</p>
+<pre><code><span class="keyword">for</span> <span class="keyword">var</span> e <span class="keyword">in</span> make() { e += <span class="number">1</span>; }
+</code></pre>
+<h3 id="e0285">E0285</h3>
+<p><code>cannot change the length of 'enemies' while a 'for var' loop iterates it</code>, <code>cannot reorder 'enemies' while a 'for var' loop iterates it</code>, or <code>cannot assign 'enemies' while a 'for var' loop iterates it</code>: a <code>for var</code> loop pins its collection and every collection on the path of its place
+(<code>squads[i].members</code> pins both <code>squads</code> and that <code>members</code>), so a change of the length of one of them
+(<code>removeWhere</code> included), a sort, which reorders it, or an assignment that would replace it, always traps
+(<code>collection modified during iteration</code>). The error is reported in the loop's body, for each changing method, sort or
+assignment whose target is the loop's place or a place on its path: the same
+variable, the same fields, and the same indices (the same integer literal, or the same local that cannot be
+assigned). Other places, changes made by called functions, and changes made in the body of a lambda passed to
+a member that takes a function (which is other code, even when inlined), are checked when they run. Writing elements, through
+the alias or any other place, is allowed.</p>
+<p>For a map, <code>remove</code> and <code>clear</code> change its length; a map key on the path is compared as an index is, and two equal
+string literals are the same key. Storing under a key (<code>scores[key] = 1</code>) is not reported: it replaces the value of a
+present key, which is allowed, and traps only when it inserts a new key into a pinned map.</p>
+<pre><code><span class="keyword">var</span> enemies = [<span class="number">1</span>, <span class="number">2</span>];
+<span class="keyword">for</span> <span class="keyword">var</span> e <span class="keyword">in</span> enemies { enemies.add(e); }
+</code></pre>
+<h3 id="e0286">E0286</h3>
+<p><code>'particles' is a host array: its elements can be changed, but not the array itself</code>: a host array (<a href="09-collections.html">language
+9.7</a>) holds the arrays the host bound to it, so a script reads and writes its elements in
+place, but cannot assign it, with <code>=</code> or a compound assignment, since that would replace the host's arrays, nor sort
+it, which would move its elements between the host's slots. Its length is the host's to set, and <code>Array</code> has no method
+that changes it.</p>
+<pre><code>particles = [];
+weights += [<span class="number">1.0</span>];
+scores.sort();
+</code></pre>
+<p>Copy it into a variable to work on a value of one's own: <code>var mine = particles;</code> copies the elements, at the host
+array's length.</p>
+<h3 id="e0287">E0287</h3>
+<p><code>a range has one loop variable</code>: a loop over a range has its counter as its one variable; only arrays and lists also
+have an index variable, as in <code>for i, e in list</code>, and maps a key variable.</p>
+<p>A map is iterated with both: <code>a map is iterated with two variables: 'for key, value in map'</code>, reported for a loop
+over a map with one variable. Write <code>_</code> for the one the body does not need.</p>
+<p>Two forms concern <code>var</code>: <code>a range's variable cannot be 'var'</code>, since a range's counter is a value, not an element;
+and <code>'var' applies to the element: write 'for i, var e in c'</code>, since the index of an element is not changed in place.</p>
+<pre><code><span class="keyword">for</span> <span class="keyword">var</span> i <span class="keyword">in</span> <span class="number">0</span>..<span class="number">3</span> { }
+<span class="keyword">for</span> <span class="keyword">var</span> i, e <span class="keyword">in</span> list { }
+</code></pre>
+<pre><code><span class="keyword">for</span> i, j <span class="keyword">in</span> <span class="number">0</span>..<span class="number">3</span> { }
+</code></pre>
+<h3 id="e0288">E0288</h3>
+<p><code>cannot index a value of type 'string'</code>: <code>[...]</code> after a value reads one of its elements, and only arrays and lists
+have elements, and maps values. An array a Java method returns is an opaque value in scripts.</p>
+<pre><code><span class="keyword">let</span> s = <span class="string">&quot;abc&quot;</span>;
+print(s[<span class="number">0</span>]);
+</code></pre>
+<h3 id="e0289">E0289</h3>
+<p><code>'x' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first</code>:
+in the body of a <code>for var</code> loop, an operation (a call, a construction, a collection literal, an operator, an
+interpolation, or a <code>match</code>, whose scrutinee comes before its guards) whose operand reads a collection on the path of
+the loop's place lends it, or holds it, until the operation runs, and a later operand that writes through the loop's
+alias would change it under that operand. Alias writes are not checked at run time, so this order is rejected. The
+path of a loop over a place rooted at the alias of an enclosing <code>for var</code> goes on through that loop's place, so the
+alias of <code>for var x in row</code>, inside <code>for var row in grid</code>, writes into <code>grid</code> too. The read, or a block that only
+holds it (<code>{ xs }</code>), is compared with the loop's path as for E0285, except that two indices or map keys are taken as
+possibly the same unless they are different integer literals or different string literals.
+The captures of a lambda written as an argument of a script call, a scoped value, or of a member that takes a function,
+an inlined lambda, are operands of that call at the lambda's position, so a capture whose value holds a collection on
+the loop's path is such a read too.</p>
+<pre><code><span class="keyword">fn</span> show(values: List&lt;i32&gt;, n: i32) -&gt; i32 { <span class="keyword">return</span> values.length + n; }
+<span class="keyword">var</span> xs = [<span class="number">1</span>, <span class="number">2</span>];
+<span class="keyword">for</span> <span class="keyword">var</span> x <span class="keyword">in</span> xs { print(show(xs, { x += <span class="number">1</span>; <span class="number">0</span> })); }
+</code></pre>
+<pre><code><span class="keyword">fn</span> apply(f: <span class="keyword">fn</span>(), n: i32) { f(); }
+<span class="keyword">var</span> xs = [<span class="number">1</span>, <span class="number">2</span>];
+<span class="keyword">for</span> <span class="keyword">var</span> x <span class="keyword">in</span> xs { apply(<span class="keyword">fn</span>() =&gt; print(xs[<span class="number">0</span>]), { x += <span class="number">1</span>; <span class="number">0</span> }); }
+</code></pre>
+<h3 id="e0290">E0290</h3>
+<p><code>the parameter types of this lambda cannot be inferred; write them, as in 'fn(x: i32) =&gt; ...'</code>: a lambda with a
+parameter whose type is not written stands where no function type is expected, such as the initialiser of a <code>let</code>
+without a type. Its parameter types come from the expected type only: a variable's written type, a parameter's, a
+field's, a typed collection's element or value, a function's result. Reported once per lambda, at its <code>fn</code>.</p>
+<p>A lambda passed to an overloaded Java method takes its parameter types from the parameter that every candidate of the
+call's arity has at its position (a host functional interface's mapped function type, for instance); when the
+candidates' parameters differ there, its types cannot be inferred either:
+<code>print(Callbacks.choose(fn(x) =&gt; x &gt; 0));</code>, where <code>choose</code> takes an <code>IntCheck</code> or a <code>Callback</code>.</p>
+<pre><code><span class="keyword">let</span> twice = <span class="keyword">fn</span>(x) =&gt; x * <span class="number">2</span>;
+</code></pre>
+<h3 id="e0291">E0291</h3>
+<p><code>this lambda takes 1 parameter, but 'fn(i32, i32) -&gt; bool' takes 2</code>: a lambda stands where a function type is
+expected, and has another number of parameters. Reported at its <code>fn</code>.</p>
+<pre><code><span class="keyword">let</span> less: <span class="keyword">fn</span>(i32, i32) -&gt; bool = <span class="keyword">fn</span>(a) =&gt; a &lt; <span class="number">0</span>;
+</code></pre>
+<h3 id="e0292">E0292</h3>
+<p><code>a function of type 'fn(i32) -&gt; i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'</code>: a function
+value or a lambda stands where a declared Java interface is expected, and the interface is not a host functional
+interface the function maps to. The reason ends the message:</p>
+<ul>
+<li><code>its method takes 'long'</code> or <code>its method returns 'X'</code>: its single abstract method has a parameter or a result of a
+type no script type maps to exactly (<code>int</code>, <code>float</code>, <code>boolean</code>, <code>String</code>, a declared class, a declared struct's
+record and <code>void</code> map).</li>
+<li><code>its method takes 'Object', which the engine does not declare</code>: the same, for a class the engine does not declare;
+a generic interface is seen after erasure, so <code>Predicate&lt;Monster&gt;</code> takes an <code>Object</code>.</li>
+<li><code>it is not a functional interface the host can implement</code>: it has more or fewer than one abstract method, or it is
+not public in a package exported to every module, which <code>MethodHandleProxies</code> needs.</li>
+<li><code>its method takes 244 parameters, the limit is 243</code>: Java calls the function through a chain of method handles
+that the JVM's limit of 255 slots bounds.</li>
+</ul>
+<p>A function whose type is not the mapped type of an interface that maps is E0210, naming the mapped type. Reported at
+the argument, the assigned value or the initialiser.</p>
+<pre><code><span class="keyword">fn</span> twice(n: i32) -&gt; i32 { <span class="keyword">return</span> n * <span class="number">2</span>; }
+Callbacks.refuseLong(twice);
+</code></pre>
+<h3 id="e0293">E0293</h3>
+<p><code>'List&lt;vec3&gt;' cannot be sorted: 'sort' needs elements of type i32, f32 or string; use 'sortBy'</code>: <code>sort</code> and
+<code>sortDescending</code> order elements of type <code>i32</code> (by value), <code>f32</code> (<code>-0.0</code> before <code>0.0</code>, every NaN after positive
+infinity) or <code>string</code> (by UTF-16 code units) only; <code>string?</code> has no order. Other elements are sorted by a key:
+<code>points.sortBy(fn(p) =&gt; p.x)</code>.</p>
+<p>The key of <code>sortBy</code> and <code>sortByDescending</code> has one of those types too: <code>a sort key must be of type i32, f32 or string, found 'vec3'</code>, reported at the key function. Its result type comes from its body, not from an expected type.</p>
+<pre><code><span class="keyword">var</span> points = [vec3(<span class="number">1.0</span>, <span class="number">2.0</span>, <span class="number">3.0</span>)];
+points.sort();
+points.sortBy(<span class="keyword">fn</span>(p) =&gt; p);
+</code></pre>
+<h3 id="e0294">E0294</h3>
+<p><code>a lambda written in a snippet must be called or passed to a collection member where it is written</code>: a snippet has
+no module to hold a function value's code, so a lambda in a snippet cannot be created as a value. A lambda called
+where it is written, bound to a <code>let</code> local that is only called, or passed where it is written to a collection member
+that takes a function (<code>scores.removeWhere(fn(s) =&gt; s &lt; 5)</code>, which inlines it), needs no value and runs. Reported at the lambda's
+<code>fn</code>. Write the lambda in a module.</p>
+<pre><code><span class="keyword">let</span> f = <span class="keyword">fn</span>(x: i32) =&gt; x + <span class="number">1</span>;
+<span class="keyword">let</span> g = f;
+</code></pre>
+<h2 id="errors-about-modules-the-global-scope-and-events">Errors about modules, the global scope and events</h2>
+<h3 id="e0301">E0301</h3>
+<p><code>no module named 'combat' is installed</code>: an import names a module that is not installed in the definitions the module
+is compiled against (<code>Vm.definitions()</code>). Modules loaded one at a time are loaded in dependency order: load the
+imported module first. The names the import binds report nothing more.</p>
+<pre><code><span class="keyword">import</span> combat;
+</code></pre>
+<h3 id="e0302">E0302</h3>
+<p><code>module 'combat' exports no 'roll'</code>: an import (<code>from combat import roll;</code>), a member (<code>combat.roll()</code>) or a type
+(<code>combat.Roll</code>) names something the module does not export. The message is the same whether the module has no such
+name or keeps it private, so that a module's private names cannot be probed from another.</p>
+<pre><code><span class="keyword">from</span> combat <span class="keyword">import</span> roll;
+</code></pre>
+<h3 id="e0303">E0303</h3>
+<p><code>'x' is imported from module 'b' and already defined in this module</code>: a name an import binds is also one of the
+module's own top-level names, or another import binds it already, from another module or from the same one, which the
+message then names (<code>... and already defined in this module by the import from module 'a'</code>). Import the module under
+another name with <code>as</code>, or reach the export through its module (<code>b.x</code>).</p>
+<pre><code><span class="keyword">from</span> a <span class="keyword">import</span> x;
+<span class="keyword">from</span> b <span class="keyword">import</span> x;
+</code></pre>
+<h3 id="e0304">E0304</h3>
+<p><code>module 'game' imports itself</code>: a module cannot import itself; a module's own names are already in scope.</p>
+<pre><code><span class="keyword">import</span> game;
+</code></pre>
+<p><code>modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module</code>: among
+modules compiled together (<code>Engine.compileAll</code>, <code>Vm.loadAll</code>), modules that import each other, directly or through
+others, have no order to load in, and the language has no forward declarations across modules to break the cycle.
+Each import that is part of a cycle is reported, the cycle named from its module earliest in the list (<code>modules 'a', 'b' and 'c' import each other: a imports b, b imports c, c imports a; ...</code>), and nothing of the batch is compiled.
+Move what the modules share into a module that imports neither.</p>
+<pre><code><span class="comment">// a.script</span>
+<span class="keyword">import</span> b;
+<span class="comment">// b.script</span>
+<span class="keyword">import</span> a;
+</code></pre>
+<p>A reload (<code>Engine.compileReload</code>, <code>Vm.reload</code>) reports it too when a new version of an installed module imports,
+directly or through others, an installed module outside the batch that imports it: once installed, the two would
+import each other. The import of the new version is reported, the cycle named from the new version.</p>
+<h3 id="e0305">E0305</h3>
+<p><code>exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep 'apply' private</code>: an
+exported declaration names a type the module does not export, at any depth (inside <code>Option</code>, <code>Result</code>, a collection or
+a function type), so that a module importing it could hold values of a type it cannot name. The declaration is a
+<code>function</code> (its parameters and result), a <code>variable</code> or a <code>constant</code> (its type), a <code>struct</code> (its fields), an <code>enum</code>
+(its variants' fields), or a <code>method</code> or an <code>operator</code> of an exported type, which is exported with it: then the
+message names the type to keep private (<code>exported method 'Report.first' uses 'Hit', ...; export 'Hit' or keep 'Report' private</code>). Each private type is reported once per declaration, at its name.</p>
+<pre><code><span class="keyword">struct</span> Hit { damage: i32 }
+<span class="keyword">export</span> <span class="keyword">fn</span> apply(hit: Hit) { }
+<span class="keyword">export</span> <span class="keyword">fn</span> all() -&gt; Option&lt;List&lt;Hit&gt;&gt; { <span class="keyword">return</span> None; }
+</code></pre>
+<h3 id="e0306">E0306</h3>
+<p><code>'spawnWave' is already defined in the global scope by module 'waves'; a module cannot replace another's definition unless the host permits it</code>: <code>export global</code> publishes a declaration at the one-segment path of its name, and every
+global path has one owner. The path is already defined by another module (<code>by module 'waves'</code>), by the host (<code>by the host</code>, <code>vm.defineVariable</code> and its kinds) or by the engine (<code>by the engine</code>, an engine definition or a declared class or
+struct); or another source of the same batch publishes it too, and each names the other. <code>'character' is a namespace in the global scope</code>: the path is a prefix of defined paths, such as <code>character</code> when <code>character.level</code> is defined. The
+host may permit one module to replace a function it defined or another module published (<code>vm.permitReplacement(&quot;roll&quot;, &quot;dice&quot;)</code>, before the module is compiled); the module's function must then have the same signature, and replacing a host
+function, it must take and return only host types, each struct with the record the host function takes as its primary
+record, since the host's callers pass that record: <code>'roll' can be replaced only by a function of type 'fn(i32) -&gt; i32'</code>.
+Only a function replaces a function. Reported at the declaration's name. A reload (<code>Engine.compileReload</code>) reports it
+too for a new version that changes the signature of a function one module published and another replaced, whichever of
+the two it is, naming the other: one batch cannot hold both, since both publish the path, so a reload keeps the
+signature of a replaced function.</p>
+<pre><code><span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">fn</span> spawnWave(size: i32) -&gt; i32 { <span class="keyword">return</span> size; }   <span class="comment">// already published by module 'waves'</span>
+<span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">var</span> character = <span class="number">2</span>;                                <span class="comment">// 'character.level' is defined</span>
+<span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">fn</span> roll(sides: i32) -&gt; f32 { <span class="keyword">return</span> <span class="number">1.0</span>; }       <span class="comment">// permitted, but roll is 'fn(i32) -&gt; i32'</span>
+</code></pre>
+<h3 id="e0307">E0307</h3>
+<p><code>no event named 'enteredArea' is declared</code>: the path after <code>events</code>, in a raise (<code>events.enteredArea.raise(...)</code>) or
+in a declared handler (<code>on enteredArea(...)</code>), names no event the engine declares (<code>Engine.Builder.declareEvent</code>).
+Events have their own namespace: a global function or variable of the same path is no event. A raise of what is not
+an event reports its receiver: <code>events.anything.raise(1)</code> is <code>no event named 'anything' is declared</code>.</p>
+<pre><code><span class="keyword">on</span> enteredArea(area) { }
+events.enteredArea.raise(<span class="string">&quot;gate&quot;</span>);
+</code></pre>
+<h3 id="e0308">E0308</h3>
+<p><code>event 'entityHit' has 2 parameters, but this handler takes 1</code>: a declared handler takes exactly its event's
+parameters, in order; each parameter's type, when written, must be the event's (E0210), and is the event's when left
+out. Reported at the handler's event path.</p>
+<pre><code><span class="keyword">on</span> entityHit(target) { }
+</code></pre>
+<h3 id="e0309">E0309</h3>
+<p><code>'subscribe' can only be called in a module's code</code>: a subscription is owned by the module whose code subscribes, and
+is cancelled with that module's failed installation (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/06-modules-functions-events/design.md">design 9.3 and 6.8 of
+milestone 6</a>); a snippet is no module, so it cannot subscribe,
+whatever function it passes. Subscribe from a module, in its initialiser or in a function a snippet calls.</p>
+<pre><code>events.tick.subscribe(log);
+</code></pre>
+<h3 id="e0310">E0310</h3>
+<p><code>'spawnWave' is published by module 'waves' of this batch; import 'waves' to use it</code>: in a batch of sources compiled
+together (<code>Engine.compileAll</code>, <code>Vm.loadAll</code>), a source uses a name that another source of the batch publishes with
+<code>export global</code>, without importing that source, directly or through another import. Each source is compiled after the
+sources it imports, and sees only their publications; the import orders it after the publishing source, and the name
+resolves. Reported where the name is used: a value, a call, an assignment or a type.</p>
+<pre><code><span class="comment">// ui.script, compiled together with waves.script, which publishes spawnWave</span>
+print(spawnWave(<span class="number">3</span>));
+</code></pre>
+<h3 id="e0311">E0311</h3>
+<p><code>'ask' is a coroutine: start it with 'start ask(...)' or wait for it with 'wait ask(...)'</code>: a coroutine function
+is not a value. Naming it other than in <code>start ask(...)</code> or <code>wait ask(...)</code>, calling it plainly, or publishing it
+with <code>export global</code> is an error: start it, which runs its body at once up to its first <code>wait</code>, and keep the
+<code>Coroutine</code> handle <code>start</code> yields, or wait for it from a coroutine.</p>
+<pre><code><span class="keyword">coroutine</span> <span class="keyword">fn</span> ask() { <span class="keyword">wait</span> next; }
+ask();
+</code></pre>
+<h3 id="e0312">E0312</h3>
+<p><code>'start' takes a call of a coroutine fn</code>: the call after <code>start</code> does not call a coroutine function, by its name or
+through an imported module.</p>
+<p>The same code reports a <code>wait</code> on a value it cannot wait on: <code>cannot wait on a value of type 'i32'; wait takes seconds (f32), a Coroutine, or a coroutine call</code>. An integer literal gets the hint to write it as a float, since
+no value is converted implicitly: <code>wait 2;</code> adds <code>write 2.0</code>.</p>
+<h3 id="e0313">E0313</h3>
+<p><code>'wait' is only allowed in a coroutine fn</code>: a <code>wait</code> outside the body of a coroutine function: in a function, an
+operator definition, a handler, a lambda, a module initialiser, a snippet or a console line.</p>
+<p>The same code reports a <code>wait</code> inside an expression, <code>'wait' cannot be part of an expression</code>: an operand, an
+argument, a condition, or a block, <code>if</code> or <code>match</code> used as a value. A <code>wait</code> is a statement, so that nothing is
+left half-evaluated across a suspension.</p>
+<p>The same code reports the result of <code>wait f(args)</code> given to anything but a local, <code>the result of 'wait' can only be assigned to a local variable</code>: a field, an element, a module variable or a compound assignment, whose place would be
+evaluated before the suspension. A <code>let</code> or <code>var</code> local initialised with it, or a <code>var</code> local assigned it, is fine.</p>
+<pre><code><span class="keyword">coroutine</span> <span class="keyword">fn</span> count() -&gt; i32 { <span class="keyword">wait</span> next; <span class="keyword">return</span> <span class="number">1</span>; }
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> run() { <span class="keyword">var</span> total = <span class="number">0</span>; total += <span class="keyword">wait</span> count(); }
+</code></pre>
+<h2 id="warnings">Warnings</h2>
+<p>A module with warnings but no errors compiles and runs.</p>
+<h3 id="w0001">W0001</h3>
+<p><code>'x' shadows a parameter</code>: a local, at any depth of a function's blocks, with the name of one of the function's
+parameters. The parameter is hidden until the end of the local's block.</p>
+<h3 id="w0002">W0002</h3>
+<p><code>unreachable code</code>: a statement or a block's final expression after one that never completes normally, such as
+<code>break</code>, <code>continue</code> or <code>while true { }</code> without a <code>break</code>. It is reported once per block, on the first unreachable
+statement. Unreachable code is still checked, but no code is generated for it.</p>
+<h3 id="w0003">W0003</h3>
+<p><code>too many warnings; stopping after 100</code>: the script has more than 100 warnings. The compiler keeps the first 100 in
+report order, as for E0236, reports this warning at the place of the 101st, and drops the rest.</p>
+<h3 id="w0004">W0004</h3>
+<p><code>unreachable pattern</code>: the arms before this one, or the alternatives before it in its arm, match every value it
+matches, so it can never be chosen. Guarded arms do not count, since their guard may be <code>false</code>. Integer patterns are
+compared exactly; <code>f32</code> and <code>string</code> patterns only with an equal literal or range, so a literal inside an earlier range
+is not reported.</p>
+<pre><code><span class="keyword">match</span> count { <span class="number">0</span> =&gt; <span class="string">&quot;none&quot;</span>, <span class="keyword">_</span> =&gt; <span class="string">&quot;some&quot;</span>, <span class="number">1</span> =&gt; <span class="string">&quot;one&quot;</span> }
+</code></pre>
+<h3 id="w0005">W0005</h3>
+<p><code>'limit' binds a new name here; it does not compare with the constant 'limit'</code>: a single name in a pattern always
+binds a new variable that matches every value, even when a constant of the module or of the global scope, or a
+constant of the matched Java enum (<code>'NORTH' binds a new name here; it does not compare with the constant 'Direction.NORTH'</code>), has that name. Write the enum's constant with its enum's name, <code>Direction.NORTH</code>, or compare
+with a guard: <code>n if n == limit</code>. A name that is a declared Java class is flagged too, since a type pattern names a
+variable or <code>_</code> after the type: <code>'Hero' binds a new name here; to test the type, write 'Hero _'</code>.</p>
+<h3 id="w0006">W0006</h3>
+<p><code>'place' holds a Result that is never read; its error is ignored</code>: a <code>let</code> or <code>var</code> local of a <code>Result</code> type that no
+expression reads, so its error is dropped as surely as a discarded call's (E0248). Assigning the local again is not
+reading it; a read in unreachable code is. Read it, for example with <code>match</code> or <code>if let</code>, or write <code>let _ = ...</code> to
+ignore the error on purpose.</p>
+<pre><code><span class="keyword">let</span> place = quests.find(<span class="string">&quot;dragon&quot;</span>);
+</code></pre>
+<h3 id="w0007">W0007</h3>
+<p><code>the loop iterates the value 'items' had when it began, and its body changes 'items': write 'for var' to change elements in place</code>: a loop without <code>var</code> iterates a snapshot of its collection, the value it had when the loop began,
+so a change its body makes to the collection is not seen by the loop, and the change copies the collection once per
+loop. A <code>for var</code> loop in the body changes the place it iterates. The warning is reported at each change, in the
+body, of the loop's place, of a place on its path or of a place inside it: the same variable and, where both name
+them, the same fields and the same indices or map keys (the same integer or string literal, or the same local that
+cannot be assigned); storing under a map key (<code>counts[key] = 0</code>) is a change inside the map, and a sort or a
+<code>removeWhere</code> is a change of the collection. Changes through a called function, or in the body of a lambda, are not
+seen. The second name is the changed place. An index variable that stands
+for the old value is a mistake too: removing an element by it removes the wrong one once an earlier element was
+removed.</p>
+<pre><code><span class="keyword">var</span> items = [<span class="number">1</span>, <span class="number">2</span>];
+<span class="keyword">for</span> item <span class="keyword">in</span> items { items.add(item); }
+</code></pre>
+<h3 id="w0008">W0008</h3>
+<p><code>'count' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created</code>:
+a lambda copies each local it captures when it is created, so a later change of a <code>var</code> local does not reach it. The
+warning is reported when a captured <code>var</code> local is changed (an assignment, a compound assignment, a changing method,
+an element or field write rooted at it, or a <code>for var</code> over it) after the lambda in the local's scope, or anywhere in
+a loop that encloses the lambda and lies in the local's scope; once per lambda and local, at the lambda's first
+mention of it. Module variables and global variables are not captured: a lambda reads them as they are when it runs.</p>
+<pre><code><span class="keyword">var</span> count = <span class="number">3</span>;
+<span class="keyword">let</span> show = <span class="keyword">fn</span>() =&gt; print(count);
+count = <span class="number">4</span>;
+</code></pre>
+<h2 id="retired-codes">Retired codes</h2>
+<p>Codes that are no longer reported. They are never reused for another error.</p>
+<h3 id="e0006">E0006</h3>
+<p><code>string interpolation is not supported yet</code>: reported for <code>${</code> in a string literal until milestone 1 brought string
+interpolation.</p>
+<h3 id="e0224">E0224</h3>
+<p><code>module variables are not supported yet; use 'const' for a constant, or declare 'x' inside a block or function</code>:
+reported for a top-level <code>let</code> or <code>var</code> until milestone 2 brought module variables.</p>
+<h3 id="e0237">E0237</h3>
+<p><code>the built-in name 'Coroutine' is not supported yet</code>: reported, until milestone 10, for a predeclared name whose
+feature a later milestone was to bring, and during milestone 10 for the forms of <code>wait</code> its later steps completed (<code>a 'wait' inside a 'for' loop is not supported yet</code>). It is retired in milestone 10, which makes every predeclared name
+available and supports every form of <code>wait</code>.</p>
+<h3 id="e0246">E0246</h3>
+<p><code>this pattern is not supported until milestone 4</code>: reported in milestone 3 for every pattern of an <code>if let</code> but a
+name, <code>_</code>, or <code>Ok</code> or <code>Err</code> around a name or <code>_</code>. It is retired in milestone 4, which brings the full pattern grammar,
+in <code>match</code> and <code>if let</code>, over every value, the <code>Result</code> of a mapped Java call included: the call's <code>Result</code> is
+materialised into hidden locals, without allocation, and matched as any other <code>Result</code>.</p>
+<h3 id="e0249">E0249</h3>
+<p><code>'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first</code>: reported
+for an <code>if let</code> over a mapped Java call where the operand stack might not be empty (an operand, an argument, a
+receiver, an interpolation, a compound assignment, the value of a store in a module or global variable or a Java
+field, and the statements of a block or <code>if</code> used there) until milestone 4. It is retired in milestone 4: lowering
+spills what is pending on the operand stack into hidden locals, so the call runs on an empty stack wherever it stands.</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saving · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html" aria-current="page">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="saving">Saving</h1>
+<h2 id="a-save-is-the-scripts-state">A save is the scripts' state</h2>
+<p><code>vm.save()</code> returns the scripts' whole state as bytes, between two calls into the VM: the values of every module's
+variables and everything they reach, the coroutines where they wait, the event subscriptions, the random generator,
+the clock. This camp's state is a list of structs, a list of strings, a Java object, a counter and a marching column:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Recruit { name: string, level: i32 }
+
+<span class="keyword">var</span> recruits: List&lt;Recruit&gt; = [];
+<span class="keyword">var</span> bag: List&lt;string&gt; = [<span class="string">&quot;rope&quot;</span>];
+<span class="keyword">var</span> captain: Captain? = <span class="keyword">null</span>;
+<span class="keyword">var</span> day = <span class="number">1</span>;
+
+<span class="keyword">export</span> <span class="keyword">fn</span> recruit(name: string) {
+    recruits.add(Recruit { name, level: <span class="number">1</span> });
+    <span class="keyword">if</span> captain == <span class="keyword">null</span> {
+        captain = Captain.named(name);
+    }
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> march() {
+    print(<span class="string">&quot;Day ${</span>day<span class="string">}: the column marches&quot;</span>);
+    <span class="keyword">wait</span> <span class="number">10.0</span>;
+    day += <span class="number">1</span>;
+    print(<span class="string">&quot;Day ${</span>day<span class="string">}: the column reaches the ford&quot;</span>);
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> setOut() {
+    <span class="keyword">start</span> march();
+}
+
+<span class="comment">// The game recruits Oksana and Dmytro, sets out, and lets four seconds pass:</span>
+<span class="comment">// expect: Day 1: the column marches</span>
+</code></pre>
+<p>Code is not saved: the save names the modules and the types and identities of their functions, so that the state can
+be matched to the code it is restored with. Nor are the game's own definitions: its constants, its functions, its
+read-only variables and its variables of Java types. A writable host variable of a script type (<code>party.gold</code>) is
+saved with its value. The same state always saves to the same bytes.</p>
+<h2 id="restoring">Restoring</h2>
+<p>A save goes into a <strong>new</strong> VM. The game gives that VM what is not script state, as it did when it started the game,
+compiles the modules against it, and restores:</p>
+<pre><code class="language-java">Vm loadGame(byte[] bytes, String campScript, Migration migration) {
+    var vm = engine.newVm(console::accept);
+    var modules = engine.compileAll(List.of(Source.of(&quot;camp.script&quot;, campScript)), vm.definitions());
+    var resolved = vm.restore(SavedVm.parse(bytes), modules, migration);
+    resolved.forEach(mismatch -&gt; console.accept(&quot;migrated: &quot; + mismatch.description()));
+    return vm;
+}
+</code></pre>
+<p>The restored VM goes on exactly where the saved one stopped: six seconds later, the column reaches the ford. The
+modules' top-level statements do not run again, and <code>let</code> and <code>var</code> keep their saved values, not their initialisers'.
+Anything that must happen at every load, such as telling the game's UI about the quest, belongs in an exported
+function the game calls after <code>restore</code>. A <a href="api/latest/be.imgn.script/be/imgn/script/Vm.html"><code>Vm</code></a> is restored once, before any module is
+loaded into it; parsing and compiling may happen on another thread.</p>
+<h2 id="java-objects-in-a-save">Java objects in a save</h2>
+<p>The <code>Captain</code> the camp holds is a Java object: the save writes it through a <strong>codec</strong> the engine registers for its
+class, under a name that, not the class's, goes into the file:</p>
+<pre><code class="language-java">static Engine engine() {
+    return Engine.builder()
+            .declareClass(Captain.class)
+            .declareCodec(&quot;captain&quot;, Captain.class, new CaptainCodec())
+            .build();
+}
+</code></pre>
+<pre><code class="language-java">@Override
+public void write(Captain captain, DataOutput output) throws IOException {
+    output.writeByte(VERSION);
+    output.writeUTF(captain.name());
+}
+
+@Override
+public Captain read(DataInput input) throws IOException {
+    var version = input.readByte();
+    if (version != VERSION) {
+        throw new IOException(&quot;unknown captain version &quot; + version);
+    }
+    return Captain.named(input.readUTF());
+}
+</code></pre>
+<p>A codec writes primitives and strings, never other objects of the save: a game whose objects refer to each other
+writes identifiers and looks them up when it reads, here in its roster, so the restored captain is the game's own
+object. It starts with a version of its own bytes, so that it can change them and still read old saves. Each object is
+written once, however many places hold it. A constant of a declared enum needs no codec: it is saved by name. An object
+of a class without a codec makes <code>save</code> throw an <code>IllegalStateException</code> that names where it is held:
+<code>cannot save: no codec for ...Captain at 'camp.captain'</code>.</p>
+<h2 id="restoring-into-newer-scripts">Restoring into newer scripts</h2>
+<p>A game ships new versions of its scripts; players keep their saves. The restore matches the saved state to the new
+code, and every difference it cannot settle alone is a <a href="api/latest/be.imgn.script/be/imgn/script/Mismatch.html"><code>Mismatch</code></a>. This second version
+of the camp renames <code>bag</code>, adds a struct field and a variable, and changes the march:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Recruit { name: string, level: i32, morale: i32 = <span class="number">5</span> }
+
+<span class="keyword">var</span> recruits: List&lt;Recruit&gt; = [];
+<span class="keyword">var</span> backpack: List&lt;string&gt; = [];
+<span class="keyword">var</span> captain: Captain? = <span class="keyword">null</span>;
+<span class="keyword">var</span> day = <span class="number">1</span>;
+<span class="keyword">var</span> weather = <span class="string">&quot;rain&quot;</span>;
+
+<span class="keyword">export</span> <span class="keyword">fn</span> recruit(name: string) {
+    recruits.add(Recruit { name, level: <span class="number">1</span> });
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> march() {
+    print(<span class="string">&quot;Day ${</span>day<span class="string">}: the column marches in the ${</span>weather<span class="string">}&quot;</span>);
+    <span class="keyword">wait</span> <span class="number">10.0</span>;
+    day += <span class="number">1</span>;
+    print(<span class="string">&quot;Day ${</span>day<span class="string">}: the column reaches the ford&quot;</span>);
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> setOut() {
+    <span class="keyword">start</span> march();
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> report() {
+    <span class="keyword">let</span> leader = <span class="keyword">if</span> <span class="keyword">let</span> c = captain { c.name() } <span class="keyword">else</span> { <span class="string">&quot;nobody&quot;</span> };
+    print(<span class="string">&quot;recruits: ${</span>recruits.length<span class="string">}, leader: ${</span>leader<span class="string">}, morale: ${</span>recruits[<span class="number">0</span>].morale<span class="string">}, items: ${</span>backpack.length<span class="string">}&quot;</span>);
+}
+
+<span class="comment">// In a new game, the game recruits Iryna, sets out, and asks for a report:</span>
+<span class="comment">// expect: Day 1: the column marches in the rain</span>
+<span class="comment">// expect: recruits: 1, leader: nobody, morale: 5, items: 0</span>
+</code></pre>
+<p>The new field takes its default, and the new variable runs its initialiser: neither is a mismatch. But <code>bag</code> is gone,
+and the marching coroutine runs a function whose body changed: a frame saved in the middle of old code has no place in
+new code. With the default <a href="api/latest/be.imgn.script/be/imgn/script/Migration.html"><code>Migration</code></a>, the restore refuses, changing nothing, and its
+<a href="api/latest/be.imgn.script/be/imgn/script/StateMismatchException.html"><code>StateMismatchException</code></a> lists both:</p>
+<pre><code class="language-text">the save does not match the current code (2 unresolved):
+  - coroutine 'camp.march' was edited
+  - module 'camp': variable 'bag' of type 'List&lt;string&gt;' is not in the current code
+</code></pre>
+<p>The game answers each kind of mismatch with a <a href="api/latest/be.imgn.script/be/imgn/script/Resolution.html"><code>Resolution</code></a>:</p>
+<pre><code class="language-java">static final Migration CAMP_V2 = mismatch -&gt; switch (mismatch) {
+    case Mismatch.VariableMissing missing when missing.variable().equals(&quot;bag&quot;) -&gt; Resolution.rename(&quot;backpack&quot;);
+    case Mismatch.CoroutineChanged _ -&gt; Resolution.reset();
+    default -&gt; Resolution.fail();
+};
+</code></pre>
+<p>The bag's contents go to <code>backpack</code>, whose initialiser then does not run, and the march <strong>restarts</strong> from the top of
+its new body, with its saved arguments, at the next tick; <code>cancel()</code> would end it instead. A coroutine whose function
+did not change goes on where it waits. The report of the restored camp reads <code>recruits: 2, leader: Oksana, morale: 5, items: 1</code>. Other mismatches take <code>drop</code>, <code>convert</code> (an <code>i32</code> that became an <code>f32</code>), <code>replace</code> or <code>rebind</code>; each record
+of <code>Mismatch</code> lists the answers it accepts, and anything else fails. <code>restore</code> returns the mismatches resolved, for
+the game's log.</p>
+<h2 id="damaged-and-hostile-saves">Damaged and hostile saves</h2>
+<p><a href="api/latest/be.imgn.script/be/imgn/script/SavedVm.html"><code>SavedVm.parse</code></a> checks the whole file before anything uses it: its checksum, every
+count, index and type. A save edited by hand, truncated or crafted by a hostile mod either parses or throws an
+<a href="api/latest/be.imgn.script/be/imgn/script/InvalidSaveException.html"><code>InvalidSaveException</code></a> naming the byte
+(<code>invalid save at byte 251: the checksum does not match; the file is damaged</code>), in time and memory bounded by its
+size; parsing loads no class the file names and runs no code. A restore that fails on a mismatch, or on modules that
+do not match the VM's definitions, leaves the new VM as it was. One that fails later, when an initialiser of a new
+variable traps, leaves it unusable: the game discards it and keeps the old one.</p>
+<p>The file starts with a format version, which <a href="api/latest/be.imgn.script/be/imgn/script/SavedVm.html"><code>formatVersion()</code></a> returns: a new version
+of the library reads every earlier format and refuses a later one, and the saves of every format stay in its tests.</p>
+<h2 id="size-and-cost">Size and cost</h2>
+<p>A save takes about the bytes of its scalars: a list of 5,000 structs of ten numbers and flags costs 34 bytes an
+element, and each distinct string is written once. The benchmarks' realistic state (ten modules, those 5,000 entities,
+three maps of 1,000 entries, 200 function values, 100 subscriptions, 20 Java objects) saves to 199 KB
+(<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/07-serialization-hot-reload/benchmarks.md">milestone 7 benchmarks</a>). Saving it takes
+about 0.41 ms, and parsing and restoring it into a new VM about 2.1 ms, 0.75 ms of which installs its ten modules; 2,000
+suspended coroutines save in 1.1 ms and restore in 3.1 ms
+(<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/10-coroutines/benchmarks.md">milestone 10 benchmarks</a>). The save is built in memory:
+<code>vm.size()</code> bounds it, and a metered engine can cap it with <code>maxVmSize</code> (<a href="limits.html">limits</a>).</p>
+<p>The reference has the full rules: <a href="reference/10-java-integration.html">Java values in saves</a> and the
+<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design of saves</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

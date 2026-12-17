@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16. Grammar summary · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html" aria-current="page">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="16-grammar-summary">16. Grammar summary</h2>
+<p>The grammar of the whole language in outline (ISO EBNF); 16.1 gives it as the parser implements it. The
+parser is hand-written recursive descent with precedence climbing for binary operators.</p>
+<pre><code><span class="keyword">module</span>-body        = { <span class="keyword">import</span>-declaration } , { top-level-item } ;
+snippet            = { statement } , [ expression ] ;
+top-level-item     = [ <span class="keyword">export</span>-modifier ] , ( function-declaration | <span class="keyword">struct</span>-declaration | <span class="keyword">enum</span>-declaration
+                                           | variable-declaration | constant-declaration | <span class="keyword">coroutine</span>-declaration )
+                   | event-handler | statement ;
+<span class="keyword">import</span>-declaration = <span class="string">&quot;import&quot;</span> , identifier , [ <span class="string">&quot;as&quot;</span> , identifier ] , <span class="string">&quot;;&quot;</span>
+                   | <span class="string">&quot;from&quot;</span> , identifier , <span class="string">&quot;import&quot;</span> , identifier , { <span class="string">&quot;,&quot;</span> , identifier } , <span class="string">&quot;;&quot;</span> ;
+<span class="keyword">export</span>-modifier    = <span class="string">&quot;export&quot;</span> , [ <span class="string">&quot;global&quot;</span> ] ;
+event-handler      = <span class="string">&quot;on&quot;</span> , path , <span class="string">&quot;(&quot;</span> , [ lambda-parameter , { <span class="string">&quot;,&quot;</span> , lambda-parameter } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span> , block ;
+<span class="keyword">coroutine</span>-declaration = <span class="string">&quot;coroutine&quot;</span> , <span class="string">&quot;fn&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , [ parameters ] , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] , block ;
+
+<span class="keyword">struct</span>-declaration = <span class="string">&quot;struct&quot;</span> , identifier , <span class="string">&quot;{&quot;</span> , field , { <span class="string">&quot;,&quot;</span> , field } , [ <span class="string">&quot;,&quot;</span> ] ,
+                     { method | <span class="keyword">operator</span>-definition } , <span class="string">&quot;}&quot;</span> ;
+field              = identifier , <span class="string">&quot;:&quot;</span> , type , [ <span class="string">&quot;=&quot;</span> , expression ] ;      (a constant expression, <span class="number">5.2</span>)
+<span class="keyword">enum</span>-declaration   = <span class="string">&quot;enum&quot;</span> , identifier , <span class="string">&quot;{&quot;</span> , variant , { <span class="string">&quot;,&quot;</span> , variant } , [ <span class="string">&quot;,&quot;</span> ] ,
+                     { method | <span class="keyword">operator</span>-definition } , <span class="string">&quot;}&quot;</span> ;
+variant            = identifier , [ <span class="string">&quot;{&quot;</span> , variant-field , { <span class="string">&quot;,&quot;</span> , variant-field } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;}&quot;</span>
+                                  | <span class="string">&quot;(&quot;</span> , type , { <span class="string">&quot;,&quot;</span> , type } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;)&quot;</span> ] ;
+variant-field      = identifier , <span class="string">&quot;:&quot;</span> , type ;
+method             = <span class="string">&quot;fn&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , <span class="string">&quot;self&quot;</span> , { <span class="string">&quot;,&quot;</span> , parameter } , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] , block ;
+<span class="keyword">operator</span>-definition = <span class="string">&quot;operator&quot;</span> , ( <span class="string">&quot;+&quot;</span> | <span class="string">&quot;-&quot;</span> | <span class="string">&quot;*&quot;</span> | <span class="string">&quot;/&quot;</span> | <span class="string">&quot;%&quot;</span> | <span class="string">&quot;&lt;&quot;</span> ) , <span class="string">&quot;(&quot;</span> , <span class="keyword">operator</span>-parameter ,
+                      [ <span class="string">&quot;,&quot;</span> , <span class="keyword">operator</span>-parameter ] , <span class="string">&quot;)&quot;</span> , <span class="string">&quot;-&gt;&quot;</span> , type , block ;
+<span class="keyword">operator</span>-parameter = <span class="string">&quot;self&quot;</span> | parameter ;
+
+type               = named-type , [ <span class="string">&quot;?&quot;</span> ]
+                   | <span class="string">&quot;(&quot;</span> , <span class="string">&quot;)&quot;</span>                                          (only <span class="keyword">as</span> a type argument)
+                   | <span class="string">&quot;fn&quot;</span> , <span class="string">&quot;(&quot;</span> , [ type , { <span class="string">&quot;,&quot;</span> , type } ] , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] ;
+named-type         = identifier , [ <span class="string">&quot;.&quot;</span> , identifier ] , [ <span class="string">&quot;&lt;&quot;</span> , type , { <span class="string">&quot;,&quot;</span> , type } , <span class="string">&quot;&gt;&quot;</span> ] ;
+                                                                        (a type of an imported <span class="keyword">module</span>: <span class="string">&quot;combat.Damage&quot;</span>)
+path               = identifier , { <span class="string">&quot;.&quot;</span> , identifier } ;
+
+statement          = variable-declaration | constant-declaration | discard-statement | assignment
+                   | expression-statement | <span class="keyword">if</span>-statement | <span class="keyword">match</span>-expression | <span class="keyword">while</span>-statement | <span class="keyword">for</span>-statement
+                   | <span class="keyword">break</span>-statement | <span class="keyword">continue</span>-statement | <span class="keyword">return</span>-statement | <span class="keyword">wait</span>-statement | block ;
+discard-statement  = <span class="string">&quot;let&quot;</span> , <span class="string">&quot;_&quot;</span> , <span class="string">&quot;=&quot;</span> , expression , <span class="string">&quot;;&quot;</span> ;
+assignment         = place , assignment-<span class="keyword">operator</span> , expression , <span class="string">&quot;;&quot;</span> ;
+place              = identifier , { <span class="string">&quot;.&quot;</span> , identifier | <span class="string">&quot;[&quot;</span> , expression , <span class="string">&quot;]&quot;</span> } ;
+assignment-<span class="keyword">operator</span> = <span class="string">&quot;=&quot;</span> | <span class="string">&quot;+=&quot;</span> | <span class="string">&quot;-=&quot;</span> | <span class="string">&quot;*=&quot;</span> | <span class="string">&quot;/=&quot;</span> | <span class="string">&quot;%=&quot;</span> | <span class="string">&quot;&amp;=&quot;</span> | <span class="string">&quot;|=&quot;</span> | <span class="string">&quot;^=&quot;</span> | <span class="string">&quot;&lt;&lt;=&quot;</span> | <span class="string">&quot;&gt;&gt;=&quot;</span> | <span class="string">&quot;&gt;&gt;&gt;=&quot;</span> ;
+expression-statement = expression , <span class="string">&quot;;&quot;</span> ;
+<span class="keyword">if</span>-statement       = <span class="string">&quot;if&quot;</span> , condition , block , [ <span class="string">&quot;else&quot;</span> , ( <span class="keyword">if</span>-statement | block ) ] ;
+condition          = head-expression | <span class="string">&quot;let&quot;</span> , pattern , <span class="string">&quot;=&quot;</span> , head-expression ;
+<span class="keyword">while</span>-statement    = <span class="string">&quot;while&quot;</span> , head-expression , block ;
+<span class="keyword">for</span>-statement      = <span class="string">&quot;for&quot;</span> , <span class="keyword">for</span>-variables , <span class="string">&quot;in&quot;</span> , head-expression , block ;
+<span class="keyword">for</span>-variables      = [ <span class="string">&quot;var&quot;</span> ] , loop-name | loop-name , <span class="string">&quot;,&quot;</span> , [ <span class="string">&quot;var&quot;</span> ] , loop-name ;
+loop-name          = identifier | <span class="string">&quot;_&quot;</span> ;
+<span class="keyword">wait</span>-statement     = <span class="string">&quot;wait&quot;</span> , ( expression | <span class="string">&quot;until&quot;</span> , expression | <span class="string">&quot;next&quot;</span> ) , <span class="string">&quot;;&quot;</span> ;
+
+expression         = or-expression ;
+head-expression    = expression ;                (with the construction restriction below)
+or-expression      = and-expression , { <span class="string">&quot;||&quot;</span> , and-expression } ;
+and-expression     = equality , { <span class="string">&quot;&amp;&amp;&quot;</span> , equality } ;
+equality           = comparison , [ ( <span class="string">&quot;==&quot;</span> | <span class="string">&quot;!=&quot;</span> ) , comparison ] ;
+comparison         = range , [ ( <span class="string">&quot;&lt;&quot;</span> | <span class="string">&quot;&lt;=&quot;</span> | <span class="string">&quot;&gt;&quot;</span> | <span class="string">&quot;&gt;=&quot;</span> ) , range ] ;
+range              = bit-or , [ ( <span class="string">&quot;..&quot;</span> | <span class="string">&quot;..=&quot;</span> ) , bit-or ] ;
+bit-or             = bit-xor , { <span class="string">&quot;|&quot;</span> , bit-xor } ;
+bit-xor            = bit-and , { <span class="string">&quot;^&quot;</span> , bit-and } ;
+bit-and            = shift , { <span class="string">&quot;&amp;&quot;</span> , shift } ;
+shift              = additive , { ( <span class="string">&quot;&lt;&lt;&quot;</span> | <span class="string">&quot;&gt;&gt;&quot;</span> | <span class="string">&quot;&gt;&gt;&gt;&quot;</span> ) , additive } ;
+additive           = multiplicative , { ( <span class="string">&quot;+&quot;</span> | <span class="string">&quot;-&quot;</span> ) , multiplicative } ;
+multiplicative     = unary , { ( <span class="string">&quot;*&quot;</span> | <span class="string">&quot;/&quot;</span> | <span class="string">&quot;%&quot;</span> ) , unary } ;
+unary              = ( <span class="string">&quot;-&quot;</span> | <span class="string">&quot;!&quot;</span> | <span class="string">&quot;~&quot;</span> ) , unary | postfix ;
+postfix            = primary , { <span class="string">&quot;.&quot;</span> , identifier | <span class="string">&quot;(&quot;</span> , [ arguments ] , <span class="string">&quot;)&quot;</span> | <span class="string">&quot;[&quot;</span> , expression , <span class="string">&quot;]&quot;</span> } ;
+primary            = literal | <span class="string">&quot;null&quot;</span> | identifier | <span class="string">&quot;(&quot;</span> , expression , <span class="string">&quot;)&quot;</span> | block | <span class="keyword">if</span>-expression
+                   | <span class="keyword">match</span>-expression | lambda | list-literal | map-literal | construction
+                   | <span class="string">&quot;new&quot;</span> , named-type , <span class="string">&quot;(&quot;</span> , [ arguments ] , <span class="string">&quot;)&quot;</span> | <span class="string">&quot;start&quot;</span> , postfix ;
+<span class="keyword">if</span>-expression      = <span class="string">&quot;if&quot;</span> , condition , block , <span class="string">&quot;else&quot;</span> , ( <span class="keyword">if</span>-expression | block ) ;
+construction       = path , <span class="string">&quot;{&quot;</span> , [ field-initialiser , { <span class="string">&quot;,&quot;</span> , field-initialiser } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;}&quot;</span> ;
+field-initialiser  = identifier , <span class="string">&quot;:&quot;</span> , expression | identifier ;      (shorthand: field = variable of that name)
+list-literal       = <span class="string">&quot;[&quot;</span> , [ expression , { <span class="string">&quot;,&quot;</span> , expression } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;]&quot;</span> ;
+map-literal        = <span class="string">&quot;[&quot;</span> , <span class="string">&quot;:&quot;</span> , <span class="string">&quot;]&quot;</span> | <span class="string">&quot;[&quot;</span> , expression , <span class="string">&quot;:&quot;</span> , expression ,
+                     { <span class="string">&quot;,&quot;</span> , expression , <span class="string">&quot;:&quot;</span> , expression } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;]&quot;</span> ;
+arguments          = expression , { <span class="string">&quot;,&quot;</span> , expression } , [ <span class="string">&quot;,&quot;</span> ] ;
+lambda             = <span class="string">&quot;fn&quot;</span> , <span class="string">&quot;(&quot;</span> , [ lambda-parameter , { <span class="string">&quot;,&quot;</span> , lambda-parameter } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span> ,
+                     [ <span class="string">&quot;-&gt;&quot;</span> , type ] , ( <span class="string">&quot;=&gt;&quot;</span> , expression | block ) ;
+lambda-parameter   = identifier , [ <span class="string">&quot;:&quot;</span> , type ] ;
+
+pattern            = single-pattern , { <span class="string">&quot;|&quot;</span> , single-pattern } ;
+single-pattern     = <span class="string">&quot;_&quot;</span> | identifier | <span class="string">&quot;null&quot;</span> | literal-pattern | range-pattern
+                   | path                                               (a variant, a Java <span class="keyword">enum</span> constant)
+                   | path , <span class="string">&quot;(&quot;</span> , [ pattern , { <span class="string">&quot;,&quot;</span> , pattern } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span>
+                   | path , <span class="string">&quot;{&quot;</span> , [ field-patterns ] , <span class="string">&quot;}&quot;</span>
+                   | identifier , ( identifier | <span class="string">&quot;_&quot;</span> ) ;                 (a type pattern)
+field-patterns     = <span class="string">&quot;..&quot;</span> | field-pattern , [ <span class="string">&quot;,&quot;</span> , [ field-patterns ] ] ;
+field-pattern      = identifier , [ <span class="string">&quot;:&quot;</span> , pattern ] ;
+literal-pattern    = [ <span class="string">&quot;-&quot;</span> ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+                   | string-literal ;                                   (without interpolations)
+numeric-constant   = ( <span class="string">&quot;i32&quot;</span> | <span class="string">&quot;f32&quot;</span> ) , <span class="string">&quot;.&quot;</span> , identifier ;
+range-pattern      = literal-pattern , ( <span class="string">&quot;..&quot;</span> | <span class="string">&quot;..=&quot;</span> ) , literal-pattern ;
+<span class="keyword">match</span>-expression   = <span class="string">&quot;match&quot;</span> , head-expression , <span class="string">&quot;{&quot;</span> , [ arm , { arm-separator , arm } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;}&quot;</span> ;
+arm                = pattern , [ <span class="string">&quot;if&quot;</span> , expression ] , <span class="string">&quot;=&gt;&quot;</span> , ( block | expression ) ;
+arm-separator      = <span class="string">&quot;,&quot;</span> | (nothing, after an arm whose body is a block) ;
+</code></pre>
+<p><code>wait until</code> and <code>wait next</code> use contextual words (<code>until</code>, <code>next</code> are not reserved). A <code>match</code> that starts a statement
+is a statement, like a block or an <code>if</code>, and needs no <code>;</code>; an arm whose body is a block ends at its <code>}</code>. <strong>Construction
+restriction:</strong> in a <code>head-expression</code> (the condition of <code>if</code> and <code>while</code>, the collection of <code>for</code>, the scrutinee of
+<code>match</code>), a construction <code>Name { ... }</code> is not allowed anywhere outside parentheses, brackets or a call's argument list,
+so that <code>while i &lt; n { ... }</code> and <code>if flag { ... }</code> are unambiguous; write <code>if (point == Point { x: 0.0, y: 0.0 }) { ... }</code>. A construction written there without parentheses, whose first field (<code>Name { x: ...</code> or <code>Name { x, ...</code>) shows it
+cannot be the body, is error E0115. For the same reason a block is not allowed in a <code>head-expression</code> outside
+parentheses, a call's argument list, an interpolation or another block: write <code>if ({ ... }) { ... }</code>.</p>
+<h3 id="161-implemented-grammar">16.1 Implemented grammar</h3>
+<p>Milestones 0 to 10 implement this grammar; the notes in parentheses give the milestone that brought a form, and its
+restrictions:</p>
+<pre><code><span class="keyword">module</span>-body          = { <span class="keyword">import</span>-declaration } , { top-level-item } ;                                   (imports: M6)
+snippet              = { statement } , [ expression ] ;
+top-level-item       = [ <span class="keyword">export</span>-modifier ] , ( function-declaration | <span class="keyword">struct</span>-declaration | <span class="keyword">enum</span>-declaration
+                                             | constant-declaration | variable-declaration
+                                             | <span class="keyword">coroutine</span>-declaration )
+                     | event-handler | statement ;
+                                                   (a top-level <span class="keyword">let</span> or <span class="keyword">var</span> declares a <span class="keyword">module</span> variable; an
+                                                    <span class="keyword">export</span>-modifier before anything but <span class="keyword">fn</span>: M6; event-handler: M6;
+                                                    <span class="keyword">coroutine</span>-declaration: M10, without <span class="string">&quot;export global&quot;</span>)
+<span class="keyword">import</span>-declaration   = <span class="string">&quot;import&quot;</span> , identifier , [ <span class="string">&quot;as&quot;</span> , identifier ] , <span class="string">&quot;;&quot;</span>
+                     | <span class="string">&quot;from&quot;</span> , identifier , <span class="string">&quot;import&quot;</span> , identifier , { <span class="string">&quot;,&quot;</span> , identifier } , <span class="string">&quot;;&quot;</span> ;          (M6)
+<span class="keyword">export</span>-modifier      = <span class="string">&quot;export&quot;</span> , [ <span class="string">&quot;global&quot;</span> ] ;                                              (<span class="string">&quot;global&quot;</span>: M6)
+event-handler        = <span class="string">&quot;on&quot;</span> , path , <span class="string">&quot;(&quot;</span> , [ lambda-parameter , { <span class="string">&quot;,&quot;</span> , lambda-parameter } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span> ,
+                       block ;                                                                         (M6)
+path                 = identifier , { <span class="string">&quot;.&quot;</span> , identifier } ;
+<span class="keyword">coroutine</span>-declaration = <span class="string">&quot;coroutine&quot;</span> , <span class="string">&quot;fn&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , [ parameters ] , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] , block ;
+                                                                                                               (M10)
+function-declaration = <span class="string">&quot;fn&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , [ parameters ] , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] , block ;
+parameters           = parameter , { <span class="string">&quot;,&quot;</span> , parameter } , [ <span class="string">&quot;,&quot;</span> ] ;
+parameter            = identifier , <span class="string">&quot;:&quot;</span> , type ;
+<span class="keyword">struct</span>-declaration   = <span class="string">&quot;struct&quot;</span> , identifier , <span class="string">&quot;{&quot;</span> , field , { <span class="string">&quot;,&quot;</span> , field } , [ <span class="string">&quot;,&quot;</span> ] ,
+                       { method | <span class="keyword">operator</span>-definition } , <span class="string">&quot;}&quot;</span> ;                                        (M4)
+field                = identifier , <span class="string">&quot;:&quot;</span> , type , [ <span class="string">&quot;=&quot;</span> , expression ] ;
+<span class="keyword">enum</span>-declaration     = <span class="string">&quot;enum&quot;</span> , identifier , <span class="string">&quot;{&quot;</span> , variant , { <span class="string">&quot;,&quot;</span> , variant } , [ <span class="string">&quot;,&quot;</span> ] ,
+                       { method | <span class="keyword">operator</span>-definition } , <span class="string">&quot;}&quot;</span> ;                                        (M4)
+variant              = identifier , [ <span class="string">&quot;{&quot;</span> , variant-field , { <span class="string">&quot;,&quot;</span> , variant-field } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;}&quot;</span>
+                                    | <span class="string">&quot;(&quot;</span> , type , { <span class="string">&quot;,&quot;</span> , type } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;)&quot;</span> ] ;
+variant-field        = identifier , <span class="string">&quot;:&quot;</span> , type ;
+method               = <span class="string">&quot;fn&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , <span class="string">&quot;self&quot;</span> , { <span class="string">&quot;,&quot;</span> , parameter } , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] , block ;
+<span class="keyword">operator</span>-definition  = <span class="string">&quot;operator&quot;</span> , ( <span class="string">&quot;+&quot;</span> | <span class="string">&quot;-&quot;</span> | <span class="string">&quot;*&quot;</span> | <span class="string">&quot;/&quot;</span> | <span class="string">&quot;%&quot;</span> | <span class="string">&quot;&lt;&quot;</span> ) , <span class="string">&quot;(&quot;</span> , <span class="keyword">operator</span>-parameter ,
+                       [ <span class="string">&quot;,&quot;</span> , <span class="keyword">operator</span>-parameter ] , <span class="string">&quot;)&quot;</span> , <span class="string">&quot;-&gt;&quot;</span> , type , block ;
+<span class="keyword">operator</span>-parameter   = <span class="string">&quot;self&quot;</span> | parameter ;
+type                 = identifier , [ <span class="string">&quot;.&quot;</span> , identifier ] , [ <span class="string">&quot;&lt;&quot;</span> , type , { <span class="string">&quot;,&quot;</span> , type } , <span class="string">&quot;&gt;&quot;</span> ] , [ <span class="string">&quot;?&quot;</span> ]
+                     | <span class="string">&quot;(&quot;</span> , <span class="string">&quot;)&quot;</span> | <span class="string">&quot;fn&quot;</span> , <span class="string">&quot;(&quot;</span> , [ type , { <span class="string">&quot;,&quot;</span> , type } ] , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] ;
+                                                   (<span class="string">&quot;?&quot;</span> M3; type arguments and <span class="string">&quot;()&quot;</span> M4; Array, List, Map M5;
+                                                    a <span class="keyword">module</span> qualifier, function types and Subscription M6)
+
+statement            = constant-declaration | variable-declaration | discard-statement | assignment
+                     | <span class="keyword">if</span>-statement | <span class="keyword">match</span>-expression | <span class="keyword">while</span>-statement | <span class="keyword">for</span>-statement
+                     | <span class="string">&quot;break&quot;</span> , <span class="string">&quot;;&quot;</span> | <span class="string">&quot;continue&quot;</span> , <span class="string">&quot;;&quot;</span> | <span class="string">&quot;return&quot;</span> , [ expression ] , <span class="string">&quot;;&quot;</span> | <span class="keyword">wait</span>-statement
+                     | block | expression , <span class="string">&quot;;&quot;</span> ;
+<span class="keyword">wait</span>-statement       = <span class="string">&quot;wait&quot;</span> , ( <span class="string">&quot;next&quot;</span> | <span class="string">&quot;until&quot;</span> , expression | expression ) , <span class="string">&quot;;&quot;</span> ;  (M10; only <span class="keyword">in</span> a <span class="keyword">coroutine</span> <span class="keyword">fn</span>)
+constant-declaration = <span class="string">&quot;const&quot;</span> , identifier , [ <span class="string">&quot;:&quot;</span> , type ] , <span class="string">&quot;=&quot;</span> , expression , <span class="string">&quot;;&quot;</span> ;
+variable-declaration = ( <span class="string">&quot;let&quot;</span> | <span class="string">&quot;var&quot;</span> ) , identifier , [ <span class="string">&quot;:&quot;</span> , type ] , <span class="string">&quot;=&quot;</span> , expression , <span class="string">&quot;;&quot;</span> ;
+discard-statement    = <span class="string">&quot;let&quot;</span> , <span class="string">&quot;_&quot;</span> , <span class="string">&quot;=&quot;</span> , expression , <span class="string">&quot;;&quot;</span> ;                                         (M4)
+assignment           = place , assignment-<span class="keyword">operator</span> , expression , <span class="string">&quot;;&quot;</span> ;
+place                = identifier , { <span class="string">&quot;.&quot;</span> , identifier | <span class="string">&quot;[&quot;</span> , expression , <span class="string">&quot;]&quot;</span> } ;          (<span class="string">&quot;[ ]&quot;</span>: M5)
+assignment-<span class="keyword">operator</span>  = <span class="string">&quot;=&quot;</span> | <span class="string">&quot;+=&quot;</span> | <span class="string">&quot;-=&quot;</span> | <span class="string">&quot;*=&quot;</span> | <span class="string">&quot;/=&quot;</span> | <span class="string">&quot;%=&quot;</span> | <span class="string">&quot;&amp;=&quot;</span> | <span class="string">&quot;|=&quot;</span> | <span class="string">&quot;^=&quot;</span> | <span class="string">&quot;&lt;&lt;=&quot;</span> | <span class="string">&quot;&gt;&gt;=&quot;</span> | <span class="string">&quot;&gt;&gt;&gt;=&quot;</span> ;
+<span class="keyword">if</span>-statement         = <span class="string">&quot;if&quot;</span> , condition , block , [ <span class="string">&quot;else&quot;</span> , ( <span class="keyword">if</span>-statement | block ) ] ;
+condition            = head-expression | <span class="string">&quot;let&quot;</span> , pattern , <span class="string">&quot;=&quot;</span> , head-expression ;          (<span class="string">&quot;let&quot;</span>: M3)
+<span class="keyword">while</span>-statement      = <span class="string">&quot;while&quot;</span> , head-expression , block ;
+<span class="keyword">for</span>-statement        = <span class="string">&quot;for&quot;</span> , <span class="keyword">for</span>-variables , <span class="string">&quot;in&quot;</span> , head-expression , block ;
+                                                   (a range: one variable, without <span class="string">&quot;var&quot;</span>; collections: M5)
+<span class="keyword">for</span>-variables        = [ <span class="string">&quot;var&quot;</span> ] , loop-name | loop-name , <span class="string">&quot;,&quot;</span> , [ <span class="string">&quot;var&quot;</span> ] , loop-name ;
+loop-name            = identifier | <span class="string">&quot;_&quot;</span> ;
+block                = <span class="string">&quot;{&quot;</span> , { statement } , [ expression ] , <span class="string">&quot;}&quot;</span> ;
+
+expression           = or-expression ;
+head-expression      = expression ;           (no construction or block outside parentheses, arguments, interpolations,
+                                               blocks)
+or-expression        = and-expression , { <span class="string">&quot;||&quot;</span> , and-expression } ;
+and-expression       = equality , { <span class="string">&quot;&amp;&amp;&quot;</span> , equality } ;
+equality             = comparison , [ ( <span class="string">&quot;==&quot;</span> | <span class="string">&quot;!=&quot;</span> ) , comparison ] ;
+comparison           = range , [ ( <span class="string">&quot;&lt;&quot;</span> | <span class="string">&quot;&lt;=&quot;</span> | <span class="string">&quot;&gt;&quot;</span> | <span class="string">&quot;&gt;=&quot;</span> ) , range ] ;
+range                = bit-or , [ ( <span class="string">&quot;..&quot;</span> | <span class="string">&quot;..=&quot;</span> ) , bit-or ] ;              (only <span class="keyword">as</span> the range of a <span class="keyword">for</span>)
+bit-or               = bit-xor , { <span class="string">&quot;|&quot;</span> , bit-xor } ;
+bit-xor              = bit-and , { <span class="string">&quot;^&quot;</span> , bit-and } ;
+bit-and              = shift , { <span class="string">&quot;&amp;&quot;</span> , shift } ;
+shift                = additive , { ( <span class="string">&quot;&lt;&lt;&quot;</span> | <span class="string">&quot;&gt;&gt;&quot;</span> | <span class="string">&quot;&gt;&gt;&gt;&quot;</span> ) , additive } ;
+additive             = multiplicative , { ( <span class="string">&quot;+&quot;</span> | <span class="string">&quot;-&quot;</span> ) , multiplicative } ;
+multiplicative       = unary , { ( <span class="string">&quot;*&quot;</span> | <span class="string">&quot;/&quot;</span> | <span class="string">&quot;%&quot;</span> ) , unary } ;
+unary                = ( <span class="string">&quot;-&quot;</span> | <span class="string">&quot;!&quot;</span> | <span class="string">&quot;~&quot;</span> ) , unary | postfix ;
+postfix              = primary , { <span class="string">&quot;.&quot;</span> , identifier | <span class="string">&quot;(&quot;</span> , [ arguments ] , <span class="string">&quot;)&quot;</span> | <span class="string">&quot;{&quot;</span> , [ field-initialisers ] , <span class="string">&quot;}&quot;</span>
+                     | <span class="string">&quot;[&quot;</span> , expression , <span class="string">&quot;]&quot;</span> } ;
+                                                   (the braces of a construction, after a path: M4; <span class="string">&quot;[ ]&quot;</span>: M5)
+field-initialisers   = field-initialiser , { <span class="string">&quot;,&quot;</span> , field-initialiser } , [ <span class="string">&quot;,&quot;</span> ] ;
+field-initialiser    = identifier , [ <span class="string">&quot;:&quot;</span> , expression ] ;
+primary              = integer-literal | float-literal | bool-literal | string-literal
+                     | <span class="string">&quot;null&quot;</span> | identifier | <span class="string">&quot;(&quot;</span> , expression , <span class="string">&quot;)&quot;</span> | block | <span class="keyword">if</span>-expression
+                     | <span class="keyword">match</span>-expression | <span class="string">&quot;new&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , [ arguments ] , <span class="string">&quot;)&quot;</span> | list-literal | map-literal
+                     | lambda | <span class="string">&quot;start&quot;</span> , postfix ;
+                                                   (<span class="string">&quot;null&quot;</span>, <span class="string">&quot;new&quot;</span>: M3; <span class="keyword">match</span>-expression: M4; literals: M5;
+                                                    lambda: M6; <span class="keyword">start</span>, whose postfix ends with a call: M10)
+lambda               = <span class="string">&quot;fn&quot;</span> , <span class="string">&quot;(&quot;</span> , [ lambda-parameter , { <span class="string">&quot;,&quot;</span> , lambda-parameter } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span> ,
+                       [ <span class="string">&quot;-&gt;&quot;</span> , type ] , ( <span class="string">&quot;=&gt;&quot;</span> , expression | block ) ;                                (M6)
+lambda-parameter     = identifier , [ <span class="string">&quot;:&quot;</span> , type ] ;
+list-literal         = <span class="string">&quot;[&quot;</span> , [ expression , { <span class="string">&quot;,&quot;</span> , expression } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;]&quot;</span> ;
+map-literal          = <span class="string">&quot;[&quot;</span> , <span class="string">&quot;:&quot;</span> , <span class="string">&quot;]&quot;</span> | <span class="string">&quot;[&quot;</span> , expression , <span class="string">&quot;:&quot;</span> , expression ,
+                       { <span class="string">&quot;,&quot;</span> , expression , <span class="string">&quot;:&quot;</span> , expression } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;]&quot;</span> ;
+<span class="keyword">if</span>-expression        = <span class="string">&quot;if&quot;</span> , condition , block , <span class="string">&quot;else&quot;</span> , ( <span class="keyword">if</span>-expression | block ) ;
+arguments            = expression , { <span class="string">&quot;,&quot;</span> , expression } , [ <span class="string">&quot;,&quot;</span> ] ;
+
+pattern              = single-pattern , { <span class="string">&quot;|&quot;</span> , single-pattern } ;                                   (M4)
+single-pattern       = <span class="string">&quot;_&quot;</span> | identifier | <span class="string">&quot;null&quot;</span> | literal-pattern | range-pattern | path
+                     | path , <span class="string">&quot;(&quot;</span> , [ pattern , { <span class="string">&quot;,&quot;</span> , pattern } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span>
+                     | path , <span class="string">&quot;{&quot;</span> , [ field-patterns ] , <span class="string">&quot;}&quot;</span>
+                     | identifier , ( identifier | <span class="string">&quot;_&quot;</span> ) ;
+field-patterns       = <span class="string">&quot;..&quot;</span> | field-pattern , [ <span class="string">&quot;,&quot;</span> , [ field-patterns ] ] ;
+field-pattern        = identifier , [ <span class="string">&quot;:&quot;</span> , pattern ] ;
+literal-pattern      = [ <span class="string">&quot;-&quot;</span> ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+                     | string-literal ;
+numeric-constant     = ( <span class="string">&quot;i32&quot;</span> | <span class="string">&quot;f32&quot;</span> ) , <span class="string">&quot;.&quot;</span> , identifier ;
+range-pattern        = literal-pattern , ( <span class="string">&quot;..&quot;</span> | <span class="string">&quot;..=&quot;</span> ) , literal-pattern ;
+<span class="keyword">match</span>-expression     = <span class="string">&quot;match&quot;</span> , head-expression , <span class="string">&quot;{&quot;</span> , [ arm , { arm-separator , arm } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;}&quot;</span> ;
+arm                  = pattern , [ <span class="string">&quot;if&quot;</span> , expression ] , <span class="string">&quot;=&gt;&quot;</span> , ( block | expression ) ;
+arm-separator        = <span class="string">&quot;,&quot;</span> | (nothing, after an arm whose body is a block) ;
+</code></pre>
+<p>A statement that starts with <code>{</code>, <code>if</code> or <code>match</code> is a block, <code>if</code> or <code>match</code> statement, never the start of an
+expression statement; when it ends its enclosing block without a <code>;</code>, it is that block's trailing expression (6.6),
+as is an expression before the closing <code>}</code> without a <code>;</code>. <code>fn</code> inside a block or a snippet, <code>struct</code> and <code>enum</code>
+anywhere but at the top level of a module, <code>on</code> anywhere but at the top level of a module, <code>import</code> after another
+item, and <code>export</code> before a statement, a handler or an import are errors. A statement that starts with <code>fn(</code> is an
+expression statement (a lambda), and <code>fn</code> followed by a name in a block is a misplaced function declaration. In a type,
+<code>fn</code> is a function type only before <code>(</code>. A string literal may
+contain interpolations (3.3). Comments, all literal forms, every operator of 6.1, and the statements of section 7 work
+as described above, with the restrictions stated there. The place of an assignment is a name followed by fields of
+structs and of Java objects and by elements of collections (7).</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snippets · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html" aria-current="page">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="snippets">Snippets</h1>
+<h2 id="conditions-in-the-games-data">Conditions in the game's data</h2>
+<p>A dialogue line that shows only when the party is rich enough, a quest step that waits for a flag, a damage formula
+in a spreadsheet: these are expressions the game keeps in its data and asks the VM to evaluate. Each is a
+<strong>snippet</strong>, compiled once into a handle the game calls as often as it likes:</p>
+<pre><code class="language-java">void addLine(String text, String condition) {
+    try {
+        lines.add(new Line(text, vm.snippet(condition, BooleanSupplier.class)));
+    } catch (CompilationException e) {
+        problems.addAll(e.diagnostics());
+    }
+}
+</code></pre>
+<pre><code class="language-java">List&lt;String&gt; available() {
+    var available = new ArrayList&lt;String&gt;();
+    for (var line : lines) {
+        if (line.condition().getAsBoolean()) {
+            available.add(line.text());
+        }
+    }
+    return available;
+}
+</code></pre>
+<p>The interface's return type states the snippet's: <code>BooleanSupplier</code> for a <code>bool</code>, <code>IntSupplier</code> for an <code>i32</code>, an
+interface of the game's own for an <code>f32</code>, a <code>String</code>, a declared class or a record, and <code>Runnable</code> for a snippet that
+only does something. A snippet with a mistake, or one whose value has another type, throws a
+<a href="api/latest/be.imgn.script/be/imgn/script/CompilationException.html"><code>CompilationException</code></a> when the handle is made, its diagnostics placed by
+line and column within the snippet's text: a game checks its data when it loads it, not when the line is about to
+show. A trap in a call throws a <code>ScriptTrap</code> whose frame names <code>&lt;snippet&gt;</code>.</p>
+<h2 id="what-a-snippet-sees">What a snippet sees</h2>
+<p>A snippet sees the <strong>global scope</strong>: what the engine and the VM define (<code>party.gold</code>, <code>roll</code>), the standard
+library, and what modules publish with <code>export global</code>, but no module's private names. Here a module keeps the state
+of the wolf hunt and of the elder's visits, and publishes what the dialogue needs:</p>
+<pre><code class="language-script"><span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">var</span> wolvesLeft = <span class="number">3</span>;
+
+<span class="keyword">var</span> talks: Map&lt;string, i32&gt; = [:];
+
+<span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">fn</span> visits(who: string) -&gt; i32 {
+    <span class="keyword">return</span> <span class="keyword">match</span> talks.get(who) {
+        Some(count) =&gt; count,
+        None =&gt; <span class="number">0</span>,
+    };
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> talkTo(who: string) {
+    talks[who] = visits(who) + <span class="number">1</span>;
+}
+
+talkTo(<span class="string">&quot;elder&quot;</span>);
+talkTo(<span class="string">&quot;elder&quot;</span>);
+
+<span class="comment">// The game then builds the elder's dialogue, with these conditions, and shows the lines that hold:</span>
+<span class="comment">//   &quot;true&quot;, &quot;wolvesLeft &gt; 0&quot;, &quot;party.gold &gt;= 50&quot;,</span>
+<span class="comment">//   &quot;roll(20) + character.current.MOD &gt;= 12&quot;, &quot;visits(\&quot;elder\&quot;) &gt; 1&quot;</span>
+<span class="comment">// expect: Welcome, traveller.</span>
+<span class="comment">// expect: The wolves took three sheep.</span>
+<span class="comment">// expect: You look trustworthy.</span>
+<span class="comment">// expect: Back so soon?</span>
+</code></pre>
+<p>The party has 30 gold, so the third line stays hidden; <code>roll(20)</code> rolled 19, plus 2. A snippet is the contents of
+a block: statements, each ending with <code>;</code>, then an optional trailing expression that gives its value
+(<code>let fee = 10 * visits(&quot;elder&quot;); party.gold &gt;= fee</code>). It declares locals, not functions or types; it cannot
+<code>import</code>, subscribe to an event, or keep a lambda beyond the call. A snippet that needs a module's private names runs
+in that module's scope, with <code>vm.evaluateInModule(module, text)</code>, as a console does (<a href="tooling.html">tooling</a>).</p>
+<h2 id="untyped-evaluation">Untyped evaluation</h2>
+<p><code>vm.evaluate(text)</code> runs a snippet whose type the game does not state, and returns its value boxed, <code>null</code> for none:
+<code>vm.evaluate(&quot;party.gold += 100; party.gold&quot;)</code> adds 100 gold and returns <code>130</code> as an <code>Integer</code>. It suits a console or
+a one-off check; a value the host cannot receive, such as an <code>Option</code> or a <code>List</code>, is a compile error.</p>
+<h2 id="caching-and-cost">Caching and cost</h2>
+<p>Compiling a snippet is a compilation like a module's: it generates and loads a class. The VM keeps the snippets it
+installed, and the engine the ones it compiled, by text and type, the least recently used dropped past
+<code>Engine.Builder.snippetCacheCapacity</code> (1,024 by default): a game that evaluates the same text twice compiles it once,
+on every VM of the engine. A dialogue condition costs, on the <a href="performance.html">milestone 9 benchmarks</a>:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a new text, compiled, installed and called once, in a warmed-up game</td>
+<td>about 0.1 ms</td>
+</tr>
+<tr>
+<td>the first snippet after the JVM started</td>
+<td>about 1.1 ms</td>
+</tr>
+<tr>
+<td>a call of a handle</td>
+<td>about 5 ns</td>
+</tr>
+<tr>
+<td><code>vm.evaluate</code> of a cached text</td>
+<td>about 26 ns</td>
+</tr>
+</tbody>
+</table>
+<p>So the handle is what a game keeps; making the handle is what costs. A game with many conditions compiles them while
+it loads, or on another thread, against a snapshot of the definitions, and installs the result on the VM's thread:</p>
+<pre><code class="language-java">BooleanSupplier precompile(Engine engine, String condition, Executor executor) {
+    var definitions = vm.definitions();
+    var compiling = CompletableFuture.supplyAsync(
+            () -&gt; engine.compileSnippet(condition, ScriptType.BOOL, definitions), executor);
+    CompiledSnippet snippet = compiling.join();
+    return vm.snippet(snippet, BooleanSupplier.class);
+}
+</code></pre>
+<p>A handle stays valid for the life of the VM. When the game redefines a global the snippet uses with another type, or a
+reload changes what a module publishes, the handle's next call compiles the snippet again: that call costs a
+compilation, and throws a <code>CompilationException</code> if the text no longer compiles.</p>
+<h2 id="replacing-a-function">Replacing a function</h2>
+<p>A module may take over a function the game defined, such as a mod that loads the dice, but only with the game's
+permission, given before the module is compiled:</p>
+<pre><code class="language-java">void allowLoadedDice() {
+    vm.permitReplacement(&quot;roll&quot;, &quot;loadedDice&quot;);
+}
+</code></pre>
+<p>The module then publishes a function of the same signature at that path:</p>
+<pre><code class="language-script"><span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">fn</span> roll(sides: i32) -&gt; i32 {
+    <span class="keyword">return</span> sides;
+}
+
+print(<span class="string">&quot;the module rolls ${</span>roll(<span class="number">6</span>)<span class="string">}&quot;</span>); <span class="comment">// expect: the module rolls 6</span>
+<span class="comment">// The game then evaluates a snippet that rolls a d20:</span>
+<span class="comment">// expect: a snippet rolls 20</span>
+</code></pre>
+<p>From its installation on, every call of <code>roll</code>, by modules compiled before or after, by snippets and by the
+game's own handles, runs the module's function, and the module owns the path: the game can no longer define it. Without
+the permission, publishing at a path the game defined is a compile error.</p>
+<p>The reference has the full rules: <a href="reference/11-scopes-snippets-and-modules.html">scopes, snippets and modules</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

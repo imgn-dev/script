@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7. Statements · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html" aria-current="page">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="7-statements-m1-unless-noted">7. Statements <em>(M1, unless noted)</em></h2>
+<pre><code>statement = variable-declaration | constant-declaration | discard-statement | expression-statement | assignment
+          | <span class="keyword">if</span>-statement | <span class="keyword">match</span>-expression | <span class="keyword">while</span>-statement | <span class="keyword">for</span>-statement | <span class="string">&quot;break&quot;</span> , <span class="string">&quot;;&quot;</span> | <span class="string">&quot;continue&quot;</span> , <span class="string">&quot;;&quot;</span>
+          | <span class="keyword">return</span>-statement | <span class="keyword">wait</span>-statement | block ;
+discard-statement = <span class="string">&quot;let&quot;</span> , <span class="string">&quot;_&quot;</span> , <span class="string">&quot;=&quot;</span> , expression , <span class="string">&quot;;&quot;</span> ;
+<span class="keyword">wait</span>-statement = <span class="string">&quot;wait&quot;</span> , ( <span class="string">&quot;next&quot;</span> | <span class="string">&quot;until&quot;</span> , expression | expression ) , <span class="string">&quot;;&quot;</span> ;
+block     = <span class="string">&quot;{&quot;</span> , { statement } , [ expression ] , <span class="string">&quot;}&quot;</span> ;
+</code></pre>
+<ul>
+<li><strong>Expression statement</strong> <em>(M0)</em>: an expression followed by <code>;</code>. Its value is discarded, so it must be a call (<code>new</code>
+included, M3), a block, an <code>if</code>, <em>(M4)</em> a <code>match</code>, or <code>start</code> (M10); anything else is a compile error (<code>expression result is unused</code>), such as <code>1 + 2;</code>. <em>(M4)</em> Constructions are values, not calls: <code>Some(x);</code>, <code>Outcome.Heal(5);</code> and
+<code>Point { x, y };</code> are reported, and so is an operation that calls an operator definition (<code>a + b;</code>, 5.7). <em>(M5)</em> A
+method of a collection is a call (<code>list.add(x);</code>, <code>list.removeLast();</code>), while <code>list.length;</code> and <code>list[0];</code> are
+reported. <em>(M6)</em> A call through a function value (<code>f(x);</code>) and a raise (<code>events.tick.raise(dt);</code>) are calls, while a
+lambda alone (<code>fn() =&gt; 1;</code>) is reported. A block, <code>if</code> or <code>match</code> that starts a statement needs no <code>;</code>, and is the
+trailing expression of its enclosing block when it ends it (6.6). This <strong>statement rule</strong> holds wherever a value is
+thrown away: for the trailing expression of a block used as a statement (including the bodies of <code>if</code>, loops and
+functions), so <code>if ready { print(&quot;go&quot;) }</code> needs no <code>;</code>, and <em>(M4)</em> for the body of each arm of a <code>match</code> used as a
+statement and of each branch of an <code>if</code> used as a statement. To evaluate a value and drop it on purpose, write
+<code>let _ = value;</code> (5.1).</li>
+<li><em>(M4)</em> <strong>Discarded <code>Result</code>s.</strong> A call whose value is a <code>Result</code>, of a script function or method or of a
+mapped Java method or constructor (10.7), must not be discarded where the statement rule applies:
+its error is an expected failure, which the script handles (<code>the result of 'load' is discarded; it can fail with 'string'</code>). A call whose value only contains a <code>Result</code>, such as a struct with a <code>Result</code> field, may be discarded.
+At the end of the body of a function that returns a value, a discarded <code>Result</code> is reported as any value left there
+is (use <code>return</code>, 5.3). A <code>let</code> or <code>var</code> local of a <code>Result</code> type that no expression reads gets a warning (<code>'r' holds a Result that is never read; its error is ignored</code>): assigning the local does not read it, while a read in
+unreachable code does. <code>let _ = load();</code> says that the error is ignored on purpose.</li>
+<li><strong>Assignment</strong>: <code>place = expression;</code> and compound forms <code>place op= expression;</code> for every operator of 3.4 (<code>+= -= *= /= %= &amp;= |= ^= &lt;&lt;= &gt;&gt;= &gt;&gt;&gt;=</code>). A place is a <code>var</code> variable, a global variable, a field of a place (M4), <em>(M5)</em> an
+element <code>list[index]</code> or map value <code>map[key]</code> of a place, or a writable Java field (M3). <em>(M2)</em> It is a <code>var</code> local or
+module variable, or a global variable that is not read-only, named by its path (<code>questFlags.villageFound = true;</code>,
+11.1). Assigning to a <code>let</code> variable, a parameter, a <code>for</code> loop variable, a constant (a script's, a global one, or a
+built-in one such as <code>math.pi</code>), a function, a namespace or a member of a value (<code>title.length</code>) is a compile error,
+and so is assigning a read-only global variable. <em>(M3)</em> A path may also end with fields of Java objects, the fields
+before the last one being read: <code>hero.weapon.damage = 3;</code>, <code>player.health -= 1;</code> where <code>player</code> is a global variable,
+<code>Settings.volume = 5;</code> for a static field (10.3). Only names, fields <em>(M5)</em> and elements make a place:
+<code>getHero().health = 3;</code> and <code>make()[0] = 5;</code> are compile errors. <em>(M4)</em> A field of a struct is a place when the struct
+is held in a <code>var</code> local, a module <code>var</code> or a global variable that is not read-only, at any depth (<code>hero.position.x += 1.0;</code>, 5.4); a field of a struct held in a <code>let</code>, a parameter, <code>self</code>, a constant or a read-only global variable is
+not, nor is a field of a struct read from a Java field (<code>settings.origin.x = 1.0;</code> is a compile error: assign the
+whole value, 10.9). A sum type has no fields to assign: a variant is changed by building a new value. The value must
+be assignable to the place's type (4.4). <code>x op= e</code> is defined when <code>x op e</code> is, has the type of <code>x</code> and evaluates <code>x</code>
+once: for a field, its receiver is evaluated once. <em>(M4)</em> It is defined on structs and sum types through their
+operator definitions (5.7), and on the vector types for their operators (14.4). <em>(M5)</em> Elements are places at any
+depth (<code>squads[i].members[j].hp -= 1;</code>) when the collection is held in a place: an element of a collection held in a
+<code>let</code>, a parameter, <code>self</code> or a constant is not one (<code>cannot change 'items' because it is a 'let' variable</code>), and a
+host array's elements are places although its name cannot be assigned (9.7). For <code>place = v</code>, <code>place op= v</code> and a
+method that changes a collection, the indices and keys along the place are evaluated first, left to right, each once;
+then, for <code>op=</code>, the current value of the place (an absent key traps with <code>key not found</code>); then the value and the
+arguments; and only then is the place resolved and changed, so the change goes into the collection as it is at that
+moment (9.5). Assignment is a statement, not an expression, so <code>a = b = c;</code> is a compile error.</li>
+<li><strong>if</strong>: <code>if condition { ... } else if condition { ... } else { ... }</code>. No parentheses are needed around the
+condition; braces are always required. The condition is a <code>bool</code>. Since a <code>{</code> after the condition opens the body, a
+block in the condition needs parentheses: <code>if ({ ... }) { ... }</code>. As a statement, <code>else</code> is optional; as a value, see
+6.6. <code>if let pattern = expression { ... } else { ... }</code> runs its block when the pattern matches (8.4);
+<code>else if let ...</code> continues an <code>if</code> chain, whose arms may mix both forms.</li>
+<li><em>(M4)</em> <strong>match</strong>: <code>match value { pattern =&gt; body, ... }</code> runs the first arm whose pattern matches and whose guard is
+<code>true</code> (8.1). As a statement it needs no <code>;</code>, the values of its arms are discarded, and each arm body follows the
+statement rule above; it must still cover every value.</li>
+<li><strong>while</strong>: <code>while condition { ... }</code>, with a <code>bool</code> condition. The rule for blocks in the condition applies here and
+to the range of a <code>for</code> too.</li>
+<li><strong>for</strong>: <code>for index in start..end { ... }</code> (exclusive end) and <code>start..=end</code> (inclusive end) over <code>i32</code>; the bounds
+are evaluated once, left to right, before the first iteration, and an empty range runs no iteration. The loop variable
+is immutable and fresh in each iteration; an inclusive range ending at <code>i32.max</code> ends normally. A range is allowed
+only there (and in patterns, 8.2), parenthesised or not. <em>(M5)</em> <code>for element in collection { ... }</code> iterates an array
+or a list in order, <code>for index, element in collection</code> gives the index too, and <code>for key, value in map</code> a map in
+insertion order; each iterates the value the collection had when the loop began. <code>for var element in collection</code> makes
+<code>element</code> an alias of each element in turn, which the body changes in place; while it runs, the collection cannot
+change its length or be replaced, and a loop over it written in its body reads it live. A pinned collection passed to
+a call or iterated elsewhere is lent, and changing it then traps. A loop without <code>var</code> whose body changes its own
+collection gets warning W0007. Section 9.4 lists every form and 9.6 the rules.</li>
+<li><strong>break</strong> and <strong>continue</strong> apply to the innermost loop and are compile errors outside a loop. <code>continue</code> in a <code>for</code>
+loop goes on with the next value of the range, or <em>(M5)</em> the next element. Neither may leave a block, <code>if</code> or <code>match</code>
+used as a value (6.6).</li>
+<li><strong>return</strong>: <code>return expression;</code> or <code>return;</code>, only inside a function (5.3); top-level code and snippets (11.2)
+cannot <code>return</code>.</li>
+<li><em>(M10)</em> <strong>wait</strong>: <code>wait seconds;</code>, <code>seconds</code> an <code>f32</code>, and <code>wait next;</code> suspend a coroutine until a later tick of the
+VM's clock, and <code>wait until condition;</code> until <code>condition</code> holds (13.3). A <code>wait</code> stands only in the body of a
+<code>coroutine fn</code>, as a statement: never in an ordinary function, a handler, a lambda, top-level code or a snippet,
+nor inside an expression or the body of a <code>for var</code> loop. A coroutine's <code>return</code> ends
+it. <code>c.cancel()</code> on a handle satisfies the statement rule, as a call does.</li>
+<li><strong>Unreachable code</strong>: a statement after one that cannot complete normally (5.3), or a block's final value after it,
+gets a warning (<code>unreachable code</code>, once per block). It is still checked for errors, but never runs.</li>
+</ul>
+
+</main>
+</div>
+</body>
+</html>

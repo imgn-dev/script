@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modules · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html" aria-current="page">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="modules">Modules</h1>
+<h2 id="one-file-one-module">One file, one module</h2>
+<p>Each script the game loads is a <strong>module</strong>, named by the game when it <a href="embedding.html#loading-modules">loads it</a> (usually
+after the file: <code>combat.script</code> is the module <code>combat</code>). A module holds functions, types, constants, variables, and
+statements at the top level, which run once, when the module is installed. Everything is private to the module unless
+marked <code>export</code>:</p>
+<pre><code class="language-script"><span class="comment">// module: combat</span>
+<span class="keyword">export</span> <span class="keyword">const</span> CRITICAL_ROLL = <span class="number">18</span>;
+
+<span class="keyword">export</span> <span class="keyword">struct</span> Blow { damage: i32, critical: bool }
+
+<span class="keyword">export</span> <span class="keyword">var</span> blowsStruck = <span class="number">0</span>;
+
+<span class="keyword">export</span> <span class="keyword">fn</span> strike(roll: i32, armor: i32) -&gt; Blow {
+    blowsStruck += <span class="number">1</span>;
+    <span class="keyword">let</span> critical = roll &gt;= CRITICAL_ROLL;
+    <span class="keyword">let</span> damage = math.max(roll - armor, <span class="number">1</span>);
+    <span class="keyword">return</span> Blow { damage: <span class="keyword">if</span> critical { damage * <span class="number">2</span> } <span class="keyword">else</span> { damage }, critical };
+}
+
+<span class="comment">// module: arena</span>
+<span class="keyword">import</span> combat;
+<span class="keyword">from</span> combat <span class="keyword">import</span> strike, Blow;
+
+<span class="keyword">fn</span> report(blow: Blow) -&gt; string {
+    <span class="keyword">return</span> <span class="keyword">if</span> blow.critical { <span class="string">&quot;critical: ${</span>blow.damage<span class="string">}&quot;</span> } <span class="keyword">else</span> { <span class="string">&quot;${</span>blow.damage<span class="string">}&quot;</span> };
+}
+
+print(report(strike(<span class="number">12</span>, <span class="number">4</span>))); <span class="comment">// expect: 8</span>
+print(report(combat.strike(combat.CRITICAL_ROLL, <span class="number">3</span>))); <span class="comment">// expect: critical: 30</span>
+print(<span class="string">&quot;${</span>combat.blowsStruck<span class="string">} blows&quot;</span>); <span class="comment">// expect: 2 blows</span>
+</code></pre>
+<p><code>import combat;</code> makes the module's exports members of the name <code>combat</code>; <code>import combat as c;</code> picks another name;
+<code>from combat import strike, Blow;</code> binds the exports named, unqualified. Imports come first in a module. An exported
+struct or enum comes with its fields, variants and methods.</p>
+<p>An exported variable is read-only to the importers: only its module assigns it or changes it in place, so the state of
+a module stays under its control. Private names cannot be reached at all:</p>
+<pre class="invalid"><code class="language-script"><span class="comment">// module: combat</span>
+<span class="keyword">export</span> <span class="keyword">var</span> blowsStruck = <span class="number">0</span>;
+<span class="keyword">var</span> lastRoll = <span class="number">0</span>;
+
+<span class="comment">// module: cheats</span>
+<span class="keyword">import</span> combat;
+
+<span class="keyword">fn</span> reset() {
+    combat.blowsStruck = <span class="number">0</span>; <span class="comment">// expect error E0240: cannot assign to 'combat.blowsStruck' because it belongs to module 'combat'</span>
+    print(combat.lastRoll); <span class="comment">// expect error E0302: module 'combat' exports no 'lastRoll'</span>
+}
+</code></pre>
+<p>An exported function may not mention a private type of its module in its parameters or result, since an importer
+could not name it. Two modules may declare the same names: each <code>Blow</code> is its own type.</p>
+<h2 id="load-order">Load order</h2>
+<p>A module can import only modules already installed, so the game loads a module after those it imports; a host that
+loads several at once has them sorted for it. Modules cannot import each other in a cycle: what both need goes into a
+third module. A module that fails to compile is not installed, and neither is one whose top-level statements trap:
+the game can fix it and load it again.</p>
+<h2 id="module-state">Module state</h2>
+<p>A module's variables are its state, kept in the VM between calls for as long as the VM lives, and <a href="saving.html">saved</a>
+with it. A quest, a shop or a combat log keeps its progress in module variables, which its exported functions read and
+change.</p>
+<p>When the game <a href="reloading.html"><strong>reloads</strong></a> a module, to apply an edit while it runs, the module keeps its state and gets
+new code:</p>
+<pre><code class="language-script"><span class="keyword">const</span> GREETING = <span class="string">&quot;Welcome&quot;</span>;
+<span class="keyword">var</span> visits = <span class="number">0</span>;
+print(<span class="string">&quot;The tavern opens.&quot;</span>); <span class="comment">// expect: The tavern opens.</span>
+
+<span class="keyword">export</span> <span class="keyword">fn</span> visit() {
+    visits += <span class="number">1</span>;
+    print(<span class="string">&quot;${</span>GREETING<span class="string">}, visitor ${</span>visits<span class="string">}&quot;</span>);
+}
+
+<span class="comment">// The game calls visit twice, then reloads the new version below and calls it again:</span>
+<span class="comment">// expect: Welcome, visitor 1</span>
+<span class="comment">// expect: Welcome, visitor 2</span>
+<span class="comment">// expect: Good evening, visitor 3; 4 rooms free</span>
+</code></pre>
+<p>The new version:</p>
+<pre><code class="language-script"><span class="keyword">const</span> GREETING = <span class="string">&quot;Good evening&quot;</span>;
+<span class="keyword">var</span> visits = <span class="number">0</span>;
+<span class="keyword">var</span> rooms = <span class="number">4</span>;
+print(<span class="string">&quot;The tavern opens.&quot;</span>); <span class="comment">// expect: The tavern opens.</span>
+
+<span class="keyword">export</span> <span class="keyword">fn</span> visit() {
+    visits += <span class="number">1</span>;
+    print(<span class="string">&quot;${</span>GREETING<span class="string">}, visitor ${</span>visits<span class="string">}; ${</span>rooms<span class="string">} rooms free&quot;</span>);
+}
+</code></pre>
+<p>After the reload, <code>visits</code> is still 2: a variable keeps its value even though its initialiser says 0. <code>rooms</code> is new,
+so its initialiser runs. <code>GREETING</code> is a constant, which is code, not state, so it takes its new value. And the
+top-level <code>print</code> does not run again, since the module was installed already. Restoring a saved game into a newer
+version of a script works the same way.</p>
+<p>So a value meant to be tuned between versions belongs in a <code>const</code>, and an effect that must happen at every load
+belongs in an exported function the game calls after loading. A reload that would break the state, such as a
+variable whose type changed, is refused unless the game says how to convert it, and a module with compile errors
+leaves the old version running.</p>
+<h2 id="the-global-scope">The global scope</h2>
+<p>Besides modules, every script sees the <strong>global scope</strong>: the variables, constants and functions the game
+<a href="embedding.html#a-vm-and-its-globals">defines</a> for scripts (<code>party.gold</code>, <code>dice.roll(...)</code>), at dotted paths. A module can
+also publish into it with <code>export global</code>, so that every other module and every snippet of the game, such as a dialogue
+condition, can use the name without an import:</p>
+<pre><code class="language-script"><span class="comment">// module: waves</span>
+<span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">var</span> waveNumber = <span class="number">1</span>;
+
+<span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">fn</span> nextWave() {
+    waveNumber += <span class="number">1</span>;
+}
+
+<span class="comment">// module: spawner</span>
+nextWave();
+print(<span class="string">&quot;wave ${</span>waveNumber<span class="string">}&quot;</span>); <span class="comment">// expect: wave 2</span>
+</code></pre>
+<p>A published name has one owner, the module that published it, and another module cannot publish the same path.
+A module's own names and its imports hide a global of the same name.</p>
+<p>The reference has the full rules: <a href="reference/02-source-files-and-modules.html">source files and modules</a>
+and <a href="reference/11-scopes-snippets-and-modules.html">scopes, snippets and modules</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

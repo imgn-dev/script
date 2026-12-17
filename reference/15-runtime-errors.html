@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15. Runtime errors · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html" aria-current="page">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="15-runtime-errors-m0-for-division-m1-m2-m3-m4-m5-m6-m7-m8-m9">15. Runtime errors <em>(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8, M9)</em></h2>
+<p>A <strong>trap</strong> ends the current call from the host into the VM; the script cannot catch it. Traps:</p>
+<table>
+<thead>
+<tr>
+<th>Trap</th>
+<th>Cause</th>
+<th>Milestone</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>integer division by zero</code></td>
+<td><code>i32</code> <code>/</code> or <code>%</code> by zero</td>
+<td>M0</td>
+</tr>
+<tr>
+<td><code>index out of bounds</code></td>
+<td><code>substring</code> outside the string (M1); an array or list index outside <code>0..length</code>, <code>insert</code> outside <code>0..=length</code>, <code>removeAt</code> or <code>swapRemove</code> outside <code>0..length</code> (M5, 9.3)</td>
+<td>M1, M5</td>
+</tr>
+<tr>
+<td><code>java exception</code></td>
+<td>an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9); an exception other than a trap thrown by the host's event trap listener during a raise from a script (M6, 12.5)</td>
+<td>M2, M3, M4, M6</td>
+</tr>
+<tr>
+<td><code>java returned null</code></td>
+<td><code>null</code> returned by a host function for a <code>string</code> (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a <code>null</code> record, or a <code>null</code> component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1)</td>
+<td>M2, M3, M4</td>
+</tr>
+<tr>
+<td><code>invalid argument</code></td>
+<td>a function of <code>random</code> called outside its domain (M2, 14.5); <code>Array.filled</code> or <code>List.filled</code> with a negative length (M5, 9.2); a coroutine waiting for its own handle (M10, 13.4)</td>
+<td>M2, M5, M10</td>
+</tr>
+<tr>
+<td><code>conversion out of range</code></td>
+<td><code>i32.fromLong</code>, <code>i32.toShort</code>, <code>i32.toByte</code> or <code>i32.toChar</code> of a value that does not fit (10.5)</td>
+<td>M3</td>
+</tr>
+<tr>
+<td><code>key not found</code></td>
+<td><code>map[key]</code> read, or updated with <code>op=</code> or through a field, for an absent key (9.3)</td>
+<td>M5</td>
+</tr>
+<tr>
+<td><code>collection modified during iteration</code></td>
+<td>a change of the length of a collection a <code>for var</code> loop pins, or its replacement (9.6), or of a collection <code>removeWhere</code> or <code>sortBy</code> is calling its function for (M6, 9.3)</td>
+<td>M5, M6</td>
+</tr>
+<tr>
+<td><code>collection is borrowed</code></td>
+<td>a change to a lent collection, or a <code>for var</code> loop over it (9.6)</td>
+<td>M5</td>
+</tr>
+<tr>
+<td><code>function unavailable</code></td>
+<td>a call of a function value of a module whose installation failed, from a script or from Java (M6, section 2); <em>(M7)</em> of a value the host's migration made unavailable, or loaded unavailable from a save; through a value Java holds, a host handle or a published path whose function a reload removed or changed (6.11, 10.11, 11.3)</td>
+<td>M6, M7</td>
+</tr>
+<tr>
+<td><code>collection too large</code></td>
+<td>a collection beyond the maximum length, <code>2147483639</code>, or a map beyond 2^29 entries (M5, 9.8); <em>(M8)</em> in a metered engine, a collection beyond the longest its VM's limits allow, the message giving the limit (<code>collection too large (limit 1000 elements)</code>, below)</td>
+<td>M5, M8</td>
+</tr>
+<tr>
+<td><code>execution budget exceeded</code></td>
+<td>the call from the host took more steps than the execution budget of its VM (M8, below); the message gives the limit (<code>execution budget exceeded (limit 5000 steps)</code>)</td>
+<td>M8</td>
+</tr>
+<tr>
+<td><code>call depth exceeded</code></td>
+<td>in a metered engine, nesting deeper than the call depth of its VM, in units of 128 bytes of stack, the message giving the limit (<code>call depth exceeded (limit 4096 units)</code>, M8, below), <em>(M5)</em> including the equality or text form of data nested that deep; without metering, a call that overflowed the thread's stack</td>
+<td>M1, M5, M8</td>
+</tr>
+<tr>
+<td><code>vm size exceeded</code></td>
+<td>a change that would take the live data of the VM past its maximum size (M8, below); the message gives the limit (<code>vm size exceeded (limit 1000 bytes)</code>)</td>
+<td>M8</td>
+</tr>
+<tr>
+<td><code>allocation budget exceeded</code></td>
+<td>the call from the host allocated more bytes than the allocation budget of its VM (M8, below); the message gives the limit (<code>allocation budget exceeded (limit 100000 bytes)</code>)</td>
+<td>M8</td>
+</tr>
+<tr>
+<td><code>string too large</code></td>
+<td>in a metered engine, a string longer than the longest its VM's limits allow, before it is built (M8, below); the message gives the limit (<code>string too large (limit 1000 units)</code>)</td>
+<td>M8</td>
+</tr>
+<tr>
+<td><code>module disabled</code></td>
+<td>a call of a function, method or operator of a module the host disabled (<code>vm.disableModule</code>, M8, below), from the host, another module, a snippet, a function value or a Java callback, or a <code>start</code> of one of its coroutine functions (M10, 13.5); it names the disabled module</td>
+<td>M8</td>
+</tr>
+<tr>
+<td><code>too many subscriptions</code></td>
+<td>in a metered engine, a <code>subscribe</code> by a module that owns as many active subscriptions as its VM's <code>maxSubscriptions</code> allows (12.3); the message gives the limit (<code>too many subscriptions (limit 65536)</code>)</td>
+<td>M8</td>
+</tr>
+<tr>
+<td><code>too many coroutines</code></td>
+<td>in a metered engine, a <code>start</code> by a module that started as many live coroutines as its VM's <code>maxCoroutines</code> allows, whatever module declares the coroutine function (13.2); the message gives the limit (<code>too many coroutines (limit 65536)</code>)</td>
+<td>M10</td>
+</tr>
+</tbody>
+</table>
+<p>The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
+the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function
+or a Java call (<code>java exception</code>, <code>java returned null</code>) has as its innermost frame the line of the script call, and as
+its cause the exception, if any, whatever the exception's own stack trace. When a host function or a Java method calls
+back into the VM and that nested call traps, the trap passes through the Java code unchanged, unless that code
+catches it, and ends the script call that called it too.</p>
+<p><em>(M6)</em> The module at fault follows the code, wherever a value travelled: a lambda's frame belongs to the module whose
+source contains it, a handler's frame (<code>on entityHit</code>) to its module, and a trap in another module's function names that
+module, as for a direct call. <code>function unavailable</code> is the exception: its innermost frame is the caller's line, but it
+names the module of the function that is not available (the module whose installation failed, or the module of the
+function a migration or a reload made unavailable). A handler trap reaches the host through the event trap listener, or
+through the raise (12.5). Which module a trap came from is reported; <em>(M9)</em> how much time each module used is measured
+by an engine built with timing (design 5.18.3), a trapping call included.</p>
+<p><em>(M2, M3)</em> JVM errors (<code>Error</code>) thrown by Java code are not traps: an <code>AssertionError</code> or an <code>OutOfMemoryError</code> from a
+host function or a Java method, or an <code>ExceptionInInitializerError</code> from a class's static initialiser, reaches the
+host as it is, without a script stack trace or a module at fault. The one exception is a stack overflow, the
+<code>call depth exceeded</code> trap below.</p>
+<p><strong>State after a trap.</strong> Apart from the all-or-nothing installation of a module (section 2), a trap undoes nothing: what
+the script wrote to its variables and to Java objects before the trap stays, and what a host function or a Java method
+did before it threw is the host's. <em>(M5)</em> The changes made to collections stay too, those made through aliases and in
+partial loops included, and no collection stays pinned or lent after a trap: the next call may change any of them.
+<em>(M8)</em> Unless the host made the call inside a <strong>transaction</strong> (<code>vm.transaction</code>): a trap that leaves the transaction
+undoes everything the calls inside it wrote to the VM's state, its module, global and host variables and what they
+hold, its subscriptions, <em>(M10)</em> its coroutines and their clock (13.5), its random generator and the host arrays the
+host saves with it. What is not the VM's state stays as it is: Java objects, host arrays the host does not save, what
+host functions did, and what was printed.</p>
+<p><em>(M5)</em> <strong>Collections too large for the heap.</strong> Without a cap on collection lengths (<em>(M8)</em> in an engine without
+metering, or under a cap larger than the heap holds), a collection so large that the JVM cannot allocate it (<code>List.filled(2000000000, &quot;x&quot;)</code> on a small heap) reaches the host as an <code>OutOfMemoryError</code>, not a trap.
+The VM stays usable: its collections are consistent, and the next call puts its bookkeeping right first.</p>
+<p><em>(M8)</em> <strong>Limits.</strong> Whether scripts run under limits is the host's engine setting, not the script's: an engine built
+with metering compiles every module and snippet with the checks limits need, and each of its VMs has limits per call
+from the host, which an engine without metering cannot set. The <strong>execution budget</strong> counts <strong>steps</strong>: a step is about
+256 bytes of straight-line compiled code, or one iteration of a small loop body. A function is charged its whole
+weight when it is called, a heavy <code>if</code> or <code>match</code> arm when it runs, a <code>for</code> loop over a range or a collection that no
+<code>break</code> or <code>return</code> can leave all its iterations as it starts (its bounds and its collection are fixed, 7 and 9), and
+any other loop its iterations in chunks of 1, 2, 4 and so on up to 4,096, so an endless <code>while</code> loop traps within
+4,096 iterations of running out, a <code>for</code> loop over too long a range traps before its first iteration, and a loop left
+early is charged at most twice the iterations it ran. Work the runtime does in proportion to data is charged before it
+starts, one step per 16 elements or UTF-16 units: creating a collection with a length, a copy, the elements <code>insert</code>
+and the removals shift, a sort (its <code>n × ceil(log2 n)</code> comparisons and the reordering), the last pass of <code>removeWhere</code>,
+string concatenation, interpolation, <code>substring</code>, <code>trim</code>, text forms, string comparisons, <code>startsWith</code>, <code>endsWith</code> and
+parsing, the worst case of <code>contains</code> and <code>indexOf</code> on strings, the slots a map lookup probes and the string keys it
+compares, and the copy of an event's handlers that <code>subscribe</code> and <code>cancel</code> make: so <code>text = text + text</code> in a loop
+traps long before the string fills the memory, and no single call does unbounded work for free (9.8). The charges are
+functions of the source and of the values the script computes, so the same call traps at the same place on every
+machine. A trap raised as a function is entered, budget or depth, is
+reported at the line of the call, as a stack overflow is; when the host itself called the function, at the line of its
+first statement. <strong>Call depth</strong>, in a metered engine, counts the stack that script calls take, in units of 128 bytes:
+each call adds the units of its frame and of the path it takes (through a function value, another module, Java or an
+event dispatch), so a runaway recursion traps at the same depth on every machine (4,096 units by default, 1,365 levels
+of a small function called directly), before the thread's stack ends, and the trap is an ordinary one: every cleanup
+runs and the counts stay exact. The equality and text form of deeply nested data count their recursion the same way.
+The default keeps a thread stack of 1 MB safe; a host whose threads have smaller stacks lowers it (the rule is in
+<code>ResourceLimits</code>).</p>
+<p><strong>VM size</strong>, in a metered engine, bounds the live data of the VM: a change that would take it past the maximum the
+host set traps before it is made, so the data never exceeds the maximum, not even within a call, and a save of the VM is
+never larger than it allows. The size is a model of what the data takes, the same on every machine: each collection 64
+bytes, 24 per column of its elements and a row per element (1 byte per <code>bool</code> or tag, 4 per <code>i32</code> or <code>f32</code>, 8 per
+reference, 21 more per map entry); each string 48 bytes and 2 per UTF-16 unit, once per variable, element or capture
+that holds it; each function value with captures 96 bytes and 8 per capture; <em>(M10)</em> each live coroutine 96 bytes and
+4 or 8 per frame variable and result value (13.5); each variable its width. A collection or a function value counts
+once however many places hold it, from its creation until nothing holds it, so a call's temporaries count too while
+they live. Between calls the size depends on the state alone; the host reads it with <code>vm.size()</code>.</p>
+<p><strong>Allocation budget</strong>, in a metered engine, bounds the bytes a call from the host allocates, whether its data lives
+on or not: each allocation is charged before it is made, by a model the same on every machine (a string 48 bytes and 2
+per UTF-16 unit; a string built from parts, an interpolation or a text form, 128 and 6 per unit; a collection created
+or copied its header, 128 bytes for its objects and three times the row of each element it may hold; four rows per element added, two per element
+removed, eight per <code>clear</code>; a function value 96 bytes and 8 per capture; a sort, <code>sortBy</code> or <code>removeWhere</code> 240 and 48
+per element for its scratch), so <code>text = text + text</code> or a list copied in a loop traps long before the memory fills.
+The model prepays a collection's growth, so what a call allocates stays within what it was charged (9.8). The
+<strong>longest collection</strong> and the <strong>longest string</strong> cap lengths: a change that would make a collection longer, or a
+string operation whose result would be longer, traps with <code>collection too large</code> or <code>string too large</code> before it builds
+anything. Every limit's trap gives the limit in its message, in steps, bytes, elements or units, or as a
+count for <code>too many subscriptions</code> and <code>too many coroutines</code>.</p>
+<p><em>(M8)</em> <strong>Fault isolation.</strong> The VM counts, for each installed module, the traps that name it: <code>vm.faultCount(module)</code>
+returns how many left a call from the host (a callback's trap that Java code then caught included) or a handler of an
+event, each trap counted once, however many nested calls it went through; a handler's <code>function unavailable</code> counts
+against the module that subscribed the handler, whose code it ran instead. A budget trap (execution, allocation or VM
+size) counts against the budget's owner, <code>trap.budgetOwner()</code>, when it ran out in another module's code, so a caller
+that loops into a library is blamed, not the library; when it ran out, or the VM filled, in a handler, the handler's
+module is blamed, which also covers a handler of an event raised from script code, whose raiser's budget it spends.
+A data fault that a bad argument provokes inside a shared library
+still counts against the library, whose code faulted, so a host should read the trap's script stack, where the
+caller's frame is, before it disables a library. <code>module disabled</code>, a JVM error and a trap that names no installed
+module are not counted. A reload keeps the counts of the modules it keeps; counts are not
+saved. The host may <strong>disable</strong> a module, between calls or during one (from a host function or the event trap
+listener): every call of its functions, methods and operators then traps with <code>module disabled</code> at the call, frames of
+the module already running finish, and the dispatch of every event skips its handlers and the handlers of other
+modules whose function is the module's (12.5). Its variables stay readable and writable, as data; snippets still run,
+only their calls of its functions trap. <code>vm.enableModule</code> restores every way in; both are idempotent. A disabled
+module cannot be reloaded until it is enabled, a save keeps its state without the flag, and a transaction's rollback
+leaves modules disabled or enabled as they are.
+A handler's trap is counted once as a fault, as above, costs its dispatch one of its module's 8 reported traps per
+dispatch in every engine, and 8,192 steps and 2,048 bytes in a metered one (12.5); a module that spends its share of a host raise is counted once and skipped for the
+rest of the raise.
+<em>(M10)</em> A coroutine's trap in a tick is handled as a handler's (13.5): counted once as a fault of the module whose
+code trapped, it costs the tick one of the reported traps of the coroutine's <strong>starting</strong> module, the module whose
+code ran <code>start</code>, and the tick resumes none of that module's other coroutines after its eighth. In a metered engine,
+the coroutines a module started spend its share of the tick, as handlers spend a share of a host raise: a module that
+spends it is counted once and skipped for the rest of the tick.</p>
+<p><strong>Call depth without metering.</strong> In an engine without metering, and in a metered one whose thread stack is smaller
+than its call depth assumes, <code>call depth exceeded</code> is raised when script code overflows the JVM's thread stack, so runaway recursion still reaches the host as a trap. The depth at which it
+happens depends on the thread's stack size and on whether the JVM interpreted or compiled the frames, so it is not
+the same on every machine; scripts that stay within the stack behave identically everywhere. The overflow can also
+strike inside host code a script calls (the print sink, a host function, a Java method), leaving that code's state
+half-updated. If it strikes in the static initialiser of a host class that Java code uses for the first time, the
+JVM marks that class unusable for the rest of the process; the engine initialises the declared classes when it is
+built for that reason, but the classes they use in turn cannot all be found. The trap's script stack trace comes
+from the JVM's, which keeps at most 1024 frames by default, so the outermost frames of a deep recursion may be missing.</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10. Java integration · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html" aria-current="page">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="10-java-integration-m3">10. Java integration <em>(M3)</em></h2>
+<p>Scripts use the Java classes the host declares on the engine (<code>Engine.Builder.declareClass</code>, <a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-15-declared-java-classes.md">design 5.15</a>) as
+native types: compiled code constructs their objects, calls their methods and reads and writes their fields with the
+JVM instructions Java code would use, without reflection or boxing. Nothing else of Java is reachable.</p>
+<h3 id="101-declared-classes">10.1 Declared classes</h3>
+<p>Only the classes the host declared on the engine are visible, under the name the host chose, by default the simple class
+name. Scripts cannot write a fully qualified Java name; there is no syntax for it. A class name is used in three places:
+as a <strong>type</strong> (<code>let target: Monster? = null;</code>), in <strong><code>new</code></strong> (<code>new Monster(3)</code>), and as the receiver of a <strong>static
+member</strong> (<code>Monster.create()</code>, <code>Direction.NORTH</code>). Type names are looked up among the built-in types, then the declared
+classes; <em>(M4)</em> the module's own structs and sum types come before the declared classes and the engine's struct types
+(10.9), and hide them. As a receiver, the name follows the ordinary lookup of 11.1, so a local named <code>Monster</code> hides the
+class's static members, as it would hide a global; the class remains usable as a type and in <code>new</code>. A class name is not
+a value (<code>'Monster' is a class, not a value</code>) and cannot be assigned. It takes a one-segment path of the global scope,
+so no global definition can have that name or extend it (11.1).</p>
+<p>By default a script sees every public member of a declared class, as section 10.3 defines them. The host can narrow
+that to a selection (<code>expose</code>) or remove members (<code>hide</code>), by name or one overload exactly. A hidden member is hidden
+<strong>through that class's type</strong> only: a member that <code>Hero</code> hides but its declared superclass <code>Entity</code> exposes is still
+callable on a value of type <code>Entity</code>, and Java's virtual dispatch then runs <code>Hero</code>'s implementation.</p>
+<h3 id="102-types">10.2 Types</h3>
+<p>A declared class <code>T</code> is a type, and <code>T?</code> its nullable form (4.1). A value of a declared class is assignable to each
+declared superclass and interface of its class (4.4): the Java class hierarchy restricted to declared classes, where
+the undeclared classes in between do not matter.</p>
+<p><strong>Undeclared types.</strong> A member's signature may mention Java types the host did not declare. As the type of a result,
+or of a field that is read, such a type <code>X</code> is seen as its <strong>nearest declared supertype</strong>: the first declared class on
+<code>X</code>'s superclass chain, else the first declared interface found walking <code>X</code>'s interfaces, and those of its
+superclasses, breadth first. The value then has the members of that supertype, and calls on it still dispatch to
+<code>X</code>'s implementations. If <code>X</code> has no declared supertype, the value is <strong>opaque</strong>:</p>
+<pre><code><span class="keyword">let</span> handle = world.newHandle();      <span class="comment">// an opaque value: its type cannot be written</span>
+world.release(handle);               <span class="comment">// passed back to Java</span>
+</code></pre>
+<p>An opaque value can be held in variables, a local's type being inferred from its initialiser, and passed back to
+Java. It has no members, no <code>==</code> (only <code>== null</code> and <code>!= null</code> when it is nullable), cannot be printed or
+interpolated, and its type cannot be written. Each opaque type is distinct by its Java class, and a value is
+assignable to an opaque type when Java would accept it: an opaque <code>ArrayList</code> where an opaque <code>List</code> is expected, and
+a <code>Hero</code>, a <code>string</code> or any opaque value where an opaque <code>Object</code> is expected. A result of a type scripts cannot
+access (a package-private class, or a class of a package its module does not export) is seen as its nearest declared
+supertype, or else as the nearest accessible class on its superclass chain, <code>Object</code> at worst.</p>
+<p>As the type of a parameter, or of a field that is assigned, an undeclared type <code>X</code> accepts every script value whose
+Java class is assignable to <code>X</code>: <code>Object</code> accepts every declared class value, <code>string</code> and opaque value. A field is
+therefore read with the first rule and written with the second: a field of an undeclared class <code>X</code>, read as its
+declared supertype <code>D</code>, accepts a value of type <code>D</code> only if <code>D</code> itself is assignable to <code>X</code>.</p>
+<p><strong>Generics and arrays.</strong> Java generics are seen after erasure: a type variable is its bound, and a generic type
+<code>List&lt;Monster&gt;</code> is the class <code>List</code>, declared or opaque. A Java array is never a script type: an array result or
+parameter is opaque, held and passed back but never indexed (<em>(M5)</em> <code>cannot index a value of type '&lt;opaque com.example.Hero[]&gt;'</code>), and has no <code>length</code>. A variable-arity method is an ordinary method whose last parameter is an
+array, so a script can only pass it an array that came from Java. Hosts expose data through methods, or <em>(M5)</em> as host
+arrays (10.10).</p>
+<p><strong>Equality.</strong> <code>==</code> and <code>!=</code> compare two declared class values by identity, when the type of one is assignable to the
+other's; <code>string?</code> values compare by content (6.3). Nothing else compares references, and no other operator applies
+to them.</p>
+<h3 id="103-members">10.3 Members</h3>
+<table>
+<thead>
+<tr>
+<th>Script</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>new Monster(10, &quot;orc&quot;)</code></td>
+<td>calls a visible constructor</td>
+</tr>
+<tr>
+<td><code>monster.attack(target)</code></td>
+<td>calls a visible instance method</td>
+</tr>
+<tr>
+<td><code>Monster.create()</code></td>
+<td>calls a visible static method</td>
+</tr>
+<tr>
+<td><code>monster.health</code></td>
+<td>reads a visible instance field</td>
+</tr>
+<tr>
+<td><code>Direction.NORTH</code></td>
+<td>reads a visible static field, here an enum constant</td>
+</tr>
+<tr>
+<td><code>monster.health -= 5;</code></td>
+<td>assigns a visible instance field that is not <code>final</code></td>
+</tr>
+<tr>
+<td><code>Settings.volume = 5;</code></td>
+<td>assigns a visible static field that is not <code>final</code></td>
+</tr>
+</tbody>
+</table>
+<p>The receiver is evaluated first, then the arguments, left to right. A method without a result (<code>void</code> in Java) is
+used as a statement only. A method cannot be used without being called. A field is read each time the script reads
+it, so a script sees what Java code wrote in between.</p>
+<p><strong>Visible members.</strong> A public constructor, method or field of a declared class <code>C</code> is visible when it is declared by a
+declared class: <code>C</code> itself or one of its declared supertypes. A member that only undeclared classes declare is not
+visible, even though <code>C</code> inherits it: the public methods of an undeclared superclass or interface, the methods of
+<code>Object</code> (<code>toString</code>, <code>hashCode</code>, <code>equals</code>, <code>getClass</code>) unless a declared class redeclares them, and the public methods
+a class inherits from a package-private superclass. A member whose signature mentions a type that leads to reflection,
+class loading or method handles is never visible (10.8), nor is a method with a parameter that could break the host's
+generic types (10.8). The host's <code>hide</code> and <code>expose</code> apply on top (10.1).</p>
+<ul>
+<li>An overridden method is one member; its result has the most specific type among its declarations, so a covariant
+override in a subclass gives the subclass's result type on a value of the subclass.</li>
+<li>A static member is a member of the class that declares it only: <code>Hero.named()</code> is a compile error when <code>Entity</code>
+declares <code>named</code>, and a static method of an interface is called through the interface, as in Java. Using a static
+member through a value, or an instance member through the class name, is a compile error that says which to use.</li>
+<li>Constructors are visible on concrete classes only: an interface or an abstract class cannot be constructed with
+<code>new</code>, and its objects come from Java.</li>
+<li>The constants of a Java enum are its static fields, never <code>null</code>, and compare with <code>==</code>. <em>(M4)</em> A constant whose name
+is a keyword or holds a <code>$</code> cannot be written, so a <code>match</code> on its enum needs a catch-all (8.3).</li>
+<li>A field can be assigned unless it is <code>final</code>, or read-only because its type mentions a type variable or a
+parameterized type (10.8) or is a class scripts cannot access. An object is shared, not copied: a field assigned
+through a <code>let</code> variable or a parameter is the object's field, which every holder of the object, Java included,
+sees.</li>
+<li>A value of a nullable type <code>T?</code> has no members until it is tested with <code>if let</code> (8.4) or <em>(M4)</em> <code>match</code> (8.1), which
+gives it the type <code>T</code>.</li>
+</ul>
+<h3 id="104-overload-resolution">10.4 Overload resolution</h3>
+<p>A call of a Java method or constructor considers the visible members of that name, and resolves at compile time with
+Java's rules (JLS 15.12.2), restricted to the conversions of the language:</p>
+<ol>
+<li>A member is <strong>applicable</strong> when it has as many parameters as there are arguments (there is no variable-arity
+call), and each argument is assignable to its parameter (4.4) or converts to it implicitly (10.5). <code>null</code>, and a
+value of a nullable type, are applicable only to a nullable parameter (10.6).</li>
+<li>Among the applicable members, the <strong>most specific</strong> is chosen as Java chooses it, from the Java parameter types:
+one member is more specific than another when each of its parameter types is a subtype of the other's, references
+by the Java class hierarchy (undeclared classes included, so <code>pick(Hero)</code> beats <code>pick(Entity)</code>, which beats
+<code>pick(Object)</code>), primitives in the order <code>byte &lt; short &lt; int &lt; long &lt; float &lt; double</code> and <code>char &lt; int</code>. Nullness
+plays no part.</li>
+<li>If no member is applicable, the call is a compile error listing the argument types (<code>no form of 'pick' accepts ('i32')</code>); if several are, and none is more specific than all the others, the call is ambiguous, a compile error
+naming two of them (<code>call of 'meet' is ambiguous: both 'meet(Entity)' and 'meet(Named)' apply</code>). A name with a
+single member of the call's arity reports each wrong argument instead.</li>
+</ol>
+<p>There is no boxing, so Java's boxing phase does not exist. <strong>One difference from Java:</strong> an <code>i32</code> never converts to
+<code>float</code>, which could round it (10.5). With <code>real(float)</code> and <code>real(double)</code>, an <code>i32</code> argument therefore calls
+<code>real(double)</code>, where Java would call <code>real(float)</code>; an <code>f32</code> argument still calls <code>real(float)</code>. With <code>wide(long)</code>
+and <code>wide(double)</code>, an <code>i32</code> calls <code>wide(long)</code>, as in Java.</p>
+<p><em>(M6)</em> A function argument is applicable to a parameter whose type is a functional interface of the function's type,
+and a lambda without parameter types takes them from the parameter every candidate of the arity shares (10.11).</p>
+<h3 id="105-java-primitives">10.5 Java primitives</h3>
+<p>Java <code>int</code>, <code>float</code>, <code>boolean</code> and <code>String</code> are <code>i32</code>, <code>f32</code>, <code>bool</code> and <code>string</code>. Java <code>long</code>, <code>double</code>, <code>short</code>,
+<code>byte</code> and <code>char</code> are not script types. A call of a Java method, or a read of a Java field, that gives one of them is
+valid only</p>
+<ul>
+<li>as the argument of a <strong>result form</strong>, which must enclose the call or the field read directly;</li>
+<li>directly as an argument of a Java call, or as the value of a Java field assignment, whose type accepts it: the same
+type, or one Java widens it to without loss (below);</li>
+<li>for a call only, as an expression statement, which discards it. A field read is not a call, so <code>numbers.total;</code> is
+E0206, as for any other expression statement that is not a call (7).</li>
+</ul>
+<p>Anywhere else, including a variable's initialiser, an operator and <code>print</code>, it is a compile error that names the
+forms that convert it. The result forms convert to script types:</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Takes</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i32.fromLong(e)</code></td>
+<td>a Java <code>long</code></td>
+<td>the value; traps with <code>conversion out of range</code> unless it fits</td>
+</tr>
+<tr>
+<td><code>i32.wrapLong(e)</code></td>
+<td>a Java <code>long</code></td>
+<td>its low 32 bits, as Java's <code>(int)</code></td>
+</tr>
+<tr>
+<td><code>f32.fromDouble(e)</code></td>
+<td>a Java <code>double</code></td>
+<td>the nearest <code>f32</code>, as Java's <code>(float)</code></td>
+</tr>
+<tr>
+<td><code>i32.fromShort(e)</code>, <code>i32.fromByte(e)</code></td>
+<td>a Java <code>short</code>, <code>byte</code></td>
+<td>the value, exactly</td>
+</tr>
+<tr>
+<td><code>i32.fromChar(e)</code></td>
+<td>a Java <code>char</code></td>
+<td>its code unit, exactly</td>
+</tr>
+</tbody>
+</table>
+<p>Going the other way, a script value converts <strong>implicitly</strong> only into a Java parameter or a Java field, and only where
+nothing can be lost: <code>i32</code> to <code>long</code> and <code>double</code>, <code>f32</code> to <code>double</code>; and a Java value of these types as Java widens
+it, <code>short</code>, <code>byte</code> and <code>char</code> to <code>int</code>, <code>long</code>, <code>float</code> and <code>double</code>, <code>byte</code> to <code>short</code>, a <code>long</code> or <code>double</code> to its
+own type. Java's other widenings (<code>int</code> to <code>float</code>, <code>long</code> to <code>float</code> or <code>double</code>) can round, and are not implicit.
+The <strong>argument forms</strong> give the narrower Java types: <code>i32.toShort(x)</code>, <code>i32.toByte(x)</code> and <code>i32.toChar(x)</code> trap with
+<code>conversion out of range</code> unless the value fits, and are valid only directly as an argument of a Java call or as the
+value of a Java field assignment.</p>
+<pre><code><span class="keyword">let</span> ticks = i32.fromLong(clock.ticks());       <span class="comment">// traps if it does not fit in an i32</span>
+<span class="keyword">let</span> ratio = f32.fromDouble(stats.ratio);
+stats.total = <span class="number">5</span>;                               <span class="comment">// an i32 into a Java long field</span>
+sound.play(i32.toShort(volume));               <span class="comment">// a Java short parameter</span>
+numbers.total = i32.fromLong(numbers.total) + <span class="number">1</span>;
+</code></pre>
+<p>A compound assignment of a field of one of these types (<code>numbers.total += 1;</code>) is a compile error, since its operator
+would apply to the Java value: write it with a result form, as on the last line above.</p>
+<h3 id="106-nullness">10.6 Nullness</h3>
+<p>Each reference type in a visible member's signature, a parameter, a result or a field, is non-null or nullable:</p>
+<ol>
+<li>the host's declaration may state it, for a result or a field (<code>nullable(...)</code>, <code>nonNull(...)</code>), which wins;</li>
+<li>otherwise a JSpecify type-use annotation on that type: <code>@Nullable</code> makes it nullable, <code>@NonNull</code> non-null;</li>
+<li>otherwise the type is non-null in a null-marked scope, nullable outside one. The scope is <code>@NullMarked</code> on the
+method or constructor, its class, an enclosing class, its package or its module, the nearest <code>@NullMarked</code> or
+<code>@NullUnmarked</code> winning, as JSpecify defines it; or the host's declaration of the class says <code>nullMarked()</code>.</li>
+</ol>
+<p>Two exceptions to rule 3: an unannotated type variable in null-marked code (<code>Map.get</code>'s <code>V</code>) may be <code>null</code> when its
+caller made it nullable, so such a result or field is nullable, and such a parameter non-null, since a script cannot
+know how Java instantiated it; and the constants of an enum, like the results of constructors, are never <code>null</code>.</p>
+<p>So without annotations or declaration, every Java reference type is nullable, the safe reading of an unannotated
+API, and a host opts in to convenience with <code>nullMarked()</code>. A Java <code>String</code> follows the same rules: a nullable one is a
+<code>string?</code>. The engine reads the annotations by their names, through reflection, when it is built: JSpecify must be
+present at run time for that, in the class loader of the declared class; without it every type counts as
+unannotated.</p>
+<p>A nullable parameter accepts <code>T</code>, <code>T?</code> and <code>null</code>; a non-null one accepts only <code>T</code>, so a script cannot pass <code>null</code> where
+Java said it must not. A nullable result is a <code>T?</code>, tested with <code>if let</code> or <code>match</code>; <em>(M4)</em> a nullable record is an
+<code>Option</code> of its struct instead (10.9). A non-null result, and a non-null field read, is checked right after the call or
+the read: a <code>null</code> there traps with <code>java returned null</code> at that line, so it never travels into script code.</p>
+<h3 id="107-exceptions">10.7 Exceptions</h3>
+<p>A <code>java.lang.Exception</code> thrown by a Java method or constructor <strong>traps</strong> with <code>java exception</code> at the line of the
+call (the line of the method's name, in a chain split over lines), whose cause is the exception, unless the host
+mapped it to a result. A trap raised by script code that the Java method called back passes through the Java call
+unchanged. JVM errors (<code>Error</code>) are not caught: they reach the host as they are, except a stack overflow, which
+becomes the <code>call depth exceeded</code> trap (15). Reading or writing a field cannot throw an exception.</p>
+<p><strong>Mapped exceptions.</strong> The host can map an exception type, with its subclasses, to a result for a method or
+constructor (every overload of a name, or one overload). A call of it then has the type <code>Result&lt;T, E&gt;</code>:</p>
+<ul>
+<li><code>T</code> is the method's result type; <em>(M4)</em> a method without a result gives <code>()</code> (5.6), so its success is matched with
+<code>Ok()</code> or <code>Ok(_)</code>;</li>
+<li><code>E</code> is the first declared class on the superclass chain of the mapped exception type that is a supertype of every
+exception type mapped for that method, or else <code>string</code>: the exception's message, or the simple name of its class
+when it has no message (an exception thrown while reading the message traps as <code>java exception</code>).</li>
+</ul>
+<p>A mapped exception that is thrown is an <code>Err</code>; any other exception still traps. <em>(M4)</em> The <code>Result</code> is an ordinary
+value (5.6), with no restriction on where the call stands: a <code>match</code> handles both outcomes of one call, an <code>if let</code>
+one of them, and the value can be stored, passed, returned and compared like any other:</p>
+<pre><code><span class="keyword">match</span> Numbers.parse(text) {                     <span class="comment">// parse maps NumberFormatException</span>
+    Ok(amount) =&gt; { gold += amount; }
+    Err(problem) =&gt; print(problem),
+}
+<span class="keyword">if</span> <span class="keyword">let</span> Err(problem) = Route.parse(orders) {
+    print(problem);
+}
+<span class="keyword">let</span> found = quests.find(name);                  <span class="comment">// stored, and matched later</span>
+</code></pre>
+<ul>
+<li>A mapped exception is an expected failure, which the script handles: a call whose <code>Result</code> is discarded as a statement
+is a compile error (<code>the result of 'find' is discarded; it can fail with NotFoundException</code>), and a local holding a
+<code>Result</code> that is never read gets a warning (7). <code>let _ = quests.find(name);</code> ignores the error on purpose.</li>
+<li>A <code>string</code> error is the exception's message, read when the <code>Result</code> is stored, passed or bound whole, or when a
+pattern tests or binds the error. A <code>match</code> or <code>if let</code> directly over the call that never looks inside <code>Err</code>
+(<code>Err(_) =&gt; ...</code>, or <code>if let Ok(n) = ...</code>), and <code>let _ = ...</code>, do not read it: an exception whose message cannot be
+read then traps only when the message is needed.</li>
+</ul>
+<p>A trapped Java call leaves the VM as every trap does (15): what the script wrote before stays, and what the Java
+method did before throwing is the host's to undo.</p>
+<h3 id="108-what-scripts-cannot-reach">10.8 What scripts cannot reach</h3>
+<p><strong>Reflection, class loading and method handles.</strong> A member whose signature mentions <code>Class</code>, <code>ClassLoader</code> or a
+subclass, <code>Module</code>, <code>ModuleLayer</code>, <code>Package</code>, <code>StackWalker</code>, or a type of <code>java.lang.reflect</code>, <code>java.lang.invoke</code>,
+<code>java.lang.constant</code> or <code>java.lang.runtime</code> (or an array of one) is never visible, and the host cannot declare those
+classes. A value of such a type can still reach a script from a method that returns <code>Object</code>, as an opaque value,
+with no members. Everything else is the host's choice: declaring <code>System</code> exposes <code>System.exit</code>, as the host asked.</p>
+<p><strong>Unsafe generic parameters.</strong> Erasure is sound for results but not for inputs: <code>List.add(E)</code> erases to
+<code>add(Object)</code>, through which a script could put a <code>string</code> into the host's <code>List&lt;Monster&gt;</code>, and the host would fail
+later, in its own code. So a method or constructor is not visible when a parameter's generic type mentions a type
+variable of its class (<code>E</code>, <code>List&lt;E&gt;</code>, <code>E[]</code>), contains a parameterized type with a type argument other than an
+unbounded <code>?</code> (<code>List&lt;Monster&gt;</code>), uses a type variable of the method that also appears in another parameter or the
+result (<code>T</code> in <code>&lt;T&gt; void set(Key&lt;T&gt; key, T value)</code>), or uses a type variable whose bound is unsafe by these rules
+(<code>&lt;L extends List&lt;Monster&gt;&gt; void add(L list)</code>, and <code>&lt;T extends Comparable&lt;T&gt;&gt;</code>). A field whose type is unsafe by the
+same rules can be read but not assigned. A type variable of the method used once, with a safe bound, is safe
+(<code>&lt;T&gt; void log(T value)</code>). A host whose generic API accepts any value opts in with <code>allowErasedParameters()</code>, for
+every value seen as that class: a script can widen a value of a declared subclass to it and use those members there.</p>
+<h3 id="109-records-m4">10.9 Records <em>(M4)</em></h3>
+<p>A host can give scripts its Java records as <strong>struct values</strong>: a script works on them as on its own structs (5.4),
+and they cross to Java and back by copy.</p>
+<pre><code class="language-java">Engine.builder()
+    .declareStruct(Stats.class)                 // the struct 'Stats': its fields are the record's components
+    .declareStruct(SpawnPoint.class, &quot;Spawn&quot;)   // the struct 'Spawn'
+    .mapRecord(Position.class, &quot;vec3&quot;)          // Position(float x, float y, float z) is a vec3
+    .declareClass(Hero.class)                   // whose methods take and return Position and Stats
+</code></pre>
+<ul>
+<li><code>declareStruct</code> makes a record an <strong>engine struct type</strong>: a struct of every module and snippet of the engine's VMs,
+named by the record's simple name or the name given, whose fields are the record's components, in order. Scripts
+build it with a construction (<code>Stats { hp: 10, mana: 5 }</code>), never with <code>new</code>. A type a module declares with the same
+name hides it in that module.</li>
+<li><code>mapRecord</code> maps another record to an existing struct: a vector type, <code>quat</code>, or a struct declared with
+<code>declareStruct</code>. Its components match the struct's fields exactly, in name, order and type. Several records may map
+to one struct, so a host can keep its own vector class, or use two libraries' ones.</li>
+<li>A component's type is <code>int</code>, <code>float</code>, <code>boolean</code> or <code>String</code> (<code>i32</code>, <code>f32</code>, <code>bool</code>, and <code>string</code> or <code>string?</code> by the
+nullness rules of 10.6), a declared class or Java enum (<code>T</code> or <code>T?</code>), or a record declared or mapped as a struct (its
+struct, or an <code>Option</code> of it when nullable). A component's name is its field's, so it must be an identifier that is
+not a keyword (3.2): a component named <code>match</code>, or with a <code>$</code>, is rejected. The limits of 5.4 hold. A record class
+is declared once: as a class, as a struct or as a mapping. The engine checks all this when it is built.</li>
+<li>A struct's <strong>primary record</strong> is the record of its <code>declareStruct</code>, or for a vector type or <code>quat</code> the first record
+mapped to it. The host receives and gives that record where it names no record class: <code>vm.call</code>, <code>vm.function</code> and
+the untyped <code>vm.evaluate</code> (below, 11.2). A typed snippet (11.2) and a struct global variable (11.1) name their
+record, which may be any record declared or mapped to the struct.</li>
+</ul>
+<p><strong>Records are not classes to scripts.</strong> A record declared or mapped as a struct is never a Java class type in scripts:
+<code>new Position(1.0, 2.0, 3.0)</code> and the type pattern <code>Position p</code> name an unknown type, and none of the record's methods
+is visible. Scripts see only its struct.</p>
+<p><strong>Crossing.</strong> Wherever the signature of a visible Java member, or of a host function, names such a record, scripts
+see its struct:</p>
+<ul>
+<li><strong>from Java</strong> (a result, a field read): the record's accessors are called, one per component, at every depth, and
+the struct holds their values. Nothing is allocated.</li>
+<li><strong>to Java</strong> (an argument, a field write): a new record is built through its canonical constructor, nested records
+first. This is the one place a struct allocates: one record per struct and nested struct, per crossing. A host that
+wants to avoid it offers methods with primitive parameters.</li>
+</ul>
+<pre><code><span class="keyword">let</span> probe = <span class="keyword">new</span> Probe();
+probe.moveTo(vec3(<span class="number">1.0</span>, <span class="number">2.0</span>, <span class="number">3.0</span>));        <span class="comment">// Probe.moveTo(Position) receives a new Position</span>
+<span class="keyword">let</span> position = probe.position();          <span class="comment">// Probe.position() returns a Position: a vec3 in the script</span>
+print(position.y);
+</code></pre>
+<p>A record's constructor and accessors are Java code: an exception one of them throws traps with <code>java exception</code> at the
+line of the script call (15). A record that is <code>null</code> where Java declares it non-null, the record itself or one of
+its components, traps with <code>java returned null</code> there.</p>
+<p><strong>Nullable records.</strong> A record type in a position that may be <code>null</code> (10.6) is an <code>Option</code> of its struct in scripts:
+from Java, <code>null</code> is <code>None</code> and a record is <code>Some</code> of its struct; to Java, <code>None</code> is <code>null</code> and <code>Some(s)</code> a new record.
+A Java parameter or field of such a type also accepts a plain struct, as <code>Some</code> of it (4.3). A nullable record
+component is a field of type <code>Option&lt;S&gt;</code>.</p>
+<pre><code>probe.aim(None);                          <span class="comment">// Probe.aim(@Nullable Position)</span>
+probe.aim(vec3(<span class="number">1.0</span>, <span class="number">2.0</span>, <span class="number">3.0</span>));           <span class="comment">// the same as Some(vec3(1.0, 2.0, 3.0))</span>
+<span class="keyword">match</span> probe.maybePosition(<span class="keyword">true</span>) {         <span class="comment">// returns @Nullable Position</span>
+    Some(position) =&gt; print(position),
+    None =&gt; print(<span class="string">&quot;nowhere&quot;</span>),
+}
+</code></pre>
+<p><strong>Fields read from Java.</strong> A struct read from a Java field is a copy of the record the field holds, so its fields are
+not places: <code>settings.origin.x = 1.0;</code> is a compile error (<code>cannot assign to a field of 'vec3', a struct read from Java; assign the whole value</code>), and so is <code>settings.origin.x += 1.0;</code>. Assign the whole field, which builds a new
+record: <code>settings.origin = vec3(1.0, settings.origin.y, settings.origin.z);</code> or <code>settings.origin += v;</code>.</p>
+<p><strong>Overloads.</strong> Overload resolution (10.4) treats a record parameter as its struct: two overloads that differ only by
+two records mapped to <code>vec3</code> are ambiguous for a <code>vec3</code> argument.</p>
+<p><strong>The host's side.</strong> The host calls an exported function (<code>vm.function</code>, <code>vm.call</code>) whose parameters and result are
+scalar types, declared classes or structs with a primary record, passing and receiving the primary records. An exported
+function whose signature holds a sum type, an <code>Option</code>, a <code>Result</code>, <em>(M5)</em> a collection, a struct declared by a script,
+or a struct without a primary record (a vector type no record is mapped to) cannot be called by the host, which gets an
+<code>IllegalArgumentException</code> naming the type; scripts still call it. Host functions take and return records (11.1),
+snippets return them (11.2), and global variables may hold them (11.1).</p>
+<h3 id="1010-host-arrays-m5-m7">10.10 Host arrays <em>(M5, M7)</em></h3>
+<p>A host can give scripts an <code>Array</code> whose elements live in its own primitive arrays, one array per value of the element
+type, so that scripts and the host work on the same data in place, with no copy and no object per element on either
+side:</p>
+<pre><code class="language-java">Engine engine = Engine.builder()
+    .mapRecord(Vector.class, &quot;vec2&quot;)                // record Vector(float x, float y)
+    .declareStruct(Spark.class)                     // record Spark(Vector position, Vector velocity, boolean alive)
+    .declareHostArray(&quot;particles&quot;, ScriptType.of(Spark.class))
+    .build();
+Vm vm = engine.newVm(printSink);
+HostArray particles = vm.hostArray(&quot;particles&quot;);
+particles.columns();          // position.x float[], position.y float[], velocity.x ..., alive boolean[]
+particles.bind(count, xs, ys, vxs, vys, alive);    // the host's arrays, in column order
+particles.setLength(count + 1);                     // after the host filled one more entry of every array
+</code></pre>
+<pre><code><span class="keyword">for</span> <span class="keyword">var</span> p <span class="keyword">in</span> particles {
+    p.position += p.velocity * dt;
+}
+</code></pre>
+<ul>
+<li><strong>Declaring.</strong> <code>Engine.Builder.declareHostArray(name, elementType)</code> declares a host array, an engine definition
+that every VM of the engine has, at the path <code>name</code> of the global scope (11.1). The element type is <code>ScriptType.I32</code>,
+<code>F32</code>, <code>BOOL</code>, or <code>ScriptType.of(R)</code> for a record <code>R</code> declared or mapped as a struct (10.9) whose components are, at
+any depth, <code>int</code>, <code>float</code>, <code>boolean</code> or records of the same kind, none nullable. A <code>String</code> or class component, a
+nullable record component (an <code>Option</code> in scripts, whose tag no host array could validate) and a record without
+components are refused with an <code>IllegalArgumentException</code> naming the component, when the engine is built. The
+nullness rules of 10.6 apply to the components: outside a null-marked scope, a record component of a record type is
+nullable, and refused, unless it is annotated <code>@NonNull</code>.</li>
+<li><strong>Columns.</strong> <code>HostArray.columns()</code> lists one <code>HostColumn(name, arrayClass)</code> per value of the element type, in the
+order of the record's components, nested records flattened: the names are the paths of the values (<code>position.x</code>,
+<code>alive</code>), or <code>value</code> for an <code>i32</code>, <code>f32</code> or <code>bool</code> element; the classes are <code>int[].class</code>, <code>float[].class</code> and
+<code>boolean[].class</code>.</li>
+<li><strong>Binding.</strong> <code>vm.hostArray(name)</code> gives the VM's handle, the same at each call, of length 0 until the host binds
+arrays. <code>bind(length, arrays...)</code> binds one array per column, in column order, and the length scripts see;
+<code>setLength(length)</code> changes only the length. Both check everything before they change anything, and throw an
+<code>IllegalArgumentException</code> naming the column for a missing, <code>null</code> or wrongly typed array, an array given twice or
+bound to another host array of the VM, or a length that is negative or beyond an array's length. Nothing is copied,
+and the contents need no check: every <code>int</code>, <code>float</code> and <code>boolean</code> is a valid script value.</li>
+<li><strong>While scripts run.</strong> The arrays stay the host's: the host reads and writes them whenever it runs on the VM's
+thread, between calls or in a host function a script calls, and the script sees those writes. <code>bind</code> and
+<code>setLength</code> called from a host function throw an <code>IllegalStateException</code> while a script loop iterates the host
+array or a call or loop has borrowed it (9.6), since the loop and the borrower would see the columns or the length
+change under them; the script then traps with <code>java exception</code>. A host that binds the same arrays in two VMs on two
+threads makes its own data race.</li>
+<li><strong>In scripts</strong>, a host array is an <code>Array&lt;T&gt;</code> whose elements are places and whose name cannot be assigned (9.7).
+Every module and snippet of the VM sees it. <code>vm.variable</code> refuses its name.</li>
+<li><em>(M7)</em> <strong>Saves.</strong> A host array's contents are the host's and are not saved with the VM, unless the engine opts it in
+with <code>Engine.Builder.saveHostArray(name)</code>: a save then holds its length and each column by name, and a restore
+copies them into the arrays the host bound before <code>restore</code>, which must be at least that long, and sets the length
+(<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-17-host-arrays.md">design 5.17</a>). A hot reload never touches host arrays.</li>
+</ul>
+<h3 id="1011-functions-as-java-callbacks-m6">10.11 Functions as Java callbacks <em>(M6)</em></h3>
+<p>A script function crosses to Java wherever a declared class <code>I</code> is expected and <code>I</code> is a <strong>functional interface the
+host can implement</strong>: an argument of a Java method or constructor, an argument of a host function (11.1), and the value
+assigned to a Java field of type <code>I</code>. <code>I</code> is a public interface that is not sealed, has exactly one abstract method
+(methods matching a public method of <code>Object</code> do not count), and is in a package its module exports, the rule
+<code>vm.function</code> follows. Java receives an object implementing <code>I</code> whose method calls the function:</p>
+<pre><code><span class="keyword">fn</span> bury(name: string) -&gt; <span class="keyword">fn</span>() {
+    <span class="keyword">return</span> <span class="keyword">fn</span>() =&gt; print(<span class="string">&quot;${</span>name<span class="string">} is buried&quot;</span>);
+}
+
+<span class="keyword">let</span> goblin = <span class="keyword">new</span> Creature(<span class="string">&quot;goblin&quot;</span>);
+goblin.onDeath = bury(goblin.name());     <span class="comment">// onDeath: a field of the interface Callback, 'void run()'</span>
+Callbacks.runNow(<span class="keyword">fn</span>() =&gt; print(<span class="string">&quot;now&quot;</span>));   <span class="comment">// runNow(Callback)</span>
+print(Callbacks.check(<span class="keyword">fn</span>(x) =&gt; x &gt; <span class="number">3</span>, <span class="number">5</span>));  <span class="comment">// check(IntCheck, int), 'boolean test(int)': true</span>
+</code></pre>
+<p><strong>Types.</strong> The method's types must map <strong>exactly</strong> to the function's: <code>int</code> to <code>i32</code>, <code>float</code> to <code>f32</code>, <code>boolean</code> to
+<code>bool</code>, <code>String</code> to <code>string</code>, a declared class to itself, a record declared or mapped as a struct (10.9) to that struct,
+and <code>void</code> to no result. So <code>IntCheck</code> is <code>fn(i32) -&gt; bool</code>, and a value of that type, a named function or a lambda,
+passes; a value of another type is a type mismatch (<code>expected a value of type 'fn(i32) -&gt; bool', found 'fn(i32) -&gt; i32'</code>). An interface whose method has another type, or that the host cannot implement, takes no function: <code>a function of type 'fn(i32) -&gt; i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'</code>, <code>... returns 'long'</code>, <code>... as 'TwoMethods': it is not a functional interface the host can implement</code>, and a method of more than 243 parameters.
+A generic interface is seen after erasure (10.2): the method of <code>Predicate&lt;Creature&gt;</code> is <code>test(Object)</code>, which maps
+only if the engine declares <code>Object</code> (<code>... its method takes 'Object', which the engine does not declare</code>). A host
+offers callbacks through interfaces of its own, with exact types, as it offers host functions.</p>
+<p>A lambda without parameter types takes them from the method. Overload resolution (10.4) applies a candidate whose
+parameter is an interface of the function's type; a lambda without parameter types takes them from the parameter that
+every candidate of the call's arity has at its position, and is a compile error when they differ (<code>the parameter types of this lambda cannot be inferred; ...</code>).</p>
+<p><strong>What Java holds.</strong> Java never holds the script's function value itself, but a <strong>frozen copy</strong>: the values the function
+captured are copied once, when it crosses, so nothing the VM does afterwards changes what Java calls, and nothing Java
+keeps changes the VM. Module and global variables are read as they are at each call. Passing a named function, a lambda
+that captures nothing or a published function to the same interface again gives the same object, so a Java API that
+removes a listener by identity works with them; a capturing lambda gives a new object at each crossing, which allocates.
+<em>(M7)</em> After a hot reload, what Java holds of a named function or of a lambda whose body did not change runs the new
+code, through the same object; if the function is gone, its layout changed, or the lambda's body changed, it is retired,
+and calling it traps with <code>function unavailable</code>. A restored VM is a new VM: Java holds nothing of it until the host
+takes callbacks from it again.</p>
+<p><strong>Calls.</strong> Java's call of the interface method enters the VM as the host's calls do: on the VM's thread only, never
+while another call into the VM runs on another thread. A call that Java makes while a script runs, such as a Java
+method calling back a function it was given, is a nested call (15). A trap in the function ends that call and reaches
+the Java caller as the host's <code>ScriptTrap</code>; if the Java code catches it, the script that called Java goes on. A
+<code>null</code> argument for a <code>String</code>, declared class or record parameter is a <code>NullPointerException</code> to the Java caller,
+naming the parameter, and an exception thrown by a record's accessor or constructor while the arguments or the result
+cross reaches the Java caller as it is. A function of a module whose installation failed traps with <code>function unavailable</code> (section 2). A Java API that calls its callback on another thread (an executor, a UI toolkit) must be
+given a function that hands the work back to the game thread through the host's own means.</p>
+<p>A Java object that implements a functional interface and comes back from Java is a Java object: scripts call its method,
+and it is never a function value.</p>
+<h3 id="1012-java-values-in-saves-m7">10.12 Java values in saves <em>(M7)</em></h3>
+<p>A save holds the script state of a VM (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design 5.13</a>): Java objects
+in that state, wherever they are (module variables, collection elements, struct fields, captures), and host variables
+are saved as follows.</p>
+<ul>
+<li><strong>Codecs.</strong> An object of a Java class is saved only through a <strong>codec</strong> the host registers on the engine for its
+class: <code>Engine.Builder.declareCodec(name, type, codec)</code>, a <code>ValueCodec</code> that writes the object to a <code>DataOutput</code> and
+reads it back from a <code>DataInput</code>. The save holds the codec's name, not the class's, so a class can be renamed and old
+saves keep loading. An object takes the codec of its class, else of its nearest superclass with one, else of the
+first interface with one. A codec writes only primitives, strings and bytes, never other VM values: a host whose
+objects refer to each other writes identifiers and resolves them when it reads. A codec should begin its bytes with
+a version number of its own, so that it can change its encoding and still read old saves.</li>
+<li><strong>Enums.</strong> A constant of a declared enum class without a codec is saved by its name, and restored as the constant of
+that name in the declared class.</li>
+<li><strong>Identity.</strong> Each object is written once: two variables holding the same object hold one object after a restore,
+and two equal objects stay two. <code>null</code> needs no codec.</li>
+<li><strong>Without a codec</strong>, saving fails with an <code>IllegalStateException</code> naming the object's class and where it is held
+(<code>cannot save: no codec for com.example.Monster at 'combat.target'</code>); the save is not made, and the scripts are not
+told.</li>
+<li><strong>Host variables</strong> (11.1). A writable host variable of a type a script value has (<code>i32</code>, <code>f32</code>, <code>bool</code>, <code>string</code>,
+their nullable forms, a struct whose record has no Java-typed field) is saved with its value, and a restore writes
+the value into the restoring VM's variable of the same path and type. One of a Java class type is a <strong>binding</strong>: the
+save holds its path and type only, and a restore keeps the value the restoring host gave it, after checking that the
+variable still exists with that type. Read-only host variables, constants and host functions are not saved: the host
+defines them again before it restores.</li>
+</ul>
+
+</main>
+</div>
+</body>
+</html>

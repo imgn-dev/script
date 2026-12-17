@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8. Pattern matching · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html" aria-current="page">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="8-pattern-matching-m4-the-if-let-subset-m3">8. Pattern matching <em>(M4; the <code>if let</code> subset M3)</em></h2>
+<p>A <strong>pattern</strong> describes the shape of a value: it tests the value and binds parts of it to names. Patterns are used by
+<code>match</code> (8.1) and <code>if let</code> (8.4).</p>
+<h3 id="81-the-match-expression">8.1 The match expression</h3>
+<pre><code><span class="keyword">match</span>-expression = <span class="string">&quot;match&quot;</span> , head-expression , <span class="string">&quot;{&quot;</span> , [ arm , { arm-separator , arm } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;}&quot;</span> ;
+arm              = pattern , [ <span class="string">&quot;if&quot;</span> , expression ] , <span class="string">&quot;=&gt;&quot;</span> , ( block | expression ) ;
+arm-separator    = <span class="string">&quot;,&quot;</span> | (nothing, after an arm whose body is a block) ;
+</code></pre>
+<p><code>match</code> evaluates its scrutinee once, then tries the arms in order: the first arm whose pattern matches and whose
+<strong>guard</strong> (the expression after <code>if</code>), if any, is <code>true</code> runs. Guards run in arm order, only for arms whose pattern
+matched, so they may have side effects; each runs at most once. The names a pattern binds are visible in its guard
+and its body.</p>
+<pre><code><span class="keyword">enum</span> Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
+
+<span class="keyword">fn</span> describe(outcome: Outcome) -&gt; string {
+    <span class="keyword">return</span> <span class="keyword">match</span> outcome {
+        Hit { damage, critical: <span class="keyword">true</span> } =&gt; <span class="string">&quot;critical hit for ${</span>damage<span class="string">}&quot;</span>,
+        Hit { damage, .. } <span class="keyword">if</span> damage &gt; <span class="number">50</span> =&gt; <span class="string">&quot;massive hit&quot;</span>,
+        Hit { .. } =&gt; <span class="string">&quot;hit&quot;</span>,
+        Heal(amount) =&gt; <span class="string">&quot;healed ${</span>amount<span class="string">}&quot;</span>,
+        Miss =&gt; <span class="string">&quot;missed&quot;</span>,
+    };
+}
+</code></pre>
+<ul>
+<li>An arm body that starts with <code>{</code> is a block, and ends the arm: <code>x =&gt; { a } + 1</code> is not one expression. An arm whose
+body is a block needs no <code>,</code> after it; any other arm needs one, except the last, which may have one.</li>
+<li>A guard is an ordinary expression, ending at <code>=&gt;</code>.</li>
+<li>The scrutinee is a head expression: a construction or a block in it needs parentheses (16). A <code>match</code> may itself
+stand anywhere an expression may: an operand, an argument, a condition (<code>if match x { ... } { ... }</code>).</li>
+<li><strong>As a value</strong>, a <code>match</code> has the type of its arms, under the rules of an <code>if</code> used as a value (6.6): arms of
+different types are a compile error (<code>'match' arms have different types: 'string' and 'i32'</code>) unless one is
+assignable to the widest, an arm of type <code>never</code> is left out, and the type expected of the whole is expected of each
+arm (5.6).</li>
+<li><strong>As a statement</strong>, a <code>match</code> needs no <code>;</code>, the values of its arms are discarded, and the arms may have any types;
+each arm body follows the statement rule (7): a call, a block, an <code>if</code> or a <code>match</code>.</li>
+</ul>
+<pre><code><span class="keyword">match</span> count {
+    <span class="number">0</span> =&gt; print(<span class="string">&quot;none&quot;</span>),
+    <span class="number">1</span> =&gt; { print(<span class="string">&quot;one&quot;</span>); }
+    <span class="keyword">_</span> =&gt; print(<span class="string">&quot;many&quot;</span>),
+}
+</code></pre>
+<p>A <code>match</code> must cover every value of its scrutinee, whether it is used as a value or not (8.3).</p>
+<h3 id="82-patterns">8.2 Patterns</h3>
+<pre><code>pattern          = single-pattern , { <span class="string">&quot;|&quot;</span> , single-pattern } ;
+single-pattern   = <span class="string">&quot;_&quot;</span> | identifier | <span class="string">&quot;null&quot;</span> | literal-pattern | range-pattern
+                 | path                                            (a variant, or a constant of a Java <span class="keyword">enum</span>)
+                 | path , <span class="string">&quot;(&quot;</span> , [ pattern , { <span class="string">&quot;,&quot;</span> , pattern } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span>
+                 | path , <span class="string">&quot;{&quot;</span> , [ field-patterns ] , <span class="string">&quot;}&quot;</span>
+                 | identifier , ( identifier | <span class="string">&quot;_&quot;</span> ) ;             (a type pattern)
+field-patterns   = <span class="string">&quot;..&quot;</span> | field-pattern , [ <span class="string">&quot;,&quot;</span> , [ field-patterns ] ] ;
+field-pattern    = identifier , [ <span class="string">&quot;:&quot;</span> , pattern ] ;
+literal-pattern  = [ <span class="string">&quot;-&quot;</span> ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+                 | string-literal ;
+numeric-constant = ( <span class="string">&quot;i32&quot;</span> | <span class="string">&quot;f32&quot;</span> ) , <span class="string">&quot;.&quot;</span> , identifier ;
+range-pattern    = literal-pattern , ( <span class="string">&quot;..&quot;</span> | <span class="string">&quot;..=&quot;</span> ) , literal-pattern ;
+</code></pre>
+<p>A pattern is checked against the type of the value it matches, from the scrutinee down; a pattern that does not fit
+its value's type is a type error (<code>expected a value of type 'i32', found 'string?'</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Matches a value of type</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>_</code></td>
+<td>any</td>
+<td>anything, binds nothing (but see <code>null</code> below)</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>any</td>
+<td>as <code>_</code>, and binds the value to <code>name</code></td>
+</tr>
+<tr>
+<td><code>42</code>, <code>-1</code>, <code>i32.max</code></td>
+<td><code>i32</code></td>
+<td>that value</td>
+</tr>
+<tr>
+<td><code>1.5</code>, <code>-0.0</code>, <code>f32.nan</code>, <code>-f32.infinity</code></td>
+<td><code>f32</code></td>
+<td>that value, by the identity rule (below)</td>
+</tr>
+<tr>
+<td><code>true</code>, <code>false</code></td>
+<td><code>bool</code></td>
+<td>that value</td>
+</tr>
+<tr>
+<td><code>&quot;north&quot;</code></td>
+<td><code>string</code>, <code>string?</code></td>
+<td>a string of that content</td>
+</tr>
+<tr>
+<td><code>1..10</code>, <code>1..=10</code>, <code>0.0..1.0</code>, <code>&quot;a&quot;..=&quot;m&quot;</code></td>
+<td><code>i32</code>, <code>f32</code>, <code>string</code>, <code>string?</code></td>
+<td><code>a &lt;= x &lt; b</code>, or <code>a &lt;= x &lt;= b</code> for <code>..=</code>, with the comparisons of 6.3</td>
+</tr>
+<tr>
+<td><code>null</code></td>
+<td><code>T?</code></td>
+<td><code>null</code></td>
+</tr>
+<tr>
+<td><code>Hero hero</code>, <code>Hero _</code></td>
+<td>a Java class, <code>T?</code> of one, an opaque type</td>
+<td>a non-null instance of the declared class <code>Hero</code>, bound as a <code>Hero</code></td>
+</tr>
+<tr>
+<td><code>string s</code>, <code>string _</code></td>
+<td><code>string?</code></td>
+<td>a non-null string, bound as a <code>string</code></td>
+</tr>
+<tr>
+<td><code>Direction.NORTH</code></td>
+<td>a declared Java enum, or <code>T?</code> of one</td>
+<td>that constant</td>
+</tr>
+<tr>
+<td><code>Point { x, y: 0.0, .. }</code></td>
+<td>the struct</td>
+<td>a value whose listed fields match</td>
+</tr>
+<tr>
+<td><code>Outcome.Hit { .. }</code>, <code>Hit { .. }</code>, <code>Heal(n)</code>, <code>Miss</code></td>
+<td>the sum type</td>
+<td>that variant, whose fields match</td>
+</tr>
+<tr>
+<td><code>Some(p)</code>, <code>None</code>, <code>Ok(p)</code>, <code>Err(p)</code>, <code>Ok()</code></td>
+<td><code>Option&lt;T&gt;</code>, <code>Result&lt;T, E&gt;</code></td>
+<td>that variant, whose value matches</td>
+</tr>
+<tr>
+<td><code>p | q</code></td>
+<td>any</td>
+<td>a value that <code>p</code> or <code>q</code> matches</td>
+</tr>
+</tbody>
+</table>
+<p>Patterns nest: <code>Some(Hit { damage: 1..=10, .. })</code>.</p>
+<ul>
+<li><strong>Names and variants.</strong> A single name that names a variant of the matched sum type is a variant pattern, never a
+binding: a unit variant (<code>Miss</code>, <code>None</code>) matches that variant, and a variant with fields written alone (<code>Hit</code>,
+<code>Some</code>) is a compile error that shows the form to write. <code>Some</code>, <code>None</code>, <code>Ok</code> and <code>Err</code> are never bindings: on a
+value that is not an <code>Option</code> or a <code>Result</code> they are a type error. Any other single name is a binding, even when a
+constant or a Java class has that name: a warning says so (<code>'limit' binds a new name here; it does not compare with the constant 'limit'</code>, <code>'Hero' binds a new name here; to test the type, write 'Hero _'</code>). Compare with a constant in
+a guard: <code>n if n == limit</code>.</li>
+<li><strong>Paths.</strong> A dotted path names a variant of the matched sum type (<code>Outcome.Hit</code>) or a constant of the matched Java
+enum (<code>Direction.NORTH</code>); another type is a type error, an unknown member a compile error.</li>
+<li><strong>Fields.</strong> A struct pattern or a pattern of a variant with named fields lists each field at most once, and either
+all of them or ends with <code>..</code>, which matches the others whatever their values (<code>the pattern of 'Point' does not mention 'x'; add it or '..'</code>). A field written alone, <code>x</code>, is short for <code>x: x</code>. A pattern of a variant with
+positional fields gives one pattern per field. A struct, the vector types included, has only the named form:
+<code>vec2(0.0, y)</code> as a pattern is a compile error (<code>'vec2' is a struct; write 'vec2 { ... }'</code>), although <code>vec2(0.0, 1.0)</code> builds one. Patterns of the struct form and the variant forms accept a trailing comma.</li>
+<li><strong>Literals.</strong> The literals of 3.3 (<code>-2147483648</code> included) and the numeric constants <code>i32.min</code>, <code>i32.max</code>,
+<code>f32.nan</code>, <code>f32.infinity</code>, <code>f32.max</code>, <code>f32.min</code>, <code>f32.minPositive</code> and <code>f32.epsilon</code> (14.2), negated or not, are
+patterns. A string literal pattern cannot contain <code>${...}</code>. Other named constants, of the script or of the host, are
+not patterns.</li>
+<li><strong>Ranges.</strong> Both bounds have the same type, <code>i32</code>, <code>f32</code> or <code>string</code> (otherwise <code>operator '..' cannot be applied to 'i32' and 'f32'</code>), and the range must contain a value: <code>5..5</code>, <code>5..=4</code>, <code>&quot;b&quot;..&quot;a&quot;</code> and a range with a NaN bound
+are compile errors (<code>this range matches no value</code>).</li>
+<li><strong>Type patterns</strong> name a declared Java class or interface, or <code>string</code> on a <code>string?</code>; the type is written without
+<code>?</code> and without type arguments. They never match <code>null</code>. A type pattern whose class can have no instance in common
+with the matched type is a compile error (<code>a value of type 'Entity' is never a 'Villain'</code>): both are classes and
+neither extends the other, or one is a final class that does not implement the other, an interface. A type pattern
+of the matched type itself or of one of its supertypes matches every non-null value. A record that the engine
+declares or maps as a struct is not a class to scripts (10.9), so no type pattern names it.</li>
+<li><strong>Alternatives</strong> bind the same names with the same types in every alternative, since the guard and body use them
+whichever matched; a name is bound at most once in a pattern.</li>
+<li><strong>Bindings</strong> are immutable locals, visible in the guard and the body. A binding of a struct or sum type, <em>(M5)</em> or of a
+collection, holds a copy.
+A binding may shadow an outer local or a parameter (a warning for a parameter, as for any local), but cannot be named
+like a type of the module. A value of type <code>()</code> cannot be bound: <code>Ok()</code> or <code>Ok(_)</code> matches it, and <code>Ok(x)</code> is a
+compile error there (<code>'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'</code>).</li>
+<li><em>(M5)</em> <strong>Collections</strong> are matched only by <code>_</code> and a name: there are no list or map patterns. Any other pattern on a
+collection is a type error (<code>expected a value of type 'i32', found 'List&lt;i32&gt;'</code>), and <code>[</code> cannot start a pattern
+(<code>expected a pattern, found '['</code>). A struct or variant pattern binds a collection field by name (<code>Squad { members, .. }</code>).</li>
+<li><strong>Errors.</strong> A pattern with an error is reported once, at its first erroneous part, and its arm is left out of the
+checks of 8.3, so one mistake gives one diagnostic.</li>
+</ul>
+<p><strong>NaN and zeros.</strong> Literal patterns follow the identity rule of 6.3: <code>f32.nan</code> matches every NaN, and <code>0.0</code> does not
+match <code>-0.0</code>. Ranges use the IEEE comparisons: no range matches NaN, and <code>0.0..1.0</code> contains <code>-0.0</code>. A struct's <code>==</code>
+compares its <code>f32</code> fields with IEEE comparisons, so the two differ:</p>
+<pre><code><span class="keyword">struct</span> Vector { x: f32, y: f32 }
+
+<span class="keyword">fn</span> describe(v: Vector) -&gt; string {
+    <span class="keyword">return</span> <span class="keyword">match</span> v {
+        Vector { x: f32.nan, .. } =&gt; <span class="string">&quot;x is not a number&quot;</span>,
+        Vector { y: <span class="number">0.0</span>, .. } =&gt; <span class="string">&quot;on the x axis&quot;</span>,
+        <span class="keyword">_</span> =&gt; <span class="string">&quot;elsewhere&quot;</span>,
+    };
+}
+
+<span class="keyword">let</span> p = Vector { x: f32.nan, y: <span class="number">1.0</span> };
+print(describe(p));                                <span class="comment">// x is not a number</span>
+print(p == p);                                     <span class="comment">// false</span>
+print(describe(Vector { x: <span class="number">2.0</span>, y: -<span class="number">0.0</span> }));       <span class="comment">// elsewhere</span>
+</code></pre>
+<p><strong><code>null</code> in patterns.</strong> One rule: <strong>the scrutinee is tested for <code>null</code>; what it contains is not.</strong></p>
+<ul>
+<li>At the <strong>top</strong> of a pattern (the whole pattern of an arm or of an <code>if let</code>, or one of its top-level alternatives),
+on a scrutinee of a nullable type <code>T?</code>, <code>_</code> and a name match only a value that is not <code>null</code>, and a name binds it as
+a <code>T</code>. A <code>match</code> over a <code>T?</code> therefore needs a <code>null</code> arm, and <code>null | _</code> covers every value.</li>
+<li><strong>Everywhere else</strong> (inside <code>Some</code>, <code>Ok</code>, <code>Err</code>, a variant or a struct), <code>_</code> and a name match every value of their
+position, <code>null</code> included, and a name binds it with the position's own type, <code>T?</code>.</li>
+<li>To test for a non-null value inside a pattern, write a type pattern (<code>Some(Hero h)</code>, <code>Spawn { target: Monster m, .. }</code>, <code>Ok(string s)</code>); to test for <code>null</code>, write <code>null</code>.</li>
+</ul>
+<pre><code><span class="keyword">fn</span> describe(hero: Hero?) -&gt; string {
+    <span class="keyword">return</span> <span class="keyword">match</span> hero {
+        found =&gt; found.name(),             <span class="comment">// not null: 'found' is a Hero</span>
+        <span class="keyword">null</span> =&gt; <span class="string">&quot;nobody&quot;</span>,
+    };
+}
+
+<span class="keyword">fn</span> describeHeld(value: Option&lt;Hero?&gt;) -&gt; string {
+    <span class="keyword">return</span> <span class="keyword">match</span> value {
+        Some(Hero hero) =&gt; <span class="string">&quot;hero ${</span>hero.name()<span class="string">}&quot;</span>,
+        Some(<span class="keyword">null</span>) =&gt; <span class="string">&quot;a null hero&quot;</span>,
+        None =&gt; <span class="string">&quot;no hero&quot;</span>,
+    };
+}
+</code></pre>
+<p>So <code>Spawn { target: _, .. }</code> matches every <code>Spawn</code>, as <code>Spawn { .. }</code> does.</p>
+<h3 id="83-exhaustiveness-and-reachability">8.3 Exhaustiveness and reachability</h3>
+<p>A <code>match</code> must be <strong>exhaustive</strong>: for every value of the scrutinee's type, some arm without a guard matches. A guarded
+arm does not count, since its guard may be <code>false</code>. A <code>match</code> that misses a value is a compile error naming one, as a
+pattern: <code>this 'match' does not cover every value: missing case 'Outcome.Hit { critical: false, .. }'</code>. The missing
+case is a variant with the fields that matter and <code>..</code> for the others, <code>None</code>, <code>null</code>, a constant of a Java enum, the
+smallest <code>i32</code> no arm covers, a class written as a type pattern (<code>Entity _</code>), or <code>_</code> when any further value would do.
+A <code>match</code> without arms covers nothing.</p>
+<p>What covers every value of a type:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Covered by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>any</td>
+<td><code>_</code> or a name (on a <code>T?</code>, only below the top of the pattern)</td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>true</code> and <code>false</code></td>
+</tr>
+<tr>
+<td>a struct, a vector type, <code>()</code></td>
+<td>one pattern of the struct whose fields cover their own types</td>
+</tr>
+<tr>
+<td>a sum type, <code>Option</code>, <code>Result</code></td>
+<td>every variant, each with fields that cover their types</td>
+</tr>
+<tr>
+<td><code>T?</code></td>
+<td><code>null</code>, and patterns that cover the non-null values of <code>T</code></td>
+</tr>
+<tr>
+<td><code>i32</code></td>
+<td>literals and ranges that together cover <code>i32.min..=i32.max</code></td>
+</tr>
+<tr>
+<td>a declared Java enum</td>
+<td>every constant, when all are visible (the host may hide some, 10.1) and written as names (a constant named with a keyword or a <code>$</code> cannot be)</td>
+</tr>
+<tr>
+<td>a declared Java class or interface</td>
+<td>the type patterns of the classes below, or one of the type itself or a supertype</td>
+</tr>
+<tr>
+<td>an opaque type, <code>f32</code>, <code>string</code></td>
+<td>only <code>_</code> or a name: no list of literals or ranges covers them</td>
+</tr>
+<tr>
+<td><em>(M5)</em> <code>Array</code>, <code>List</code>, <code>Map</code></td>
+<td>only <code>_</code> or a name, the only patterns of a collection</td>
+</tr>
+</tbody>
+</table>
+<p>So <code>f32.infinity</code> and <code>-f32.infinity</code> are patterns, but a <code>match</code> on an <code>f32</code> still needs a wildcard or a name.</p>
+<p><strong>Java classes.</strong> On a declared class or interface <code>D</code>, the values are split into <strong>cases</strong>, one per class of this
+set: <code>D</code> itself, every subtype of <code>D</code> that a type pattern of the column names, and, repeatedly, the permitted
+subclasses of each sealed class or interface of the set when the engine declares all of them. The case of a class
+holds its instances that are not instances of a more specific class of the set. A sealed interface or abstract class
+whose permitted subclasses are all in the set has no case of its own; an open class or interface keeps one, for the
+instances of subclasses the engine does not know, and so does a sealed class that is not abstract, for its own
+instances. The <code>match</code> must cover every case:</p>
+<pre><code><span class="keyword">fn</span> size(shape: Shape) -&gt; i32 {           <span class="comment">// sealed interface Shape permits Circle, Square, Triangle</span>
+    <span class="keyword">return</span> <span class="keyword">match</span> shape {
+        Circle circle =&gt; circle.size(),
+        Square <span class="keyword">_</span> | Triangle <span class="keyword">_</span> =&gt; <span class="number">0</span>,
+    };
+}
+
+<span class="keyword">fn</span> kind(entity: Entity) -&gt; i32 {         <span class="comment">// Entity is an open class; Hero is a final subclass</span>
+    <span class="keyword">return</span> <span class="keyword">match</span> entity {
+        Hero h =&gt; <span class="number">1</span>,
+        Named n =&gt; <span class="number">2</span>,                    <span class="comment">// an interface: some unknown entity may implement it</span>
+        Entity <span class="keyword">_</span> =&gt; <span class="number">3</span>,                   <span class="comment">// without this arm: missing case 'Entity _'</span>
+    };
+}
+</code></pre>
+<p>A type pattern of an interface that a case's class does not implement, but some unknown subclass might, may match
+that case without covering it, so it never makes a <code>match</code> exhaustive. A record that a sealed type permits and that the
+engine declares or maps as a struct counts as a subclass the engine does not declare: the sealed type keeps its own
+case, and the missing case is written with the sealed type (<code>Marker _</code>). On an opaque type, only <code>_</code> or a name covers
+every value.</p>
+<p><strong>Reachability.</strong> An arm, or one alternative of an arm, that can never be chosen because the unguarded arms before it,
+or the alternatives before it in its arm, match every value it matches, is a warning (<code>unreachable pattern</code>). Integer
+patterns are compared exactly. An <code>f32</code> or <code>string</code> pattern is found unreachable only after the same literal or range,
+or after a pattern that matches everything: a literal inside an earlier range is not reported. A type pattern is found
+unreachable only when every case it could match is covered by earlier arms. A warning can therefore be missed, but is
+never given wrongly; and a <code>match</code> accepted as exhaustive covers every value.</p>
+<p><strong>Budget.</strong> Checking exhaustiveness can take time that grows exponentially with the patterns, and compilation runs
+inside the game, so it is bounded. Alternatives nested inside a pattern (<code>Flags { a: true | false, .. }</code>) are expanded
+only where the check needs them, so a struct of a hundred fields of <code>true | false</code> costs little. Each <code>match</code> and <code>if let</code> may spend 1,600,000 units, one per pattern of each table of patterns the check builds and one per row it scans
+to build it, so a <code>match</code> of about 850 <code>i32</code> literal arms is the largest that fits; past that it is a compile error
+(<code>this pattern match is too complex to check; split it</code>), reported on its scrutinee, and the match is not compiled.
+The matches of a module share 20,000,000 units: past them the error is reported once more (<code>the pattern matches of this module are too complex to check in total; split them</code>), and the module's later matches are not checked.</p>
+<h3 id="84-if-let-m3-subset-m4">8.4 <code>if let</code> <em>(M3 subset; M4)</em></h3>
+<pre><code><span class="keyword">if</span>-<span class="keyword">let</span>-condition = <span class="string">&quot;let&quot;</span> , pattern , <span class="string">&quot;=&quot;</span> , head-expression ;
+</code></pre>
+<p><code>if let pattern = scrutinee { ... } else { ... }</code> evaluates the scrutinee once, and runs its block if the pattern
+matches, its <code>else</code> (if any) otherwise. It is the condition of an <code>if</code> statement or of an <code>if</code> used as a value, and of
+any arm of an <code>else if</code> chain. A name the pattern binds is an immutable local, visible in that arm's block only (not in
+its <code>else</code>, the next arm or after the <code>if</code>). As a value, an <code>if let</code> needs an <code>else</code>, and its branches follow the rules
+of 6.6.</p>
+<p>Every pattern of 8.2 may be used, under the rules of 8.2 (the <code>null</code> rule included) and the budget of 8.3:</p>
+<pre><code><span class="keyword">if</span> <span class="keyword">let</span> hero = world.findHero(name) {        <span class="comment">// findHero returns Hero?: 'hero' is a Hero</span>
+    hero.wave();
+} <span class="keyword">else</span> {
+    print(<span class="string">&quot;nobody&quot;</span>);
+}
+<span class="keyword">if</span> <span class="keyword">let</span> Point { x: <span class="number">0</span>, y } = p {
+    print(<span class="string">&quot;on the y axis at ${</span>y<span class="string">}&quot;</span>);
+}
+<span class="keyword">let</span> shown = <span class="keyword">if</span> <span class="keyword">let</span> Ok(n) = Numbers.parse(text) { n } <span class="keyword">else</span> { <span class="number">0</span> };
+</code></pre>
+<p>The pattern must be able to fail: <code>'if let' needs a pattern that can fail; this one matches every value of type 'Hero'</code>. A name or <code>_</code> alone can fail only on a nullable value; on any other value, a <code>Result</code> included,
+it matches everything, and so does a struct pattern whose fields all match everything, such as
+<code>Point { .. }</code>. On the literal <code>null</code>, whose one value every name matches, <code>if let nothing = null</code> is that error too.
+Use the value directly, or a <code>let</code>, instead.</p>
+<p>There is no narrowing after <code>x != null</code>: <code>if let</code> (or <code>match</code>) is the way to use a nullable value. There is no
+<code>while let</code>.</p>
+
+</main>
+</div>
+</body>
+</html>

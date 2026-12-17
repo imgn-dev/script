@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Types · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html" aria-current="page">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="4-types">4. Types</h2>
+<h3 id="41-overview">4.1 Overview</h3>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Values</th>
+<th>Milestone</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i32</code></td>
+<td>32-bit two's complement integers</td>
+<td>M0</td>
+</tr>
+<tr>
+<td><code>f32</code></td>
+<td>IEEE 754 binary32 numbers</td>
+<td>M0</td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>true</code>, <code>false</code></td>
+<td>M0</td>
+</tr>
+<tr>
+<td><code>string</code></td>
+<td>immutable sequences of UTF-16 code units</td>
+<td>M0</td>
+</tr>
+<tr>
+<td><code>struct</code> types</td>
+<td>value records of named fields</td>
+<td>M4</td>
+</tr>
+<tr>
+<td><code>enum</code> types</td>
+<td>closed sum types (tagged unions)</td>
+<td>M4</td>
+</tr>
+<tr>
+<td><code>Option&lt;T&gt;</code>, <code>Result&lt;T, E&gt;</code></td>
+<td>built-in sum types</td>
+<td>M4</td>
+</tr>
+<tr>
+<td><code>()</code></td>
+<td>the empty type: no value, as a type argument</td>
+<td>M4</td>
+</tr>
+<tr>
+<td><code>vec2</code>, <code>vec3</code>, <code>vec4</code>, <code>quat</code></td>
+<td>built-in <code>f32</code> vector and quaternion structs</td>
+<td>M4</td>
+</tr>
+<tr>
+<td><code>Array&lt;T&gt;</code></td>
+<td>fixed-length sequences (struct arrays)</td>
+<td>M5</td>
+</tr>
+<tr>
+<td><code>List&lt;T&gt;</code></td>
+<td>growable sequences</td>
+<td>M5</td>
+</tr>
+<tr>
+<td><code>Map&lt;K, V&gt;</code></td>
+<td>insertion-ordered maps</td>
+<td>M5</td>
+</tr>
+<tr>
+<td><code>fn(A, B) -&gt; R</code></td>
+<td>function values</td>
+<td>M6</td>
+</tr>
+<tr>
+<td><code>Subscription</code>, <code>Coroutine</code></td>
+<td>handles to event subscriptions and coroutines</td>
+<td>M6, M10</td>
+</tr>
+<tr>
+<td>declared Java classes</td>
+<td>references to host objects</td>
+<td>M3</td>
+</tr>
+<tr>
+<td><code>T?</code> for a Java class <code>T</code>, <code>string?</code></td>
+<td>a value of <code>T</code>, or <code>null</code></td>
+<td>M3</td>
+</tr>
+<tr>
+<td>opaque Java values</td>
+<td>values of undeclared Java types (10.2)</td>
+<td>M3</td>
+</tr>
+</tbody>
+</table>
+<p><em>(M3)</em> A declared Java class is a type under its script name (<code>Monster</code>, 10.1). <code>T?</code> is the <strong>nullable</strong> form of a
+Java class type or of <code>string</code>: its values are those of <code>T</code> and <code>null</code>. Only Java values can be null, so <code>i32?</code>,
+<code>f32?</code> and <code>bool?</code> are compile errors. A script obtains a <code>null</code> from Java, or writes the literal <code>null</code> where a
+nullable type is expected; a value of a type without <code>?</code> is never null. An <strong>opaque</strong> value is a value of a Java type
+the engine does not declare (10.2): it has a type, shown in diagnostics as <code>&lt;opaque com.example.Handle&gt;</code>, but that type
+cannot be written. The Java primitives <code>long</code>, <code>double</code>, <code>short</code>, <code>byte</code> and <code>char</code> are not script types (10.5).</p>
+<p><em>(M4)</em> Structs, sum types, <code>Option</code>, <code>Result</code> and the vector types are <strong>values</strong>: assignment, argument passing and
+returning copy them, and <code>==</code> compares their contents (6.3). None of them is ever <code>null</code>, and none can be made
+nullable: <code>Point?</code> and <code>Option&lt;i32&gt;?</code> are compile errors. A value that may be absent is an <code>Option</code> (5.6).</p>
+<p><em>(M5)</em> Arrays, lists and maps are values too (9.5): assignment, argument passing, returning and storing them give an
+independent value, and <code>==</code> compares their elements when the element types have <code>==</code> (6.3). They share their storage
+until one is about to change while another holds it, and that change copies it first (copy-on-write), so a collection
+held in one place is never copied. Two constructs are not values, and both are visible where they are written: the
+variable of a <code>for var</code> loop is an <strong>alias</strong> of the current element, and a loop written in the body of a <code>for var</code>
+loop reads the collection the <code>for var</code> pins as it is now. A pinned collection passed to a call or iterated is
+<strong>lent</strong> instead of copied, and a change to it during the loan traps (9.6). No collection is ever <code>null</code>.</p>
+<p>There is no <code>void</code> type: a function that returns nothing omits <code>-&gt;</code>. <em>(M4)</em> The type of no value is written <code>()</code>, and
+only as a type argument (<code>Result&lt;(), string&gt;</code>, 5.6); anywhere else it is a compile error. A call of a function without
+a result, <code>print</code> or a Java method without a result (<code>void</code>) has this type, and its value cannot be used.</p>
+<p><em>(M4)</em> A block without a trailing value whose end cannot be reached, such as a block that always returns, has the type
+<strong><code>never</code></strong>, and so has an <code>if</code> or <code>match</code> all of whose branches do (6.6). <code>never</code> cannot be written; it appears in
+diagnostics, and it is assignable to every type (4.4).</p>
+<p><em>(M6)</em> <strong>Function types.</strong> <code>fn(i32, i32) -&gt; bool</code> is the type of functions taking two <code>i32</code> and returning a <code>bool</code>;
+<code>fn(Enemy)</code> returns nothing, and <code>fn()</code> takes and returns nothing. <code>-&gt;</code> binds to the right, so <code>fn(i32) -&gt; fn(i32) -&gt; i32</code> returns a function. Their values are the functions a module declares and lambdas (6.11):</p>
+<pre><code>type = ... | <span class="string">&quot;fn&quot;</span> , <span class="string">&quot;(&quot;</span> , [ type , { <span class="string">&quot;,&quot;</span> , type } ] , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] ;
+</code></pre>
+<p>A function type can be written wherever a type can: locals, parameters, results, struct and variant fields, <code>Option</code>
+and <code>Result</code> payloads, collection elements and map values, module variables, exported and published ones included.
+Function values are immutable, so copying one shares it and nothing can tell. They have no <code>==</code> (6.3) and no text form
+(6.10), and neither have structs, sum types and collections holding them; a pattern matches one only by a binding or
+<code>_</code>. A function type cannot be a map key (<code>'fn() -&gt; i32' cannot be a map key: ...</code>), cannot be nullable (<code>fn()?</code> is a
+compile error; use <code>Option&lt;fn()&gt;</code>), cannot be a snippet's result (11.2) or a global variable's type the host defines,
+and the host cannot call an exported function whose parameters or result hold one (it gets an
+<code>IllegalArgumentException</code>; scripts call it freely). A function value is a reference, so a struct may hold a function
+returning that struct (<code>struct Node { value: i32, next: fn() -&gt; Node }</code>); a function type counts as one level of the
+nesting limit of 5.4, and its parameters take at most 253 slots, one per value they hold (5.3), all the values of a
+recursive type counted: a <code>Node</code> of 127 values cannot hold an <code>Option&lt;fn(Node, Node)&gt;</code> (compile error at <code>Node</code>).</p>
+<p><em>(M6)</em> <strong><code>Subscription</code></strong> is the type of the handle <code>subscribe</code> returns (12). Like a Java reference, its copies refer to
+the same subscription. It has one member, <code>cancel()</code>, no <code>==</code>, no text form, cannot be nullable, a map key or a
+snippet's result, and can be held anywhere else a value can; the host cannot call an exported function whose
+parameters or result hold one.</p>
+<p><em>(M10)</em> <strong><code>Coroutine</code></strong> is the type of the handle <code>start</code> returns (13.4). Like a <code>Subscription</code>, its copies refer to the
+same coroutine. It has the members <code>done</code> and <code>cancel()</code>, no <code>==</code>, no text form, cannot be nullable, a map key or a
+snippet's result, does not cross to Java, and can be held anywhere else a value can.</p>
+<h3 id="42-type-equivalence">4.2 Type equivalence</h3>
+<p>Built-in types are equal by name and type arguments. Struct and enum types are <strong>nominal</strong>: two declarations with the
+same fields are different types. <em>(M6)</em> Function types are <strong>structural</strong>: two are equal when their parameter types
+are equal in order and their results are equal or both absent. A declared Java class type is equal only to itself;
+subtyping between Java classes follows the Java class hierarchy restricted to declared classes (see 10.2).</p>
+<p><em>(M4)</em> A struct or enum belongs to the module that declares it: two modules may each declare a <code>Point</code>, and they are
+two types. The vector types and the engine's struct types (10.9) are the same type in every module. <em>(M6)</em> Diagnostics
+name a type of another module with that module, as importers write it (<code>a.Point</code>), and the module's own types by their
+plain names, so a module <code>b</code> passing its own <code>Point</code> where <code>a</code>'s is expected reads <code>expected 'a.Point', found 'Point'</code>.</p>
+<p><em>(M4)</em> <strong>Type arguments are invariant.</strong> <code>Option&lt;Hero&gt;</code> is not an <code>Option&lt;Entity&gt;</code>, even though a <code>Hero</code> is an
+<code>Entity</code> (4.4): the two are laid out differently, so neither is assignable to the other. A construction of <code>Some</code>,
+<code>Ok</code> or <code>Err</code> takes its type from the type expected where it stands, so <code>let o: Option&lt;Entity&gt; = Some(hero);</code> is
+valid (5.6).</p>
+<p><em>(M5)</em> So are the type arguments of <code>Array</code>, <code>List</code> and <code>Map</code>: a <code>List&lt;Hero&gt;</code> is not a <code>List&lt;Entity&gt;</code>, since storing an
+<code>Entity</code> into it would then be allowed, and an <code>Array&lt;i32&gt;</code> is not a <code>List&lt;i32&gt;</code>. A list or map literal takes its
+element types from the type expected where it stands, so <code>let all: List&lt;Entity&gt; = [hero];</code> is valid (9.2).</p>
+<p><em>(M6)</em> Function types are invariant too: a <code>fn(Hero)</code> is not a <code>fn(Entity)</code>, nor the reverse. A lambda takes its
+parameter types from the function type expected where it stands (6.11), which covers the cases where variance would
+help.</p>
+<h3 id="43-no-implicit-conversions">4.3 No implicit conversions</h3>
+<p>No value changes type implicitly, with these exceptions, none of which can lose information:</p>
+<ul>
+<li><em>(M3)</em> a value is <strong>assignable</strong> to a type other than its own (4.4): a declared Java class to a declared supertype
+of that class, <code>T</code> to <code>T?</code>, <code>null</code> to every <code>T?</code>, and a value to an opaque type whose Java class accepts it;</li>
+<li><em>(M3)</em> into a Java method's parameter or a Java field, <code>i32</code> converts to Java <code>long</code> and <code>double</code>, <code>f32</code> to Java
+<code>double</code>, and the Java primitives widen as Java widens them without loss (10.5);</li>
+<li><em>(M4)</em> into a Java parameter or field whose type is a nullable record, a struct converts to <code>Some</code> of it (10.9).</li>
+</ul>
+<p>Every other conversion is written explicitly (see 6.8).</p>
+<h3 id="44-assignability-m3">4.4 Assignability <em>(M3)</em></h3>
+<p>Wherever a value of a type is required (the initialiser of a variable with a written type, an argument, an assigned
+value, a returned value, a snippet's result, <em>(M4)</em> a field's value in a construction, the value of a variant), the
+value's type must be <strong>assignable</strong> to that type: equal to it, or</p>
+<ul>
+<li>a declared Java class to a declared superclass or interface of that class (10.2);</li>
+<li><code>T</code> to <code>T?</code>, and <code>null</code> to any <code>T?</code>;</li>
+<li>an opaque value, a declared class value or a <code>string</code> to an opaque type whose Java class is a supertype of the
+value's Java class (10.2);</li>
+<li><em>(M4)</em> <code>never</code> to every type (6.6).</li>
+</ul>
+<p>So the built-in types still need exactly their own type: an <code>i32</code> is never an <code>f32</code>, and a <code>string?</code> is not a
+<code>string</code>. A variable without a written type takes its initialiser's exact type; <code>let target = null;</code> is a compile
+error, since the type of <code>null</code> cannot be inferred (write <code>let target: Monster? = null;</code>).</p>
+
+</main>
+</div>
+</body>
+</html>

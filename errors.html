@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors and limits · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html" aria-current="page">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="errors-and-limits">Errors and limits</h1>
+<h2 id="compile-errors">Compile errors</h2>
+<p>A script is checked in full when the game loads it, and every mistake found is reported, not only the first:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">fn</span> price(item: string) -&gt; i32 {
+    <span class="keyword">return</span> item.length * <span class="number">10</span>;
+}
+
+<span class="keyword">let</span> total: i32 = price(<span class="string">&quot;rope&quot;</span>) + <span class="number">2.5</span>; <span class="comment">// expect error E0202: operator '+' cannot be applied to 'i32' and 'f32'</span>
+print(totl); <span class="comment">// expect error E0201: unknown name 'totl'</span>
+</code></pre>
+<p>Each diagnostic has a code, a place (the source, the line and the column) and a message. On one line, as a log shows
+it:</p>
+<pre><code class="language-text">shop.script:5:18: error E0202: operator '+' cannot be applied to 'i32' and 'f32'
+shop.script:6:7: error E0201: unknown name 'totl'
+</code></pre>
+<p>And with the source line, as a console or an <a href="tooling.html#an-editor">editor</a> shows it:</p>
+<pre><code class="language-text">error[E0201]: unknown name 'totl'
+ --&gt; shop.script:6:7
+  |
+6 | print(totl);
+  |       ^^^^
+</code></pre>
+<p>The code is what to look up: the <a href="reference/diagnostics.html">diagnostics</a> page explains each one, with an
+example, and codes never change meaning. The message may be reworded between versions. Codes are grouped by stage:
+<code>E00xx</code> for characters and literals, <code>E01xx</code> for syntax, <code>E02xx</code> for types and names, <code>E03xx</code> for modules, the global
+scope, events and coroutines.</p>
+<p>A module with a compile error is not loaded at all: none of its code runs, and a reload with an error leaves the old
+version running. One mistake usually gives one diagnostic: an expression whose type cannot be computed is not reported
+again by every expression that uses it.</p>
+<h2 id="warnings">Warnings</h2>
+<p>A warning points at code that compiles but is probably not what was meant. The module loads anyway:</p>
+<pre><code class="language-script"><span class="keyword">fn</span> heal(hp: i32, amount: i32) -&gt; i32 {
+    <span class="keyword">let</span> hp = hp + amount; <span class="comment">// expect warning W0001: 'hp' shadows a parameter</span>
+    <span class="keyword">return</span> math.min(hp, <span class="number">100</span>);
+    print(<span class="string">&quot;healed&quot;</span>); <span class="comment">// expect warning W0002: unreachable code</span>
+}
+
+<span class="keyword">let</span> report = heal(<span class="number">90</span>, <span class="number">20</span>);
+print(report); <span class="comment">// expect: 100</span>
+</code></pre>
+<p>The warnings are W0001 (a local hides a parameter), W0002 (unreachable code), W0004 (a <code>match</code> arm that can never be
+chosen), W0005 (a pattern name that looks like a constant), W0006 (a <code>Result</code> that is never read), W0007 (a loop whose
+body changes the collection it iterates) and W0008 (a lambda that keeps an old value of a local). W0003 says that
+more than 100 warnings were found.</p>
+<h2 id="traps">Traps</h2>
+<p>Some faults can only happen while the script runs: an <code>i32</code> division by zero, an index out of range, a missing map
+key. Each is a <strong>trap</strong>: it ends the call the game made into the script, and the game <a href="embedding.html#calling-scripts">receives
+it</a> with the script's stack, module, function and line for each frame:</p>
+<pre class="trap"><code class="language-script"><span class="keyword">fn</span> share(gold: i32, heroes: List&lt;string&gt;) -&gt; i32 {
+    <span class="keyword">return</span> gold / heroes.length; <span class="comment">// expect trap: integer division by zero</span>
+}
+
+print(share(<span class="number">90</span>, [<span class="string">&quot;Oksana&quot;</span>, <span class="string">&quot;Dmytro&quot;</span>, <span class="string">&quot;Iryna&quot;</span>])); <span class="comment">// expect: 30</span>
+print(share(<span class="number">90</span>, []));
+</code></pre>
+<p>A script cannot catch a trap: there is no <code>try</code>. What the script changed before the trap stays changed, and the VM
+stays usable: the next call from the game runs normally. The game decides what a trap means, such as logging it and
+going on, or disabling the faulty mod.</p>
+<p>Failures that a script should handle are values instead: a lookup that may find nothing returns an <code>Option</code>
+(<code>list.get(i)</code>, <code>map.get(key)</code>, <code>i32.parse(text)</code>), and an operation that may fail returns a <code>Result</code>, which the
+compiler does not let the caller ignore. The traps a script meets most are these:</p>
+<table>
+<thead>
+<tr>
+<th>Trap</th>
+<th>Cause</th>
+<th>Instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>integer division by zero</code></td>
+<td><code>/</code> or <code>%</code> of an <code>i32</code> by zero</td>
+<td>test the divisor</td>
+</tr>
+<tr>
+<td><code>index out of bounds</code></td>
+<td><code>list[i]</code>, <code>substring</code> outside the range</td>
+<td><code>list.get(i)</code></td>
+</tr>
+<tr>
+<td><code>key not found</code></td>
+<td><code>map[key]</code> for an absent key</td>
+<td><code>map.get(key)</code>, <code>map.contains(key)</code></td>
+</tr>
+<tr>
+<td><code>collection modified during iteration</code></td>
+<td>a collection grows or shrinks in its <code>for var</code></td>
+<td>change it after the loop</td>
+</tr>
+<tr>
+<td><code>collection is borrowed</code></td>
+<td>a collection changes while a call or a loop reads it</td>
+<td>change it before or after</td>
+</tr>
+<tr>
+<td><code>invalid argument</code></td>
+<td><code>random.nextI32(0)</code>, <code>List.filled(-1, x)</code>...</td>
+<td>check the argument</td>
+</tr>
+<tr>
+<td><code>call depth exceeded</code></td>
+<td>a recursion that does not end</td>
+<td>a loop, or a base case</td>
+</tr>
+</tbody>
+</table>
+<p>Every trap is listed in the reference, in <a href="reference/15-runtime-errors.html">runtime errors</a>.</p>
+<h2 id="limits">Limits</h2>
+<p>A game that runs scripts it does not trust, such as mods, can run them under <a href="limits.html"><strong>limits</strong></a>: steps of execution
+per call, bytes allocated per call, the size of the VM's data, the depth of calls, the length of collections and
+strings, the number of subscriptions and of coroutines per module. The game sets them; a script sees them only when it
+passes one, as a trap whose message gives the limit:</p>
+<pre class="trap"><code class="language-script"><span class="keyword">var</span> visitors: List&lt;string&gt; = [];
+
+<span class="keyword">for</span> i <span class="keyword">in</span> <span class="number">0</span>..<span class="number">2000</span> {
+    visitors.add(<span class="string">&quot;pilgrim ${</span>i<span class="string">}&quot;</span>); <span class="comment">// expect trap: collection too large (limit 1000 elements)</span>
+}
+</code></pre>
+<p>An endless loop in a mod traps with <code>execution budget exceeded</code> instead of freezing the game, here past 100,000
+steps, at the loop's head, where its iterations are charged:</p>
+<pre class="trap"><code class="language-script"><span class="keyword">var</span> turns = <span class="number">0</span>;
+<span class="keyword">while</span> turns &gt;= <span class="number">0</span> { <span class="comment">// expect trap: execution budget exceeded (limit 100000 steps)</span>
+    turns += <span class="number">1</span>;
+}
+</code></pre>
+<p>The charges are the same on every machine, so a call that passes a limit traps at the same place everywhere. A
+module whose code keeps trapping can be <a href="limits.html#deciding-what-a-mod-deserves">disabled by the game</a>: calling its
+functions then traps with <code>module disabled</code>, and its event handlers and coroutines stop.</p>
+<p>Without limits, nothing is counted and nothing costs extra; a runaway recursion still ends with <code>call depth exceeded</code>.</p>
+<p>The reference has the details: <a href="reference/15-runtime-errors.html">runtime errors</a> and the
+<a href="reference/diagnostics.html">diagnostics</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

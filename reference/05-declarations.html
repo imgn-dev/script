@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5. Declarations · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html" aria-current="page">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="5-declarations">5. Declarations</h2>
+<h3 id="51-variables-local-m1-module-m2">5.1 Variables <em>(local M1, module M2)</em></h3>
+<pre><code>variable-declaration = ( <span class="string">&quot;let&quot;</span> | <span class="string">&quot;var&quot;</span> ) , identifier , [ <span class="string">&quot;:&quot;</span> , type ] , <span class="string">&quot;=&quot;</span> , expression , <span class="string">&quot;;&quot;</span> ;
+</code></pre>
+<p><code>let</code> declares an immutable binding, <code>var</code> a mutable one. The type is written or inferred from the initialiser; an
+initialiser is always required, so no variable is ever read before it has a value. A variable's type never changes.</p>
+<pre><code><span class="keyword">let</span> maxHealth = <span class="number">100</span>;          <span class="comment">// i32</span>
+<span class="keyword">var</span> speed: f32 = <span class="number">2.5</span>;
+<span class="keyword">var</span> name = <span class="string">&quot;Ada&quot;</span>;             <span class="comment">// string</span>
+</code></pre>
+<p>With a type annotation, the initialiser must be assignable to that type (4.4). The types that can be written are
+<code>i32</code>, <code>f32</code>, <code>bool</code>, <code>string</code>, the Java classes the engine declares, by their script names, and <code>T?</code> for a declared
+class or <code>string</code> <em>(M3)</em>; <em>(M4)</em> the structs and sum types of the module and the engine's struct types (5.4, 5.5,
+10.9), <code>vec2</code>, <code>vec3</code>, <code>vec4</code> and <code>quat</code> (14.4), and <code>Option&lt;T&gt;</code> and <code>Result&lt;T, E&gt;</code> (5.6); <em>(M5)</em> <code>Array&lt;T&gt;</code>,
+<code>List&lt;T&gt;</code> and <code>Map&lt;K, V&gt;</code> (9); <em>(M6)</em> function types and <code>Subscription</code> (4.1), and the exported types of imported
+modules, written with their module (<code>combat.Damage</code>) or by the name <code>from</code> imports (11.3):</p>
+<pre><code><span class="keyword">let</span> leader: Entity = <span class="keyword">new</span> Hero(<span class="string">&quot;Aria&quot;</span>);     <span class="comment">// a Hero is an Entity</span>
+<span class="keyword">var</span> target: Monster? = <span class="keyword">null</span>;
+<span class="keyword">let</span> spawn: Option&lt;vec3&gt; = None;
+<span class="keyword">var</span> enemies: List&lt;Enemy&gt; = [];
+</code></pre>
+<p>An initialiser that produces no value (a call of a function without a return type) is a compile error. Only a <code>var</code>
+can be assigned (7).</p>
+<p><em>(M4)</em> <code>let _ = expression;</code> evaluates an expression and discards its value, whatever its type: it declares nothing.
+It takes no type annotation (<code>let _: i32 = 1;</code> is a syntax error), only <code>let</code> takes <code>_</code>, and its expression must
+produce a value. It is the way to ignore a <code>Result</code> on purpose (7):</p>
+<pre><code><span class="keyword">let</span> <span class="keyword">_</span> = quests.find(<span class="string">&quot;dragon&quot;</span>);      <span class="comment">// a mapped call: its error is dropped on purpose</span>
+</code></pre>
+<p>A local variable is visible from the end of its declaration (so <code>let x = x + 1;</code> reads an outer <code>x</code>) to the end of the
+enclosing block. A declaration may shadow a variable of an outer block, a parameter, a constant or a function, but not
+a variable of the same block (compile error). Shadowing produces a warning when the shadowed variable is a parameter,
+at any block depth of the function.</p>
+<p><em>(M2)</em> A top-level <code>let</code>/<code>var</code> declares a <strong>module variable</strong>. Its state lives in the VM and persists between calls
+for the life of the VM:</p>
+<pre><code><span class="keyword">var</span> visits = <span class="number">0</span>;
+
+<span class="keyword">export</span> <span class="keyword">fn</span> visit() -&gt; i32 {
+    visits += <span class="number">1</span>;
+    <span class="keyword">return</span> visits;
+}
+</code></pre>
+<p>A module variable follows the rules of a local variable, except for its scope:</p>
+<ul>
+<li>It is visible in every function of the module, wherever it is declared, and in top-level code only after its
+declaration (section 2). So its own initialiser cannot read it: <code>var score = score + 1;</code> at the top level is a compile
+error, even when a global <code>score</code> exists (11.1), whereas a local declared that way reads an outer <code>score</code>.</li>
+<li>It shares the module's top-level names with functions and constants: one name, one definition. A local may shadow
+it.</li>
+<li>A <code>var</code> module variable can be assigned by any code of the module; a <code>let</code> one only by its declaration.</li>
+<li>The initialiser of a top-level variable runs once, as part of the module's initialiser (section 2), which the
+compiler checks never reaches a variable before its declaration has run.</li>
+<li><em>(M5)</em> It may hold a collection, or a struct holding one; its value is the VM's state like any other, so a
+collection changed through it is changed in place and never copied while nothing else holds it (9.5).</li>
+</ul>
+<p><em>(M6)</em> Module variables are private to their module unless exported. <code>export let</code> and <code>export var</code> let the modules
+that import it read the variable, as it is at each read, but only its own module assigns it or changes it in place:
+another module that assigns it, calls a changing method on it, writes a field or element of it or iterates it with
+<code>for var</code> gets a compile error (<code>cannot assign to 'combat.hits' because it belongs to module 'combat'</code>).
+<code>export global let</code> and <code>export global var</code> also publish it into the global scope, where snippets and other modules
+read it by its name and the host through <code>vm.variable</code> (11.1). An exported variable's type uses no private type of the
+module (5.3).</p>
+<pre><code><span class="keyword">export</span> <span class="keyword">var</span> hits = <span class="number">0</span>;            <span class="comment">// other modules read 'combat.hits'</span>
+<span class="keyword">export</span> <span class="keyword">global</span> <span class="keyword">var</span> waveNumber = <span class="number">0</span>;
+</code></pre>
+<h3 id="52-constants-m1">5.2 Constants <em>(M1)</em></h3>
+<pre><code>constant-declaration = <span class="string">&quot;const&quot;</span> , identifier , [ <span class="string">&quot;:&quot;</span> , type ] , <span class="string">&quot;=&quot;</span> , constant-expression , <span class="string">&quot;;&quot;</span> ;
+</code></pre>
+<p><code>const</code> declares a <strong>compile-time constant</strong>, at the top level or in a block. Its value is computed when the module is
+compiled, and every use compiles to that value: a constant has no storage. The initialiser must be a <strong>constant
+expression</strong>, or the declaration is a compile error: literals, interpolated strings whose parts are constant, constants
+visible at that point (global constants the host defines included, 11.1), <code>i32.min</code>, <code>i32.max</code>, the <code>f32</code> constants
+(14.2), <code>math.pi</code>, <code>math.tau</code>, parentheses, every prefix and binary operator applied to constant operands, and the
+conversions <code>i32(...)</code>, <code>f32(...)</code> and <code>string(...)</code> of a constant. Variables (module or global) and calls (host
+functions and <code>random</code> included) are not constant. <em>(M4)</em> Constant expressions also include:</p>
+<ul>
+<li>
+<p>a construction of a struct or of a vector type (<code>Point { x: 1, y: 2 }</code>, <code>vec3(0.0, 1.0, 0.0)</code>) whose values are
+constant expressions, <code>null</code> included as the value of a nullable field;</p>
+</li>
+<li>
+<p>a variant of a sum type whose values are constant expressions, a unit variant, <code>None</code>, and <code>Some</code>, <code>Ok</code> and <code>Err</code> of
+a constant expression (<code>Ok()</code> included);</p>
+</li>
+<li>
+<p>a field of a constant struct (<code>origin.x</code>) whose type is a struct, <code>i32</code>, <code>f32</code>, <code>bool</code> or <code>string</code>; a field of
+another type (<code>string?</code>, a Java class) is constant only as a value copied into a construction.</p>
+</li>
+<li>
+<p><em>(M5)</em> the empty literals <code>[]</code> and <code>[:]</code>, of the type expected where they stand (<code>const none: Map&lt;string, i32&gt; = [:];</code>); a literal with elements and <code>filled</code> are not constant (<code>collection literals with elements are not constant</code>). An empty literal never allocates (9.2).</p>
+</li>
+<li>
+<p><em>(M6)</em> a name that denotes a function of the module, of an imported module or published into the global scope
+(6.11), a lambda that captures nothing, and a field of a constant struct whose type is a function type. A lambda that
+captures is not constant, nor is a call or a variable of a function type. Each such value exists once per installed
+module, so a constant of function type costs nothing to use:</p>
+<pre><code><span class="keyword">fn</span> square(x: i32) -&gt; i32 { <span class="keyword">return</span> x * x; }
+<span class="keyword">struct</span> Rule { name: string, apply: <span class="keyword">fn</span>(i32) -&gt; i32 }
+
+<span class="keyword">const</span> DOUBLE = <span class="keyword">fn</span>(x: i32) =&gt; x * <span class="number">2</span>;
+<span class="keyword">const</span> rule = Rule { name: <span class="string">&quot;square&quot;</span>, apply: square };
+print(rule.apply(DOUBLE(<span class="number">2</span>)));       <span class="comment">// 16</span>
+</code></pre>
+<p>An exported constant of function type is not copied into its importers' code: they use the exporting module's value.</p>
+</li>
+</ul>
+<p>Operators and methods applied to structs call functions, and <code>==</code> between two structs is not folded: neither is a
+constant expression.</p>
+<pre><code><span class="keyword">const</span> maxHealth = <span class="number">100</span>;
+<span class="keyword">const</span> title: string = <span class="string">&quot;Level ${</span>maxHealth / <span class="number">10</span><span class="string">}&quot;</span>;
+<span class="keyword">const</span> origin = vec3(<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>);
+<span class="keyword">const</span> up: vec3 = vec3 { x: <span class="number">0.0</span>, y: <span class="number">1.0</span>, z: <span class="number">0.0</span> };
+<span class="keyword">const</span> height = up.y;                        <span class="comment">// 1.0</span>
+<span class="keyword">const</span> none: Option&lt;i32&gt; = None;
+</code></pre>
+<p>A constant means exactly what its expression would mean at run time (wrapping <code>i32</code>, IEEE <code>f32</code>, the text forms of
+6.10). <code>&amp;&amp;</code> and <code>||</code> short-circuit: the right operand of <code>false &amp;&amp; ...</code> is checked but not evaluated, so
+<code>false &amp;&amp; 1 / 0 == 0</code> is the constant <code>false</code>. An <code>i32</code> division or remainder by zero that is evaluated is a compile
+error, since a constant has no run time at which to trap. Ordinary expressions are not folded: <code>print(1 / 0);</code> traps.</p>
+<p>A top-level constant is visible in every function, and in top-level code only after its declaration (section 2), so
+constants cannot depend on each other in a cycle; <em>(M4)</em> a constant may construct a struct and so use the defaults of
+its fields, which may use any constant of the module (5.4), and a chain of constants and defaults that leads back to
+where it started is a compile error (<code>'base' depends on itself through the default of 'Config.size'</code>); a constant in a
+block follows the rules of local variables. A constant cannot be assigned. Folding is bounded, because compilation runs
+inside the game: a folded string longer than 65535 bytes in modified UTF-8, the limit of a class-file constant, is a
+compile error, and so is more than 1 MiB of string work (strings built and compared) by all the constant expressions of
+one module.</p>
+<p><em>(M4)</em> A constant of a struct or sum type has no storage either: each use compiles to the constant values of its
+fields. The global constants the host defines are scalar (<code>i32</code>, <code>f32</code>, <code>bool</code> or <code>string</code>, 11.1).</p>
+<p>Because the code that uses a constant folds its value, the value is part of the constant's signature (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-09-redefinition.md">design
+5.9</a>): redefining a global constant with another value is a signature change, handled
+like a change of type (11.1).</p>
+<h3 id="53-functions-m1">5.3 Functions <em>(M1)</em></h3>
+<pre><code>function-declaration = [ <span class="keyword">export</span>-modifier ] , <span class="string">&quot;fn&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , [ parameters ] , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] , block ;
+parameters           = parameter , { <span class="string">&quot;,&quot;</span> , parameter } , [ <span class="string">&quot;,&quot;</span> ] ;
+parameter            = identifier , <span class="string">&quot;:&quot;</span> , type ;
+<span class="keyword">export</span>-modifier      = <span class="string">&quot;export&quot;</span> , [ <span class="string">&quot;global&quot;</span> ] ;                                            (M6)
+</code></pre>
+<p>Functions are declared at the top level only (<code>fn</code> inside a block is a compile error) and are visible throughout the
+module. Parameters are immutable bindings. A function's parameters take at most 255 slots: one per parameter, or <em>(M4)</em>
+for a parameter of a struct, sum type, <code>Option</code>, <code>Result</code> or vector type, one per value it holds (5.4). Functions may be
+recursive and mutually recursive. Overloading by parameter types is not allowed within a module: one name, one function.
+<em>(M6)</em> A function is also a value of its function type (4.1): <code>let f = square;</code> or <code>enemies.removeWhere(isDead)</code>
+(6.11).</p>
+<p>A call passes one argument per parameter, each assignable to the parameter's type (4.4; no implicit conversion). The
+arguments are evaluated left to right, then the function runs.</p>
+<p>A function with a return type <code>-&gt; T</code> returns with <code>return expression;</code>, whose value must be assignable to <code>T</code>, and must
+return on every path: the end of its body must be unreachable, or it is a compile error. Reachability follows Java's
+rules: <code>return</code>, <code>break</code> and <code>continue</code> do not complete normally; a block does not if one of its statements does not; an
+<code>if</code> with an <code>else</code> does not when none of its branches does; <em>(M4)</em> a <code>match</code> does not when none of its arms does (an
+arm completes normally when its guard, if any, and its body do); a <code>while</code> whose condition is a constant expression with
+the value <code>true</code> does not, unless a reachable <code>break</code> leaves it; every other statement does, <code>for</code> included, unless an
+expression it always evaluates cannot complete normally. Such an expression is a block, an <code>if</code> or a <code>match</code> used as a
+value that cannot complete (<code>let v = { return 1; 0 };</code>), or an expression that always evaluates one; the right operand
+of <code>&amp;&amp;</code> and <code>||</code> does not count, since it may not run. The statements after it are unreachable code. A body that ends
+with an expression without <code>;</code> does not return it: that is a compile error that says to use <code>return</code>. A function without
+a return type returns with <code>return;</code> or by reaching the end of its body.</p>
+<p>An <strong>entry point</strong> is an exported function the host calls, such as <code>export fn update(dt: f32)</code>. <em>(M2)</em> The host can call
+any exported function of an installed module, and only those (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-05-calls.md">design 5.5</a>); a module's
+functions become callable once its initialiser has returned (section 2). <em>(M4)</em> An exported function whose parameters or
+result include a struct, sum type, <code>Option</code> or <code>Result</code> can be called by the host only when each of them is a struct
+with a primary record (10.9); otherwise only scripts call it. <em>(M5)</em> Nor can the host call one whose parameters
+or result hold a collection, directly or in a struct (9.9), <em>(M6)</em> or a function type or a <code>Subscription</code> (4.1).</p>
+<p><em>(M6)</em> <strong>Exports.</strong> Every kind of top-level declaration can be exported: functions, structs and sum types, constants
+and module variables. An exported declaration is visible to the modules that import its module (11.3); <code>export global</code>
+also publishes it into the global scope (11.1). Event handlers, imports and statements cannot be exported (<code>only declarations of functions, types, constants and variables can be exported</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Exported</th>
+<th>What importers can do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>export fn f</code></td>
+<td>call it and take it as a value; the host calls it too</td>
+</tr>
+<tr>
+<td><code>export struct S</code></td>
+<td>name it, construct it, read and write fields of its values, match it</td>
+</tr>
+<tr>
+<td><code>export enum E</code></td>
+<td>name it, construct and match its variants</td>
+</tr>
+<tr>
+<td><code>export const c</code></td>
+<td>use its value</td>
+</tr>
+<tr>
+<td><code>export let x</code>, <code>export var x</code></td>
+<td>read its current value; never assign it or change it in place (5.1)</td>
+</tr>
+</tbody>
+</table>
+<p>A struct's or sum type's fields, variants, methods and operator definitions are exported with it, with no per-member
+export. The parameters and result of an exported function, the fields of an exported struct and of an exported enum's
+variants, the parameters and results of their methods and operators, and the type of an exported variable or constant
+use no private type of the module, at any depth (inside <code>Option</code>, <code>Result</code>, a collection or a function type):
+otherwise an importer could hold values of a type it cannot name. Each such private type is reported once per
+declaration, at its name:</p>
+<pre><code><span class="keyword">struct</span> Hit { damage: i32 }
+<span class="keyword">export</span> <span class="keyword">fn</span> apply() -&gt; Option&lt;List&lt;Hit&gt;&gt; { <span class="keyword">return</span> None; }
+<span class="comment">// error: exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep 'apply' private</span>
+</code></pre>
+<p>For a method or an operator the message names its type (<code>exported method 'Report.first' uses 'Hit', ...; export 'Hit' or keep 'Report' private</code>). The host calls exported and published functions through an entry that needs a few slots
+of its own, so their parameters take at most 251 slots (<code>function 'wide' needs 252 parameter slots, the limit is 251 for an exported function</code>), and those of a method or operator of an exported type, which importers call, at most 253;
+a private function keeps the limit of 255.</p>
+<h3 id="54-structs-m4">5.4 Structs <em>(M4)</em></h3>
+<pre><code><span class="keyword">struct</span>-declaration = <span class="string">&quot;struct&quot;</span> , identifier , <span class="string">&quot;{&quot;</span> , field , { <span class="string">&quot;,&quot;</span> , field } , [ <span class="string">&quot;,&quot;</span> ] ,
+                     { method | <span class="keyword">operator</span>-definition } , <span class="string">&quot;}&quot;</span> ;
+field              = identifier , <span class="string">&quot;:&quot;</span> , type , [ <span class="string">&quot;=&quot;</span> , constant-expression ] ;
+method             = <span class="string">&quot;fn&quot;</span> , identifier , <span class="string">&quot;(&quot;</span> , <span class="string">&quot;self&quot;</span> , { <span class="string">&quot;,&quot;</span> , parameter } , <span class="string">&quot;)&quot;</span> , [ <span class="string">&quot;-&gt;&quot;</span> , type ] , block ;
+</code></pre>
+<p>A struct is a value type with named fields. Its fields come first, separated by commas, with an optional trailing
+comma; a struct has at least one field. Methods (below) and operator definitions (5.7) follow the fields:</p>
+<pre><code><span class="keyword">struct</span> Money {
+    cents: i32,
+    currency: string = <span class="string">&quot;EUR&quot;</span>,
+
+    <span class="keyword">fn</span> dollars(<span class="keyword">self</span>) -&gt; f32 {
+        <span class="keyword">return</span> f32(<span class="keyword">self</span>.cents) / <span class="number">100.0</span>;
+    }
+
+    <span class="keyword">operator</span> +(<span class="keyword">self</span>, other: Money) -&gt; Money {
+        <span class="keyword">return</span> Money { cents: <span class="keyword">self</span>.cents + other.cents, currency: <span class="keyword">self</span>.currency };
+    }
+}
+</code></pre>
+<p>A struct is declared at the top level of a module only: a <code>struct</code> in a block, a function or a snippet is a compile
+error. It is visible in the whole module, before and after its declaration, like a function, and only in that module,
+unless it is exported (5.3): <em>(M6)</em> <code>export struct</code> lets importing modules name it (<code>combat.Damage</code>), and <code>export global struct</code> also publishes it (11.1).</p>
+<p><strong>Field types.</strong> A field may have any type that can be written except <code>()</code>: <code>i32</code>, <code>f32</code>, <code>bool</code>, <code>string</code>,
+<code>string?</code>, a declared Java class or its nullable form, another struct, a sum type, <code>Option</code>, <code>Result</code>, a vector type,
+<em>(M5)</em> a collection (<code>items: List&lt;Item&gt; = []</code>, 9), or <em>(M6)</em> a function type or a <code>Subscription</code> (4.1). A field of a
+reference type holds a reference, copied with the struct: the Java object or string itself is shared, as it is between
+two variables. A collection field is a value, as the struct is (9.5), and so is a function value, which is immutable.
+A field that is not nullable never holds <code>null</code>.</p>
+<p><strong>Names.</strong> A struct's name follows the rules of the module's top-level names (5.3): functions, constants, module
+variables and types share one namespace, and a predeclared name (3.2) cannot name a type. No local, parameter or
+pattern binding may be named like a type of the module or a struct type of the engine (10.9), so <code>Point</code> always names
+the type. A type of the module named like a declared Java class or an engine struct type hides it in that module.
+Fields, methods and operators share the struct's member namespace: a method cannot be named like a field.</p>
+<p><strong>Construction.</strong> <code>Money { cents: 250 }</code> builds a value. Every field without a default is given, none twice, and
+no unknown field; the order is free. The values are evaluated <strong>in the order they are written</strong>, then the omitted
+fields take their defaults. <code>Point { x, y }</code> is short for <code>Point { x: x, y: y }</code>. Each value must be assignable to
+its field's type (4.4).</p>
+<pre><code><span class="keyword">struct</span> Triple { a: i32, b: i32, c: i32 }
+
+<span class="keyword">fn</span> noted(label: string, value: i32) -&gt; i32 {
+    print(label);
+    <span class="keyword">return</span> value;
+}
+
+<span class="keyword">let</span> t = Triple { c: noted(<span class="string">&quot;c&quot;</span>, <span class="number">3</span>), a: noted(<span class="string">&quot;a&quot;</span>, <span class="number">1</span>), b: noted(<span class="string">&quot;b&quot;</span>, <span class="number">2</span>) };   <span class="comment">// prints c, a, b</span>
+</code></pre>
+<p>In the condition of an <code>if</code> or a <code>while</code>, the range of a <code>for</code> and the scrutinee of a <code>match</code>, a construction needs
+parentheses: <code>if (p == Point { x: 0, y: 0 }) { ... }</code> (16). <code>new Point(...)</code> is a compile error that says to write
+<code>Point { ... }</code>.</p>
+<p><strong>Defaults.</strong> A field's default is a constant expression of the field's type (5.2), or <code>null</code> for a nullable field.
+It may use every constant of the module, wherever it is declared, and the global constants. The field's type is the
+default's expected type (5.6), so <code>target: Option&lt;Hero&gt; = None</code> is valid.</p>
+<p><strong>Value semantics.</strong> A struct value is its fields. Assignment, argument passing, returning and storing in a field
+copy it; nothing can observe two places sharing one value. There is no <code>null</code> struct, and a struct type cannot be
+nullable (<code>Point?</code> is a compile error): use <code>Option&lt;Point&gt;</code> (5.6). <code>==</code> and <code>!=</code> compare two values of one struct
+field by field, each field with its own type's <code>==</code> (6.3); every struct has them, except <em>(M5)</em> one holding a
+collection whose elements have no <code>==</code>.</p>
+<p><strong>Fields and mutation.</strong> <code>p.x</code> reads a field, at any depth (<code>body.position.x</code>), of any value, a call's result
+included. A field is a place (7) when the struct is held in a <code>var</code> local, a module <code>var</code> or a global variable that
+is not read-only (11.1), <em>(M5)</em> or in an element of a collection held so (<code>units[i].hp -= 1;</code>, 9.3), through any
+depth of struct fields:</p>
+<pre><code><span class="keyword">var</span> hero = Hero { position: vec3(<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>), hp: <span class="number">10</span> };
+hero.position.x += <span class="number">1.0</span>;
+hero.hp -= <span class="number">1</span>;
+hero.position = vec3(<span class="number">2.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>);
+</code></pre>
+<p>Assigning a field of a <code>let</code> variable, a parameter or <code>self</code> is a compile error (<code>cannot assign to 'p.x' because 'p' is a 'let' variable</code>), and so is assigning a field of a struct constant or of a read-only global variable. A struct
+read from a Java field is a copy of the record the field holds, so its fields are not places either (10.9). A Java
+object held in a field is still a Java object: <code>spawn.target.health = 1;</code> writes the object's field even when <code>spawn</code>
+is a <code>let</code>, since the struct itself does not change.</p>
+<p><strong>Methods.</strong> A method is a function declared in a struct's body whose first parameter is <code>self</code>, of the struct's
+type. <code>self</code> is immutable, like every parameter: a method returns new values rather than changing the one it is
+called on. A method is called on any value of the type, temporaries included: <code>wallet.dollars()</code>,
+<code>(a + b).dollars()</code>. It cannot be called through its type (<code>Money.dollars(m)</code> is a compile error) nor used without
+being called. A <code>fn</code> in a struct's body whose first parameter is not <code>self</code> is a compile error, and so is <code>self</code>
+anywhere but as the first parameter of a method or a parameter of an operator definition. Methods may be recursive,
+and may call each other and the module's functions, which may call them. In a trap's stack trace, a method's frame is
+named with its type, <code>Money.dollars</code>.</p>
+<p><strong>Text form.</strong> A method <code>fn toString(self) -&gt; string</code> gives the type a text form: <code>print</code>, <code>string(...)</code> and
+interpolation call it (6.9, 6.10). A method named <code>toString</code> with any other signature is a compile error. A struct
+without it has no text form.</p>
+<pre><code><span class="keyword">struct</span> Point {
+    x: i32,
+    y: i32,
+
+    <span class="keyword">fn</span> toString(<span class="keyword">self</span>) -&gt; string {
+        <span class="keyword">return</span> <span class="string">&quot;(${</span><span class="keyword">self</span>.x<span class="string">}, ${</span><span class="keyword">self</span>.y<span class="string">})&quot;</span>;
+    }
+}
+
+print(<span class="string">&quot;at ${</span>Point { x: <span class="number">1</span>, y: <span class="number">2</span> }<span class="string">}&quot;</span>);    <span class="comment">// at (1, 2)</span>
+</code></pre>
+<p><strong>Limits.</strong> These hold for every struct and sum type, and for every <code>Option</code> and <code>Result</code> type, whether written or
+formed by <code>Some(v)</code>:</p>
+<ul>
+<li>A type cannot contain itself, through any chain of fields, variants and type arguments, since its values would have
+infinite size: <code>struct Node { value: i32, next: Option&lt;Node&gt; }</code> is a compile error that names the path
+(<code>'Node' contains itself through 'next' (Option&lt;Node&gt;)</code>). <em>(M5)</em> A collection holds its elements in a storage of its
+own and may be empty, so a type may contain itself through one: <code>struct Node { value: i32, children: List&lt;Node&gt; }</code>
+is valid recursive data.</li>
+<li>A value holds at most <strong>127 scalar values</strong>: each <code>i32</code>, <code>f32</code>, <code>bool</code> and reference field counts one, a field of a
+struct type counts the values of that struct, and a sum type counts one for its tag plus the values its variants
+need, variants sharing the slots of one kind. A <code>vec3</code> field counts three. <em>(M5)</em> A collection field counts one,
+whatever its contents.</li>
+<li>Types nest at most <strong>32 levels</strong> deep, counted through structs, sum types, <code>Option</code> and <code>Result</code>, and <em>(M5)</em> through
+collections, each one level; a type met again through a collection, as recursive data, counts no level there, so
+<code>Node</code> above is two levels deep.</li>
+<li>A function's parameters take at most 255 slots, one per value they hold, <code>self</code> included (5.3).</li>
+</ul>
+<h3 id="55-sum-types-m4">5.5 Sum types <em>(M4)</em></h3>
+<pre><code><span class="keyword">enum</span>-declaration = <span class="string">&quot;enum&quot;</span> , identifier , <span class="string">&quot;{&quot;</span> , variant , { <span class="string">&quot;,&quot;</span> , variant } , [ <span class="string">&quot;,&quot;</span> ] ,
+                   { method | <span class="keyword">operator</span>-definition } , <span class="string">&quot;}&quot;</span> ;
+variant          = identifier , [ <span class="string">&quot;{&quot;</span> , variant-field , { <span class="string">&quot;,&quot;</span> , variant-field } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;}&quot;</span>
+                                | <span class="string">&quot;(&quot;</span> , type , { <span class="string">&quot;,&quot;</span> , type } , [ <span class="string">&quot;,&quot;</span> ] , <span class="string">&quot;)&quot;</span> ] ;
+variant-field    = identifier , <span class="string">&quot;:&quot;</span> , type ;
+</code></pre>
+<p>An <code>enum</code> is a closed set of <strong>variants</strong>, each with its own fields: named (<code>Hit { damage: i32 }</code>), positional
+(<code>Heal(i32)</code>), or none (<code>Miss</code>, a unit variant). A variant's braces or parentheses hold at least one field: <code>Hit { }</code>
+and <code>Heal()</code> are syntax errors. Variant fields have no defaults. Methods and operator definitions follow the variants,
+with or without a comma after the last one. A sum type is declared, named and limited as a struct is (5.4), with at
+most <strong>256 variants</strong>.</p>
+<pre><code><span class="keyword">enum</span> Outcome {
+    Hit { damage: i32, critical: bool },
+    Heal(i32),
+    Miss,
+
+    <span class="keyword">fn</span> isMiss(<span class="keyword">self</span>) -&gt; bool {
+        <span class="keyword">return</span> <span class="keyword">self</span> == Outcome.Miss;
+    }
+}
+</code></pre>
+<p>Variant names are unique within their enum, and are not names of the module: they are reached through the enum
+(<code>Outcome.Hit</code>), so two enums may have variants of the same name. <code>Some</code>, <code>None</code>, <code>Ok</code> and <code>Err</code> cannot name a
+variant.</p>
+<p><strong>Construction.</strong> In an expression, a variant is written with its enum's name, in the form it is declared with:
+<code>Outcome.Hit { damage: 12, critical: false }</code>, with the rules of a struct construction (5.4);
+<code>Outcome.Heal(5)</code>, one argument per field, evaluated left to right; and <code>Outcome.Miss</code>, a value of its own. Another
+form is a compile error that says which one to write (<code>variant 'Miss' has no fields; write 'Outcome.Miss'</code>).</p>
+<p><strong>Semantics.</strong> A sum type value is one variant with its fields, copied like a struct. <code>==</code> and <code>!=</code> compare the
+variants, then the fields of the variant both have, as structs do; every sum type has them, with the structs'
+exception. A sum type has no field access (<code>outcome.damage</code> is a compile error): patterns read a variant's fields
+(8). Methods, operator definitions and <code>toString</code> work as for structs; a method usually <code>match</code>es <code>self</code>.</p>
+<h3 id="56-option-and-result-m4">5.6 Option and Result <em>(M4)</em></h3>
+<p>The built-in sum types:</p>
+<pre><code><span class="keyword">enum</span> Option&lt;T&gt; { Some(T), None }
+<span class="keyword">enum</span> Result&lt;T, E&gt; { Ok(T), Err(E) }
+</code></pre>
+<p>Their variants are predeclared and written unqualified: <code>Some(3)</code>, <code>None</code>, <code>Ok(value)</code>, <code>Err(&quot;not enough gold&quot;)</code>.
+<code>Option</code> takes one type argument and <code>Result</code> two, of any type, Java classes and their nullable forms included:
+<code>Option&lt;Hero?&gt;</code> is valid, and its <code>Some(null)</code> differs from <code>None</code>. These are the only generic types besides <code>Array</code>,
+<code>List</code> and <code>Map</code> (M5); scripts cannot declare generic types or functions.</p>
+<p><strong><code>Option&lt;T&gt;</code> and <code>T?</code>.</strong> They are two types. <code>T?</code> is the Java form: a nullable reference to a Java object or a
+string, which is free at the boundary with Java, matched with <code>null</code> and with names and type patterns (8.2).
+<code>Option&lt;T&gt;</code> is the script form, for any <code>T</code>, matched with <code>Some</code> and <code>None</code>. Neither converts to the other implicitly,
+and neither's patterns apply to the other: write <code>T?</code> for values that come from Java and <code>Option&lt;T&gt;</code> for values that
+scripts make. <code>match x { null =&gt; None, v =&gt; Some(v) }</code> converts one way. A Java record that may be <code>null</code> is the one
+exception: scripts see it as an <code>Option</code> of its struct (10.9).</p>
+<p><strong><code>Result&lt;T, E&gt;</code></strong> is an ordinary value: a script function may take and return one, a variable or a struct field may
+hold one, and a mapped Java call gives one (10.7). Its error is an expected failure, so a script must not drop it
+unread: a call whose <code>Result</code> is discarded is a compile error, and a local holding a <code>Result</code> that is never read gets
+a warning (7).</p>
+<p><strong>Expected types.</strong> <code>None</code>, <code>Ok(v)</code>, <code>Err(e)</code> and <code>Some(v)</code> take their type arguments from the type <strong>expected</strong>
+where they stand. Without one, <code>Some(v)</code> is an <code>Option</code> of the type of <code>v</code> (<code>Some()</code> is an <code>Option&lt;()&gt;</code>), and <code>None</code>,
+<code>Ok(v)</code>, <code>Err(e)</code> and <code>Some(null)</code> are compile errors: <code>the type of 'None' cannot be inferred here; store it in a typed variable first</code>. A type is expected</p>
+<ul>
+<li>by the written type of a variable or constant, the type of a field for its value in a construction and for its
+default, the type of a parameter for an argument of a script function, method, host function or variant, the
+return type for <code>return</code>, and the type of the place for an assignment;</li>
+<li>by the type of a Java method's or constructor's parameter, for its argument, when every overload of that name with
+that number of arguments has the same script type at that position; otherwise the argument has no expected type,
+and the overload is chosen from the types the arguments have without one (10.4);</li>
+<li>by the other operand of <code>==</code> and <code>!=</code>, when its own type needs no expected type (<code>target == None</code>);</li>
+<li>for the branches of an <code>if</code> and the arms of a <code>match</code> used as a value: the type expected of the whole, or else the
+type of its first branch whose value needs no expected type and is not <code>never</code> (6.6);</li>
+<li>inside those positions: by a block for its trailing expression, and by <code>Some</code>, <code>Ok</code> and <code>Err</code> for their argument,
+so <code>let r: Result&lt;Option&lt;i32&gt;, string&gt; = Ok(None);</code> is valid.</li>
+<li><em>(M5)</em> by a list or map literal for its elements, keys and values, by <code>filled</code> for its value, and by the methods of
+collections for their arguments and the place of an element or map value assigned: <code>list.add(None)</code> on a
+<code>List&lt;Option&lt;i32&gt;&gt;</code>, <code>map[key] = None</code> (9.2).</li>
+</ul>
+<p>An expected type of the wrong kind counts as none: one that is not an <code>Option</code> for <code>Some</code> and <code>None</code>, one that is not
+a <code>Result</code> for <code>Ok</code> and <code>Err</code>. So <code>let n: i32 = None;</code> cannot infer the type of <code>None</code>, and <code>let s: i32 = Some(1);</code>
+is a type error (<code>expected a value of type 'i32', found 'Option&lt;i32&gt;'</code>). The operands of other operators
+(arithmetic, comparisons, operator definitions) and the argument of <code>print</code> expect no type: <code>1 + None</code> is a compile
+error.</p>
+<pre><code><span class="keyword">let</span> target: Option&lt;Entity&gt; = Some(hero);       <span class="comment">// a Hero in an Option&lt;Entity&gt;</span>
+<span class="keyword">let</span> missing: Option&lt;i32&gt; = None;
+print(missing == None);                         <span class="comment">// true</span>
+<span class="keyword">let</span> r: Result&lt;i32, string&gt; = <span class="keyword">if</span> ok { Ok(<span class="number">1</span>) } <span class="keyword">else</span> { Err(<span class="string">&quot;no&quot;</span>) };
+</code></pre>
+<p>Expected types apply to these constructions and, <em>(M5)</em> to collection literals and <code>filled</code> (9.2), only; every
+other expression keeps its own type. Since type arguments are invariant (4.2), <code>if c { Some(hero) } else { Some(rock) }</code> without an expected type is a compile error: the first branch makes it an <code>Option&lt;Hero&gt;</code>, which
+<code>Some(rock)</code> is not. With one, <code>let o: Option&lt;Entity&gt; = if c { Some(hero) } else { Some(rock) };</code> is valid.</p>
+<p><strong>The empty type <code>()</code>.</strong> A <code>Result</code> whose success carries nothing is a <code>Result&lt;(), E&gt;</code>:</p>
+<pre><code><span class="keyword">fn</span> buy(price: i32) -&gt; Result&lt;(), string&gt; {
+    <span class="keyword">if</span> gold &lt; price {
+        <span class="keyword">return</span> Err(<span class="string">&quot;cannot afford&quot;</span>);
+    }
+    gold -= price;
+    <span class="keyword">return</span> Ok();
+}
+</code></pre>
+<p><code>()</code> is written only as a type argument (4.1). Its one value is written by leaving the argument out: <code>Ok()</code>, <code>Err()</code>,
+<code>Some()</code>. Nothing else produces a <code>()</code> that can be used: <code>Some(log(&quot;x&quot;))</code>, for a function <code>log</code> without a result, is
+a compile error. <code>Ok()</code> where a <code>Result&lt;i32, string&gt;</code> is expected is a type error (<code>expected a value of type 'i32', found '()'</code>). <code>()</code> is always equal to itself, so <code>r == Ok()</code> is valid for a <code>Result&lt;(), string&gt;</code>. A pattern matches
+it with <code>Ok()</code> or <code>Ok(_)</code>; a name cannot bind it (8.2). A mapped Java method without a result gives a
+<code>Result&lt;(), E&gt;</code> (10.7).</p>
+<h3 id="57-operator-definitions-m4">5.7 Operator definitions <em>(M4)</em></h3>
+<pre><code><span class="keyword">operator</span>-definition   = <span class="string">&quot;operator&quot;</span> , overloadable-<span class="keyword">operator</span> , <span class="string">&quot;(&quot;</span> , <span class="keyword">operator</span>-parameter ,
+                        [ <span class="string">&quot;,&quot;</span> , <span class="keyword">operator</span>-parameter ] , <span class="string">&quot;)&quot;</span> , <span class="string">&quot;-&gt;&quot;</span> , type , block ;
+overloadable-<span class="keyword">operator</span> = <span class="string">&quot;+&quot;</span> | <span class="string">&quot;-&quot;</span> | <span class="string">&quot;*&quot;</span> | <span class="string">&quot;/&quot;</span> | <span class="string">&quot;%&quot;</span> | <span class="string">&quot;&lt;&quot;</span> ;
+<span class="keyword">operator</span>-parameter    = <span class="string">&quot;self&quot;</span> | parameter ;
+</code></pre>
+<p>A struct or enum may define, in its body, the binary arithmetic operators <code>+ - * / %</code>, unary <code>-</code> (one parameter), and
+<code>&lt;</code>; any other operator is a syntax error. The return type is required. Built-in types (the vector types included)
+and Java classes cannot get definitions.</p>
+<ul>
+<li><strong>Parameters.</strong> Binary operators take two parameters, unary <code>-</code> one. One of them is <code>self</code> or has the declaring
+type; the other may have any type. <code>self</code> may stand in either position, so <code>operator *(self, scale: f32)</code> and
+<code>operator *(scale: f32, self)</code> are two definitions, for <code>meters * 2.0</code> and <code>2.0 * meters</code>. Two definitions of one
+operator with the same parameter types in one type are a compile error.</li>
+<li><strong>Results.</strong> <code>&lt;</code> returns <code>bool</code>; the others may return any type.</li>
+<li><strong>Resolution.</strong> For <code>a op b</code> where either operand is a struct or a sum type, the candidates are the definitions of
+<code>op</code> in the operands' types whose parameter types are exactly the operands' types (for a parameter of a Java class,
+assignable to it, 4.4). One candidate is called; none is a compile error (<code>operator '*' cannot be applied to 'Money' and 'Money'</code>); a candidate in each operand's type is ambiguous (<code>'m * r' is ambiguous: both 'Meters' and 'Ratio' define it</code>). Unary <code>-</code> is looked for in its operand's type.</li>
+<li><strong>Derived comparisons.</strong> Defining <code>&lt;</code> also defines <code>&gt;</code>, <code>&lt;=</code> and <code>&gt;=</code>: <code>a &gt; b</code> is <code>b &lt; a</code>, <code>a &lt;= b</code> is <code>!(b &lt; a)</code>
+and <code>a &gt;= b</code> is <code>!(a &lt; b)</code>, the operands being evaluated left to right first. These are the definitions for a total
+order; a type whose <code>&lt;</code> is not one gets what the formulas give.</li>
+<li><strong>Equality.</strong> <code>==</code> and <code>!=</code> are always field-wise (5.4, 6.3) and cannot be defined, nor can assignment, logic,
+indexing, member access and calls. No new operators can be invented.</li>
+<li><strong>Compound assignment.</strong> <code>a op= b</code> is <code>a = a op b</code>, valid when the result has <code>a</code>'s type (otherwise
+<code>operator '+=' cannot be applied to 'Meters' and 'Ratio'</code>), on every place: a local, a field, a module or global
+variable, a Java field. The place is evaluated once.</li>
+</ul>
+<pre><code><span class="keyword">struct</span> Rank {
+    value: i32,
+
+    <span class="keyword">operator</span> &lt;(<span class="keyword">self</span>, other: Rank) -&gt; bool {
+        <span class="keyword">return</span> <span class="keyword">self</span>.value &lt; other.value;
+    }
+}
+
+print(Rank { value: <span class="number">1</span> } &gt;= Rank { value: <span class="number">2</span> });    <span class="comment">// false: !(1 &lt; 2)</span>
+</code></pre>
+<p>An operator definition is a function: it may recurse and call functions, and a trap inside it shows in the stack
+trace as <code>Money.operator +</code>. It is not a value, and an operation that calls one is still an operation, not a call:
+<code>a + b;</code> as a statement is a compile error (7).</p>
+<h3 id="58-event-handlers-and-coroutines">5.8 Event handlers and coroutines</h3>
+<p><em>(M6)</em> An event handler, <code>on entityHit(target, damage) { ... }</code>, is declared at the top level of a module: see section
+12.</p>
+<p><em>(M10)</em> A coroutine function, <code>coroutine fn intro(name: string) { ... }</code>, is declared at the top level of a module,
+<code>export</code> included: see section 13. It is not a value, its result (<code>-&gt; type</code>) is taken only by <code>wait f(args)</code>, and it
+cannot be published with <code>export global</code>.</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embedding · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html" aria-current="page">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="embedding">Embedding</h1>
+<h2 id="the-engine">The engine</h2>
+<p>An <a href="api/latest/be.imgn.script/be/imgn/script/Engine.html"><code>Engine</code></a> is the configuration scripts compile against: the constants and functions
+every VM starts with, the Java classes and records scripts may use, the events, and the settings. A game builds one
+when it starts and keeps it:</p>
+<pre><code class="language-java">static Engine engine() {
+    return Engine.builder()
+            .defineConstant(&quot;rules.maxStack&quot;, ScriptType.I32, 99)
+            .defineFunction(&quot;xp.forLevel&quot;, IntUnaryOperator.class, level -&gt; level * level * 100)
+            .build();
+}
+</code></pre>
+<p>An engine is immutable and thread-safe; <code>Engine.create()</code> is one with nothing defined. Building it checks every
+declaration and initialises the declared classes, so a mistake in the configuration throws there, not in the middle
+of a script. The builder's other options each have their page:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>declareClass</code>, <code>declareStruct</code>, <code>mapRecord</code>, <code>declareHostArray</code></td>
+<td><a href="java-classes.html">Java classes</a></td>
+</tr>
+<tr>
+<td><code>declareEvent</code></td>
+<td><a href="host-events.html">host events</a></td>
+</tr>
+<tr>
+<td><code>declareCodec</code>, <code>saveHostArray</code></td>
+<td><a href="saving.html">saving</a></td>
+</tr>
+<tr>
+<td><code>metering</code>, <code>limits</code></td>
+<td><a href="limits.html">limits</a></td>
+</tr>
+<tr>
+<td><code>timing</code></td>
+<td><a href="tooling.html">tooling</a></td>
+</tr>
+<tr>
+<td><code>snippetCacheCapacity</code></td>
+<td><a href="snippets.html">snippets</a></td>
+</tr>
+</tbody>
+</table>
+<p>A function the engine defines is shared by every VM of the engine, possibly on several threads at once, so it holds no
+state of its own: a function that needs one VM's state is defined on that VM.</p>
+<h2 id="a-vm-and-its-globals">A VM and its globals</h2>
+<p>A <a href="api/latest/be.imgn.script/be/imgn/script/Vm.html"><code>Vm</code></a> holds the scripts' state: their modules, their variables, their coroutines. It is
+created from the engine with the destination of the scripts' <code>print</code>, then given the globals of this game:</p>
+<pre><code class="language-java">ShopHost() {
+    engine = engine();
+    vm = engine.newVm(console::add);
+    gold = vm.defineVariable(&quot;party.gold&quot;, ScriptType.I32, 30);
+    hour = vm.defineReadOnlyVariable(&quot;world.hour&quot;, ScriptType.I32, 8);
+    vm.defineFunction(
+            &quot;dice.roll&quot;, IntUnaryOperator.class, sides -&gt; vm.random().rangeI32(1, sides));
+}
+</code></pre>
+<p>Each <code>print</code> calls the <a href="api/latest/be.imgn.script/be/imgn/script/PrintSink.html"><code>PrintSink</code></a> once with the printed text, on the VM's thread: a
+list here, the game's console or log in a game. A variable comes back as a
+<a href="api/latest/be.imgn.script/be/imgn/script/GlobalVariable.html"><code>GlobalVariable</code></a>, the host's handle to read and set it without a lookup
+(<code>gold.getInt()</code>, <code>hour.setInt(9)</code>). Scripts see every global by its path, with no import:</p>
+<pre><code class="language-script">print(<span class="string">&quot;${</span>party.gold<span class="string">} gold at ${</span>world.hour<span class="string">}:00&quot;</span>); <span class="comment">// expect: 30 gold at 8:00</span>
+print(<span class="string">&quot;level 3 needs ${</span>xp.forLevel(<span class="number">3</span>)<span class="string">} xp, stacks of ${</span>rules.maxStack<span class="string">}&quot;</span>); <span class="comment">// expect: level 3 needs 900 xp, stacks of 99</span>
+party.gold -= <span class="number">5</span>;
+print(party.gold); <span class="comment">// expect: 25</span>
+</code></pre>
+<p>A read-only variable is the host's to change, every frame if it likes; scripts cannot assign it:</p>
+<pre class="invalid"><code class="language-script">world.hour = <span class="number">20</span>; <span class="comment">// expect error E0240: cannot assign to 'world.hour' because it is read-only</span>
+</code></pre>
+<p><code>dice.roll</code> draws from the VM's own random generator, <a href="api/latest/be.imgn.script/be/imgn/script/VmRandom.html"><code>vm.random()</code></a>, the one scripts
+use with <code>random</code>: one deterministic sequence for the game and its scripts, saved with the VM. A host function's
+parameters and result are <code>int</code>, <code>float</code>, <code>boolean</code>, <code>String</code>, a declared class or a record declared as a struct; an
+exception it throws becomes a <code>java exception</code> trap at the script's call. The host may define a path again: with the
+same type, handles and compiled code keep working; with another type, only if no installed module uses it.</p>
+<h2 id="loading-modules">Loading modules</h2>
+<p>A <a href="api/latest/be.imgn.script/be/imgn/script/Source.html"><code>Source</code></a> is a name and a text. The module takes its name from the source's name, the
+part after the last <code>/</code> without <code>.script</code>: <code>scripts/shop.script</code> is the module <code>shop</code>. Only <code>/</code> counts as a separator,
+so a game names a source by its file name, or by its path under the scripts folder written with <code>/</code>, never with
+<code>Path.toString()</code>, which writes <code>\</code> on Windows. These two modules make a shop, whose prices are in a module of their
+own:</p>
+<pre><code class="language-script"><span class="keyword">export</span> <span class="keyword">fn</span> priceOf(item: string) -&gt; i32 {
+    <span class="keyword">return</span> <span class="keyword">match</span> item {
+        <span class="string">&quot;rope&quot;</span> =&gt; <span class="number">8</span>,
+        <span class="string">&quot;lantern&quot;</span> =&gt; <span class="number">25</span>,
+        <span class="keyword">_</span> =&gt; <span class="number">0</span>,
+    };
+}
+</code></pre>
+<pre><code class="language-script"><span class="keyword">import</span> prices;
+
+<span class="keyword">var</span> sold = <span class="number">0</span>;
+
+<span class="keyword">export</span> <span class="keyword">fn</span> buy(item: string) -&gt; bool {
+    <span class="keyword">let</span> price = prices.priceOf(item);
+    <span class="keyword">if</span> price == <span class="number">0</span> || party.gold &lt; price {
+        <span class="keyword">return</span> <span class="keyword">false</span>;
+    }
+    party.gold -= price;
+    sold += <span class="number">1</span>;
+    print(<span class="string">&quot;${</span>item<span class="string">} sold for ${</span>price<span class="string">} gold, ${</span>party.gold<span class="string">} left&quot;</span>);
+    <span class="keyword">return</span> <span class="keyword">true</span>;
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> cart() {
+    print(<span class="string">&quot;The cart leaves at ${</span>world.hour<span class="string">}:00&quot;</span>);
+    <span class="keyword">wait</span> <span class="number">2.0</span>;
+    print(<span class="string">&quot;The cart is back with ${</span>dice.roll(<span class="number">6</span>)<span class="string">} lanterns&quot;</span>);
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> sendCart() {
+    <span class="keyword">start</span> cart();
+}
+
+<span class="comment">// The game calls buy(&quot;rope&quot;), buy(&quot;lantern&quot;), sendCart(), then advances the clock by one second three times:</span>
+<span class="comment">// expect: rope sold for 8 gold, 22 left</span>
+<span class="comment">// expect: The cart leaves at 8:00</span>
+<span class="comment">// expect: The cart is back with 6 lanterns</span>
+</code></pre>
+<p><code>loadAll</code> compiles a batch and installs it in the order of its imports, whatever the order of the list:</p>
+<pre><code class="language-java">void load() {
+    vm.loadAll(List.of(
+            Source.of(&quot;scripts/shop.script&quot;, script(&quot;shop.script&quot;)),
+            Source.of(&quot;scripts/prices.script&quot;, script(&quot;prices.script&quot;))));
+}
+</code></pre>
+<p><code>vm.load(source)</code> does the same for one module, whose imports must be installed already. Loading compiles, runs the
+top-level statements, then installs. A compile error anywhere in the batch throws a
+<a href="api/latest/be.imgn.script/be/imgn/script/CompilationException.html"><code>CompilationException</code></a> with every diagnostic, and installs nothing. A trap
+in a module's top-level statements throws a <a href="api/latest/be.imgn.script/be/imgn/script/ScriptTrap.html"><code>ScriptTrap</code></a>: the modules installed
+before it stay, that module and the ones after it are not installed, and can be loaded again once fixed. A module
+stays installed for the life of the VM; a new version replaces it through a <a href="reloading.html">reload</a>.</p>
+<h2 id="calling-scripts">Calling scripts</h2>
+<p>The host calls an exported function in two ways. <code>vm.call</code> takes boxed arguments and returns a boxed result, for
+occasional calls:</p>
+<pre><code class="language-java">boolean buy(String item) {
+    var sold = (Boolean) vm.call(&quot;shop&quot;, &quot;buy&quot;, item);
+    return Objects.requireNonNull(sold);
+}
+</code></pre>
+<p><code>vm.function</code> returns an implementation of a functional interface whose method calls the function, unboxed: the form
+for calls made every frame. A game takes the handle once and keeps it
+(<a href="performance.html#calls-from-the-game">performance</a>); it stays valid for the life of the VM, across reloads:</p>
+<pre><code class="language-java">void sendCart() {
+    Runnable sendCart = vm.function(&quot;shop&quot;, &quot;sendCart&quot;, Runnable.class);
+    sendCart.run();
+}
+</code></pre>
+<p>The interface's method takes the function's types exactly: <code>int</code> for <code>i32</code>, <code>float</code> for <code>f32</code>, <code>boolean</code> for <code>bool</code>,
+<code>String</code> for <code>string</code>, the class for a declared Java class, the record for a struct. The JDK's interfaces fit where
+their types do (<code>Runnable</code>, <code>IntUnaryOperator</code>, <code>BooleanSupplier</code>); <code>f32</code> needs an interface of the game's own. A
+function whose signature holds a sum type, an <code>Option</code>, a <code>Result</code> or a collection is for scripts only, and so is a
+<code>coroutine fn</code>, which scripts start: the host gets an <code>IllegalArgumentException</code> naming the type, as it does for a
+private function or a wrong argument. A trap in the call throws a <code>ScriptTrap</code> with the script's stack; what the
+script wrote before it stays, and the VM stays usable. The <a href="errors.html#traps">errors</a> page lists the traps.</p>
+<h2 id="advancing-time">Advancing time</h2>
+<p>Coroutines wait for the game's clock, which moves only when the host calls <code>vm.advance</code> with the time elapsed, once
+per frame:</p>
+<pre><code class="language-java">void frame(float dt) {
+    try {
+        vm.advance(dt);
+    } catch (ScriptTrap trap) {
+        // The coroutine that trapped has ended; the others went on.
+        traps.add(trap);
+    }
+}
+</code></pre>
+<p>Each call is one tick: the coroutines ready to go on resume, once each, in the order they were started. A coroutine
+that traps ends; the tick goes on with the others, and throws the first trap at its end, the later ones attached as
+suppressed exceptions. A game that never calls <code>advance</code> never resumes a coroutine. The
+<a href="coroutines.html">coroutines</a> page shows the script side.</p>
+<h2 id="threads">Threads</h2>
+<p>A VM is confined to one thread at a time, and does not check which: every call into it, the handles' included, comes
+from the game's thread. An engine, though, compiles on any thread, against a snapshot of the VM's definitions, so that a
+large module compiles without stalling frames:</p>
+<pre><code class="language-java">CompiledModule compileInBackground(Source source, Executor executor) {
+    var definitions = vm.definitions();
+    var compiling = CompletableFuture.supplyAsync(() -&gt; engine.compile(source, definitions), executor);
+    // ... the game goes on with its frames meanwhile ...
+    var module = compiling.join();
+    vm.install(module);
+    return module;
+}
+</code></pre>
+<p><code>install</code> checks that the definitions the module uses are still those it compiled against, and throws a
+<a href="api/latest/be.imgn.script/be/imgn/script/DefinitionsChangedException.html"><code>DefinitionsChangedException</code></a> otherwise, so that the game compiles
+again. <code>compileAll</code> and <code>compileSnippet</code> work the same way. A script function passed to Java as a callback enters
+the VM when Java calls it, so a Java API that calls back on another thread needs one that hands the work to the
+game's thread.</p>
+<h2 id="the-life-of-a-vm">The life of a VM</h2>
+<p>A VM lives as long as the game holds it; there is nothing to close. Dropping it lets its compiled classes be
+collected, and a reload lets the classes of the replaced version go while the VM lives on. To load a saved game, the
+host creates a new VM, defines its globals again, and restores the save into it (<a href="saving.html">saving</a>). A failed
+restore, or a failed reload's failed rollback, leaves a VM unusable: every call then throws an
+<code>IllegalStateException</code>, and the game discards it.</p>
+<p>The reference has the full rules: <a href="reference/10-java-integration.html">Java integration</a> and
+<a href="reference/11-scopes-snippets-and-modules.html">scopes, snippets and modules</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

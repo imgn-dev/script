@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standard library · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html" aria-current="page">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="standard-library">Standard library</h1>
+<p>The built-in library is small and the same on every machine: every function returns the same bits everywhere, so two
+players, or a game and its replay, compute the same results. What a game needs beyond it, the game gives scripts as
+functions and classes of its own (<a href="java-classes.html">Java classes</a>).</p>
+<h2 id="numbers">Numbers</h2>
+<pre><code class="language-script"><span class="keyword">let</span> hp = <span class="number">130</span>;
+print(math.clamp(hp, <span class="number">0</span>, <span class="number">100</span>)); <span class="comment">// expect: 100</span>
+print(math.max(<span class="number">3</span>, <span class="number">8</span>)); <span class="comment">// expect: 8</span>
+print(math.abs(-<span class="number">2.5</span>)); <span class="comment">// expect: 2.5</span>
+print(math.sqrt(<span class="number">2.0</span>)); <span class="comment">// expect: 1.4142135</span>
+print(math.lerp(<span class="number">0.0</span>, <span class="number">10.0</span>, <span class="number">0.25</span>)); <span class="comment">// expect: 2.5</span>
+print(i32(math.round(<span class="number">2.5</span>))); <span class="comment">// expect: 3</span>
+print(math.floor(-<span class="number">1.5</span>)); <span class="comment">// expect: -2.0</span>
+print(i32.max); <span class="comment">// expect: 2147483647</span>
+print(f32.parse(<span class="string">&quot;0.75&quot;</span>) == Some(<span class="number">0.75</span>)); <span class="comment">// expect: true</span>
+</code></pre>
+<p><code>math</code> has <code>abs</code>, <code>min</code>, <code>max</code>, <code>clamp</code> and <code>sign</code> for <code>i32</code> and <code>f32</code>, and for <code>f32</code> <code>floor</code>, <code>ceil</code>, <code>trunc</code>,
+<code>round</code>, <code>sqrt</code>, <code>pow</code>, <code>exp</code>, <code>log</code>, <code>lerp</code>, the trigonometric functions (<code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>,
+<code>atan</code>, <code>atan2</code>), <code>hypot</code>, and the constants <code>pi</code> and <code>tau</code>. <code>math.round</code>, <code>floor</code> and <code>ceil</code> return an <code>f32</code>:
+<code>i32(...)</code> turns the result into an integer. Angles are in radians. Arguments are all <code>i32</code> or all <code>f32</code>, never mixed:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">let</span> level = <span class="number">3</span>;
+<span class="keyword">let</span> scale = math.max(level, <span class="number">1.5</span>); <span class="comment">// expect error E0238: no form of 'math.max' accepts ('i32', 'f32')</span>
+</code></pre>
+<p><code>i32.min</code>, <code>i32.max</code>, <code>f32.infinity</code>, <code>f32.nan</code>, <code>f32.epsilon</code> and the other limits are constants, and
+<code>x.isNaN()</code> and <code>x.isFinite()</code> test an <code>f32</code>. <code>i32.parse(text)</code> and <code>f32.parse(text)</code> read a number from text, and
+return <code>None</code> when it is not one.</p>
+<h2 id="vectors-and-rotations">Vectors and rotations</h2>
+<p><code>vec2</code>, <code>vec3</code> and <code>vec4</code> are built-in structs of <code>f32</code> fields, with the arithmetic a game needs; <code>quat</code> is a rotation:</p>
+<pre><code class="language-script"><span class="keyword">var</span> position = vec2(<span class="number">1.0</span>, <span class="number">1.0</span>);
+<span class="keyword">let</span> velocity = vec2(<span class="number">0.5</span>, -<span class="number">1.0</span>);
+position += velocity * <span class="number">2.0</span>;
+print(position); <span class="comment">// expect: vec2(2.0, -1.0)</span>
+print(position.length()); <span class="comment">// expect: 2.236068</span>
+print(vec2(<span class="number">3.0</span>, <span class="number">4.0</span>).distance(vec2(<span class="number">0.0</span>, <span class="number">0.0</span>))); <span class="comment">// expect: 5.0</span>
+
+<span class="keyword">let</span> toTarget = vec3(<span class="number">10.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>) - vec3(<span class="number">4.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>);
+print(toTarget.normalized()); <span class="comment">// expect: vec3(1.0, 0.0, 0.0)</span>
+
+<span class="keyword">let</span> quarterTurn = quat.fromAxisAngle(vec3(<span class="number">0.0</span>, <span class="number">1.0</span>, <span class="number">0.0</span>), math.pi / <span class="number">2.0</span>);
+<span class="keyword">let</span> facing = quarterTurn.rotate(vec3(<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">1.0</span>));
+print(facing.x &gt; <span class="number">0.99</span>); <span class="comment">// expect: true</span>
+</code></pre>
+<p>Vectors add, subtract, multiply and divide component by component, and by an <code>f32</code>. Their methods are <code>dot</code>, <code>cross</code>
+(for <code>vec3</code>), <code>length</code>, <code>lengthSquared</code>, <code>normalized</code>, <code>distance</code> and <code>lerp</code>; a <code>quat</code> also has <code>conjugate</code>, <code>rotate</code>
+and <code>slerp</code>, and <code>q * r</code> composes two rotations. Vectors are values like any struct: <code>position.x += 1.0;</code> changes a
+field of a <code>var</code>, and <code>==</code> compares the components. There are no matrices: composing transforms is the game engine's
+work.</p>
+<h2 id="randomness">Randomness</h2>
+<pre><code class="language-script"><span class="keyword">let</span> roll = random.range(<span class="number">1</span>, <span class="number">20</span>);
+print(roll &gt;= <span class="number">1</span> &amp;&amp; roll &lt;= <span class="number">20</span>); <span class="comment">// expect: true</span>
+<span class="keyword">let</span> chance = random.nextF32();
+print(chance &gt;= <span class="number">0.0</span> &amp;&amp; chance &lt; <span class="number">1.0</span>); <span class="comment">// expect: true</span>
+<span class="keyword">let</span> pick = [<span class="string">&quot;sword&quot;</span>, <span class="string">&quot;shield&quot;</span>, <span class="string">&quot;bow&quot;</span>];
+print(pick[random.nextI32(pick.length)].length &gt; <span class="number">0</span>); <span class="comment">// expect: true</span>
+</code></pre>
+<p><code>random.range(min, max)</code> includes both bounds, for <code>i32</code> and for <code>f32</code>; <code>random.nextI32(bound)</code> gives <code>0</code> up to
+<code>bound</code> excluded, and <code>random.nextF32()</code> a number from <code>0.0</code> up to <code>1.0</code> excluded. The generator is deterministic: each
+VM has one, seeded by the game and <a href="saving.html">saved</a> with it, so a restored game draws the numbers the saved one would
+have, and the game and its scripts share the sequence. A script cannot seed it.</p>
+<h2 id="text">Text</h2>
+<p><code>print</code> writes a value's text form to wherever the game sends it: a console, a log, a test. Numbers, <code>bool</code>s, strings,
+vectors and collections have a text form, and so do structs and sum types that define <code>toString</code>
+(<a href="structs-and-sum-types.html#methods-and-operators">structs</a>); <code>string(x)</code> and <code>${x}</code> give the same text. Strings have
+<code>length</code>, <code>substring</code>, <code>contains</code>, <code>startsWith</code>, <code>endsWith</code>, <code>indexOf</code> and <code>trim</code>, shown in <a href="basics.html#strings">basics</a>.</p>
+<p>An <code>f32</code> prints in its shortest exact form, the one Java's <code>Float.toString</code> gives: <code>0.1</code>, <code>2.0</code>, <code>1.0E10</code>.</p>
+<h2 id="where-the-rest-is">Where the rest is</h2>
+<ul>
+<li>The members of lists, arrays and maps, <code>removeWhere</code> and the sorts included: <a href="collections.html">collections</a>.</li>
+<li>Events, <code>events.name.raise(...)</code> and <code>subscribe</code>: <a href="events.html">events</a>.</li>
+<li>Everything else a script calls is the game's: its global functions and variables, and the members of the <a href="java-classes.html">Java
+classes</a> it declares, which its own documentation lists.</li>
+</ul>
+<p>The reference lists every function with its exact definition and precision:
+<a href="reference/14-standard-library.html">standard library</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

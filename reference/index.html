@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The imgn script language · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html" aria-current="page">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="the-imgn-script-language">The imgn script language</h1>
+<p>This is the language reference: lexical structure, grammar, types and typing rules, and the runtime semantics a
+script can observe. The architecture behind it is in the <a href="https://github.com/imgn-dev/script/blob/main/docs/design/README.md">design documents</a>.</p>
+<p><strong>Status of this document.</strong> Milestone 0 drafted the whole language so that every later milestone refined one
+coherent design. Each section is tagged with the milestone that implemented it, for example <em>(M4)</em>, and each
+milestone's design document records what it changed. Milestones 0 to 10 are implemented: every section, <em>(M10)</em>
+included, describes what works today.</p>
+<h2 id="contents">Contents</h2>
+<p>One file per chapter, with its subsections listed below it.</p>
+<ul>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules <em>(M0, M1; module variables M2, modules M6, restore and reload M7)</em></a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure <em>(M0; additions M1+)</em></a>
+<ul>
+<li>3.1 Whitespace and comments</li>
+<li>3.2 Identifiers and keywords</li>
+<li>3.3 Literals</li>
+<li>3.4 Operators and punctuation</li>
+</ul>
+</li>
+<li><a href="04-types.html">4. Types <em>(function types and <code>Subscription</code> M6, <code>Coroutine</code> M10)</em></a>
+<ul>
+<li>4.1 Overview</li>
+<li>4.2 Type equivalence</li>
+<li>4.3 No implicit conversions</li>
+<li>4.4 Assignability <em>(M3)</em></li>
+</ul>
+</li>
+<li><a href="05-declarations.html">5. Declarations <em>(exports M6)</em></a>
+<ul>
+<li>5.1 Variables <em>(local M1, module M2, exported M6)</em></li>
+<li>5.2 Constants <em>(M1)</em></li>
+<li>5.3 Functions <em>(M1; exports M6)</em></li>
+<li>5.4 Structs <em>(M4)</em></li>
+<li>5.5 Sum types <em>(M4)</em></li>
+<li>5.6 Option and Result <em>(M4)</em></li>
+<li>5.7 Operator definitions <em>(M4)</em></li>
+<li>5.8 Event handlers and coroutines <em>(M6, M10)</em></li>
+</ul>
+</li>
+<li><a href="06-expressions.html">6. Expressions</a>
+<ul>
+<li>6.1 Precedence</li>
+<li>6.2 Arithmetic <em>(M0)</em></li>
+<li>6.3 Comparison and equality <em>(M0, string ordering M1, collections M5)</em></li>
+<li>6.4 Logic <em>(M0)</em></li>
+<li>6.5 Strings <em>(M0, members M1)</em></li>
+<li>6.6 Blocks as expressions <em>(M1)</em></li>
+<li>6.7 Calls and member access</li>
+<li>6.8 Conversions <em>(M1)</em></li>
+<li>6.9 String interpolation <em>(M1)</em></li>
+<li>6.10 Text form of values <em>(M0; structs M4, collections M5)</em></li>
+<li>6.11 Lambdas and function values <em>(M6, M7)</em></li>
+<li>6.12 Java objects <em>(M3)</em></li>
+</ul>
+</li>
+<li><a href="07-statements.html">7. Statements <em>(M1, unless noted)</em></a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching <em>(M4; the <code>if let</code> subset M3)</em></a>
+<ul>
+<li>8.1 The match expression</li>
+<li>8.2 Patterns</li>
+<li>8.3 Exhaustiveness and reachability</li>
+<li>8.4 <code>if let</code> <em>(M3 subset; M4)</em></li>
+</ul>
+</li>
+<li><a href="09-collections.html">9. Collections <em>(M5; members that take a function M6; saves M7; limits M8; inspection M9)</em></a>
+<ul>
+<li>9.1 Types</li>
+<li>9.2 Literals and creation</li>
+<li>9.3 Members and indexing</li>
+<li>9.4 Loops</li>
+<li>9.5 Value semantics</li>
+<li>9.6 Element access and <code>for var</code></li>
+<li>9.7 Host arrays</li>
+<li>9.8 Cost and limits</li>
+<li>9.9 What is not supported</li>
+</ul>
+</li>
+<li><a href="10-java-integration.html">10. Java integration <em>(M3; callbacks M6; saves M7)</em></a>
+<ul>
+<li>10.1 Declared classes</li>
+<li>10.2 Types</li>
+<li>10.3 Members</li>
+<li>10.4 Overload resolution</li>
+<li>10.5 Java primitives</li>
+<li>10.6 Nullness</li>
+<li>10.7 Exceptions</li>
+<li>10.8 What scripts cannot reach</li>
+<li>10.9 Records <em>(M4)</em></li>
+<li>10.10 Host arrays <em>(M5, M7)</em></li>
+<li>10.11 Functions as Java callbacks <em>(M6)</em></li>
+<li>10.12 Java values in saves <em>(M7)</em></li>
+</ul>
+</li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules <em>(M2; modules and publishing M6; reload M7; console and timing M9)</em></a>
+<ul>
+<li>11.1 The global scope <em>(M2; publishing and replacement M6; timing M9)</em></li>
+<li>11.2 Snippets <em>(M2, console M9)</em></li>
+<li>11.3 Modules and imports <em>(M6, M7, M9)</em></li>
+</ul>
+</li>
+<li><a href="12-events.html">12. Events <em>(M6; restore and reload M7; limits and fault isolation M8)</em></a>
+<ul>
+<li>12.1 Declaring events</li>
+<li>12.2 Declared handlers</li>
+<li>12.3 Subscriptions</li>
+<li>12.4 Raising</li>
+<li>12.5 Dispatch</li>
+</ul>
+</li>
+<li><a href="13-coroutines.html">13. Coroutines <em>(M10)</em></a>
+<ul>
+<li>13.1 Coroutine functions</li>
+<li>13.2 Starting</li>
+<li>13.3 Suspending</li>
+<li>13.4 The handle</li>
+<li>13.5 Time</li>
+<li>13.6 Saves and changed code</li>
+</ul>
+</li>
+<li><a href="14-standard-library.html">14. Standard library</a>
+<ul>
+<li>14.1 Printing <em>(M0)</em></li>
+<li>14.2 Numbers <em>(M1)</em></li>
+<li>14.3 Deterministic math <em>(M1)</em></li>
+<li>14.4 Vectors and quaternions <em>(M4)</em></li>
+<li>14.5 Randomness <em>(M2)</em></li>
+</ul>
+</li>
+<li><a href="15-runtime-errors.html">15. Runtime errors <em>(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8, M9)</em></a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a>
+<ul>
+<li>16.1 Implemented grammar</li>
+</ul>
+</li>
+</ul>
+
+</main>
+</div>
+</body>
+</html>

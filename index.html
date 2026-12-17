@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html" aria-current="page">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="imgn-script">imgn script</h1>
+<p>imgn script is a statically typed scripting language for games written in Java. Gameplay code, quests, dialogue
+conditions and mods are written in scripts; the game compiles them while it runs, to JVM bytecode, and runs them in a
+VM whose state it can save and restore. A script reaches only what the host gives it: the globals and functions it
+defines, the Java classes it declares, the events it raises. Every type is checked before anything runs, so a typo or
+a wrong type is a compile error with a code and a line, not a failure in the middle of a quest.</p>
+<h2 id="setup">Setup</h2>
+<p>The library needs Java 25, and nothing else at run time:</p>
+<pre><code class="language-xml">&lt;dependency&gt;
+    &lt;groupId&gt;be.imgn.script&lt;/groupId&gt;
+    &lt;artifactId&gt;script&lt;/artifactId&gt;
+    &lt;version&gt;${script.version}&lt;/version&gt;
+&lt;/dependency&gt;
+</code></pre>
+<p>On the module path, the game's module requires <code>be.imgn.script</code>. Scripts are compiled into classes of their own,
+outside the game's module, so a Java class the game declares for scripts to use is in a package the module exports:</p>
+<pre><code class="language-java">module game {
+    requires be.imgn.script;
+
+    exports game.world;
+}
+</code></pre>
+<h2 id="a-first-script">A first script</h2>
+<p>A script is a module: its functions, its variables, and statements that run when it is loaded. Save this as
+<code>scripts/hello.script</code>:</p>
+<pre><code class="language-script"><span class="keyword">fn</span> greeting(name: string) -&gt; string {
+    <span class="keyword">return</span> <span class="string">&quot;Hello, ${</span>name<span class="string">}!&quot;</span>;
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> greet(name: string) {
+    print(greeting(name));
+}
+
+print(greeting(<span class="string">&quot;world&quot;</span>)); <span class="comment">// expect: Hello, world!</span>
+</code></pre>
+<p><code>greeting</code> is private to the module; <code>greet</code> is exported, so the game can call it. Throughout this guide, a comment
+<code>// expect:</code> shows what its line prints, and the build checks that it does.</p>
+<p>A mistake is found before the script runs. Assigning a string to an <code>i32</code> is error E0210, reported at its line:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">let</span> count: i32 = <span class="string">&quot;three&quot;</span>; <span class="comment">// expect error E0210: expected a value of type 'i32', found 'string'</span>
+</code></pre>
+<h2 id="the-smallest-host">The smallest host</h2>
+<p>The host creates an <a href="api/latest/be.imgn.script/be/imgn/script/Engine.html"><code>Engine</code></a>, the configuration that scripts compile against, and a
+<a href="api/latest/be.imgn.script/be/imgn/script/Vm.html"><code>Vm</code></a> from it, which holds the scripts' state. It loads the file as a
+<a href="api/latest/be.imgn.script/be/imgn/script/Source.html"><code>Source</code></a>, whose name gives the module its name, <code>hello</code>, then calls the exported
+function:</p>
+<pre><code class="language-java">var engine = Engine.create();
+var printed = new ArrayList&lt;String&gt;();
+var vm = engine.newVm(printed::add);
+
+var file = scripts.resolve(&quot;hello.script&quot;);
+vm.load(Source.of(file.getFileName().toString(), Files.readString(file)));
+vm.call(&quot;hello&quot;, &quot;greet&quot;, &quot;Oksana&quot;);
+// printed holds &quot;Hello, world!&quot; and &quot;Hello, Oksana!&quot;
+</code></pre>
+<p><code>print</code> writes to whatever the VM is given: here a list, in a game its console or its log. Loading compiles the
+module, runs its top-level statements, and installs it; a module with errors throws a
+<a href="api/latest/be.imgn.script/be/imgn/script/CompilationException.html"><code>CompilationException</code></a> that holds every
+<a href="api/latest/be.imgn.script/be/imgn/script/Diagnostic.html"><code>Diagnostic</code></a>, and installs nothing. A call that faults, such as a division by zero,
+throws a <a href="api/latest/be.imgn.script/be/imgn/script/ScriptTrap.html"><code>ScriptTrap</code></a> with the script's stack, and the VM stays usable.</p>
+<p>An engine is immutable and thread-safe, and many VMs can share it; a VM is confined to one thread at a time.</p>
+<h2 id="contents">Contents</h2>
+<p>Writing scripts:</p>
+<ul>
+<li><a href="basics.html">Basics</a>: values and types, variables and constants, functions, strings, control flow and <code>Option</code>.</li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a>: value types, methods, operators, enums, <code>Option</code> and <code>Result</code>.</li>
+<li><a href="pattern-matching.html">Pattern matching</a>: <code>match</code>, patterns that take values apart, exhaustiveness and <code>if let</code>.</li>
+<li><a href="collections.html">Collections</a>: lists, arrays and maps, loops, <code>for var</code>, searching and sorting, value semantics.</li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a>: function types, lambdas, captures, and what allocates.</li>
+<li><a href="modules.html">Modules</a>: imports and exports, module state, reloading, and the global scope.</li>
+<li><a href="events.html">Events</a>: handling, raising and subscribing to the game's events.</li>
+<li><a href="coroutines.html">Coroutines</a>: cutscenes and patrols written with <code>wait</code>, handles and cancelling.</li>
+<li><a href="errors.html">Errors and limits</a>: compile errors and warnings, traps, and running under limits.</li>
+<li><a href="standard-library.html">Standard library</a>: numbers, math, vectors, randomness and text.</li>
+</ul>
+<p>Embedding in a game:</p>
+<ul>
+<li><a href="embedding.html">Embedding</a>: the engine, a VM and its globals, loading modules, calling scripts, time and threads.</li>
+<li><a href="java-classes.html">Java classes</a>: declaring classes, types across the boundary, exceptions, type patterns and host
+arrays.</li>
+<li><a href="host-events.html">Host events</a>: declaring and raising events, the order of handlers, and handlers that trap.</li>
+<li><a href="snippets.html">Snippets</a>: conditions in the game's data, what a snippet sees, caching, and replacing a function.</li>
+<li><a href="saving.html">Saving</a>: saving and restoring a VM, Java objects in a save, migrations, and damaged saves.</li>
+<li><a href="reloading.html">Reloading</a>: hot reload of running modules, coroutines across a reload, rollback, and disabling a
+module.</li>
+<li><a href="limits.html">Limits</a>: a metered engine, resource limits, deciding what a mod deserves, and what limits cost.</li>
+<li><a href="tooling.html">Tooling</a>: diagnostics, an editor, a console, watches, a profiler and a Java debugger.</li>
+<li><a href="performance.html">Performance</a>: what calls, snippets, saves and reloads cost, and script code against Java code.</li>
+<li><a href="questions.html">Questions</a>: why a language of its own, sandboxing, determinism, threads and shipping scripts.</li>
+</ul>
+<p>The <a href="reference/index.html">language reference</a> describes the language in full, and
+<a href="reference/diagnostics.html">the diagnostics</a> list every compile error and warning. The
+<a href="https://imgn.dev/script/api/">API documentation</a> covers every version.</p>
+
+</main>
+</div>
+</body>
+</html>

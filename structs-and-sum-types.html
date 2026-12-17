@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Structs and sum types · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html" aria-current="page">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="structs-and-sum-types">Structs and sum types</h1>
+<h2 id="structs">Structs</h2>
+<p>A struct groups named fields into one value. A field may have a default, a constant the construction uses when the
+field is left out:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Item {
+    name: string,
+    weight: f32,
+    value: i32 = <span class="number">0</span>,
+}
+
+<span class="keyword">let</span> rope = Item { name: <span class="string">&quot;rope&quot;</span>, weight: <span class="number">1.5</span> };
+<span class="keyword">let</span> name = <span class="string">&quot;lantern&quot;</span>;
+<span class="keyword">let</span> lantern = Item { name, weight: <span class="number">0.8</span>, value: <span class="number">12</span> };
+
+print(<span class="string">&quot;${</span>rope.name<span class="string">}: ${</span>rope.value<span class="string">} gold&quot;</span>); <span class="comment">// expect: rope: 0 gold</span>
+print(<span class="string">&quot;${</span>lantern.name<span class="string">}: ${</span>lantern.value<span class="string">} gold&quot;</span>); <span class="comment">// expect: lantern: 12 gold</span>
+</code></pre>
+<p>A construction names every field without a default, in any order; <code>Item { name, ... }</code> is short for
+<code>Item { name: name, ... }</code>. Structs are declared at the top level of a script, and may be used before their
+declaration. A struct is built with braces, never with <code>new</code>, which is for <a href="java-classes.html">Java classes</a>.</p>
+<h2 id="values-not-objects">Values, not objects</h2>
+<p>A struct is a value, like an <code>i32</code>: assigning it, passing it or storing it copies it, and <code>==</code> compares its fields.
+There is no reference to share and no <code>null</code> struct, so nothing changes a struct behind your back:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Purse { gold: i32, gems: i32 }
+
+<span class="keyword">var</span> mine = Purse { gold: <span class="number">10</span>, gems: <span class="number">1</span> };
+<span class="keyword">var</span> yours = mine;
+yours.gold += <span class="number">90</span>;
+
+print(<span class="string">&quot;${</span>mine.gold<span class="string">} ${</span>yours.gold<span class="string">}&quot;</span>); <span class="comment">// expect: 10 100</span>
+print(mine == Purse { gold: <span class="number">10</span>, gems: <span class="number">1</span> }); <span class="comment">// expect: true</span>
+</code></pre>
+<p>A field can be assigned when the struct is held in a <code>var</code>, at any depth (<code>hero.position.x += 1.0;</code>). The fields of a
+<code>let</code>, of a parameter and of <code>self</code> cannot, since the change would only reach a copy:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">struct</span> Purse { gold: i32, gems: i32 }
+
+<span class="keyword">fn</span> reward(purse: Purse) {
+    purse.gold += <span class="number">50</span>; <span class="comment">// expect error E0216: cannot assign to 'purse.gold' because 'purse' is a parameter</span>
+}
+</code></pre>
+<p>A function that changes a struct returns the new value, and the caller stores it: <code>purse = withGold(purse, 50);</code>.
+Copies cost nothing on the heap: the compiler keeps a struct's fields in JVM locals, and in plain arrays inside
+<a href="collections.html">collections</a>, so game arithmetic over structs does not allocate.</p>
+<p>A value that may be missing is an <code>Option&lt;Item&gt;</code>, never an <code>Item?</code>, since a struct is never <code>null</code>.</p>
+<h2 id="methods-and-operators">Methods and operators</h2>
+<p>Methods are declared in the struct's body, after its fields, with <code>self</code> as their first parameter. A method named
+<code>toString</code> gives the type a text form, which <code>print</code> and interpolation use:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Coins {
+    copper: i32,
+
+    <span class="keyword">fn</span> silver(<span class="keyword">self</span>) -&gt; i32 {
+        <span class="keyword">return</span> <span class="keyword">self</span>.copper / <span class="number">100</span>;
+    }
+
+    <span class="keyword">fn</span> toString(<span class="keyword">self</span>) -&gt; string {
+        <span class="keyword">return</span> <span class="string">&quot;${</span><span class="keyword">self</span>.silver()<span class="string">}s ${</span><span class="keyword">self</span>.copper % <span class="number">100</span><span class="string">}c&quot;</span>;
+    }
+
+    <span class="keyword">operator</span> +(<span class="keyword">self</span>, other: Coins) -&gt; Coins {
+        <span class="keyword">return</span> Coins { copper: <span class="keyword">self</span>.copper + other.copper };
+    }
+
+    <span class="keyword">operator</span> &lt;(<span class="keyword">self</span>, other: Coins) -&gt; bool {
+        <span class="keyword">return</span> <span class="keyword">self</span>.copper &lt; other.copper;
+    }
+}
+
+<span class="keyword">var</span> wallet = Coins { copper: <span class="number">250</span> };
+wallet += Coins { copper: <span class="number">75</span> };
+print(wallet); <span class="comment">// expect: 3s 25c</span>
+print(wallet &gt;= Coins { copper: <span class="number">300</span> }); <span class="comment">// expect: true</span>
+</code></pre>
+<p><code>self</code> is immutable: a method computes a value from it, it does not change it. A struct without <code>toString</code> has no
+text form, and printing it is a compile error. Operators can be defined for <code>+ - * / %</code>, unary <code>-</code> and <code>&lt;</code>; defining
+<code>&lt;</code> gives <code>&gt;</code>, <code>&lt;=</code> and <code>&gt;=</code> too, and <code>op=</code> follows from <code>op</code>. <code>==</code> and <code>!=</code> are always field by field and cannot be
+redefined.</p>
+<h2 id="sum-types">Sum types</h2>
+<p>An <code>enum</code> is a closed set of variants, each with fields of its own or none. It is the type for a value that is one of
+several things: an attack's outcome, a dialogue's next step, an order given to a unit.</p>
+<pre><code class="language-script"><span class="keyword">enum</span> Outcome {
+    Hit { damage: i32, critical: bool },
+    Heal(i32),
+    Miss,
+
+    <span class="keyword">fn</span> describe(<span class="keyword">self</span>) -&gt; string {
+        <span class="keyword">return</span> <span class="keyword">match</span> <span class="keyword">self</span> {
+            Hit { damage, critical: <span class="keyword">true</span> } =&gt; <span class="string">&quot;critical hit for ${</span>damage<span class="string">}&quot;</span>,
+            Hit { damage, .. } =&gt; <span class="string">&quot;hit for ${</span>damage<span class="string">}&quot;</span>,
+            Heal(amount) =&gt; <span class="string">&quot;healed ${</span>amount<span class="string">}&quot;</span>,
+            Miss =&gt; <span class="string">&quot;missed&quot;</span>,
+        };
+    }
+}
+
+<span class="keyword">let</span> blows = [Outcome.Hit { damage: <span class="number">12</span>, critical: <span class="keyword">true</span> }, Outcome.Heal(<span class="number">5</span>), Outcome.Miss];
+<span class="keyword">for</span> blow <span class="keyword">in</span> blows {
+    print(blow.describe()); <span class="comment">// expect: critical hit for 12</span>
+    <span class="comment">// expect: healed 5</span>
+    <span class="comment">// expect: missed</span>
+}
+</code></pre>
+<p>A variant is written with its enum's name: <code>Outcome.Heal(5)</code>, <code>Outcome.Miss</code>. A sum type has no field access, since
+the fields depend on the variant: <code>outcome.damage</code> is a compile error, and <a href="pattern-matching.html"><code>match</code></a> reads them.
+Like structs, sum types are values, compared with <code>==</code>, and may have methods, operators and <code>toString</code>.</p>
+<h2 id="option-and-result">Option and Result</h2>
+<p>Two sum types are built in. <code>Option&lt;T&gt;</code> is <code>Some(value)</code> or <code>None</code>; <code>Result&lt;T, E&gt;</code> is <code>Ok(value)</code> or <code>Err(error)</code>, for
+an operation that can fail in an expected way. Their variants are written without a prefix, and take their type from
+where they stand:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Shop { stock: i32, price: i32 }
+
+<span class="keyword">fn</span> buy(shop: Shop, gold: i32) -&gt; Result&lt;Shop, string&gt; {
+    <span class="keyword">if</span> shop.stock == <span class="number">0</span> {
+        <span class="keyword">return</span> Err(<span class="string">&quot;sold out&quot;</span>);
+    }
+    <span class="keyword">if</span> gold &lt; shop.price {
+        <span class="keyword">return</span> Err(<span class="string">&quot;not enough gold&quot;</span>);
+    }
+    <span class="keyword">return</span> Ok(Shop { stock: shop.stock - <span class="number">1</span>, price: shop.price });
+}
+
+<span class="keyword">var</span> forge = Shop { stock: <span class="number">1</span>, price: <span class="number">30</span> };
+<span class="keyword">match</span> buy(forge, <span class="number">50</span>) {
+    Ok(after) =&gt; { forge = after; print(<span class="string">&quot;bought, ${</span>forge.stock<span class="string">} left&quot;</span>); }
+    Err(reason) =&gt; print(reason),
+}
+<span class="comment">// expect: bought, 0 left</span>
+<span class="keyword">match</span> buy(forge, <span class="number">50</span>) {
+    Ok(after) =&gt; { forge = after; }
+    Err(reason) =&gt; print(reason), <span class="comment">// expect: sold out</span>
+}
+</code></pre>
+<p>An error is meant to be handled, so a call whose <code>Result</code> is thrown away is a compile error. <code>let _ = buy(forge, 50);</code>
+drops it on purpose.</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">fn</span> save(slot: i32) -&gt; Result&lt;(), string&gt; {
+    <span class="keyword">if</span> slot &lt; <span class="number">0</span> {
+        <span class="keyword">return</span> Err(<span class="string">&quot;no such slot&quot;</span>);
+    }
+    <span class="keyword">return</span> Ok();
+}
+
+save(<span class="number">1</span>); <span class="comment">// expect error E0248: the result of 'save' is discarded; it can fail with 'string'</span>
+</code></pre>
+<p><code>Result&lt;(), string&gt;</code> is the result of an operation that returns nothing when it succeeds: <code>()</code> is the empty type,
+written only as a type argument, and its value is written by leaving the argument out, <code>Ok()</code>.</p>
+<h2 id="what-there-is-not">What there is not</h2>
+<p>No classes and no inheritance: a struct has no identity and no subtypes, and an interface-like set of cases is a sum
+type. No generic types or functions of your own: <code>Option</code>, <code>Result</code> and the <a href="collections.html">collections</a> are the only
+generic types. A struct cannot contain itself (<code>next: Option&lt;Node&gt;</code> in <code>Node</code>), except through a collection
+(<code>children: List&lt;Node&gt;</code>). A struct holds at most 127 scalar values, its nested structs counted.</p>
+<p>The reference has the full rules: <a href="reference/05-declarations.html#54-structs-m4">structs</a>,
+<a href="reference/05-declarations.html#55-sum-types-m4">sum types</a>,
+<a href="reference/05-declarations.html#56-option-and-result-m4">Option and Result</a> and
+<a href="reference/05-declarations.html#57-operator-definitions-m4">operator definitions</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13. Coroutines · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html" aria-current="page">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="13-coroutines-m10">13. Coroutines <em>(M10)</em></h2>
+<pre><code><span class="keyword">coroutine</span> <span class="keyword">fn</span> openingScene(name: string) {
+    print(<span class="string">&quot;Where am I?&quot;</span>);
+    <span class="keyword">wait</span> <span class="number">2.0</span>;
+    print(<span class="string">&quot;${</span>name<span class="string">} should find the village.&quot;</span>);
+    <span class="keyword">wait</span> next;
+    print(<span class="string">&quot;Off we go.&quot;</span>);
+}
+
+<span class="keyword">let</span> scene: Coroutine = <span class="keyword">start</span> openingScene(<span class="string">&quot;Oksana&quot;</span>);
+</code></pre>
+<p>A coroutine is a function that can <strong>suspend</strong> in the middle of its body and go on later, when the host advances the
+VM's clock: dialogue, cutscenes and quests written as straight-line code instead of state machines.</p>
+<h3 id="131-coroutine-functions">13.1 Coroutine functions</h3>
+<p><code>coroutine fn name(parameters) { body }</code> declares a coroutine function at the top level of a module; <code>export coroutine fn</code> exports it, and another module that imports it starts it as <code>start module.name(...)</code>. Its parameters and its
+result (<code>-&gt; type</code>) follow the rules of a function's (5.3): <code>return value;</code> finishes it with a result, which only a
+<code>wait f(args)</code> takes (13.4). A coroutine function is <strong>not a value</strong>: naming it anywhere but right after <code>start</code>
+or <code>wait</code>, calling it like a function, or publishing it with <code>export global</code>, is an error (E0311). A body that never
+suspends is legal: it runs to its end inside <code>start</code>.</p>
+<h3 id="132-starting">13.2 Starting</h3>
+<p><code>start f(args)</code> evaluates the arguments left to right, creates the coroutine and <strong>runs its body at once</strong>, in the
+caller's call, until its first suspension or its end; then it yields the coroutine's <strong>handle</strong>, a value of type
+<code>Coroutine</code>. <code>start</code> is an expression, allowed wherever an expression is (in a function, a handler, a lambda, a module
+initialiser), and it may stand as a statement on its own (<code>start intro();</code>). The call after <code>start</code> must call a
+coroutine function (E0312).</p>
+<h3 id="133-suspending">13.3 Suspending</h3>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Type rule</th>
+<th>Resumes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wait seconds;</code></td>
+<td><code>seconds: f32</code></td>
+<td>at the first tick whose clock has reached the deadline, the clock at the suspension plus <code>seconds</code>; <code>0.0</code>, a negative number and NaN are <code>wait next</code></td>
+</tr>
+<tr>
+<td><code>wait next;</code></td>
+<td>—</td>
+<td>at the next tick</td>
+</tr>
+<tr>
+<td><code>wait until condition;</code></td>
+<td><code>condition: bool</code></td>
+<td>tests <code>condition</code> at once, and goes on when it holds; otherwise at each tick until it holds: the loop <code>while !condition { wait next; }</code></td>
+</tr>
+<tr>
+<td><code>wait handle;</code></td>
+<td><code>handle: Coroutine</code></td>
+<td>when that coroutine ends, at once if it has ended (13.4)</td>
+</tr>
+<tr>
+<td><code>wait f(args);</code></td>
+<td><code>f</code> a coroutine function</td>
+<td>starts <code>f</code> as <code>start</code> does, then waits for it as <code>wait handle;</code></td>
+</tr>
+<tr>
+<td><code>let x = wait f(args);</code>, <code>var x = wait f(args);</code>, <code>x = wait f(args);</code></td>
+<td><code>x</code> of <code>f</code>'s result type</td>
+<td>as <code>wait f(args);</code>, then gives <code>x</code> the result of <code>f</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>wait</code> takes an <code>f32</code>, a <code>Coroutine</code> or a call of a coroutine function. An infinite number of seconds never resumes:
+only a cancel ends the wait. An integer is not converted, even a literal (<code>wait 2;</code> is E0312, which tells to write <code>2.0</code>).
+<code>next</code> and <code>until</code> are contextual words: <code>wait next;</code> is the tick form when <code>next</code> is followed by <code>;</code>, so a local named
+<code>next</code> is waited on as <code>wait (next);</code>, and <code>wait until</code> is the condition form unless <code>until</code> is followed by <code>;</code>.</p>
+<p>A <code>wait</code> is a <strong>statement of a coroutine body</strong>: it may stand in the body's blocks at any depth, in the branches of an
+<code>if</code>, an <code>if let</code> and a <code>match</code> statement, and in the body of a <code>while</code> and of a <code>for</code> loop without <code>var</code>. It is not
+allowed (E0313) outside a coroutine body (<code>'wait' is only allowed in a coroutine fn</code>), inside an expression (<code>'wait' cannot be part of an expression</code>), in a lambda, even one written in a coroutine (<code>'wait' is not allowed in a lambda</code>),
+in a snippet, in a module's scope or not (<code>'wait' is not allowed in a snippet</code>), and in the body of a <code>for var</code> loop,
+at any depth (<code>'wait' is not allowed in a 'for var' loop: its alias cannot outlive the suspension</code>).</p>
+<p>The locals and parameters in scope at a <code>wait</code> keep their values across it, whatever their type: scalars, strings,
+vectors, structs, sum types, <code>Option</code>, <code>Result</code>, collections, function values and handles. A coroutine <strong>owns</strong> what
+it keeps: a collection or function value passed to it or held by its locals is its own, as if it had been copied, so
+a change that other code makes to the original while the coroutine waits does not reach it, and a change the
+coroutine makes copies first if the value is shared (9.4).</p>
+<p><strong>Loops across suspensions.</strong> A range <code>for</code> goes on with its next value after a resume. A <code>for</code> loop over an array, a
+list or a map whose body may suspend iterates the collection as it was when the loop began: other code may change
+the collection, or the variable it was read from, while the loop waits, and the loop neither sees the change nor
+traps (9.6). Its element and key variables own what they hold for their iteration. <code>break</code>, <code>continue</code> and <code>return</code>
+work after a suspension as anywhere else.</p>
+<p>The result of <code>wait f(args)</code> can only initialise a <code>let</code> or <code>var</code> local, or be assigned to a <code>var</code> local: any other
+place (<code>items[0] = wait load();</code>) and a compound assignment (<code>total += wait count();</code>) are E0313 (<code>the result of 'wait' can only be assigned to a local variable</code>), since the place would be evaluated before the suspension. A result
+of type <code>()</code> cannot initialise a local (E0213); <code>wait f(args);</code> discards any result.</p>
+<h3 id="134-the-handle">13.4 The handle</h3>
+<p><code>Coroutine</code> is the type of a handle. A handle can be kept in variables, fields, collections, captures, parameters and
+results, as a <code>Subscription</code> can; every copy refers to the same coroutine. It has no <code>==</code> and does not cross to Java.</p>
+<ul>
+<li><code>c.done: bool</code> is <code>true</code> once the coroutine has <strong>ended</strong>: it finished (its body returned), it was cancelled, or it
+trapped.</li>
+<li><code>c.cancel()</code> ends it if it has not ended, and does nothing otherwise. A suspended coroutine ends at once and never
+resumes. A running one, which cancels itself through a handle it was given, ends at its next <code>wait</code> or <code>return</code>.</li>
+</ul>
+<p><strong>Joins.</strong> <code>wait c;</code> waits for the coroutine <code>c</code> to end. When it <strong>finishes</strong>, its waiters go on in the order they
+were started, in the tick or the call that finished it; when it ends otherwise, cancelled or trapped, its waiters are
+cancelled with it, as a caller ends with a callee that faulted. A coroutine waiting for its own handle traps <code>invalid argument</code>. Two coroutines waiting for each other wait until one of them is cancelled.</p>
+<p><code>wait f(args)</code> starts a <strong>child</strong> that its waiter <strong>owns</strong>: cancelling the waiter cancels the child too, and the
+child's result waits for its waiter, which takes it once. A child that never suspends has finished when <code>start</code>
+returns, and its waiter goes on at once, without suspending. A coroutine started by <code>start</code> drops its result: no one
+can take it.</p>
+<h3 id="135-time">13.5 Time</h3>
+<p>The VM has a <strong>clock</strong>, in seconds from 0, which only the host moves: <code>vm.advance(seconds)</code> adds <code>seconds</code> to the clock
+and runs one <strong>tick</strong>, which resumes once each coroutine that is ready, in the order the coroutines were started. A
+coroutine started or resumed during a tick that then waits for seconds, the next tick or a condition waits for the
+next tick, so the tick itself resumes each coroutine at most once. Joins are the exception: the waiters of a coroutine
+that ends during the tick are resumed in that tick, so a coroutine that joins coroutines ending in the same tick runs
+once more for each: at most <code>1 + j</code> times, <code>j</code> the joins it completes in that tick.</p>
+<p>A trap in a coroutine ends that coroutine only, and cancels its waiters. In a tick, it is handled as the trap of an
+event handler (12.5): counted as a fault of the module whose code trapped, the tick goes on with the others, and
+<code>advance</code> throws the first trap at the end of the tick, the others attached to it. When the coroutines a module started
+trap 8 times in one tick, that module's other coroutines wait for the next tick. A trap in the first run of a
+coroutine, inside <code>start</code>, reaches the caller as a call's trap does.</p>
+<p>The coroutines of a disabled module, whether it defines their function or started them, are not resumed until it is
+enabled again, and starting one traps <code>module disabled</code>. The host can cancel every coroutine of a module with
+<code>vm.cancelCoroutines(module)</code>. A module whose installation fails cancels the coroutines it started. The clock is a <code>double</code> and the deadlines are computed in
+<code>double</code>, so two VMs advanced by the same steps resume the same coroutines at the same ticks.</p>
+<p>A transaction (15) undoes the coroutines its action started, resumed, cancelled or ended, with the clock: a
+coroutine that a rolled-back tick resumed is back where it was suspended, the collections of its variables as they
+were.</p>
+<p><strong>Limits.</strong> In a metered engine (15), each resume runs on a budget, and counts its call depth, as a call from the host
+does: a resume inside <code>start</code>, or inside the end of a coroutine it waits for, is part of the call that runs it; a tick
+gives each module a share of the budget, as an event raised by the host does (12.5), which every coroutine the module
+<strong>started</strong> spends, whichever module declares its function, so a module that starts another's coroutines spends its
+own share. A module whose share is spent has its other coroutines wait for the next tick, which gives fresh shares. A
+coroutine's frame counts in the VM size while it lives: 96 bytes, and 4 or 8 bytes per variable kept across a
+suspension and per value of its result; the values of a result a child holds for its waiter count until the waiter
+takes them. An ended coroutine counts only as its handles do, 8 bytes each: a handle keeps none of
+its frame once the coroutine ended, only 24 bytes of memory, so the memory that handles hold is bounded by about 3
+times the VM size. A module can have at most <code>maxCoroutines</code> live coroutines it started; a <code>start</code>
+past it traps <code>too many coroutines</code>, before anything changes, as does a <code>start</code> whose frame does not fit the allocation
+budget or the VM size.</p>
+<h3 id="136-saves-and-changed-code">13.6 Saves and changed code</h3>
+<p>A save holds the VM's coroutines with the rest of its state: the clock, each suspended coroutine where it waits, with
+the variables it keeps across the suspension, and the coroutines that ended but that a handle or a waiting caller still
+names. A restored VM goes on tick for tick as the saved one would have: the same coroutines resume at the same ticks,
+in the same order (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design 5.13</a>).</p>
+<p>A restore, or a reload, into code where a coroutine function is unchanged lets its coroutines go on, the functions they
+call running their current code. A coroutine function whose body changed, or that the new code lacks, or whose
+parameters or result changed, is a mismatch the host answers once for all its coroutines: cancel them, or, for a body
+that changed only, <strong>reset</strong> them, which restarts each at the next tick from the beginning of the new body with the
+arguments it was started with. Cancelled or reset, a coroutine stops waiting, and what waited for it is cancelled or
+restarted as if the coroutine had ended so. A coroutine never resumes in the middle of code other than the code that
+suspended it.</p>
+<pre><code><span class="keyword">coroutine</span> <span class="keyword">fn</span> patrol(name: string) {
+    <span class="keyword">while</span> <span class="keyword">true</span> {
+        print(<span class="string">&quot;${</span>name<span class="string">} walks to the gate&quot;</span>);
+        <span class="keyword">wait</span> <span class="number">2.0</span>;
+    }
+}
+</code></pre>
+<p>A new version that changes the waiting time to <code>3.0</code> edits <code>patrol</code>: answered with reset, each patrol starts over at the
+next tick, printing its walk again, then waits 3 seconds.</p>
+
+</main>
+</div>
+</body>
+</html>

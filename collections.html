@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collections · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html" aria-current="page">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="collections">Collections</h1>
+<h2 id="lists-arrays-and-maps">Lists, arrays and maps</h2>
+<p>Three collection types hold many values of one type: <code>List&lt;T&gt;</code>, which grows and shrinks; <code>Array&lt;T&gt;</code>, whose length is
+fixed when it is made; and <code>Map&lt;K, V&gt;</code>, which maps keys to values and remembers the order they were added in. Literals
+are written with brackets:</p>
+<pre><code class="language-script"><span class="keyword">var</span> party = [<span class="string">&quot;Oksana&quot;</span>, <span class="string">&quot;Dmytro&quot;</span>];
+party.add(<span class="string">&quot;Iryna&quot;</span>);
+
+<span class="keyword">var</span> prices = [<span class="string">&quot;sword&quot;</span>: <span class="number">40</span>, <span class="string">&quot;shield&quot;</span>: <span class="number">25</span>];
+prices[<span class="string">&quot;potion&quot;</span>] = <span class="number">5</span>;
+prices[<span class="string">&quot;sword&quot;</span>] -= <span class="number">10</span>;
+
+<span class="keyword">let</span> slots: Array&lt;i32&gt; = [<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>];
+<span class="keyword">let</span> empty: List&lt;string&gt; = [];
+
+print(party); <span class="comment">// expect: [&quot;Oksana&quot;, &quot;Dmytro&quot;, &quot;Iryna&quot;]</span>
+print(prices); <span class="comment">// expect: [&quot;sword&quot;: 30, &quot;shield&quot;: 25, &quot;potion&quot;: 5]</span>
+print(<span class="string">&quot;${</span>party.length<span class="string">} heroes, ${</span>slots.length<span class="string">} slots, ${</span>empty.length<span class="string">} letters&quot;</span>); <span class="comment">// expect: 3 heroes, 4 slots, 0 letters</span>
+</code></pre>
+<p>A list literal is a <code>List</code>, or an <code>Array</code> where one is expected; <code>[]</code> and <code>[:]</code> need a written type, since they say
+nothing of their elements. Elements may be of any type, structs and other collections included
+(<code>Map&lt;string, List&lt;Item&gt;&gt;</code>). Map keys are numbers, strings, <code>bool</code>s and structs or sum types made of those.</p>
+<p>There is no set type: a <code>Map&lt;string, bool&gt;</code> or a list with <code>any</code> does the job.</p>
+<h2 id="reading-and-changing">Reading and changing</h2>
+<p><code>list[i]</code> and <code>map[key]</code> read an element; they trap when the index is out of range or the key is absent. <code>get</code>
+returns an <code>Option</code> instead, for when absence is expected:</p>
+<pre><code class="language-script"><span class="keyword">var</span> bag = [<span class="string">&quot;arrows&quot;</span>: <span class="number">12</span>, <span class="string">&quot;torches&quot;</span>: <span class="number">2</span>];
+
+<span class="keyword">if</span> <span class="keyword">let</span> Some(count) = bag.get(<span class="string">&quot;rope&quot;</span>) {
+    print(<span class="string">&quot;rope: ${</span>count<span class="string">}&quot;</span>);
+} <span class="keyword">else</span> {
+    print(<span class="string">&quot;no rope&quot;</span>); <span class="comment">// expect: no rope</span>
+}
+print(bag.contains(<span class="string">&quot;arrows&quot;</span>)); <span class="comment">// expect: true</span>
+
+<span class="keyword">var</span> queue = [<span class="string">&quot;Ihor&quot;</span>, <span class="string">&quot;Marta&quot;</span>, <span class="string">&quot;Nazar&quot;</span>];
+<span class="keyword">let</span> first = queue.removeAt(<span class="number">0</span>);
+print(<span class="string">&quot;${</span>first<span class="string">}, then ${</span>queue<span class="string">}&quot;</span>); <span class="comment">// expect: Ihor, then [&quot;Marta&quot;, &quot;Nazar&quot;]</span>
+<span class="keyword">if</span> <span class="keyword">let</span> Some(last) = queue.removeLast() {
+    print(last); <span class="comment">// expect: Nazar</span>
+}
+</code></pre>
+<p>Lists have <code>add</code>, <code>insert</code>, <code>removeAt</code>, <code>swapRemove</code> (which fills the hole with the last element, without shifting),
+<code>removeLast</code> and <code>clear</code>; maps have <code>remove</code> and <code>clear</code>, and <code>map[key] = value</code> adds or replaces. An array has no
+member that changes its length.</p>
+<h2 id="loops">Loops</h2>
+<p><code>for</code> walks a list or an array in order, with or without the index, and a map in insertion order, with its key and
+value:</p>
+<pre><code class="language-script"><span class="keyword">let</span> loot = [<span class="string">&quot;coin&quot;</span>, <span class="string">&quot;ring&quot;</span>, <span class="string">&quot;coin&quot;</span>];
+<span class="keyword">for</span> i, item <span class="keyword">in</span> loot {
+    print(<span class="string">&quot;${</span>i<span class="string">}: ${</span>item<span class="string">}&quot;</span>); <span class="comment">// expect: 0: coin</span>
+    <span class="comment">// expect: 1: ring</span>
+    <span class="comment">// expect: 2: coin</span>
+}
+
+<span class="keyword">let</span> stock = [<span class="string">&quot;bread&quot;</span>: <span class="number">3</span>, <span class="string">&quot;cheese&quot;</span>: <span class="number">0</span>];
+<span class="keyword">for</span> name, count <span class="keyword">in</span> stock {
+    print(<span class="string">&quot;${</span>name<span class="string">} x${</span>count<span class="string">}&quot;</span>); <span class="comment">// expect: bread x3</span>
+    <span class="comment">// expect: cheese x0</span>
+}
+</code></pre>
+<p>The variable of a <code>for</code> loop is a copy of the element. To change elements where they are, write <code>for var</code>: its
+variable is the element itself, so writing it writes the list:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Enemy { name: string, hp: i32 }
+
+<span class="keyword">var</span> enemies = [Enemy { name: <span class="string">&quot;wolf&quot;</span>, hp: <span class="number">8</span> }, Enemy { name: <span class="string">&quot;bandit&quot;</span>, hp: <span class="number">3</span> }];
+<span class="keyword">for</span> <span class="keyword">var</span> enemy <span class="keyword">in</span> enemies {
+    enemy.hp -= <span class="number">4</span>;
+}
+print(<span class="string">&quot;${</span>enemies[<span class="number">0</span>].hp<span class="string">} ${</span>enemies[<span class="number">1</span>].hp<span class="string">}&quot;</span>); <span class="comment">// expect: 4 -1</span>
+</code></pre>
+<p>While a <code>for var</code> loop runs, its collection cannot grow, shrink or be replaced: inside its body, that is a compile
+error, and through a function the body calls, a trap. That rule is what makes a reference to an element impossible to
+keep after it moved:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">var</span> wave = [<span class="number">3</span>, <span class="number">5</span>];
+<span class="keyword">for</span> <span class="keyword">var</span> hp <span class="keyword">in</span> wave {
+    wave.add(hp); <span class="comment">// expect error E0285: cannot change the length of 'wave' while a 'for var' loop iterates it</span>
+}
+</code></pre>
+<h2 id="searching-removing-and-sorting">Searching, removing and sorting</h2>
+<p>A few members take a function, written as a lambda whose parameter types come from the elements (see
+<a href="functions-and-lambdas.html">functions and lambdas</a>):</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Unit { name: string, hp: i32, distance: f32 }
+
+<span class="keyword">var</span> units = [
+    Unit { name: <span class="string">&quot;Archer&quot;</span>, hp: <span class="number">6</span>, distance: <span class="number">12.0</span> },
+    Unit { name: <span class="string">&quot;Knight&quot;</span>, hp: <span class="number">0</span>, distance: <span class="number">3.5</span> },
+    Unit { name: <span class="string">&quot;Scout&quot;</span>, hp: <span class="number">4</span>, distance: <span class="number">20.0</span> },
+];
+
+<span class="keyword">let</span> fallen = units.removeWhere(<span class="keyword">fn</span>(u) =&gt; u.hp &lt;= <span class="number">0</span>);
+print(fallen); <span class="comment">// expect: 1</span>
+
+units.sortBy(<span class="keyword">fn</span>(u) =&gt; u.distance);
+print(units[<span class="number">0</span>].name); <span class="comment">// expect: Archer</span>
+
+<span class="keyword">if</span> <span class="keyword">let</span> Some(weak) = units.find(<span class="keyword">fn</span>(u) =&gt; u.hp &lt; <span class="number">5</span>) {
+    print(<span class="string">&quot;${</span>weak.name<span class="string">} needs healing&quot;</span>); <span class="comment">// expect: Scout needs healing</span>
+}
+print(units.any(<span class="keyword">fn</span>(u) =&gt; u.distance &gt; <span class="number">15.0</span>)); <span class="comment">// expect: true</span>
+<span class="keyword">if</span> <span class="keyword">let</span> Some(i) = units.indexWhere(<span class="keyword">fn</span>(u) =&gt; u.name == <span class="string">&quot;Scout&quot;</span>) {
+    print(i); <span class="comment">// expect: 1</span>
+}
+</code></pre>
+<p><code>sort()</code> and <code>sortDescending()</code> sort <code>i32</code>, <code>f32</code> and <code>string</code> elements; <code>sortBy</code> and <code>sortByDescending</code> sort anything
+by such a key. Sorts are stable, so a two-key order is two sorts, the second key first. There are no comparators.</p>
+<p>The members that take a function are <code>removeWhere</code>, the four sorts, <code>find</code>, <code>indexWhere</code> and <code>any</code>, and that is all:
+there is no <code>map</code>, <code>filter</code>, <code>reduce</code> or stream pipeline. A loop that builds a new list does their work. A lambda
+passed to one of these members is compiled into its loop, so it allocates nothing.</p>
+<h2 id="collections-are-values">Collections are values</h2>
+<p>A collection is a value, like a struct: assigning it, passing it or storing it gives an independent copy, and <code>==</code>
+compares the elements:</p>
+<pre><code class="language-script"><span class="keyword">var</span> defaults = [<span class="string">&quot;sword&quot;</span>, <span class="string">&quot;bread&quot;</span>];
+<span class="keyword">var</span> kit = defaults;
+kit.add(<span class="string">&quot;map&quot;</span>);
+print(<span class="string">&quot;${</span>defaults.length<span class="string">} ${</span>kit.length<span class="string">}&quot;</span>); <span class="comment">// expect: 2 3</span>
+print(defaults == [<span class="string">&quot;sword&quot;</span>, <span class="string">&quot;bread&quot;</span>]); <span class="comment">// expect: true</span>
+</code></pre>
+<p>The copy is lazy: both share their storage until one of them changes it, which copies it first. A collection held in
+one place and changed there is never copied, and reading never copies. In practice, change a module variable or a
+field where it lives (<code>inventory.add(item)</code>), rather than through a function that takes a list and returns a changed
+one, which copies the list at each call.</p>
+<p>A <code>for</code> loop without <code>var</code> iterates the collection as it was when the loop began. Changing the collection in its body
+is allowed, but the loop does not see the change, so the compiler warns:</p>
+<pre><code class="language-script"><span class="keyword">var</span> log = [<span class="number">1</span>, <span class="number">2</span>];
+<span class="keyword">for</span> entry <span class="keyword">in</span> log {
+    log.add(entry * <span class="number">10</span>); <span class="comment">// expect warning W0007: the loop iterates the value 'log' had when it began, and its body changes 'log': write 'for var' to change elements in place</span>
+}
+print(log); <span class="comment">// expect: [1, 2, 10, 20]</span>
+</code></pre>
+<p>To remove elements while walking a list by index, walk it backwards, or use <code>removeWhere</code>.</p>
+<p>The reference has every member, the cost of each operation and the exact rules of <code>for var</code> and copies:
+<a href="reference/09-collections.html">collections</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

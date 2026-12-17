@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6. Expressions · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html" aria-current="page">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="6-expressions">6. Expressions</h2>
+<h3 id="61-precedence">6.1 Precedence</h3>
+<p>From lowest to highest; binary operators of the same level associate to the left:</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Operators</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>||</code></td>
+<td>short-circuit</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>&amp;&amp;</code></td>
+<td>short-circuit</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>==</code> <code>!=</code></td>
+<td>not chainable</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td>
+<td>not chainable</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>..</code> <code>..=</code></td>
+<td>ranges, only in <code>for</code> and patterns</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>|</code></td>
+<td>bitwise or</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>^</code></td>
+<td>bitwise xor</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>&amp;</code></td>
+<td>bitwise and</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>&lt;&lt;</code> <code>&gt;&gt;</code> <code>&gt;&gt;&gt;</code></td>
+<td>shifts</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>+</code> <code>-</code></td>
+<td></td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>*</code> <code>/</code> <code>%</code></td>
+<td></td>
+</tr>
+<tr>
+<td>12</td>
+<td>unary <code>-</code> <code>!</code> <code>~</code></td>
+<td>prefix</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>.</code> <code>()</code> <code>[]</code></td>
+<td>postfix</td>
+</tr>
+</tbody>
+</table>
+<p>Code may nest at most 256 levels deep: each block, each <code>if</code>, <code>while</code> and <code>for</code>, each parenthesised or argument
+expression, each prefix operator, each call, struct construction and member access, and each operator of a chain such as
+<code>a + b + c</code> is a level; a call, construction or member access is a level around all that comes before it, so the
+arguments of <code>vec3(a, b, c).x</code> are two levels deeper than the expression <em>(M4)</em>; an <code>else if</code> chain counts once however
+long it is, and an interpolated expression is one level inside its string. Deeper code is a compile error (<code>E0105</code>); the
+limit keeps a hostile script from exhausting the compiler.</p>
+<p><em>(M5)</em> The postfix <code>[]</code> indexes an array, a list or a map (9.3): <code>list[i]</code>, <code>grid[y][x]</code>, <code>scores[&quot;ada&quot;]</code>. It binds like
+a call, so <code>-list[0]</code> negates the element and <code>units[i].hp</code> reads a field of it.</p>
+<p>Comparison operators do not chain: <code>a &lt; b &lt; c</code> is a compile error, as is <code>a == b == c</code>; neither do ranges (<code>0..1..2</code>).
+Bitwise operators bind tighter than comparisons, unlike C, so <code>flags &amp; mask == 0</code> means <code>(flags &amp; mask) == 0</code>.</p>
+<h3 id="62-arithmetic-m0">6.2 Arithmetic <em>(M0)</em></h3>
+<p><code>+ - * / %</code> take two operands of the same numeric type and return that type. Unary <code>-</code> negates.</p>
+<p><strong><code>i32</code>:</strong> two's complement, wrapping on overflow in every operation, including <code>-i32.min</code> and <code>i32.min / -1</code> (both
+<code>i32.min</code>). <code>/</code> truncates toward zero; <code>%</code> has the sign of the dividend. Division or remainder by zero <strong>traps</strong>
+with <code>integer division by zero</code>.</p>
+<p><strong><code>f32</code>:</strong> IEEE 754 binary32 with round-to-nearest-even, no fused multiply-add, and no extended precision, so every
+operation is bit-identical on every machine. Division by zero gives an infinity or NaN and does not trap. <code>%</code> is the
+truncating remainder (the sign of the dividend, like C <code>fmodf</code>).</p>
+<p>The bitwise operators <code>&amp; | ^ ~</code> and the shifts <code>&lt;&lt; &gt;&gt; &gt;&gt;&gt;</code> take <code>i32</code> <em>(M1)</em>. Shift counts are masked to their low 5
+bits, so <code>1 &lt;&lt; 33</code> is <code>2</code>. <code>&gt;&gt;</code> is arithmetic, <code>&gt;&gt;&gt;</code> logical.</p>
+<h3 id="63-comparison-and-equality-m0-string-ordering-m1-collections-m5">6.3 Comparison and equality <em>(M0, string ordering M1, collections M5)</em></h3>
+<p><code>== != &lt; &lt;= &gt; &gt;=</code> compare two operands of the same type and return <code>bool</code>.</p>
+<ul>
+<li><code>i32</code>: numeric order.</li>
+<li><code>f32</code>: IEEE 754 comparison. NaN is unordered: every comparison with NaN is <code>false</code>, except <code>!=</code>, which is <code>true</code>;
+so <code>x == x</code> is <code>false</code> when <code>x</code> is NaN. <code>-0.0 == 0.0</code> is <code>true</code>.</li>
+<li><code>bool</code>: only <code>==</code> and <code>!=</code>.</li>
+<li><code>string</code>: <code>==</code> and <code>!=</code> compare by content (code unit by code unit). <em>(M1)</em> <code>&lt; &lt;= &gt; &gt;=</code> order lexicographically by
+UTF-16 code unit, as Java's <code>String.compareTo</code> does: a string comes before every longer string it is a prefix of, and
+<code>&quot;&quot;</code> before every other string. This order is the same on every machine and does not depend on locale.</li>
+<li><em>(M4)</em> Structs, sum types, <code>Option</code>, <code>Result</code> and the vector types: <code>==</code> and <code>!=</code> compare two values of one type
+field by field, in declaration order (a sum type compares the variants, then the fields of the variant both have),
+each field with its own type's <code>==</code>: a struct holding a NaN is not equal to itself, <code>0.0</code> equals <code>-0.0</code>, strings
+compare by content and Java references by identity. Every field is compared, without short-circuit. <code>()</code> is always
+equal to itself. <code>&lt; &lt;= &gt; &gt;=</code> apply only to a type that defines <code>&lt;</code> (5.7).</li>
+<li><em>(M5)</em> Arrays, lists and maps: <code>==</code> and <code>!=</code> compare two collections of one type, defined when the element types
+(keys and values for maps) have <code>==</code>. Arrays and lists compare their lengths, then their elements in order, each
+with its type's <code>==</code>, so a list holding NaN is not equal to itself. Maps are equal when they have the same keys, by
+the identity rule below, with equal values, in any order: two equal maps may print differently, since their text
+forms follow their insertion orders (6.10). A comparison stops at the first difference. A struct or sum type holding
+a collection compares it as a field. <code>&lt; &lt;= &gt; &gt;=</code> do not apply to collections.</li>
+<li>Java references <em>(M3)</em>: <code>==</code> and <code>!=</code> compare identity, as Java's <code>==</code> does, and only between two declared class
+types (<code>T</code> or <code>T?</code>) of which one is assignable to the other. They are not defined on opaque values, nor between a
+<code>string</code> and any other reference: the identity of strings and of value-based Java classes (boxed numbers,
+<code>List.of</code>, <code>java.time</code>) depends on JVM caches and interning, which would break determinism. <code>x == null</code> and
+<code>x != null</code>, in either order, are allowed for every nullable value, opaque ones included, and for nothing else.
+No other operator applies to references (10.2).</li>
+<li><code>string?</code> <em>(M3)</em>: <code>==</code> and <code>!=</code> compare by content, and <code>null</code> is equal only to <code>null</code>; a <code>string</code> and a <code>string?</code>
+can be compared. The ordering operators do not apply to <code>string?</code>.</li>
+<li>Function values, subscriptions and coroutine handles have no <code>==</code>; neither do structs, sum types or collections
+that contain them.</li>
+</ul>
+<p>For the places where a total order or an equivalence relation is needed, NaN is handled differently, as the
+<strong>identity rule</strong>: map keys (M5, 9.1), <code>match</code> literal patterns (8.2) and <em>(M6)</em> sorting (9.3) treat all NaN values as
+one value equal to itself, and distinguish <code>-0.0</code> from <code>0.0</code>; sorting puts <code>-0.0</code> before <code>0.0</code> and NaN after positive
+infinity, the order of Java's <code>Float.compare</code>.</p>
+<h3 id="64-logic-m0">6.4 Logic <em>(M0)</em></h3>
+<p><code>&amp;&amp;</code> and <code>||</code> take <code>bool</code> operands and short-circuit. <code>!</code> negates a <code>bool</code>. There is no truthiness: <code>if count</code> is a
+type error.</p>
+<h3 id="65-strings-m0-members-m1">6.5 Strings <em>(M0, members M1)</em></h3>
+<p><code>+</code> concatenates two strings. It is not defined between a string and any other type: write an explicit conversion or
+use interpolation. <em>(M1)</em> Strings have these members:</p>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Result</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>s.length</code></td>
+<td><code>i32</code></td>
+<td>number of UTF-16 code units</td>
+</tr>
+<tr>
+<td><code>s.substring(start, end)</code></td>
+<td><code>string</code></td>
+<td>code units <code>start</code> (inclusive) to <code>end</code> (exclusive); traps with <code>index out of bounds</code> unless <code>0 &lt;= start &lt;= end &lt;= s.length</code></td>
+</tr>
+<tr>
+<td><code>s.contains(t)</code></td>
+<td><code>bool</code></td>
+<td>whether <code>t</code> occurs in <code>s</code></td>
+</tr>
+<tr>
+<td><code>s.startsWith(t)</code>, <code>s.endsWith(t)</code></td>
+<td><code>bool</code></td>
+<td>whether <code>s</code> starts or ends with <code>t</code></td>
+</tr>
+<tr>
+<td><code>s.trim()</code></td>
+<td><code>string</code></td>
+<td><code>s</code> without its leading and trailing characters at or below U+0020</td>
+</tr>
+<tr>
+<td><code>s.indexOf(t)</code> <em>(M4)</em></td>
+<td><code>Option&lt;i32&gt;</code></td>
+<td>the code-unit index of the first occurrence of <code>t</code> in <code>s</code>, or <code>None</code>; <code>Some(0)</code> for an empty <code>t</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>length</code> is a property, the others are methods: calling <code>length</code>, or using a method without calling it, is a compile
+error. Every member works on UTF-16 code units only, so its result is the same on every machine. <code>indexOf</code> gives an
+<code>Option</code>, so that &quot;not found&quot; is a value rather than <code>-1</code>:</p>
+<pre><code><span class="keyword">let</span> at = <span class="keyword">match</span> line.indexOf(<span class="string">&quot;:&quot;</span>) {
+    Some(index) =&gt; index,
+    None =&gt; line.length,
+};
+</code></pre>
+<p><strong>No case mapping.</strong> The language has no <code>toUpperCase</code> or <code>toLowerCase</code>: the JDK's case mappings follow the Unicode
+version of the running Java release, which changes between releases, so they could differ between two players'
+machines, and an ASCII-only mapping would be wrong for most languages. A host that needs case mapping can expose its
+own Java method (M3).</p>
+<p><em>(M8)</em> <strong>Longest string.</strong> In a metered engine, a VM's limits can cap the length of the strings scripts make (15): a
+concatenation, an interpolation, <code>substring</code>, a conversion or a text form whose result would be longer traps with
+<code>string too large</code> before it builds the string, so nothing changes. Strings the host gives are not checked.</p>
+<h3 id="66-blocks-as-expressions-m1">6.6 Blocks as expressions <em>(M1)</em></h3>
+<p>A block <code>{ statements ; expression }</code> whose last element is an expression without a semicolon has the value of that
+expression. Blocks appear as values in <code>if</code> expressions and <code>match</code> arms:</p>
+<pre><code><span class="keyword">let</span> larger = <span class="keyword">if</span> a &gt; b { a } <span class="keyword">else</span> { b };
+</code></pre>
+<p>An <code>if</code> used as a value must have an <code>else</code> branch, and all its branches must have the same type, or <em>(M3)</em> types
+assignable to the widest of them (4.4), which is then the type of the value: a <code>Hero</code> branch and an <code>Entity</code> branch give
+an <code>Entity</code>, a <code>Hero</code> and a <code>Hero?</code> give a <code>Hero?</code>. <em>(M4)</em> The arms of a <code>match</code> used as a value follow the same rule
+(8.1). The type comes from the branches alone, never from where the value goes (apart from the constructions of <code>Option</code>
+and <code>Result</code>, which take the type expected of the whole, 5.6), and <code>null</code> is assignable only to a nullable type: so <code>if ok { &quot;a&quot; } else { null }</code> is a compile error, even as the initialiser of a <code>string?</code>, since neither <code>string</code> nor <code>null</code>
+is assignable to the other. Give one branch the nullable type (a <code>string?</code> variable, or a nullable result from Java). A
+block without a trailing expression has no value, and using it as a value is a compile error. A <code>break</code> or <code>continue</code>
+inside a block or <code>if</code> used as a value cannot leave it for a loop outside: <code>let x = { break; 1 };</code> is a compile error;
+<code>return</code> can.</p>
+<p><em>(M4)</em> <strong><code>never</code>.</strong> A block without a trailing value whose end cannot be reached (it returns, or loops forever; <code>break</code>
+and <code>continue</code> only where the block is not used as a value) has the type <code>never</code>, and so has an <code>if</code> or a <code>match</code>
+every branch or arm of which has that type. <code>never</code> is assignable to every type (4.4), and a branch of type <code>never</code> is
+left out when the type of an <code>if</code> or <code>match</code> value is computed, so a branch that returns needs no value:</p>
+<pre><code><span class="keyword">let</span> amount = <span class="keyword">if</span> enabled { <span class="number">10</span> } <span class="keyword">else</span> { <span class="keyword">return</span> <span class="number">0</span>; };      <span class="comment">// an i32</span>
+<span class="keyword">let</span> value = <span class="keyword">match</span> parsed {
+    Some(n) =&gt; n,
+    None =&gt; { <span class="keyword">return</span> -<span class="number">1</span>; }
+};
+</code></pre>
+<p>A block with a trailing value keeps that value's type even when its end cannot be reached: in
+<code>if x &lt; 0 { return -1; 0 } else { x }</code>, the <code>0</code> is valid, and reported as unreachable code. <code>let v = { return 1; };</code>
+gives <code>v</code> the type <code>never</code>; the statements after it are unreachable. A module variable cannot take the type <code>never</code>
+from its initialiser (E0282). An operator, a compound assignment, a conversion, a member access, <code>print</code>, an
+interpolation or a construction (of a struct, a variant, <code>Some</code>, <code>Ok</code> or <code>Err</code>) applied to a value of type <code>never</code>
+never runs, so it is not checked: it evaluates its operands up to that value, which leaves as it does, and has the
+type <code>never</code> itself, so that <code>Some({ return 1; })</code> holds nothing. <code>&amp;&amp;</code> and <code>||</code>, which may not evaluate their right
+operand, take one of type <code>never</code> for a <code>bool</code>. The patterns of a <code>match</code> or an <code>if let</code> on a value of type <code>never</code>
+are never tested, so they are not checked against it, and the names they bind have the type <code>never</code>.</p>
+<p>A block, <code>if</code> or <em>(M4)</em> <code>match</code> that starts a statement is a statement, and needs no <code>;</code> (7). When it is the last item
+of its enclosing block and no <code>;</code> follows it, it is that block's trailing expression: its value is the block's value
+when the block is used as a value, and is discarded otherwise. So <code>let v = { let t = f(); if t &gt; 0 { t } else { 0 } };</code>
+gives <code>v</code> the value of the <code>if</code>.</p>
+<h3 id="67-calls-and-member-access">6.7 Calls and member access</h3>
+<p><code>function(arguments)</code>, <code>value.field</code>, <code>value.method(arguments)</code>, <code>Type.staticMember</code> (Java classes, M3),
+<code>new Type(arguments)</code> (Java classes, M3), and <code>TypeName { field: value }</code> for struct and variant construction (M4).
+Arguments are evaluated left to right, after the receiver, and every operand is evaluated before the operation; the
+evaluation order of every expression is left to right.</p>
+<p><em>(M1, M2, M3)</em> The callable names are the module's functions, <code>print</code>, the conversions (6.8), the functions of <code>math</code>
+(14.3) and <code>random</code> (14.5), and the host functions of the global scope (11.1); the members are those of strings (6.5)
+and numbers (14.2), those of the namespaces <code>math</code>, <code>random</code> and the global scope's, and the visible members of the
+declared Java classes (10.3). <em>(M4)</em> So are the fields and methods of structs (5.4), the methods of sum types (5.5), the
+members of the vector types (14.4), and <code>i32.parse</code> and <code>f32.parse</code> (6.8). <em>(M5)</em> So are the members of arrays, lists
+and maps (9.3), and <code>Array.filled</code> and <code>List.filled</code> (9.2). <em>(M6)</em> So are the exports of imported modules (11.3), the
+functions modules publish into the global scope (11.1), and any expression of a function type (6.11): <code>f(x)</code>,
+<code>handlers[i](x)</code>, <code>self.onDone()</code>, <code>make()(x)</code>. A struct is built with <code>Point { x: 1, y: 2 }</code>, a vector also
+with <code>vec3(x, y, z)</code>, and a variant with <code>Outcome.Hit { ... }</code>, <code>Outcome.Heal(5)</code> or <code>Outcome.Miss</code> (5.5). <em>(M5)</em> Reads
+of collections follow the same order: <code>ys[f()]</code>, <code>m.get(k())</code> and <code>c.contains(x)</code> read the collection first, then the
+index, key or argument, so <code>ys[f()]</code> reads the value <code>ys</code> had before <code>f</code> ran, even when <code>f</code> changes it. Only the places
+of assignments and changing methods are resolved after their value (9.5). A <code>.</code> directly after the digits of an integer
+literal is read as a decimal point, so <code>1.isNaN()</code> is a malformed number literal: a member of an integer literal needs
+parentheses, as in <code>(1).member</code>.</p>
+<h3 id="68-conversions-m1">6.8 Conversions <em>(M1)</em></h3>
+<p>Conversions are written as calls of the target type:</p>
+<table>
+<thead>
+<tr>
+<th>Expression</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>f32(i)</code></td>
+<td>nearest <code>f32</code> to the <code>i32</code> value (round half to even)</td>
+</tr>
+<tr>
+<td><code>i32(f)</code></td>
+<td>truncates toward zero; NaN gives 0; out-of-range values saturate to <code>i32.min</code>/<code>i32.max</code></td>
+</tr>
+<tr>
+<td><code>string(x)</code></td>
+<td>the text form of <code>x</code>, for every value that has one (6.10)</td>
+</tr>
+</tbody>
+</table>
+<p>These are the Java conversions <code>(float)</code>, <code>(int)</code> and the canonical text forms, so they are the same on every
+machine. <code>math.round</code>, <code>math.floor</code> and <code>math.ceil</code> return <code>f32</code>; rounding to <code>i32</code> combines them with <code>i32(...)</code>.</p>
+<p>Converting a value to its own type is allowed and does nothing. Every other conversion (<code>i32(true)</code>, <code>f32(&quot;1.5&quot;)</code>) is a
+compile error. <em>(M4)</em> A number is read from text with a parse function, which gives <code>None</code> when the text is not a
+number of the required form:</p>
+<table>
+<thead>
+<tr>
+<th>Expression</th>
+<th>Result</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i32.parse(s)</code></td>
+<td><code>Option&lt;i32&gt;</code></td>
+<td><code>s</code> is an optional <code>-</code> and ASCII digits, nothing else (no <code>+</code>, no spaces), within the range of <code>i32</code>; leading zeros are allowed</td>
+</tr>
+<tr>
+<td><code>f32.parse(s)</code></td>
+<td><code>Option&lt;f32&gt;</code></td>
+<td><code>s</code> is an optional <code>-</code>, ASCII digits, optionally <code>.</code> and digits, optionally <code>e</code> or <code>E</code>, an optional sign and digits; or exactly <code>NaN</code>, <code>Infinity</code> or <code>-Infinity</code>. The value is the nearest <code>f32</code> (round half to even): too large a value gives an infinity, too small a value zero</td>
+</tr>
+</tbody>
+</table>
+<p>Both accept only ASCII digits, so their results do not depend on the machine's Unicode version. <code>f32.parse</code> reads
+every text form of 6.10, so <code>f32.parse(string(x))</code> gives <code>x</code> back, bit for bit apart from the payload of a NaN.</p>
+<pre><code><span class="keyword">if</span> <span class="keyword">let</span> Some(count) = i32.parse(input) {
+    total += count;
+}
+</code></pre>
+<h3 id="69-string-interpolation-m1">6.9 String interpolation <em>(M1)</em></h3>
+<p><code>&quot;hp: ${hp}/${maxHp}&quot;</code> evaluates each embedded expression, converts it with the rules of <code>string(...)</code>, and
+concatenates. Only the values that have a text form (6.10) can be interpolated: <code>i32</code>, <code>f32</code>, <code>bool</code> and <code>string</code>, and
+<em>(M4)</em> the vector types and the structs and sum types that define <code>toString</code>, and <em>(M5)</em> the collections whose element
+types have a text form. An expression without a value is a compile error, and so is an empty <code>${}</code>. A Java object and a
+<code>string?</code> have no text form (6.10): test a <code>string?</code> with <code>if let</code> first (8.4). An embedded expression may be any
+expression, strings and interpolations included, so <code>&quot;${ if ok { &quot;yes&quot; } else { &quot;no&quot; } }&quot;</code> is valid. The whole literal
+lies on one line (3.3).</p>
+<h3 id="610-text-form-of-values-m0-structs-m4-collections-m5">6.10 Text form of values <em>(M0; structs M4, collections M5)</em></h3>
+<p><code>print</code> and <code>string(...)</code> use one canonical text form:</p>
+<ul>
+<li>
+<p><code>i32</code>: decimal, with a leading <code>-</code> for negative values.</p>
+</li>
+<li>
+<p><code>f32</code>: the shortest decimal that rounds to the value, as Java's <code>Float.toString</code> (JDK 19 and later) defines it:
+<code>1.0</code>, <code>0.1</code>, <code>1.0E10</code>, <code>-0.0</code>, <code>NaN</code>, <code>Infinity</code>, <code>-Infinity</code>.</p>
+</li>
+<li>
+<p><code>bool</code>: <code>true</code> or <code>false</code>.</p>
+</li>
+<li>
+<p><code>string</code>: the string itself.</p>
+</li>
+<li>
+<p><em>(M4)</em> a struct or sum type that declares <code>fn toString(self) -&gt; string</code> (5.4): the string its <code>toString</code> returns,
+called by <code>print</code>, <code>string(...)</code> and interpolation alike.</p>
+</li>
+<li>
+<p><em>(M4)</em> <code>vec2</code>, <code>vec3</code>, <code>vec4</code> and <code>quat</code>: the type's name and its components in order, each in the form of an <code>f32</code>:
+<code>vec3(1.0, 0.1, 1.0E10)</code>, <code>quat(0.0, 0.0, 0.0, 1.0)</code>.</p>
+</li>
+<li>
+<p><em>(M5)</em> an array or a list: its elements in order, each in its own text form, between <code>[</code> and <code>]</code> and separated by
+<code>, </code>: <code>[1, 2, 3]</code>, <code>[vec2(1.0, 2.0)]</code>, <code>[]</code>. A map: its entries in insertion order, each <code>key: value</code>: <code>[&quot;sword&quot;: 10, &quot;shield&quot;: 5]</code>, <code>[:]</code>. A <code>string</code> element, key or value is written as a string literal would be: in double quotes,
+with the escapes <code>\\</code>, <code>\&quot;</code>, <code>\$</code>, <code>\n</code>, <code>\r</code>, <code>\t</code> and <code>\0</code>, and <code>\u{X}</code> in upper-case hexadecimal for every other code
+point below U+0020 and for U+007F (<code>[&quot;a\tb&quot;, &quot;\u{1B}&quot;]</code>); a <code>string?</code> that is <code>null</code> is written <code>null</code>. A collection
+has a text form when every element type (keys and values for maps) has one, so a <code>List&lt;Option&lt;i32&gt;&gt;</code> has none.</p>
+</li>
+</ul>
+<p><em>(M4)</em> Other structs and sum types, <code>Option</code>, <code>Result</code> and <code>()</code> have no text form: <code>print(Some(1))</code> is a compile
+error. A struct or sum type holding a collection has a text form only through its own <code>toString</code>. <em>(M6)</em> Function values
+and subscriptions, <em>(M10)</em> and coroutine handles, have no text form, and neither has a collection holding one; debug
+tools show them as inspection text instead.
+<em>(M3)</em> Java references have no text form, nullable or not, and neither has a <code>string?</code>: they cannot be printed,
+interpolated or converted with <code>string(...)</code>. A Java object's <code>toString()</code> is not visible unless its class redeclares
+it, and its result could depend on identity hash codes. A host that wants a text form exposes a method that returns a
+<code>String</code>.</p>
+<h3 id="611-lambdas-and-function-values-m6-m7">6.11 Lambdas and function values <em>(M6, M7)</em></h3>
+<pre><code>lambda           = <span class="string">&quot;fn&quot;</span> , <span class="string">&quot;(&quot;</span> , [ lambda-parameter , { <span class="string">&quot;,&quot;</span> , lambda-parameter } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span> ,
+                   [ <span class="string">&quot;-&gt;&quot;</span> , type ] , ( <span class="string">&quot;=&gt;&quot;</span> , expression | block ) ;
+lambda-parameter = identifier , [ <span class="string">&quot;:&quot;</span> , type ] ;
+</code></pre>
+<p>A <strong>lambda</strong> is an anonymous function, a value of a function type (4.1):</p>
+<pre><code><span class="keyword">let</span> double = <span class="keyword">fn</span>(x: i32) =&gt; x * <span class="number">2</span>;                     <span class="comment">// fn(i32) -&gt; i32</span>
+<span class="keyword">let</span> isBig: <span class="keyword">fn</span>(i32) -&gt; bool = <span class="keyword">fn</span>(x) =&gt; x &gt; <span class="number">10</span>;         <span class="comment">// the parameter type from the expected type</span>
+<span class="keyword">let</span> report = <span class="keyword">fn</span>(name: string, hp: i32) {
+    print(<span class="string">&quot;${</span>name<span class="string">}: ${</span>hp<span class="string">}&quot;</span>);
+};                                                     <span class="comment">// fn(string, i32)</span>
+enemies.removeWhere(<span class="keyword">fn</span>(e) =&gt; e.hp &lt;= <span class="number">0</span>);
+</code></pre>
+<p><strong>Parameter types</strong> are written, or taken from the <strong>expected function type</strong>: the type expected where the lambda
+stands, in the positions of 5.6 and 9.2 (a variable with a written type, an argument of a script function, method or
+operator, of a collection member (9.3), of <code>subscribe</code> (12) or of a Java parameter whose type is a functional interface
+(10.11), a returned value, a field's value, an element of a collection literal with an expected type, an assigned
+value), and the right operand of an operator the left operand's type defines with a function parameter. A written type
+must equal the expected one. A lambda without written types and without an expected type is a compile error (<code>the parameter types of this lambda cannot be inferred; write them, as in 'fn(x: i32) =&gt; ...'</code>), and so is one whose
+parameter count differs from the expected type's (<code>this lambda takes 1 parameter, but 'fn(i32, i32) -&gt; bool' takes 2</code>).</p>
+<p><strong>Result.</strong> With <code>-&gt; R</code>, an expression body must be assignable to <code>R</code>, and a block body must return an <code>R</code> on every
+path (5.3). Without it, the result is the expected function type's when there is one; otherwise an expression body's
+type, or none when the expression has no value (<code>fn(e: Enemy) =&gt; log(e)</code>), and a block body has none.</p>
+<p><strong>Body.</strong> A block body is a function body: <code>return</code> returns from the lambda, and <code>break</code> and <code>continue</code> cannot leave
+it. An expression body extends as far to the right as it can, like a <code>match</code> arm's: <code>fn(x: i32) =&gt; x == 1 || x == 2</code> is
+one lambda, and <code>fn(x: i32) =&gt; fn(y: i32) =&gt; x + y</code> returns a lambda. To call a lambda where it is written,
+parenthesise it: <code>(fn(x: i32) =&gt; x * 3)(3)</code>. A lambda is a primary expression, so it follows the head-expression rule
+of 16 (a block body in the head of <code>if</code>, <code>while</code>, <code>for</code> or <code>match</code> needs parentheses or an argument list around it). A
+statement that starts with <code>fn(</code> is an expression statement, and a lambda alone is unused (<code>expression result is unused</code>); <code>fn name(</code> in a block is still a function declaration, which only the top level allows.</p>
+<p><strong>Captures.</strong> A lambda <strong>captures</strong> the locals its body names that are declared outside it: local variables,
+parameters, <code>self</code>, loop variables, pattern bindings, <code>for var</code> variables, and the parameters and captures of the
+lambdas around it. It captures <strong>by value</strong>: when the lambda expression is evaluated, the current value of each
+captured local is copied into the function value. What is done to the local afterwards does not reach the function,
+and the function cannot change the local:</p>
+<pre><code><span class="keyword">fn</span> example() {
+    <span class="keyword">var</span> count = <span class="number">3</span>;
+    <span class="keyword">let</span> show = <span class="keyword">fn</span>() =&gt; print(count);    <span class="comment">// warning: 'count' is captured by value here and changed afterwards; ...</span>
+    count = <span class="number">4</span>;
+    show();                              <span class="comment">// 3</span>
+}
+</code></pre>
+<ul>
+<li>A captured name is immutable in the body: assigning it, calling a changing method on it or iterating it with <code>for var</code> is a compile error (<code>cannot assign to 'count' because it is captured by value</code>). A captured <code>for var</code> variable
+is a copy of its element at that moment.</li>
+<li>Module variables, the exported variables of imported modules, global variables and host arrays are not captured: a
+lambda reads and writes them as they are when it runs, as a function of the module does. Constants are folded.</li>
+<li>Loop variables are fresh in each iteration, so <code>for i in 0..3 { actions.add(fn() =&gt; print(i)); }</code> captures 0, 1 and
+2.</li>
+<li><strong>Warning W0008</strong> marks a captured <code>var</code> local changed where the change can run after the lambda is created:
+lexically after it, or anywhere in a loop that encloses both and lies in the local's scope. A change is an
+assignment, a changing method, a write of a field or element of it, or a <code>for var</code> over it.</li>
+<li>A captured collection is a value like any other: the lambda holds it as it was, sharing its storage until one side
+changes it (9.5).</li>
+</ul>
+<p><strong>Named functions as values.</strong> The functions a module declares are values of their type: <code>let f = square;</code>,
+<code>enemies.removeWhere(isDead)</code>, <code>handlers.add(onDeath)</code>. So are the exported functions of imported modules
+(<code>combat.applyDamage</code>, or the name <code>from</code> imports) and the functions modules publish into the global scope (11.1).
+Taken through a module's own name or an import, the value runs that module's function. Taken through a global path,
+it runs whatever the path names when it is called, so after the host lets another module replace the function
+(11.1), <code>spawnWave(3)</code> and a value <code>f</code> taken as <code>let f = spawnWave;</code> both run the replacement. Methods and operators
+of structs and sum types, host functions, the built-in functions (<code>print</code>, <code>math.*</code>, <code>random.*</code>, the conversions,
+<code>i32.parse</code>, <code>f32.parse</code>) and the methods of Java classes are not values (<code>'dice.roll' is a function and must be called; to use it as a value, wrap it in a lambda</code>); a lambda that wraps one costs nothing when it captures nothing.</p>
+<p><strong>Calls through function values.</strong> Any expression of a function type can be called: <code>f(x)</code>, <code>handlers[i](x)</code>,
+<code>self.onDone()</code> for a field of a function type, <code>make()(x)</code>. The callee is evaluated first, then the arguments left to
+right, each assignable to its parameter's type (4.4), then the call is made. The call of a function value without a
+result is a statement only. A call through a value can run any script code, so every rule about calls applies to it, as
+to the call of a function by name (9.6).</p>
+<p><strong>Frames and identity.</strong> A trap inside a lambda shows a frame named after the function the lambda is written in,
+followed by <code>.&lt;lambda&gt;</code>, at the lambda's line: <code>update.&lt;lambda&gt;</code>, <code>update.&lt;lambda&gt;.&lt;lambda&gt;</code>, <code>&lt;module initialiser&gt;.&lt;lambda&gt;</code>, <code>Money.dollars.&lt;lambda&gt;</code>, <code>on entityHit.&lt;lambda&gt;</code>. Every function value has a stable
+<strong>identity</strong>: a named function's module and name; a lambda's module, its enclosing function, its position among the
+lambdas written in that function, and a fingerprint of its parameter types, captures and body
+(<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-12-function-values-events-coroutines.md">design 5.12</a>).</p>
+<p><em>(M7)</em> <strong>Function values across a save or a reload.</strong> A function value saved with the VM, or held by module state
+across a hot reload (2), is <strong>bound</strong> to the current code by its identity
+(<a href="https://github.com/imgn-dev/script/blob/main/docs/design/05-13-serialization-and-hot-reload.md">design 5.13.6</a>):</p>
+<ul>
+<li>a named function binds to the function of the same module and name, if its type is the same;</li>
+<li>a lambda whose fingerprint is unchanged binds to that lambda, even if other lambdas were added or removed around it;</li>
+<li>a lambda whose body changed binds to the lambda of the same enclosing function with the same function type and the
+same captures (names and types), when exactly one such lambda is left: the value runs the edited lambda, and the
+host is told of the <strong>substitution</strong>; with several candidates, the host's migration decides, and by default the
+restore or reload fails;</li>
+<li>a value whose function is gone, or whose captures changed, fails the restore or reload unless the host's migration
+renames or rebinds its function, cancels the subscriptions it handles, or makes it unavailable.</li>
+</ul>
+<p>For example, a module that keeps a lambda in a variable,</p>
+<pre><code><span class="keyword">let</span> scale = <span class="keyword">fn</span>(x: i32) =&gt; x * <span class="number">2</span>;
+<span class="keyword">export</span> <span class="keyword">fn</span> apply(x: i32) -&gt; i32 {
+    <span class="keyword">return</span> scale(x);
+}
+</code></pre>
+<p>reloaded with <code>x * 3</code> in the lambda, keeps <code>scale</code> (module variables are state, 2), and the value it holds now runs the
+edited lambda: <code>apply(5)</code> returns 15. A value made <strong>unavailable</strong> (by the migration, by the failed installation of its
+module, or by a reload, for a value only Java holds whose function changed or is gone, 10.11) stays a value, and calling
+it traps with <code>function unavailable</code> (15).</p>
+<p><strong>Snippets.</strong> A lambda written in a snippet must be called where it is written, bound to a <code>let</code> that is only called,
+or passed to a collection member (9.3); any other is a compile error (<code>a lambda written in a snippet must be called or passed to a collection member where it is written</code>), since a snippet's code is not kept for the life of the values
+it would make (11.2).</p>
+<p><strong>What allocates.</strong> A function value that never leaves the code that creates it is not allocated:</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>At run time</th>
+<th>Allocates</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a named function, a lambda that captures nothing</td>
+<td>one value per installed module, made once</td>
+<td>no</td>
+</tr>
+<tr>
+<td>a lambda passed directly to a collection member (9.3)</td>
+<td>inlined into the member's loop: no value</td>
+<td>no</td>
+</tr>
+<tr>
+<td>a lambda called where it is written, or bound to a <code>let</code></td>
+<td>a method call, its captures as arguments</td>
+<td>no</td>
+</tr>
+<tr>
+<td>that is only called</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>a capturing lambda passed directly to a script function</td>
+<td>a value lent to the call, reused afterwards</td>
+<td>no</td>
+</tr>
+<tr>
+<td>any other lambda that captures</td>
+<td>a new value</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p>A lambda passed to a script function stays unallocated while the callee only calls it or passes it on to further
+calls; a callee that keeps it (stores it, returns it, captures it in a lambda that allocates, subscribes it or gives it
+to Java) copies it at that point, so a callee that stores it in a loop (<code>for i in 0..n { list.add(f); }</code>) makes one
+copy per store, where a lambda allocated by the caller would have cost one. A lambda passed to a host function or a
+Java method is converted (10.11).</p>
+<p><strong>Speed.</strong> A call through a function value is a call the JVM does not inline into its caller: the milestone 6
+benchmarks measure 4 to 5 ns per call, about a Java interface call with several targets, against a fraction of a
+nanosecond for a Java lambda the JVM inlines. So a helper that calls a lambda for each of 1,000 list elements took 6.5
+times as long as the same Java code (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/06-modules-functions-events/benchmarks.md">benchmarks</a>). A lambda
+passed directly to a collection member is inlined into its loop and pays no such call; a function called by its name
+is an ordinary call.</p>
+<h3 id="612-java-objects-m3">6.12 Java objects <em>(M3)</em></h3>
+<p><code>new Type(arguments)</code> constructs a declared Java class. <code>value.method(...)</code> and <code>value.field</code> use its visible
+instance members, <code>Type.method(...)</code> and <code>Type.FIELD</code> its static ones, enum constants included. A value of a nullable
+type <code>T?</code> has no members until it is checked, with <code>if let</code> (8.4) or <em>(M4)</em> <code>match</code> (8.1). See section 10.</p>
+<pre><code><span class="keyword">let</span> counter = <span class="keyword">new</span> Counter(<span class="number">1</span>);
+counter.increment();
+print(counter.get());           <span class="comment">// 2</span>
+print(Counter.LIMIT);           <span class="comment">// a static field</span>
+<span class="keyword">let</span> north = Direction.NORTH;    <span class="comment">// an enum constant</span>
+</code></pre>
+
+</main>
+</div>
+</body>
+</html>

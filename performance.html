@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html" aria-current="page">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="performance">Performance</h1>
+<p>Scripts compile to JVM bytecode, and the JIT compiles that bytecode as it compiles the game's own: script code that
+does what Java code does runs about as fast. The costs to plan for are at the edges: calls between the game and its
+scripts, compiling, saving and reloading. All figures here come from the project's JMH benchmarks, on one machine
+(aarch64, 10 cores, JDK 25), as recorded with each milestone; they compare code paths, and are not promises.</p>
+<h2 id="calls-from-the-game">Calls from the game</h2>
+<p>A handle from <code>vm.function</code> is an instance of a Java interface; the game takes it once, after loading, and calls it
+every frame:</p>
+<pre><code class="language-java">Swarm(Vm vm) {
+    vm.load(Source.of(&quot;swarm.script&quot;, script(&quot;swarm.script&quot;)));
+    vm.call(&quot;swarm&quot;, &quot;spawn&quot;, 100);
+    update = vm.function(&quot;swarm&quot;, &quot;update&quot;, Update.class);
+}
+
+/// Runs the scripts of one frame.
+void frame(float dt) {
+    update.update(dt);
+}
+</code></pre>
+<p>where <code>Update</code> is a public interface whose method is <code>void update(float dt)</code>, and <code>swarm.script</code>:</p>
+<pre><code class="language-script"><span class="keyword">struct</span> Bee {
+    x: f32,
+    speed: f32,
+}
+
+<span class="keyword">var</span> bees: List&lt;Bee&gt; = [];
+
+<span class="keyword">export</span> <span class="keyword">fn</span> spawn(count: i32) {
+    <span class="keyword">for</span> i <span class="keyword">in</span> <span class="number">0</span>..count {
+        bees.add(Bee { x: <span class="number">0.0</span>, speed: <span class="number">1.0</span> + f32(i) });
+    }
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> update(dt: f32) {
+    <span class="keyword">for</span> i <span class="keyword">in</span> <span class="number">0</span>..bees.length {
+        bees[i].x += bees[i].speed * dt;
+    }
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> farthest() -&gt; f32 {
+    <span class="keyword">var</span> best = <span class="number">0.0</span>;
+    <span class="keyword">for</span> bee <span class="keyword">in</span> bees {
+        best = math.max(best, bee.x);
+    }
+    <span class="keyword">return</span> best;
+}
+</code></pre>
+<p>A call through such a handle costs about 3.8 ns, what a call through any Java interface proxy costs, and passes its
+arguments and result unboxed. <code>vm.call</code> boxes them, and builds an adapter at each call: it is for set-up and
+tools, not for every frame. A cached snippet handle costs about 5 ns, and <code>vm.evaluate</code> of a text seen before
+about 26 ns.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Time</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a call through a <code>vm.function</code> handle</td>
+<td>3.8 ns</td>
+<td><a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/09-tooling-performance/benchmarks.md">M9</a></td>
+</tr>
+<tr>
+<td>a raise to ten script handlers</td>
+<td>50 ns</td>
+<td>M9</td>
+</tr>
+<tr>
+<td>a cached snippet handle; <code>vm.evaluate</code> of a cached text</td>
+<td>4.9 ns; 26 ns</td>
+<td>M9</td>
+</tr>
+<tr>
+<td>a new snippet: compile, install, first call, in a warm VM</td>
+<td>113 µs on average</td>
+<td>M9</td>
+</tr>
+<tr>
+<td>the first snippet in a fresh JVM</td>
+<td>1.1 ms</td>
+<td>M9</td>
+</tr>
+<tr>
+<td>a call of a script function value from Java (a Java lambda: 0.3 ns)</td>
+<td>about 6 ns</td>
+<td><a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/06-modules-functions-events/benchmarks.md">M6</a></td>
+</tr>
+<tr>
+<td><code>vm.inspect()</code>; <code>engine.analyze</code> of a source</td>
+<td>113 µs; 291 µs</td>
+<td>M9</td>
+</tr>
+<tr>
+<td>a save of a game state of ten modules; its restore, 0.75 ms of which installs the modules</td>
+<td>0.4 ms; 2.1 ms</td>
+<td><a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/10-coroutines/benchmarks.md">M10</a></td>
+</tr>
+<tr>
+<td>a reload of one module, compile included</td>
+<td>2.3 ms</td>
+<td>M10</td>
+</tr>
+</tbody>
+</table>
+<p>The game state of the last two rows is the benchmarks' realistic one: 5,000 entities and 3,000 map entries, 200 KB
+once saved (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/07-serialization-hot-reload/benchmarks.md">M7</a>).</p>
+<h2 id="script-code-against-java-code">Script code against Java code</h2>
+<p>On the benchmarks that pit a script against the same algorithm in Java, most scripts take 0.5 to 1.4 times Java's
+time (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/04-data-types/benchmarks.md">M4</a>,
+<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/05-collections/benchmarks.md">M5</a>, M6):</p>
+<ul>
+<li><strong>At Java's speed or faster:</strong> arithmetic, vectors and structs, which are scalars on the stack and never
+allocate; loops over lists of structs and over host arrays (an n-body simulation of 1,000 bodies: 0.98 of Java);
+<code>match</code>; calls between modules; dispatch of events; sorting a list by a key (0.64 of <code>ArrayList.sort</code> of records);
+sorting numbers (0.99 of <code>Arrays.sort</code>).</li>
+<li><strong>Slower:</strong> <code>removeWhere</code> (3.5 times a hand-written compaction), removing from the middle of a list of structs, and
+calling a script lambda from Java (about 6 ns a call, against 0.3 ns for a Java lambda the JIT inlines).</li>
+</ul>
+<p>A list of structs stores each field in its own array, so it holds no object per element and the GC never sees it:
+a list of 10,000 entities costs no more garbage to update than a Java <code>float[]</code>. A map costs about 45 bytes per
+entry, where a Java <code>HashMap&lt;Integer, Integer&gt;</code> allocates a node and two boxes.</p>
+<h2 id="what-costs-more">What costs more</h2>
+<ul>
+<li><strong>Metering</strong> makes scripts about 1.2 times slower on average, and adds about 2.7 ns per call from the game; see
+<a href="limits.html#what-limits-cost">limits</a>. A game that runs only its own scripts leaves it off.</li>
+<li><strong>Timing</strong> adds about 45 ns per call from the game and 34 ns per event handler: on in development builds, off in
+release ones (<a href="tooling.html#a-profiler">tooling</a>).</li>
+<li><strong>Watches</strong> cost about 20 ns per watched value per call from the game, nothing when there are none.</li>
+<li><strong>Transactions</strong> cost about 1.5 µs, 9 µs with a saved host array, plus a copy of each collection they change
+(<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/08-limits-fault-handling/benchmarks.md">M8</a>).</li>
+<li><strong>Snippets</strong> compile on first use: precompile the ones a game knows in advance, off the game's thread
+(<a href="snippets.html">snippets</a>).</li>
+<li><strong>Java objects</strong> cross into scripts as references, at the cost of a Java call; records the engine maps as structs
+are copied field by field at each crossing, which costs one allocation when they come back to Java.</li>
+</ul>
+<h2 id="measuring-a-game">Measuring a game</h2>
+<p>The game's own profiler sees script code as Java methods of classes named <code>script.&lt;module&gt;</code>, with the script's line
+numbers. An engine built with <code>timing(true)</code> reports the time and calls of each module and entry point, and a
+metered one the steps and bytes they spent (<a href="tooling.html#a-profiler">tooling</a>). The project's JMH benchmarks are in the
+module <code>script-benchmarks</code>; each milestone's <code>benchmarks.md</code> gives the command it ran them with.</p>
+
+</main>
+</div>
+</body>
+</html>

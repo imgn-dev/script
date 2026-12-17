@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reloading · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html" aria-current="page">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="reloading">Reloading</h1>
+<h2 id="a-new-version-in-a-running-game">A new version in a running game</h2>
+<p>While the game runs, a developer edits a script and saves it; the game reloads it, and the next frame runs the new
+code on the old state. The game watches its script files, and on a change:</p>
+<pre><code class="language-java">void fileChanged(String name, String text) {
+    try {
+        var report = vm.reload(List.of(Source.of(name, text)), RESTART_EDITED);
+        report.forEach(mismatch -&gt; log.add(&quot;reloaded: &quot; + mismatch.description()));
+    } catch (CompilationException e) {
+        e.diagnostics().forEach(diagnostic -&gt; log.add(diagnostic.toString()));
+    } catch (StateMismatchException e) {
+        log.add(e.getMessage());
+    } catch (ScriptTrap trap) {
+        log.add(&quot;rolled back: &quot; + trap.getMessage());
+    }
+}
+</code></pre>
+<p><code>vm.reload</code> takes the new sources of installed modules, and of new ones if the edit added any, and replaces them in one
+step. A reload that fails in any way, a compile error, a mismatch the game does not resolve, a trap in a new
+initialiser, leaves the old version running on its old state: a typo never takes the game down.</p>
+<h2 id="what-the-state-becomes">What the state becomes</h2>
+<p>A reloaded module keeps its state and its place among the modules. Its variables keep their values, and only the new
+ones run their initialisers; constants take their new values; top-level statements do not run again. The
+<a href="modules.html#module-state">modules</a> page shows it on a tavern. Everything that pointed at the old code now runs the new:
+calls from other modules, the game's handles from <code>vm.function</code>, snippets, function values Java holds, the
+subscriptions, and the module's <code>on</code> handlers, which keep their place in the order of handlers.</p>
+<p>The state goes through the same matching as a <a href="saving.html#restoring-into-newer-scripts">restore</a>, with a
+<a href="api/latest/be.imgn.script/be/imgn/script/Migration.html"><code>Migration</code></a> for what changed shape, and the same answers: a variable whose type changed
+is converted or reset, a renamed one is renamed. A reload asks about the same mismatches as a restore of the same state
+with the new code would.</p>
+<h2 id="coroutines-across-a-reload">Coroutines across a reload</h2>
+<p>A coroutine waits in the middle of its function's body. If the reload leaves the function as it was, the coroutine
+goes on where it waits. If its body changed, it cannot: its saved position means nothing in the new code. The game
+then either cancels it, or restarts it from the top of the new body with its original arguments. This game restarts
+them:</p>
+<pre><code class="language-java">static final Migration RESTART_EDITED =
+        mismatch -&gt; mismatch instanceof Mismatch.CoroutineChanged ? Resolution.reset() : Resolution.fail();
+</code></pre>
+<p>Here a guard patrols and a bell rings, and the developer rewrites the patrol's line:</p>
+<pre><code class="language-script"><span class="keyword">var</span> rounds = <span class="number">0</span>;
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> patrol(guard: string) {
+    <span class="keyword">while</span> <span class="keyword">true</span> {
+        rounds += <span class="number">1</span>;
+        print(<span class="string">&quot;${</span>guard<span class="string">} walks round ${</span>rounds<span class="string">}&quot;</span>);
+        <span class="keyword">wait</span> <span class="number">1.0</span>;
+    }
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> bell() {
+    <span class="keyword">while</span> <span class="keyword">true</span> {
+        <span class="keyword">wait</span> <span class="number">2.0</span>;
+        print(<span class="string">&quot;The bell rings&quot;</span>);
+    }
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> begin() {
+    <span class="keyword">start</span> patrol(<span class="string">&quot;Ostap&quot;</span>);
+    <span class="keyword">start</span> bell();
+}
+
+<span class="comment">// The game calls begin, advances the clock by one second, reloads the new version below, and advances twice more:</span>
+<span class="comment">// expect: Ostap walks round 1</span>
+<span class="comment">// expect: Ostap walks round 2</span>
+<span class="comment">// expect: Ostap guards the gate, round 3</span>
+<span class="comment">// expect: The bell rings</span>
+<span class="comment">// expect: Ostap guards the gate, round 4</span>
+</code></pre>
+<p>The new version:</p>
+<pre><code class="language-script"><span class="keyword">var</span> rounds = <span class="number">0</span>;
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> patrol(guard: string) {
+    <span class="keyword">while</span> <span class="keyword">true</span> {
+        rounds += <span class="number">1</span>;
+        print(<span class="string">&quot;${</span>guard<span class="string">} guards the gate, round ${</span>rounds<span class="string">}&quot;</span>);
+        <span class="keyword">wait</span> <span class="number">1.0</span>;
+    }
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> bell() {
+    <span class="keyword">while</span> <span class="keyword">true</span> {
+        <span class="keyword">wait</span> <span class="number">2.0</span>;
+        print(<span class="string">&quot;The bell rings&quot;</span>);
+    }
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> begin() {
+    <span class="keyword">start</span> patrol(<span class="string">&quot;Ostap&quot;</span>);
+    <span class="keyword">start</span> bell();
+}
+</code></pre>
+<p>The patrol restarted at the next tick, still Ostap's, and <code>rounds</code>, module state, went on from 2. The bell's function
+did not change, so it rang at two seconds as planned. <code>reload</code> returned one resolved mismatch,
+<code>coroutine 'main.patrol' was edited</code>. With the default migration, the reload would have refused, and the old patrol
+would have walked on.</p>
+<h2 id="failures-and-rollback">Failures and rollback</h2>
+<p>A reload checks everything before it changes anything: the new sources compile, no module outside the batch uses a
+definition the batch changes (such a module is reloaded with it), every mismatch is resolved. Only then does it switch,
+and run the initialisers of the new variables. If one of them traps, the reload is <strong>rolled back</strong>: modules, variables,
+subscriptions, coroutines, the random generator and the game's handles are as they were, the old code running. What
+the new initialisers did outside the VM stays done: what they printed, what the host functions they called did.</p>
+<p>The same rollback is offered to the game's own calls. <code>vm.transaction</code> runs host code whose calls into the VM form one
+call: if it throws, the VM's state is put back as it was before it:</p>
+<pre><code class="language-java">boolean tryOut(Runnable action) {
+    try {
+        vm.transaction(action);
+        return true;
+    } catch (ScriptTrap trap) {
+        log.add(&quot;undone: &quot; + trap.getMessage());
+        return false;
+    }
+}
+</code></pre>
+<p>A transaction costs a record of each variable and subscription at its start, and a copy of each collection the action
+changes, where a plain call would change it in place: it suits a risky operation, such as a mod's command, not every
+frame. Java objects the action changed are not undone. Reloads, saves and restores cannot run inside one.</p>
+<h2 id="disabling-a-module">Disabling a module</h2>
+<p>A module that misbehaves, such as a mod whose handler keeps trapping, can be switched off without unloading it.
+<code>vm.disableModule(name)</code> skips its event handlers, pauses its coroutines, and makes every call of its functions trap
+with <code>module disabled</code>; its variables keep their values and are saved. <code>vm.enableModule(name)</code> turns it back on:</p>
+<pre class="trap"><code class="language-script"><span class="comment">// module: stall</span>
+<span class="keyword">var</span> days = <span class="number">0</span>;
+
+<span class="keyword">on</span> market.opened(day) {
+    print(<span class="string">&quot;The stall opens on ${</span>day<span class="string">}&quot;</span>);
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> crier() {
+    <span class="keyword">while</span> <span class="keyword">true</span> {
+        <span class="keyword">wait</span> <span class="number">1.0</span>;
+        days += <span class="number">1</span>;
+        print(<span class="string">&quot;The crier calls, day ${</span>days<span class="string">}&quot;</span>);
+    }
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> begin() {
+    <span class="keyword">start</span> crier();
+}
+
+<span class="keyword">export</span> <span class="keyword">fn</span> haggle() -&gt; i32 {
+    <span class="keyword">return</span> days * <span class="number">2</span>;
+}
+
+<span class="comment">// module: town</span>
+<span class="keyword">import</span> stall;
+
+<span class="keyword">export</span> <span class="keyword">fn</span> bargain() -&gt; i32 {
+    <span class="keyword">return</span> stall.haggle(); <span class="comment">// expect trap: module disabled</span>
+}
+
+<span class="comment">// The game begins; the market opens on Monday, Tuesday and Wednesday, a second passing after each;</span>
+<span class="comment">// the stall is disabled on Tuesday, then again before the town bargains:</span>
+<span class="comment">// expect: The stall opens on Monday</span>
+<span class="comment">// expect: The crier calls, day 1</span>
+<span class="comment">// expect: The stall opens on Wednesday</span>
+<span class="comment">// expect: The crier calls, day 2</span>
+</code></pre>
+<p>On Tuesday nothing of the stall ran, and its crier skipped a day: a disabled module's coroutines wait, their deadlines
+passing. A disabled module cannot be reloaded: the game enables it first, in the same frame as the reload of its fix.
+<code>vm.cancelCoroutines(name)</code> ends a module's coroutines instead, for good. The <a href="limits.html">limits</a> page shows how a game
+decides that a module misbehaves.</p>
+<h2 id="reloading-off-the-games-thread">Reloading off the game's thread</h2>
+<p><code>vm.reload</code> compiles on the VM's thread. A game that would rather not pause compiles the batch on another thread with
+<code>engine.compileReload(sources, vm.definitions())</code>, and installs it with <code>vm.installReload(modules, migration)</code> on the
+VM's thread. A reload of one module of a realistic game state takes about 2.3 ms in all, as much as a save and a
+restore of the state (<a href="https://github.com/imgn-dev/script/blob/main/docs/milestones/10-coroutines/benchmarks.md">milestone 10 benchmarks</a>): fine at
+editing pace, not something to do every frame.</p>
+<p>The reference has the full rules: <a href="reference/11-scopes-snippets-and-modules.html">scopes, snippets and modules</a>
+and <a href="reference/13-coroutines.html">coroutines</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html" aria-current="page">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="questions">Questions</h1>
+<h2 id="why-a-language-of-its-own-rather-than-java-for-scripts">Why a language of its own, rather than Java for scripts?</h2>
+<p>Because a game asks things of its scripts that Java does not offer:</p>
+<ul>
+<li><strong>A sandbox by construction.</strong> A mod reaches only what the game declares; Java code reaches every class on the
+class path.</li>
+<li><strong>Bounded resources.</strong> A metered engine stops a runaway loop or a growing list in the middle of a call, and the game
+goes on (<a href="limits.html">limits</a>).</li>
+<li><strong>State that is saved and reloaded whole.</strong> Every variable of every module, every subscription and every coroutine
+in the middle of its <code>wait</code> is saved in one call, and a reload swaps the code under live state
+(<a href="saving.html">saving</a>, <a href="reloading.html">reloading</a>).</li>
+<li><strong>Determinism.</strong> Two numeric types, <code>i32</code> and <code>f32</code>, with arithmetic and math functions defined to the bit, a
+specified random generator, and no visible hash order: the same inputs give the same game on every machine.</li>
+<li><strong>Speed.</strong> Static types let scripts compile to bytecode on primitives, without boxing; structs are scalars, and
+lists of structs store each field in an array, so a frame's scripts make no garbage
+(<a href="performance.html">performance</a>).</li>
+</ul>
+<p>The language stays small enough for modders who are not Java developers: the <a href="basics.html">first chapters</a> of this
+guide are its whole tour.</p>
+<h2 id="what-does-a-game-need-to-run-it">What does a game need to run it?</h2>
+<p>Java 25, on a desktop or server JVM that can define classes at run time: scripts become classes, which the engine
+defines and the JVM unloads once a reload or the VM no longer needs them. The engine has no runtime dependency; its
+JSpecify nullness annotations are needed only to compile against it. The <a href="index.html">home page</a> gives the Maven
+coordinates and the module declaration.</p>
+<h2 id="can-a-mod-reach-a-java-class-the-game-did-not-declare">Can a mod reach a Java class the game did not declare?</h2>
+<p>No. A script names only the Java classes declared on the engine, and of those, only the members the declaration
+exposes (<a href="java-classes.html">Java classes</a>). It has no reflection, no I/O, no threads and no clock but the game's:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">let</span> now = java.lang.System.currentTimeMillis(); <span class="comment">// expect error E0201: unknown name 'java'</span>
+</code></pre>
+<p>What a mod can do beyond its own data is what the game's host functions, events and declared classes do. A game
+that declares a class with a method that writes files gives every script that power.</p>
+<h2 id="can-a-mod-freeze-or-crash-the-game">Can a mod freeze or crash the game?</h2>
+<p>Not in a metered engine with limits: a loop that never ends, a recursion without end, a list or a string that grows
+without bound, too many subscriptions or coroutines, all trap, and the game decides what the mod deserves
+(<a href="limits.html">limits</a>). A trap is an exception for the game, never a crash, metered engine or not: the VM stays
+usable. Without metering, scripts run at full speed, a runaway recursion ends when the thread's stack overflows (as a
+trap), and a loop that never ends never ends: metering is for scripts the game does not trust.</p>
+<h2 id="is-a-game-the-same-on-every-machine">Is a game the same on every machine?</h2>
+<p>Yes, for what the scripts compute: the same scripts, run from the same state with the same inputs, give the same
+results to the bit on every JVM, which replays and lockstep networking need. Inputs include the seed of the VM's
+random generator, the seconds given to <code>vm.advance</code>, the events raised and what host functions return:</p>
+<pre><code class="language-java">/// Starts a VM whose random generator starts from `seed`.
+static Vm start(Engine engine, List&lt;Source&gt; scripts, long seed) {
+    var vm = engine.newVm(line -&gt; {});
+    vm.random().seed(seed);
+    vm.loadAll(scripts);
+    return vm;
+}
+</code></pre>
+<p>Two VMs started with the same seed roll the same dice, and a save holds the generator's state, so a restored game
+rolls what the saved one would have, with this module:</p>
+<pre><code class="language-script"><span class="keyword">export</span> <span class="keyword">fn</span> roll() -&gt; i32 {
+    <span class="keyword">return</span> random.range(<span class="number">1</span>, <span class="number">6</span>);
+}
+</code></pre>
+<p>Java code the game declares is outside this promise: a host function that reads the clock, or iterates a <code>HashSet</code>,
+brings its own nondeterminism.</p>
+<h2 id="can-several-threads-use-the-scripts">Can several threads use the scripts?</h2>
+<p>The engine is immutable and thread-safe: it compiles on any thread, and makes any number of VMs. A VM is confined to
+one thread at a time, and does not check it (<a href="embedding.html#threads">embedding</a>). VMs share nothing: a server runs one
+per room, or per player, from modules it compiles once and installs in each:</p>
+<pre><code class="language-java">/// Starts `count` rooms.
+static List&lt;Vm&gt; open(Engine engine, List&lt;Source&gt; scripts, int count) {
+    var rooms = new ArrayList&lt;Vm&gt;();
+    for (var room = 0; room &lt; count; room++) {
+        rooms.add(engine.newVm(line -&gt; {}));
+    }
+    var compiled = engine.compileAll(scripts, rooms.getFirst().definitions());
+    for (var vm : rooms) {
+        compiled.forEach(vm::install);
+    }
+    return rooms;
+}
+</code></pre>
+<p>Each VM defines its own classes from the compiled modules, so each holds its own state, seeded and saved apart.</p>
+<h2 id="can-a-game-ship-compiled-scripts">Can a game ship compiled scripts?</h2>
+<p>No: a game ships the sources, and compiles them when it loads. A <a href="api/latest/be.imgn.script/be/imgn/script/CompiledModule.html"><code>CompiledModule</code></a>
+lives in memory, for the engine that compiled it. Compiling is fast enough for loading screens, and runs off the
+game's thread (<a href="embedding.html#threads">embedding</a>); a save holds state, not code, so it is restored against the
+sources the game ships.</p>
+<h2 id="when-a-script-fails-what-does-the-game-see">When a script fails, what does the game see?</h2>
+<p>A <a href="api/latest/be.imgn.script/be/imgn/script/ScriptTrap.html"><code>ScriptTrap</code></a>: its kind, the module at fault, and the script's own stack, each frame
+with its source and line; in the Java stack trace, script frames show as classes <code>script.&lt;module&gt;</code> with the script's
+line numbers. Compile errors are <a href="api/latest/be.imgn.script/be/imgn/script/Diagnostic.html"><code>Diagnostic</code></a>s with file, line, column and the source
+line (<a href="tooling.html#diagnostics">tooling</a>); the <a href="errors.html">errors</a> page shows what scripters see.</p>
+<h2 id="where-are-the-rules">Where are the rules?</h2>
+<p>The <a href="reference/index.html">language reference</a> specifies the language chapter by chapter, and
+<a href="https://github.com/imgn-dev/script/blob/main/docs/design/README.md">the design</a> how the engine implements it. This guide shows; they decide.</p>
+
+</main>
+</div>
+</body>
+</html>

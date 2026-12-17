@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12. Events · imgn script</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="../index.html">imgn script</a>
+<a href="../reference/index.html">Reference</a>
+<a href="../api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="../index.html">imgn script</a></li>
+<li><a href="../basics.html">Basics</a></li>
+<li><a href="../structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="../pattern-matching.html">Pattern matching</a></li>
+<li><a href="../collections.html">Collections</a></li>
+<li><a href="../functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="../modules.html">Modules</a></li>
+<li><a href="../events.html">Events</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+<li><a href="../errors.html">Errors and limits</a></li>
+<li><a href="../standard-library.html">Standard library</a></li>
+<li><a href="../embedding.html">Embedding</a></li>
+<li><a href="../java-classes.html">Java classes</a></li>
+<li><a href="../host-events.html">Host events</a></li>
+<li><a href="../snippets.html">Snippets</a></li>
+<li><a href="../saving.html">Saving</a></li>
+<li><a href="../reloading.html">Reloading</a></li>
+<li><a href="../limits.html">Limits</a></li>
+<li><a href="../tooling.html">Tooling</a></li>
+<li><a href="../performance.html">Performance</a></li>
+<li><a href="../questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="index.html">The imgn script language</a></li>
+<li><a href="01-overview.html">1. Overview</a></li>
+<li><a href="02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="04-types.html">4. Types</a></li>
+<li><a href="05-declarations.html">5. Declarations</a></li>
+<li><a href="06-expressions.html">6. Expressions</a></li>
+<li><a href="07-statements.html">7. Statements</a></li>
+<li><a href="08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="09-collections.html">9. Collections</a></li>
+<li><a href="10-java-integration.html">10. Java integration</a></li>
+<li><a href="11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="12-events.html" aria-current="page">12. Events</a></li>
+<li><a href="13-coroutines.html">13. Coroutines</a></li>
+<li><a href="14-standard-library.html">14. Standard library</a></li>
+<li><a href="15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h2 id="12-events-m6-restore-and-reload-m7-limits-and-fault-isolation-m8">12. Events <em>(M6; restore and reload M7; limits and fault isolation M8)</em></h2>
+<p>An <strong>event</strong> is something the host or a script announces, such as a hit or a tick, that any number of handlers react
+to. The host declares events on the engine; modules handle them with declared handlers or with subscriptions made at
+run time; the host and scripts raise them.</p>
+<h3 id="121-declaring-events">12.1 Declaring events</h3>
+<p>Events are declared by the host, on the engine, with a path and parameter types:</p>
+<pre><code class="language-java">Engine.builder()
+        .declareClass(Creature.class)
+        .declareEvent(&quot;entityHit&quot;, ScriptType.of(Creature.class), ScriptType.I32)
+        .declareEvent(&quot;player.enteredArea&quot;, ScriptType.STRING)
+        .build();
+</code></pre>
+<p>The path follows the rules of global paths (11.1) in a separate namespace, reached in scripts through <code>events</code>:
+<code>events.entityHit</code>, <code>events.player.enteredArea</code>. A path is an event or a namespace of events, never both. The parameter
+types are those of a host function's parameters: <code>i32</code>, <code>f32</code>, <code>bool</code>, <code>string</code>, declared classes and records declared
+or mapped as structs, all non-null, in at most 252 parameter slots (one per value, at least one per parameter). An
+event has no result: it notifies, it does not ask. Events are shared by every VM of the engine and fixed; scripts do not
+declare events (a module that wants to notify others exports a function, or a list of function values).</p>
+<h3 id="122-declared-handlers">12.2 Declared handlers</h3>
+<pre><code>event-handler = <span class="string">&quot;on&quot;</span> , path , <span class="string">&quot;(&quot;</span> , [ lambda-parameter , { <span class="string">&quot;,&quot;</span> , lambda-parameter } , [ <span class="string">&quot;,&quot;</span> ] ] , <span class="string">&quot;)&quot;</span> , block ;
+</code></pre>
+<pre><code><span class="keyword">on</span> entityHit(target, damage: i32) {
+    <span class="keyword">if</span> damage &gt; <span class="number">10</span> { print(<span class="string">&quot;ouch&quot;</span>); }
+}
+</code></pre>
+<ul>
+<li>A handler is declared at the top level of a module only, not in a function or a snippet (<code>event handlers can only be declared at the top level of a module</code>). A module may declare several handlers for one event, and a handler is
+never exported.</li>
+<li>Its parameters take the event's types; a written type must be the event's. An unknown event is a compile error (<code>no event named 'entityHit' is declared</code>), and so is another parameter count (<code>event 'entityHit' has 2 parameters, but this handler takes 1</code>).</li>
+<li>The body is a function body without a result (<code>return;</code> is allowed), and its parameters are immutable bindings of
+the raise's arguments: a struct argument is the handler's own copy, a Java object the same object. A handler is not a
+value and has no name to call it by. In a stack trace its frame is named <code>on entityHit</code> (<code>on player.enteredArea</code>), and
+a lambda in it <code>on entityHit.&lt;lambda&gt;</code>.</li>
+<li>A module's declared handlers are registered when its initialiser returns, in declaration order, so they never see the
+raises of the module's own initialiser; a module whose installation fails registers none. They are part of the
+module's code, not of its state, and a save does not hold them. <em>(M7)</em> A restore registers the current code's handlers
+of each module, in declaration order, once its new variables are initialised; a hot reload removes a reloaded module's
+handlers and registers those of its new version the same way, at the module's place in the dispatch order.
+Subscriptions (12.3) are state: a restore brings back the saved ones, active or cancelled, in their saved order, with
+their handlers bound to the current code (6.11), and a reload keeps every subscription and every handle to it, its
+handler running the new code.</li>
+</ul>
+<h3 id="123-subscriptions">12.3 Subscriptions</h3>
+<pre><code><span class="keyword">var</span> logging: Subscription = events.entityHit.subscribe(<span class="keyword">fn</span>(target, damage) =&gt; log(damage));
+logging.cancel();
+</code></pre>
+<ul>
+<li><code>events.e.subscribe(f)</code> takes a function of exactly the event's function type (<code>fn(Creature, i32)</code>), and a lambda
+takes its parameter types from it. It returns a <code>Subscription</code> (4.1), and the subscription is active from its return.
+It runs no script code. It is a call allowed only in a module's code, never in a snippet (<code>'subscribe' can only be called in a module's code</code>).</li>
+<li><code>s.cancel()</code> ends the subscription; cancelling one that has ended does nothing. A <code>Subscription</code> is a handle: its
+copies refer to the same subscription, and cancelling through one cancels it for all. Dropping every copy does not
+cancel it: the event, not the handle, holds the handler.</li>
+<li>A subscription is owned by the module whose code calls <code>subscribe</code>, wherever the function comes from. A subscription
+that a module's initialiser made is cancelled if that installation then fails, and so is any subscription whose
+handler is a function value of the failed module (section 2).</li>
+<li>The subscription holds its function value, captures included, until it is cancelled: subscribing a lambda that
+captures a list keeps the list as it was.</li>
+<li><code>events.e</code> alone is not a value (<code>'events.entityHit' is an event, not a value</code>), nor is <code>events.e.subscribe</code>; an
+event's only members are <code>subscribe</code> and <code>raise</code>.</li>
+<li><em>(M8)</em> In a metered VM, a module owns at most <code>maxSubscriptions</code> active subscriptions, 65,536 by default, all
+events together; declared handlers do not count. The <code>subscribe</code> past the cap traps <code>too many subscriptions (limit N)</code>, before anything changes; a cancel frees one. The count is state: a reload keeps it, a rolled-back reload,
+action or installation gives back what it took, and a metered restore refuses a save in which a module owns more
+than the cap, the VM unchanged and usable. <code>vm.setLimits</code> refuses a cap below a module's count.</li>
+</ul>
+<h3 id="124-raising">12.4 Raising</h3>
+<p>From a script, <code>events.e.raise(arguments)</code> is a statement: the arguments are evaluated left to right, each of its
+parameter's type, then the event is dispatched, then the statement completes. It is allowed anywhere, in snippets and
+handlers included. It runs script code, so it follows the rules of calls: it may change a collection a <code>for var</code> loop
+pins, which then traps (9.6).</p>
+<p>The host raises an event through an implementation of a functional interface whose method's types are the event's
+(<code>vm.event(&quot;entityHit&quot;, EntityHit.class).hit(orc, 3)</code>), which allocates nothing when the event has no record
+parameters, or with boxed arguments (<code>vm.raise(&quot;entityHit&quot;, orc, 3)</code>). Both are calls into the VM, on its thread; a
+raise from Java code a script called is a nested call (<a href="https://github.com/imgn-dev/script/blob/main/docs/design/02-public-api.md">design 2</a>).</p>
+<p><em>(M8)</em> In a metered VM, a host raise that is the outermost call, or one a transaction's action makes directly, gives
+each module whose handlers it runs a <strong>share</strong> of its own, a whole execution and allocation budget, which the
+module's handlers of that raise spend together, whatever they call or raise inside. A module that spends its share is
+stopped: its later handlers of that raise are skipped, one fault is counted for it, and the other modules' handlers run
+on their own shares. A script raise, and a host raise nested in a call, runs its handlers on the budget of the call
+that raises, and is charged one step per 16 handlers it scans, skipped ones included.</p>
+<h3 id="125-dispatch">12.5 Dispatch</h3>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>which handlers run</td>
+<td>the active handlers when the dispatch begins, less those cancelled since</td>
+</tr>
+<tr>
+<td>in what order</td>
+<td>by module, in the order the modules were installed; in a module, its declared</td>
+</tr>
+<tr>
+<td></td>
+<td>handlers in declaration order, then its subscriptions in subscription order</td>
+</tr>
+<tr>
+<td>a handler subscribes</td>
+<td>the new handler first runs for the next raise, a nested one included</td>
+</tr>
+<tr>
+<td>a handler cancels</td>
+<td>the cancelled handler runs no more, in this dispatch and every enclosing one</td>
+</tr>
+<tr>
+<td>a handler raises an event</td>
+<td>a nested dispatch, which runs to its end inside the handler</td>
+</tr>
+<tr>
+<td>a handler traps</td>
+<td>its call ends, and the other handlers run, unless the host's listener stops them</td>
+</tr>
+<tr>
+<td>a module's ninth trap</td>
+<td><em>(M8)</em> never happens, in every engine: after a module's eighth reported trap in</td>
+</tr>
+<tr>
+<td></td>
+<td>one dispatch, its later handlers of that dispatch are skipped</td>
+</tr>
+<tr>
+<td>a handler overflows the stack</td>
+<td><code>call depth exceeded</code> ends the dispatch and leaves the raise, without calling the</td>
+</tr>
+<tr>
+<td></td>
+<td>listener or the later handlers; <em>(M8)</em> in a metered engine, the counted depth</td>
+</tr>
+<tr>
+<td></td>
+<td>traps first, an ordinary handler trap</td>
+</tr>
+<tr>
+<td>a module is disabled</td>
+<td><em>(M8)</em> its handlers, and other modules' handlers whose function is its, are</td>
+</tr>
+<tr>
+<td></td>
+<td>skipped, from the next handler on, even in a dispatch already running</td>
+</tr>
+</tbody>
+</table>
+<p><em>(M7)</em> A reloaded module keeps its place in that order, and a restored VM orders its modules as the saved VM did,
+modules new to the save after them, so it runs handlers in the order the saved VM would have.</p>
+<p>A handler that raises its own event recurses, until <code>call depth exceeded</code>. A module installed during a dispatch
+handles the next raise.</p>
+<p><strong>Traps in handlers.</strong> A trap in one handler does not stop the others unless the host asks. The host sets a
+<strong>listener</strong> on the VM (<code>vm.setEventTrapListener</code>), which receives each handler trap, with the event's path, once the
+handler's frames are unwound: returning goes on with the next handler, and throwing stops the dispatch, the exception
+leaving the raise (from a script's raise, an exception other than a trap becomes a <code>java exception</code> trap at the raise's
+line). Without a listener, every handler runs, then the first trap leaves the raise, with the later ones attached to it
+as suppressed exceptions: no trap is silent, and every handler ran. A trap leaves nothing pinned or lent (15).
+<code>call depth exceeded</code> in a handler is not such a trap: a stack overflow ends the whole dispatch, and the raise, without
+reaching the listener, as it ends any call (15). <em>(M8)</em> In a metered engine, the counted call depth traps before the
+stack ends, and that trap is an ordinary handler trap.</p>
+<p><em>(M8)</em> Each trap a dispatch reports costs the current budget 8,192 steps and 2,048 bytes, once per VM, and counts
+toward its module's allowance of 8 per dispatch. A raise without a listener keeps the first trap and 63 later ones as
+suppressed exceptions, and counts the rest in the first trap's <code>omittedTraps()</code>; <code>subscriber()</code> names the module
+whose subscription or declared handler threw it. In a script raise, a handler that spends the call's budget leaves the
+raise at once with its budget trap, the dispatch's earlier traps attached as suppressed exceptions, as any budget trap
+leaves a call. The listener's own calls into the VM run on a share of their own.</p>
+<p><em>(M10)</em> A tick of <code>vm.advance</code> is a dispatch too, whose handlers are the coroutines it resumes (13.5): their traps are
+counted and kept as a listener-less raise keeps its handlers', against the allowance of the module that started each
+coroutine, and the event trap listener does not receive them.</p>
+<p>A subscription whose handler is a lambda of a module that calls a function value of a failed installation stays
+active, since the lambda is its own module's: it traps with <code>function unavailable</code> at each raise, reported as above
+(section 2). Its owner cancels it.</p>
+
+</main>
+</div>
+</body>
+</html>

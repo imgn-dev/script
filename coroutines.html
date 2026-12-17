@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coroutines · imgn script</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">imgn script</a>
+<a href="reference/index.html">Reference</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/script">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Site">
+<h2>Guide</h2>
+<ul>
+<li><a href="index.html">imgn script</a></li>
+<li><a href="basics.html">Basics</a></li>
+<li><a href="structs-and-sum-types.html">Structs and sum types</a></li>
+<li><a href="pattern-matching.html">Pattern matching</a></li>
+<li><a href="collections.html">Collections</a></li>
+<li><a href="functions-and-lambdas.html">Functions and lambdas</a></li>
+<li><a href="modules.html">Modules</a></li>
+<li><a href="events.html">Events</a></li>
+<li><a href="coroutines.html" aria-current="page">Coroutines</a></li>
+<li><a href="errors.html">Errors and limits</a></li>
+<li><a href="standard-library.html">Standard library</a></li>
+<li><a href="embedding.html">Embedding</a></li>
+<li><a href="java-classes.html">Java classes</a></li>
+<li><a href="host-events.html">Host events</a></li>
+<li><a href="snippets.html">Snippets</a></li>
+<li><a href="saving.html">Saving</a></li>
+<li><a href="reloading.html">Reloading</a></li>
+<li><a href="limits.html">Limits</a></li>
+<li><a href="tooling.html">Tooling</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+<h2>Language reference</h2>
+<ul>
+<li><a href="reference/index.html">The imgn script language</a></li>
+<li><a href="reference/01-overview.html">1. Overview</a></li>
+<li><a href="reference/02-source-files-and-modules.html">2. Source files and modules</a></li>
+<li><a href="reference/03-lexical-structure.html">3. Lexical structure</a></li>
+<li><a href="reference/04-types.html">4. Types</a></li>
+<li><a href="reference/05-declarations.html">5. Declarations</a></li>
+<li><a href="reference/06-expressions.html">6. Expressions</a></li>
+<li><a href="reference/07-statements.html">7. Statements</a></li>
+<li><a href="reference/08-pattern-matching.html">8. Pattern matching</a></li>
+<li><a href="reference/09-collections.html">9. Collections</a></li>
+<li><a href="reference/10-java-integration.html">10. Java integration</a></li>
+<li><a href="reference/11-scopes-snippets-and-modules.html">11. Scopes, snippets and modules</a></li>
+<li><a href="reference/12-events.html">12. Events</a></li>
+<li><a href="reference/13-coroutines.html">13. Coroutines</a></li>
+<li><a href="reference/14-standard-library.html">14. Standard library</a></li>
+<li><a href="reference/15-runtime-errors.html">15. Runtime errors</a></li>
+<li><a href="reference/16-grammar-summary.html">16. Grammar summary</a></li>
+<li><a href="reference/diagnostics.html">Diagnostics</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="coroutines">Coroutines</h1>
+<h2 id="a-cutscene-in-straight-line-code">A cutscene in straight-line code</h2>
+<p>A cutscene, a patrol or a quest's dialogue happens over many frames. A coroutine writes it as one function that
+<strong>waits</strong>: <code>wait 2.0;</code> suspends it, and the game's clock resumes it two seconds later, at the line after the <code>wait</code>.
+No state machine, no callback:</p>
+<pre><code class="language-script"><span class="keyword">coroutine</span> <span class="keyword">fn</span> say(speaker: string, line: string, seconds: f32) {
+    print(<span class="string">&quot;[${</span>time<span class="string">}] ${</span>speaker<span class="string">}: ${</span>line<span class="string">}&quot;</span>);
+    <span class="keyword">wait</span> seconds;
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> welcome(name: string) {
+    <span class="keyword">wait</span> say(<span class="string">&quot;Elder&quot;</span>, <span class="string">&quot;Welcome, ${</span>name<span class="string">}.&quot;</span>, <span class="number">2.0</span>);
+    <span class="keyword">wait</span> say(<span class="string">&quot;Elder&quot;</span>, <span class="string">&quot;Wolves raid our flock every night.&quot;</span>, <span class="number">3.0</span>);
+    print(<span class="string">&quot;[${</span>time<span class="string">}] The camera returns to ${</span>name<span class="string">}.&quot;</span>);
+}
+
+<span class="keyword">start</span> welcome(<span class="string">&quot;Oksana&quot;</span>);
+
+<span class="comment">// expect: [0.0] Elder: Welcome, Oksana.</span>
+<span class="comment">// expect: [2.0] Elder: Wolves raid our flock every night.</span>
+<span class="comment">// expect: [5.0] The camera returns to Oksana.</span>
+</code></pre>
+<p>On this page, the game <a href="embedding.html#advancing-time">advances the clock</a> by one second at a time and keeps the global
+<code>time</code> set to it. A coroutine function is declared with <code>coroutine fn</code>, at the top level of a module, and may be
+exported. <code>start f(args)</code> runs it at once, up to its first <code>wait</code>, and returns; the game's clock moves it on from there.
+<code>wait say(...)</code> starts another coroutine and waits until it has finished, so coroutines compose like function calls.</p>
+<h2 id="the-forms-of-wait">The forms of wait</h2>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>Goes on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wait 2.0;</code></td>
+<td>once the clock has advanced by 2 seconds (an <code>f32</code>: <code>wait 2;</code> does not compile)</td>
+</tr>
+<tr>
+<td><code>wait next;</code></td>
+<td>at the next tick of the clock</td>
+</tr>
+<tr>
+<td><code>wait until condition;</code></td>
+<td>as soon as the condition holds, testing it at once and then at each tick</td>
+</tr>
+<tr>
+<td><code>wait handle;</code></td>
+<td>when the coroutine of that handle has ended</td>
+</tr>
+<tr>
+<td><code>wait f(args);</code>, <code>let x = wait f(args);</code></td>
+<td>when the coroutine started by the call has finished, taking its result</td>
+</tr>
+</tbody>
+</table>
+<p>A coroutine function may return a value, which only <code>wait f(args)</code> takes:</p>
+<pre><code class="language-script"><span class="keyword">coroutine</span> <span class="keyword">fn</span> brew(herb: string, seconds: f32) -&gt; string {
+    <span class="keyword">wait</span> seconds;
+    <span class="keyword">return</span> <span class="string">&quot;potion of ${</span>herb<span class="string">}&quot;</span>;
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> alchemist() {
+    <span class="keyword">let</span> first = <span class="keyword">wait</span> brew(<span class="string">&quot;sage&quot;</span>, <span class="number">2.0</span>);
+    print(<span class="string">&quot;[${</span>time<span class="string">}] ${</span>first<span class="string">} ready&quot;</span>);
+    <span class="keyword">var</span> count = <span class="number">1</span>;
+    <span class="keyword">wait</span> until time &gt;= <span class="number">6.0</span>;
+    count += <span class="number">1</span>;
+    print(<span class="string">&quot;[${</span>time<span class="string">}] shop opens with ${</span>count<span class="string">} potions&quot;</span>);
+}
+
+<span class="keyword">start</span> alchemist();
+
+<span class="comment">// expect: [2.0] potion of sage ready</span>
+<span class="comment">// expect: [6.0] shop opens with 2 potions</span>
+</code></pre>
+<p>Local variables and parameters keep their values across a <code>wait</code>, whatever their type, collections included. A
+collection a coroutine holds is its own: changes other code makes to the original while it waits do not reach it.</p>
+<h2 id="handles-and-cancelling">Handles and cancelling</h2>
+<p><code>start</code> returns a handle, of type <code>Coroutine</code>. Its <code>done</code> tells whether the coroutine has ended, and <code>cancel()</code> ends it
+at its current <code>wait</code>, for good:</p>
+<pre><code class="language-script"><span class="keyword">var</span> alarm = <span class="keyword">false</span>;
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> patrol(guard: string) {
+    <span class="keyword">while</span> <span class="keyword">true</span> {
+        print(<span class="string">&quot;[${</span>time<span class="string">}] ${</span>guard<span class="string">} walks the wall&quot;</span>);
+        <span class="keyword">wait</span> <span class="number">3.0</span>;
+    }
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> thief() {
+    <span class="keyword">wait</span> <span class="number">4.0</span>;
+    print(<span class="string">&quot;[${</span>time<span class="string">}] A thief climbs the wall!&quot;</span>);
+    alarm = <span class="keyword">true</span>;
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> captain(rounds: Coroutine) {
+    <span class="keyword">wait</span> until alarm;
+    rounds.cancel();
+    print(<span class="string">&quot;[${</span>time<span class="string">}] The captain calls the guard back: ${</span>rounds.done<span class="string">}&quot;</span>);
+}
+
+<span class="keyword">let</span> rounds = <span class="keyword">start</span> patrol(<span class="string">&quot;Ostap&quot;</span>);
+<span class="keyword">start</span> thief();
+<span class="keyword">start</span> captain(rounds);
+
+<span class="comment">// expect: [0.0] Ostap walks the wall</span>
+<span class="comment">// expect: [3.0] Ostap walks the wall</span>
+<span class="comment">// expect: [4.0] A thief climbs the wall!</span>
+<span class="comment">// expect: [4.0] The captain calls the guard back: true</span>
+</code></pre>
+<p>At each tick, the coroutines ready to go on run in the order they were started, each at most once. Cancelling a
+coroutine also cancels the coroutines waiting for it with <code>wait handle</code> and the ones it waits for with <code>wait f(args)</code>.
+A handle can be stored anywhere a value can, in a variable, a struct or a list; copies refer to the same coroutine.</p>
+<h2 id="where-wait-is-allowed">Where wait is allowed</h2>
+<p><code>wait</code> is a statement of a <code>coroutine fn</code> body: in its blocks, <code>if</code>s, <code>match</code> arms, <code>while</code> loops and <code>for</code> loops at
+any depth. It is not allowed in an ordinary function, a lambda, an event handler or top-level code, which run to their
+end in one go, nor inside a <code>for var</code> loop, whose element could move while the coroutine waits:</p>
+<pre class="invalid"><code class="language-script"><span class="keyword">fn</span> openGate() {
+    print(<span class="string">&quot;The gate creaks.&quot;</span>);
+    <span class="keyword">wait</span> <span class="number">1.0</span>; <span class="comment">// expect error E0313: 'wait' is only allowed in a coroutine fn</span>
+}
+</code></pre>
+<p>A handler or an ordinary function that needs to wait starts a coroutine instead: <code>start</code> is allowed anywhere.</p>
+<h2 id="traps-saves-and-reloads">Traps, saves and reloads</h2>
+<p>A trap in a coroutine ends that coroutine, and the ones waiting for it; the other coroutines of the tick still run, and
+the game is told of the trap at the end of the tick:</p>
+<pre class="trap"><code class="language-script"><span class="keyword">var</span> guards = <span class="number">0</span>;
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> shareRations(rations: i32) {
+    <span class="keyword">wait</span> <span class="number">1.0</span>;
+    print(<span class="string">&quot;${</span>rations / guards<span class="string">} rations each&quot;</span>); <span class="comment">// expect trap: integer division by zero</span>
+}
+
+<span class="keyword">coroutine</span> <span class="keyword">fn</span> sing() {
+    <span class="keyword">wait</span> <span class="number">1.0</span>;
+    print(<span class="string">&quot;[${</span>time<span class="string">}] The bard sings on.&quot;</span>); <span class="comment">// expect: [1.0] The bard sings on.</span>
+}
+
+<span class="keyword">start</span> shareRations(<span class="number">12</span>);
+<span class="keyword">start</span> sing();
+</code></pre>
+<p>Coroutines are state, like module variables: a <a href="saving.html">saved game</a> holds each one where it waits, with its
+variables, and a restored game resumes them at the same ticks. When a <a href="reloading.html#coroutines-across-a-reload">reload</a>
+or a restore brings a new version of a coroutine function whose body changed, the coroutines running the old one cannot
+go on in the middle of new code: the game either cancels them or restarts them from the top of the new body, with their
+original arguments. Unchanged coroutine functions go on where they stopped.</p>
+<p>The reference has the full rules: <a href="reference/13-coroutines.html">coroutines</a>.</p>
+
+</main>
+</div>
+</body>
+</html>
