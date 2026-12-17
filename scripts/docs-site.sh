@@ -6,7 +6,8 @@
 #
 #   api/<version>/   the API documentation of each released version, never
 #                    changed once published, unless explicitly replaced
-#   api/latest/      a copy of the newest version, rebuilt from scratch every
+#   api/latest/      a copy of the newest version, or of the snapshot until a
+#                    first version is released, rebuilt from scratch every
 #                    time, so that nothing of an earlier version lingers in it
 #   api/snapshot/    the API documentation of the main branch, replaced as a
 #                    whole on every push to it
@@ -64,7 +65,13 @@ refresh() {
         "$site/api/snapshot/index.html" 2>/dev/null | head -n 1 || true)
 
     rm -rf "$site/api/latest"
-    [[ -n $newest ]] && cp -R "$site/api/$newest" "$site/api/latest"
+    # The guide links to api/latest: before the first release, the snapshot
+    # stands in for it.
+    if [[ -n $newest ]]; then
+        cp -R "$site/api/$newest" "$site/api/latest"
+    elif [[ -d $site/api/snapshot ]]; then
+        cp -R "$site/api/snapshot" "$site/api/latest"
+    fi
 
     {
         cat <<'EOF'
@@ -126,9 +133,10 @@ guide)
     [[ $# -eq 3 || $# -eq 4 ]] || usage
     guide=$3
     [[ -f $guide/index.html ]] || die "$guide has no index.html."
-    # The guide links to the API documentation of the newest version.
+    # The guide links to the API documentation of the newest version, or of the
+    # snapshot until a first version is released.
     newest=$(versions | tail -n 1)
-    [[ -n $newest ]] || die "No API documentation is published: publish a version first."
+    [[ -n $newest || -d $site/api/snapshot ]] || die "No API documentation is published: publish a version or the snapshot first."
     if [[ $# -eq 4 ]]; then
         check_version "$4"
         if [[ $4 != "$newest" ]]; then
@@ -138,7 +146,6 @@ guide)
     fi
     find "$site" -mindepth 1 -maxdepth 1 ! -name api ! -name .nojekyll ! -name .git -exec rm -rf {} +
     cp -R "$guide"/. "$site"/
-    exit 0
     ;;
 snapshot)
     [[ $# -eq 3 ]] || usage
