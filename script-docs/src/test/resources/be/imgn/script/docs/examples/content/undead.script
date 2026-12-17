@@ -1,0 +1,7 @@
+export enum Element { FIRE, ICE }
+
+export const SKELETON: MonsterDef = MonsterDef { name: "skeleton", health: 30, damage: 4 };
+export const GHOUL: MonsterDef = MonsterDef { name: "ghoul", health: 0, damage: 6 };
+export let spawnRates: Array<i32> = [5, 2];
+export let weakTo: List<Element> = [Element.FIRE];
+const SECRET_BOSS: MonsterDef = MonsterDef { name: "lich", health: 300, damage: 40 };

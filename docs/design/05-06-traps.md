@@ -48,6 +48,12 @@ without a trace in hot code, `OmitStackTraceInFastThrow`, and exceptions can dis
 (an exception created on another thread and rethrown). M3's Java calls produce the same traps (below). Only `call depth
 exceeded` takes its cause's trace, because it is created at the host entry after the stack has unwound.
 
+The message of a `java exception` trap names its cause: `java exception: ` followed by the exception's `toString()`, its
+class and message, so that a log line of the trap says what failed. A `HostFunctionException`, the host's way to report
+a problem of the script (5.19), gives its message alone. `ScriptTrap.location()` is the position of the innermost script
+frame, line only, since the `LineNumberTable` records no column, and `render()` writes `source:line: message` followed
+by one line per script frame, as a diagnostic of the script reads. The trap's kind is `JAVA_EXCEPTION` in both cases.
+
 **Runtime warm-up (M1, M2, M3).** A `StackOverflowError` thrown while the JVM runs a class's static initialiser
 marks that class as failed for the rest of the process. A hostile script could recurse to near the end of the
 stack and then make the first call that initialises a class (a trap class, or the JDK's float formatting behind

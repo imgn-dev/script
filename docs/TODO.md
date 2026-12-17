@@ -12,15 +12,7 @@ the owner's request of 2026-12-17.
 
 ## D. Getting content out of scripts (must)
 
-1. Read an exported `const` or `let` from the host by module and name: `i32`, `i64`, `f32`, `bool`, `string`, and
-   structs with a record.
-2. Collections at the boundary: `List<T>` and `Array<T>` of primitives and of record structs, as arguments of host
-   functions and results of exported functions, as Java arrays or unmodifiable lists. Allocation is acceptable.
-3. `Option<T>` as a nullable or `Optional` value; enums without payload as a Java enum or their name.
-4. Enumerate what a module exports: names, kinds and types (`vm.inspect()` gives most of it).
-5. The source location of an exported declaration: file, line and column.
-6. A host function failing with a message that reads as a diagnostic at the script's call line: message and script
-   position easy to extract (today: `getCause()` and the innermost frame, without a column).
+6. The column of a trap's script position: `ScriptTrap.location()` gives the line of the innermost script frame only.
 
 ## E. Time (should)
 

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.IntBinaryOperator;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -133,9 +134,10 @@ class HostCallsTest {
                 .hasMessage(message);
     }
 
-    /// An exported function taking an `Option` is rejected by the host the same way, by its layout.
+    /// An exported function taking an `Option` takes an [Optional] from the host, converted to the script's value
+    /// (design 5.19); a typed host interface must declare an `Optional` where the function takes an `Option`.
     @Test
-    void aFunctionTakingAnOptionCannotBeCalledFromTheHost() {
+    void aFunctionTakingAnOptionIsCalledWithAnOptional() {
         load("""
                 export fn bonus(scale: i32, extra: Option<i32>) -> i32 {
                     if extra == Some(1) { return scale + 1; }
@@ -145,44 +147,46 @@ class HostCallsTest {
                 """);
 
         assertThat(printed).containsExactly("3");
-        var message = "function 'bonus' cannot be called from the host: its type 'Option<i32>' cannot cross to the host"
-                + HINT;
-        assertThatThrownBy(() -> vm.function("game", "bonus", IntBinaryOperator.class))
-                .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage(message);
+        assertThat(vm.call("game", "bonus", 2, Optional.of(1))).isEqualTo(3);
+        assertThat(vm.call("game", "bonus", 2, Optional.empty())).isEqualTo(2);
         assertThatThrownBy(() -> vm.call("game", "bonus", 1, 2))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage(message);
+                .hasMessage("argument 2 ('extra') of function 'bonus' of module 'game' must be an Optional for type "
+                        + "'Option<i32>', not java.lang.Integer");
+        assertThatThrownBy(() -> vm.function("game", "bonus", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("cannot call function 'bonus' of module 'game' through "
+                        + "java.util.function.IntBinaryOperator: parameter 2 ('extra'): a value of type 'Option<i32>' "
+                        + "cannot cross as int");
     }
 
-    /// An exported function whose signature holds a collection, as a parameter, as its result or in a struct, is
-    /// rejected by the host the same way (milestone 5 design 9): no record stands for a collection.
+    /// An exported function whose signature holds a collection, as a parameter or as its result, takes and returns
+    /// it as a copy (design 5.19). One taking a struct that holds a collection is refused: such a struct is the
+    /// module's own, with no record (milestone 5 design 9).
     @Test
-    void aFunctionWhoseSignatureHoldsACollectionCannotBeCalledFromTheHost() {
+    void aFunctionWhoseSignatureHoldsACollectionIsCalledWithCopies() {
         load("""
                 export struct Bag { count: i32, items: List<i32> }
-                export fn count(scale: i32, items: List<i32>) -> i32 { return scale; }
+                export fn count(scale: i32, items: List<i32>) -> i32 { return scale * items.length; }
                 export fn same(scale: i32, items: Array<string>) -> Array<string> { return items; }
                 export fn total(scale: i32, bag: Bag) -> i32 { return bag.count * scale; }
                 print(1);
                 """);
 
         assertThat(printed).containsExactly("1");
-        var refusals = List.of(
-                List.of("count", "List<i32>", "cannot cross to the host"),
-                List.of("same", "Array<string>", "cannot cross to the host"),
-                List.of("total", "Bag", "has no record"));
-        for (var refusal : refusals) {
-            var function = refusal.getFirst();
-            var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
-                    + "' " + refusal.get(2) + HINT;
-            assertThatThrownBy(() -> vm.function("game", function, IntBinaryOperator.class))
-                    .isExactlyInstanceOf(IllegalArgumentException.class)
-                    .hasMessage(message);
-            assertThatThrownBy(() -> vm.call("game", function, 1, 2))
-                    .isExactlyInstanceOf(IllegalArgumentException.class)
-                    .hasMessage(message);
-        }
+        assertThat(vm.call("game", "count", 2, List.of(7, 8))).isEqualTo(4);
+        assertThat(vm.call("game", "same", 1, new String[] {"a", "b"})).isEqualTo(List.of("a", "b"));
+        assertThatThrownBy(() -> vm.call("game", "count", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("argument 2 ('items') of function 'count' of module 'game' must be a Java array or a "
+                        + "Collection for type 'List<i32>', not java.lang.Integer");
+        var message = "function 'total' cannot be called from the host: its type 'Bag' has no record" + HINT;
+        assertThatThrownBy(() -> vm.function("game", "total", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.call("game", "total", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
     }
 
     /// An exported function whose signature holds a function type, as a parameter, as its result or in a

@@ -50,7 +50,9 @@ error[E0202]: operator '*' cannot be applied to 'i32' and 'f32'
 ```
 
 A [`CompilationException`](api:be.imgn.script.CompilationException) carries every diagnostic of the batch, warnings
-included; the [errors](errors.md) page shows what scripters see.
+included; the [errors](errors.md) page shows what scripters see. A game reports its own problems in scripts the same
+way: `Diagnostic.error` makes an error at a location, such as the declaration an export points to, under a code of the
+game's, and renders it with the source line ([reading content](content.md#reporting-a-bad-value)).
 
 ## An editor
 

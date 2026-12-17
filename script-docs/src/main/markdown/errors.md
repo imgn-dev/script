@@ -83,6 +83,18 @@ A script cannot catch a trap: there is no `try`. What the script changed before 
 stays usable: the next call from the game runs normally. The game decides what a trap means, such as logging it and
 going on, or disabling the faulty mod.
 
+A host function that rejects what a script passed it, such as a monster name the game does not know, throws a
+[`HostFunctionException`](api:be.imgn.script.HostFunctionException): the trap's message is then the game's own, shown
+at the script's line by `ScriptTrap.render()`:
+
+```text
+crypt.script:3: no monster named 'skeletn'
+    at wave (crypt.script:3)
+```
+
+Any other Java exception traps with `java exception`, the message naming the exception. The
+[reading content](content.md#reporting-a-bad-value) page shows both sides.
+
 Failures that a script should handle are values instead: a lookup that may find nothing returns an `Option`
 (`list.get(i)`, `map.get(key)`, `i32.parse(text)`), and an operation that may fail returns a `Result`, which the
 compiler does not let the caller ignore. The traps a script meets most are these:

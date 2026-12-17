@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ConsoleResult;
+import be.imgn.script.Export;
 import be.imgn.script.Inspection;
 import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
@@ -11,6 +12,10 @@ import be.imgn.script.Timing;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.LinkageRequest;
+import be.imgn.script.internal.host.BoxedScalars;
+import be.imgn.script.internal.host.Exports;
+import be.imgn.script.internal.host.HostForm;
+import be.imgn.script.internal.host.HostForms;
 import be.imgn.script.internal.runtime.InstalledModule.State;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
@@ -35,9 +40,11 @@ import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.runtime.support.VmServices;
+import be.imgn.script.internal.save.CellScalars;
 import be.imgn.script.internal.save.IdentityTable;
 import be.imgn.script.internal.save.SaveWriter;
 import be.imgn.script.internal.save.SavedFunction;
+import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.vm.Cells;
@@ -62,6 +69,7 @@ import java.lang.invoke.MethodType;
 import java.lang.invoke.MutableCallSite;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -150,6 +158,12 @@ public final class VmRuntime {
     /// The VM-wide immortal empty storage of each shape descriptor a restore asked for, an empty constant, by
     /// descriptor, in the order they were created (milestone 7 design 4.2, R2-m6).
     private final Map<String, Storage> loadedEmptyStorages = new LinkedHashMap<>();
+
+    /// The shapes of the storages the host's values make (design 5.19), by descriptor.
+    private final Map<String, ColumnShape> hostShapes = new HashMap<>();
+
+    /// The builder of the forms the host's values take, made at its first use; `null` before.
+    private @Nullable HostForms hostForms;
 
     /// Whether a restore is past its first phase: its modules, installing, link each other (milestone 7 design
     /// 10.1).
@@ -1324,6 +1338,10 @@ public final class VmRuntime {
     ///     or the method does not match the function's signature
     <F> F function(String moduleName, String functionName, Class<F> functionalInterface, Method method) {
         var call = exportedCall(moduleName, functionName);
+        if (call.scalarised()) {
+            return ConvertedCalls.typedEntryPoint(
+                    moduleName, call, functionalInterface, method, entryState, hostForms(), this::hostShape);
+        }
         return HostCalls.typedEntryPoint(moduleName, call, functionalInterface, method, entryState);
     }
 
@@ -1335,7 +1353,98 @@ public final class VmRuntime {
     ///     or the arguments do not match the function's parameters
     /// @throws be.imgn.script.ScriptTrap if the call traps
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object[] arguments) {
-        return HostCalls.call(moduleName, exportedCall(moduleName, functionName), arguments, entryState);
+        var call = exportedCall(moduleName, functionName);
+        if (call.scalarised()) {
+            return ConvertedCalls.call(moduleName, call, arguments, entryState, hostForms(), this::hostShape);
+        }
+        return HostCalls.call(moduleName, call, arguments, entryState);
+    }
+
+    /// Returns the value of the exported constant or module variable `name` of the installed module `moduleName`,
+    /// in the form of the Java type `javaType` (design 5.19): a new Java object, never a view of the VM's storage.
+    ///
+    /// @throws IllegalArgumentException if no module of that name is installed, it declares no constant or
+    ///     variable `name`, does not export it, or its type cannot cross as `javaType`
+    /// @throws IllegalStateException if a restore runs the initialisers of the variables new to its state, from a
+    ///     host function they call, and the variable's has not run yet
+    public @Nullable Object value(String moduleName, String name, java.lang.reflect.Type javaType) {
+        var module = installedModule(moduleName);
+        var moduleInterface = Objects.requireNonNull(module.compiled().moduleInterface(), "moduleInterface");
+        var what = "'" + name + "' of module '" + moduleName + "'";
+        return switch (moduleInterface.export(name)) {
+            case ModuleExport.ConstantExport(var _, var type, var value) -> {
+                var form = hostForm(type, javaType, what);
+                var scalars = value instanceof BoundExpression.CompoundConstant compound
+                        ? compound.scalars()
+                        : Collections.singletonList(value);
+                yield form.read(BoxedScalars.of(scalars), consecutive(scalars.size()), 0);
+            }
+            case ModuleExport.VariableExport(var _, var type, var _) -> {
+                var form = hostForm(type, javaType, what);
+                var variable = Objects.requireNonNull(module.schema().variableNamed(name), name);
+                var cells = new ArrayList<Object>();
+                for (var cellName : variable.cellNames()) {
+                    cells.add(module.links().cell(cellName));
+                }
+                if (!cells.isEmpty()) {
+                    PendingVariables.checkHostRead(cells.getFirst());
+                }
+                yield form.read(new CellScalars(cells), consecutive(cells.size()), 0);
+            }
+            case ModuleExport.FunctionExport _ ->
+                throw new IllegalArgumentException(what + " is a function: read a constant or a variable, or call "
+                        + "the function with Vm.call() or Vm.function()");
+            case ModuleExport.TypeExport _ ->
+                throw new IllegalArgumentException(what + " is a type: read a constant or a variable");
+            case null ->
+                throw new IllegalArgumentException(
+                        module.schema().variableNamed(name) != null
+                                ? what + " is not exported: the host reads exported constants and variables only"
+                                : "module '" + moduleName + "' exports no constant or variable '" + name
+                                        + "': the host reads exported constants and variables only");
+        };
+    }
+
+    /// Returns the exports of the installed module `moduleName` (design 5.19).
+    ///
+    /// @throws IllegalArgumentException if no module of that name is installed
+    public List<Export> exports(String moduleName) {
+        var module = installedModule(moduleName);
+        var moduleInterface = Objects.requireNonNull(module.compiled().moduleInterface(), "moduleInterface");
+        return Exports.of(moduleInterface, engineState.javaClasses());
+    }
+
+    private HostForm hostForm(
+            be.imgn.script.internal.semantics.Type type, java.lang.reflect.Type javaType, String what) {
+        try {
+            return hostForms().of(type, javaType, HostForms.Direction.TO_HOST);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("cannot read " + what + ": " + exception.getMessage(), exception);
+        }
+    }
+
+    private static int[] consecutive(int count) {
+        var slots = new int[count];
+        for (var index = 0; index < count; index++) {
+            slots[index] = index;
+        }
+        return slots;
+    }
+
+    /// Returns the builder of the forms the host's values take (design 5.19), made at its first use.
+    HostForms hostForms() {
+        var forms = hostForms;
+        if (forms == null) {
+            forms = new HostForms(engineState.javaClasses());
+            hostForms = forms;
+        }
+        return forms;
+    }
+
+    /// Returns the shape of the storages of descriptor `descriptor` that the host's values make (design 5.19): one
+    /// per descriptor, whose storages reach the VM's meter, if it has one.
+    private ColumnShape hostShape(String descriptor) {
+        return hostShapes.computeIfAbsent(descriptor, this::newShape);
     }
 
     /// Returns the exported function `functionName` of the installed module `moduleName`, with its call site: only

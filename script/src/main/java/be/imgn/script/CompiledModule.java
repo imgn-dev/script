@@ -2,7 +2,9 @@ package be.imgn.script;
 
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.DiagnosticOrder;
+import be.imgn.script.internal.host.Exports;
 import java.util.List;
+import java.util.Objects;
 
 /// A module compiled by an [Engine] and not yet installed: the result of [Engine#compile(Source, VmDefinitions)] and
 /// [Vm#load(Source)], and of [Engine#compileAll(List, VmDefinitions)] and [Vm#loadAll(List)]; or, compiled for a
@@ -56,6 +58,16 @@ public final class CompiledModule {
     /// @since 0.1.0
     public List<Diagnostic> warnings() {
         return warnings;
+    }
+
+    /// Returns the module's exported declarations, in source order, with their kinds, types and locations: what
+    /// [Vm#exports(String)] lists once the module is installed, known here before any VM installs it.
+    ///
+    /// @return the exports, unmodifiable; empty if the module exports nothing
+    /// @since 0.1.0
+    public List<Export> exports() {
+        var moduleInterface = Objects.requireNonNull(result.moduleInterface(), "moduleInterface");
+        return Exports.of(moduleInterface, engine.state().javaClasses());
     }
 
     /// Returns whether the module was compiled for a reload ([Engine#compileReload(List, VmDefinitions)]), so that

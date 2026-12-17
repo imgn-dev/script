@@ -2,4 +2,4 @@
 let probe = new Probe();
 probe.keep(Strict { value: 1 });
 print(probe.received()); // expect: kept 1
-probe.keep(Strict { value: -1 }); // expect trap: java exception
+probe.keep(Strict { value: -1 }); // expect trap: java exception: java.lang.IllegalArgumentException: negative value: -1

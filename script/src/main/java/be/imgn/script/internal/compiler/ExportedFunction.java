@@ -7,8 +7,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// An exported function of a compiled module, as the host calls it (design 5.1): its parameters' names and
-/// types, whose nullness its JVM method type does not carry (milestone 3 design 1.3), and the first of its
-/// types that the host can neither pass nor receive, if any (milestone 4 design 8.3).
+/// types, whose nullness its JVM method type does not carry (milestone 3 design 1.3), the first of its types
+/// that the typed paths cannot pass or receive (milestone 4 design 8.3), and the first that the host cannot
+/// pass or receive at all (design 5.19).
 ///
 /// A function whose compound types are all structs with a primary record is **bridged**: its module class has a
 /// host bridge `f$host`, which takes and returns the primary records in place of the structs' scalars, and
@@ -19,15 +20,19 @@ import org.jspecify.annotations.Nullable;
 /// @param parameterTypes the types of its parameters, in order
 /// @param returnType its return type; the unit type for a function without a value
 /// @param typeWithoutRecord the first type of its signature, in parameter order, then its result, that is a
-///     collection, a function type or a compound type other than a struct with a primary record, which makes
-///     the function impossible to call from the host, or `Coroutine` for a coroutine function, which only
-///     script code starts; `null` if it has none
+///     collection, a function type or a compound type other than a struct with a primary record, which the host
+///     passes and receives through conversions (design 5.19) if it can at all, or `Coroutine` for a coroutine
+///     function, which only script code starts; `null` if it has none
+/// @param typeThatCannotCross the first type of its signature, in parameter order, then its result, that the
+///     host can neither pass nor receive, even converted (design 5.19), which makes the function impossible to
+///     call from the host, or `Coroutine` for a coroutine function; `null` if it has none
 public record ExportedFunction(
         String name,
         List<String> parameterNames,
         List<Type> parameterTypes,
         Type returnType,
-        @Nullable Type typeWithoutRecord) {
+        @Nullable Type typeWithoutRecord,
+        @Nullable Type typeThatCannotCross) {
 
     public ExportedFunction {
         parameterNames = List.copyOf(parameterNames);

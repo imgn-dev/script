@@ -6,7 +6,7 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 |-----------------------------------------|----------------------------------------------------------------|-----------|
 | `integer division by zero`              | `i32` or `i64` `/` or `%` by zero, and `math.mulDiv`, `math.mulDivRound` or `math.mulDivCeil` with a zero divisor (14.3) | M0, after M10 |
 | `index out of bounds`                   | `substring` outside the string (M1); an array or list index outside `0..length`, `insert` outside `0..=length`, `removeAt` or `swapRemove` outside `0..length` (M5, 9.3) | M1, M5    |
-| `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9); an exception other than a trap thrown by the host's event trap listener during a raise from a script (M6, 12.5) | M2, M3, M4, M6 |
+| `java exception`                        | an exception thrown by a host function (M2; a `HostFunctionException` gives the trap its own message, below), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9); an exception other than a trap thrown by the host's event trap listener during a raise from a script (M6, 12.5) | M2, M3, M4, M6 |
 | `java returned null`                    | `null` returned by a host function for a `string` (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a `null` record, or a `null` component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1) | M2, M3, M4 |
 | `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2); a coroutine waiting for its own handle (M10, 13.4); `math.pow` on an `i64` with a negative exponent (14.3) | M2, M5, M10, after M10 |
 | `conversion out of range`               | `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5); `i32(x)` of an `i64` outside the range of `i32`, and `i64(x)` of an `f32` that is NaN, infinite or outside the range of `i64` (6.8) | M3, after M10 |
@@ -31,6 +31,20 @@ or a Java call (`java exception`, `java returned null`) has as its innermost fra
 its cause the exception, if any, whatever the exception's own stack trace. When a host function or a Java method calls
 back into the VM and that nested call traps, the trap passes through the Java code unchanged, unless that code
 catches it, and ends the script call that called it too.
+
+The message of a `java exception` trap names the exception, its class and its message (`java exception:
+java.lang.IllegalStateException: no such monster`). A host function reports a problem of the script itself, such as a
+name no monster has, by throwing a `HostFunctionException`: the trap's message is then the exception's message alone,
+and it renders as a diagnostic at the script's line, followed by the script stack trace, innermost frame first:
+
+```text
+monsters/skeleton.script:12: no monster named 'skeletn'
+    at summon (monsters/skeleton.script:12)
+    at <module initialiser> (monsters/skeleton.script:20)
+```
+
+The position of a trap is its innermost script frame's line; no column is recorded. The trap's kind is
+`java exception` either way.
 
 Each frame names its module and its source in full: a frame of the module `monsters.skeleton`, loaded from
 `monsters/skeleton.script`, reads `hit (monsters/skeleton.script:4)`, as a diagnostic gives the source

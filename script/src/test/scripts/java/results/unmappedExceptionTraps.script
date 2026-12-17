@@ -4,6 +4,6 @@ let quests = new Quests(1);
 if let Err(error) = quests.launch(-1) {
     print(error.reason()); // expect: cannot launch at -1
 }
-if let Err(error) = quests.launch(1000) { // expect trap: java exception
+if let Err(error) = quests.launch(1000) { // expect trap: java exception: java.lang.IllegalStateException: too far: 1000
     print(error.reason());
 }

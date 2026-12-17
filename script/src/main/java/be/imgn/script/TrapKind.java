@@ -37,7 +37,9 @@ public enum TrapKind {
     /// threw one while a struct passed to a Java method or constructor, or stored in a Java field, was copied into
     /// it. The trap's cause is the exception; its script stack trace is that of the script call, field read or
     /// field write, whose line is the innermost frame, whatever the exception's own stack trace (which can be
-    /// empty).
+    /// empty). Its message is this kind's description followed by the exception's class and message (`java
+    /// exception: java.io.IOException: disk full`), or the message alone of a [HostFunctionException], with which
+    /// a host function reports a problem of the script.
     ///
     /// A [ScriptTrap] thrown by a host function or a Java method, such as one raised by script code it called, is
     /// not wrapped: it passes through unchanged. An [Error] is not caught: it reaches the host as it is, except a
@@ -192,7 +194,9 @@ public enum TrapKind {
         this.description = description;
     }
 
-    /// Returns the description of this kind of trap, which is also the message of a [ScriptTrap] of this kind.
+    /// Returns the description of this kind of trap, with which the message of a [ScriptTrap] of this kind starts:
+    /// the message is the description alone, or followed by the limit of a limit's trap or the exception of a
+    /// [#JAVA_EXCEPTION] trap, except for a [HostFunctionException]'s trap, whose message is the exception's.
     ///
     /// @return a short lower-case description, such as `integer division by zero`
     /// @since 0.1.0

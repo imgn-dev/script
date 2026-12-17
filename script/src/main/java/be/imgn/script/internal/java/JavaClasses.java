@@ -31,6 +31,9 @@ public final class JavaClasses implements ClassLookup {
     private final StackMapHierarchy stackMapHierarchy;
     private final Map<MappingKey, ExceptionMapping> exceptionMappings;
 
+    /// The Java enum mapped to each script enum, by the enum's module and name (`monsters.Element`).
+    private final Map<String, Class<?>> enumMappings;
+
     JavaClasses(
             SequencedMap<Class<?>, ClassModel> modelsByClass,
             StructRecords structRecords,
@@ -44,6 +47,30 @@ public final class JavaClasses implements ClassLookup {
         classes.addAll(structRecords.byClass().keySet());
         this.stackMapHierarchy = StackMapHierarchy.of(classes, this.boundaryTypes);
         this.exceptionMappings = exceptionMappingsOf(this.modelsByClass.values());
+        this.enumMappings = Map.of();
+    }
+
+    private JavaClasses(JavaClasses classes, Map<String, Class<?>> enumMappings) {
+        this.modelsByClass = classes.modelsByClass;
+        this.boundaryTypes = classes.boundaryTypes;
+        this.structRecords = classes.structRecords;
+        this.reachableClasses = classes.reachableClasses;
+        this.stackMapHierarchy = classes.stackMapHierarchy;
+        this.exceptionMappings = classes.exceptionMappings;
+        this.enumMappings = Map.copyOf(enumMappings);
+    }
+
+    /// Returns this table with the Java enums `enumMappings` maps to script enums, by each script enum's module
+    /// and name (`monsters.Element`): the host's mappings (design 5.19), which the compiler checks against the
+    /// enums' variants (E0298) and the host's reads and calls use.
+    public JavaClasses withEnumMappings(Map<String, Class<?>> enumMappings) {
+        return enumMappings.isEmpty() && this.enumMappings.isEmpty() ? this : new JavaClasses(this, enumMappings);
+    }
+
+    /// Returns the Java enum mapped to the script enum `qualifiedName`, its module's name, a `.` and its own
+    /// name (`monsters.Element`), if any.
+    public Optional<Class<?>> enumMapping(String qualifiedName) {
+        return Optional.ofNullable(enumMappings.get(qualifiedName));
     }
 
     /// Computes the table of the classes `declarations` declare, in declaration order, and initialises those

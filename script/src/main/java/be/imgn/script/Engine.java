@@ -32,6 +32,7 @@ import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -73,7 +74,8 @@ public final class Engine {
     private Engine(Builder builder) {
         this.limits = builder.limitsOfNewVms();
         this.timing = builder.timing;
-        var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
+        var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs))
+                .withEnumMappings(builder.enumMappings);
         var definitions = builder.definitions.build(javaClasses);
         var saveConfiguration = builder.saveConfiguration(definitions);
         this.state = new EngineState(
@@ -378,6 +380,7 @@ public final class Engine {
         private final List<StructDeclaration> structs = new ArrayList<>();
         private final List<CodecTable.Codec> codecs = new ArrayList<>();
         private final List<String> savedHostArrays = new ArrayList<>();
+        private final Map<String, Class<?>> enumMappings = new LinkedHashMap<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
         private CompilerSettings compilerSettings = CompilerSettings.PRODUCTION;
 
@@ -439,13 +442,8 @@ public final class Engine {
         ///     namespace or extends a definition of this builder
         /// @since 0.1.0
         public Builder defineFunction(String name, MethodHandle implementation) {
-            DefinitionChecks.checkFunction(name, implementation, classes, this::declaresStructRecord);
-            var type = implementation.type();
-            definitions.defineFunction(
-                    name,
-                    javaClasses -> HostFunctions.signatureOf(name, type, javaClasses),
-                    HostFunctions.prepare(implementation));
-            return this;
+            requireNonNull(implementation, "implementation");
+            return defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation));
         }
 
         /// Defines a host function implemented by an instance of a host functional interface that every
@@ -466,7 +464,19 @@ public final class Engine {
         /// @since 0.1.0
         public <F> Builder defineFunction(String name, Class<F> functionalInterface, F implementation) {
             var boundImplementation = DefinitionChecks.boundImplementation(name, functionalInterface, implementation);
-            return defineFunction(name, boundImplementation);
+            return defineFunction(name, boundImplementation, DefinitionChecks.parameterTypesOf(functionalInterface));
+        }
+
+        private Builder defineFunction(
+                String name, MethodHandle implementation, List<java.lang.reflect.Type> parameters) {
+            DefinitionChecks.checkFunction(name, implementation, parameters, classes, this::declaresStructRecord);
+            var type = implementation.type();
+            definitions.defineFunction(
+                    name,
+                    javaClasses -> HostFunctions.signatureOf(name, type, parameters, javaClasses),
+                    (javaClasses, signature) -> HostFunctions.prepare(HostFunctions.withCollectionParameters(
+                            implementation, signature, parameters, javaClasses)));
+            return this;
         }
 
         /// Declares a host array that every VM of the engine has (see [HostArray]): an `Array<T>` global
@@ -740,6 +750,60 @@ public final class Engine {
             requireNonNull(record, "record");
             requireNonNull(structName, "structName");
             structs.add(new StructDeclaration(record, StructDeclaration.Kind.MAPPING, structName));
+            return this;
+        }
+
+        /// Maps the Java enum `enumClass` to the script enum `enumName`, the enum a module declares, named by
+        /// the module's whole name, a `.` and the enum's own name (`monsters.Element` for `enum Element` of the
+        /// module `monsters`, `monsters.undead.Kind` for `enum Kind` of `monsters.undead`). A value of that
+        /// enum then reaches the host as the constant of the same name, where the host reads it untyped
+        /// ([Vm#value(String, String)], [Vm#call]) or as `enumClass` ([Vm#value(String, String, Class)], the
+        /// interfaces of [Vm#function]); without a mapping, it reaches the host as the name of its variant, a
+        /// [String].
+        ///
+        /// The variants must correspond to the constants by name, all of them, and have no fields: the compiler
+        /// checks it where the module declares the enum, an error (E0298) otherwise. Only enums whose variants
+        /// have no fields cross to the host.
+        ///
+        /// ```java
+        /// public enum Element { FIRE, ICE }
+        /// var engine = Engine.builder().mapEnum(Element.class, "monsters.Element").build();
+        /// // monsters.script: export enum Element { FIRE, ICE }
+        /// ```
+        ///
+        /// @param enumClass the Java enum
+        /// @param enumName the script enum's module and name
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException if `enumClass` is not an enum class, if `enumName` is not a
+        ///     module's name followed by `.` and an identifier that is not a keyword, or if this builder maps
+        ///     another Java enum to `enumName` or `enumClass` to another script enum
+        /// @since 0.1.0
+        public Builder mapEnum(Class<? extends Enum<?>> enumClass, String enumName) {
+            requireNonNull(enumClass, "enumClass");
+            requireNonNull(enumName, "enumName");
+            if (!enumClass.isEnum()) {
+                throw new IllegalArgumentException(enumClass.getName() + " is not an enum class");
+            }
+            var dot = enumName.lastIndexOf('.');
+            if (dot < 0
+                    || !ModuleNames.isValid(enumName.substring(0, dot))
+                    || !ModuleNames.isSegment(enumName.substring(dot + 1))) {
+                throw new IllegalArgumentException("'" + enumName + "' does not name a script enum: it must be a "
+                        + "module's name, a '.' and the enum's name, such as 'monsters.Element'");
+            }
+            var mapped = enumMappings.get(enumName);
+            if (mapped != null && mapped != enumClass) {
+                throw new IllegalArgumentException("cannot map " + enumClass.getName() + " to '" + enumName + "': "
+                        + mapped.getName() + " is mapped to it");
+            }
+            for (var mapping : enumMappings.entrySet()) {
+                if (mapping.getValue() == enumClass && !mapping.getKey().equals(enumName)) {
+                    throw new IllegalArgumentException("cannot map " + enumClass.getName() + " to '" + enumName
+                            + "': it is mapped to '" + mapping.getKey() + "'");
+                }
+            }
+            enumMappings.put(enumName, enumClass);
             return this;
         }
 

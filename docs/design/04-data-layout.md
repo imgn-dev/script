@@ -64,9 +64,10 @@ operand of an accessor call (`RegisterEmitter`). Script functions, methods, oper
 `$init$name` of compound module variables, the support methods that return compound values
 (`VectorMath.normalized2/3/4`, `Numbers.parseI32`, `parseI64` and `parseF32`, which take the registers as their first
 argument) and M6's function values use them. Nothing on the Java side does: Java methods and host functions return
-records, which generated code takes apart itself, and the host reaches compound results only through generated bridges
-(5.16). So no adapter shared by several VMs, such as an engine host function's `ConstantCallSite`, ever touches a
-register.
+records, which generated code takes apart itself, and the host reaches compound results through generated bridges (5.16)
+or, for the types no record stands for, through the converted calls of 5.19, whose method handles read the registers on
+the calling VM's thread, once the call returns. So no adapter shared by several VMs, such as an engine host function's
+`ConstantCallSite`, ever touches a register.
 
 ```
 fn mid(a: vec2, b: vec2) -> vec2 { return (a + b) * 0.5; }
@@ -300,8 +301,9 @@ M8's allocation budgets rely on.
 returned value: the JVM result or a reference return register (4.1); in a module variable: a `ReferenceCell` (5.2),
 one per collection scalar; in a struct field: the field's scalar; in a variant's field: a reference pool slot, `null`
 in other variants; in another collection: an entry of its `Object[]` column; a host array: the VM's own reference
-(5.17). No `ScriptType` names a collection and no collection crosses to Java (5.5), and a storage holds no reference to
-generated classes, so collections never keep a unit from unloading.
+(5.17). No `ScriptType` names a collection, and a collection crosses to Java only as a copy, a fresh array or an
+unmodifiable list (5.19); the host passes one to an exported function as a new storage of one count, which the call
+releases. A storage holds no reference to generated classes, so collections never keep a unit from unloading.
 
 **Counters.** Each storage has three `int` counters: **holders**, the exact number of counted references to it;
 **pins**, the number of running `for var` loops whose path passes through it, plus one permanent pin of a host array;

@@ -16,6 +16,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -186,26 +187,30 @@ public class RecordMappingTest {
     }
 
     /// An exported function whose signature has a sum type, an `Option`, a `Result`, a struct of the module or a
-    /// struct no record is mapped to has no bridge: the host cannot call it, and both ways name the first such type
-    /// (milestone 4 design 8.3).
+    /// struct no record is mapped to has no bridge. The host calls it through conversions when its types can cross,
+    /// an enum without fields or an `Option` of a struct with a record (design 5.19); otherwise it cannot call it,
+    /// and both ways name the first such type (milestone 4 design 8.3).
     @Test
-    void aFunctionWithACompoundTypeWithoutARecordCannotBeCalledFromTheHost() {
+    void aFunctionWithACompoundTypeWithoutARecordIsConvertedOrRefused() {
         var vm = bridgeEngine().newVm(printed::add);
         vm.load(Source.of("game.script", """
                 export enum Outcome { Hit, Miss }
                 export struct Local { a: i32 }
-                export fn outcome(at: vec3, o: Outcome) -> i32 { return 0; }
-                export fn option(at: Option<vec3>) -> i32 { return 0; }
+                export fn outcome(at: vec3, o: Outcome) -> i32 { if o == Outcome.Hit { return 1; } return 0; }
+                export fn option(at: Option<vec3>) -> i32 { if at == None { return 0; } return 1; }
                 export fn result(at: vec3) -> Result<i32, string> { return Ok(1); }
                 export fn local(l: Local) -> vec3 { return vec3(0.0, 0.0, 0.0); }
                 export fn plane(at: vec2) -> f32 { return at.x; }
                 """));
         var types = List.of(
-                List.of("outcome", "Outcome", "cannot cross to the host"),
-                List.of("option", "Option<vec3>", "cannot cross to the host"),
                 List.of("result", "Result<i32, string>", "cannot cross to the host"),
                 List.of("local", "Local", "has no record"),
                 List.of("plane", "vec2", "has no record"));
+
+        assertThat(vm.call("game", "outcome", new Position(1, 2, 3), "Hit")).isEqualTo(1);
+        assertThat(vm.call("game", "option", Optional.of(new Position(1, 2, 3))))
+                .isEqualTo(1);
+        assertThat(vm.call("game", "option", Optional.empty())).isEqualTo(0);
 
         for (var functionTypeAndReason : types) {
             var function = functionTypeAndReason.getFirst();

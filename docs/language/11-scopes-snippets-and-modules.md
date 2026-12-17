@@ -24,7 +24,10 @@ variable has a collection type: the host shares bulk data through host arrays (1
 into the global scope are not host variables (below). The parameter and return types of host functions are `i32`, `i64`,
 `f32`, `bool`, `string`, *(M3)* declared Java classes and *(M4)* records declared or mapped as structs, all non-null: a
 Java method type says nothing about `null`, so a host function never takes or returns a nullable value, and its records
-are plain structs, never `Option`s.
+are plain structs, never `Option`s. A host function may also take a collection of those types: an `Array<T>`, declared
+as a Java array (`int[]`, `String[]`, `MonsterDef[]`, `int[][]`), or a `List<T>`, declared as a `java.util.List` by
+the method of a host interface; it receives a copy of the script's collection for each call (10.13), and never returns
+a collection.
 
 **Paths and namespaces.** A definition's name is a **path**: one or more identifiers separated by `.`, such as `gold`,
 `character.current.MOD` or `dice.roll`. No segment may be a keyword or `_`, and the first may not be a predeclared name
@@ -76,15 +79,17 @@ constant expression (5.2) and costs nothing at run time. An `f32` constant is co
 value, and `-0.0` differs from `0.0`) when the host redefines it.
 
 **Host functions.** A host function is called like a script function: one argument assignable to the parameter's type
-per parameter (4.4), evaluated left to right, and a function without a return type is used as a statement. It is not
-a value (`let f = dice.roll;` is a compile error; wrap it in a lambda, 6.11), and a call of it is not a constant
-expression. *(M6)* A parameter whose type is a declared functional interface takes a script function (10.11). A host function may
-call back into the VM, for example to call a script function; a trap in that nested call passes through the host
-function unchanged. An exception it throws traps with `java exception` at the line of the script call, and a `null`
-it returns for a `string` or a Java class traps with `java returned null` there, so no `null` reaches script code
-(section 15). *(M4)* A struct argument goes to the host function as a new record, and a record it returns
-is read into a struct, as for a Java method (10.9); a `null` record it returns traps with `java returned null`, and
-an exception thrown by a record's constructor or accessor traps with `java exception`, at the line of the call.
+per parameter (4.4), evaluated left to right, and a function without a return type is used as a statement. It is not a
+value (`let f = dice.roll;` is a compile error; wrap it in a lambda, 6.11), and a call of it is not a constant
+expression. *(M6)* A parameter whose type is a declared functional interface takes a script function (10.11). A host
+function may call back into the VM, for example to call a script function; a trap in that nested call passes through the
+host function unchanged. An exception it throws traps with `java exception` at the line of the script call, the trap's
+message naming the exception, or, for a `HostFunctionException`, the host's way to report a problem of the script, being
+its message alone; and a `null` it returns for a `string` or a Java class traps with `java returned null` there, so no
+`null` reaches script code (section 15). *(M4)* A struct argument goes to the host function as a new record, and a
+record it returns is read into a struct, as for a Java method (10.9); a `null` record it returns traps with `java
+returned null`, and an exception thrown by a record's constructor or accessor traps with `java exception`, at the line
+of the call.
 
 **Redefinition.** The host may define a path again while scripts run. With the same kind and signature (a variable's
 type and read-only flag, a constant's type and value, a function's parameter and return types; *(M4)* for a struct
@@ -245,8 +250,10 @@ module-path        = identifier , { "." , identifier } ;
 named-type         = identifier , [ "." , identifier ] , [ type-arguments ] ;
 ```
 
-A module's top-level names are private unless exported (5.3). Another module reaches what a module exports by
-importing it, by its whole name (section 2), segments and all:
+A module's top-level names are private unless exported (5.3). Its exports are its interface, to the other modules as to
+the host, which reads its exported constants and variables, calls its exported functions and lists its exports with
+their locations (10.13). Another module reaches what a module exports by importing it, by its whole name (section 2),
+segments and all:
 
 ```
 import combat;

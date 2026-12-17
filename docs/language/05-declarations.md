@@ -70,13 +70,13 @@ A module variable follows the rules of a local variable, except for its scope:
 - *(M5)* It may hold a collection, or a struct holding one; its value is the VM's state like any other, so a
   collection changed through it is changed in place and never copied while nothing else holds it (9.5).
 
-*(M6)* Module variables are private to their module unless exported. `export let` and `export var` let the modules
-that import it read the variable, as it is at each read, but only its own module assigns it or changes it in place:
-another module that assigns it, calls a changing method on it, writes a field or element of it or iterates it with
-`for var` gets a compile error (`cannot assign to 'combat.hits' because it belongs to module 'combat'`).
-`export global let` and `export global var` also publish it into the global scope, where snippets and other modules
-read it by its name and the host through `vm.variable` (11.1). An exported variable's type uses no private type of the
-module (5.3).
+*(M6)* Module variables are private to their module unless exported. `export let` and `export var` let the modules that
+import it read the variable, as it is at each read, but only its own module assigns it or changes it in place: another
+module that assigns it, calls a changing method on it, writes a field or element of it or iterates it with `for var`
+gets a compile error (`cannot assign to 'combat.hits' because it belongs to module 'combat'`). `export global let` and
+`export global var` also publish it into the global scope, where snippets and other modules read it by its name and the
+host through `vm.variable` (11.1); the host reads an exported variable with `Vm.value` (10.13). An exported variable's
+type uses no private type of the module (5.3).
 
 ```
 export var hits = 0;            // other modules read 'combat.hits'
@@ -189,9 +189,10 @@ a return type returns with `return;` or by reaching the end of its body.
 An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. *(M2)* The host can call
 any exported function of an installed module, and only those ([design 5.5](../design/05-05-calls.md)); a module's
 functions become callable once its initialiser has returned (section 2). *(M4)* An exported function whose parameters or
-result include a struct, sum type, `Option` or `Result` can be called by the host only when each of them is a struct
-with a primary record (10.9); otherwise only scripts call it. *(M5)* Nor can the host call one whose parameters
-or result hold a collection, directly or in a struct (9.9), *(M6)* or a function type or a `Subscription` (4.1).
+result include a struct, sum type, `Option` or `Result` can be called by the host only when each struct has a primary
+record (10.9), each sum type is an enum without fields, and no `Result` is among them; collections and `Option`s cross
+as copies (10.13). Otherwise only scripts call it, as they do one whose parameters or result hold a struct holding a
+collection (9.9), *(M6)* a function type or a `Subscription` (4.1).
 
 *(M6)* **Exports.** Every kind of top-level declaration can be exported: functions, structs and sum types, constants
 and module variables. An exported declaration is visible to the modules that import its module (11.3); `export global`

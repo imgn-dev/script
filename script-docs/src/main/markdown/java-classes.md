@@ -98,8 +98,10 @@ print(world.heroPosition().y); // expect: 2.0
 ```
 
 **Collections.** A script's `List`, `Array` and `Map` stay in the VM: a Java collection is not one, and a Java method
-that returns a `List<Monster>` returns an opaque value, which scripts can hold and pass back to Java but not use. A
-game gives scripts its data through methods (`world.monster(i)`), or through a host array.
+of a declared class that returns a `List<Monster>` returns an opaque value, which scripts can hold and pass back to
+Java but not use. A game gives scripts its data through methods (`world.monster(i)`), or through a host array. The
+other way, the game receives copies of the scripts' collections: as values it reads, results of exported functions and
+arguments of its host functions ([reading content](content.md)).
 
 ```script invalid fixture=Bestiary
 print(world.monsters().size()); // expect error E0230: '<opaque java.util.List>' has no member 'size'
@@ -107,7 +109,8 @@ print(world.monsters().size()); // expect error E0230: '<opaque java.util.List>'
 
 ## Exceptions
 
-A Java exception thrown into a script traps with `java exception`, its cause the exception. A failure the script
+A Java exception thrown into a script traps with `java exception`, its cause the exception and its message naming it
+(`java exception: java.lang.IllegalStateException: no mana`). A failure the script
 should handle is mapped to a result instead: with `mapException("element", UnknownSpellException.class)`, a call of
 `Spellbook.element` returns a `Result`, whose error is the exception's message:
 

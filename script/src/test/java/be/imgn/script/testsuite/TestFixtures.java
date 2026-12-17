@@ -1,6 +1,7 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.CallbackFixtures;
+import be.imgn.script.HostFunctionException;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.testsuite.fixtures.Counter;
@@ -32,6 +33,9 @@ final class TestFixtures {
     private static final Map<String, MethodType> STATIC_FIXTURES = Map.ofEntries(
             Map.entry("half", MethodType.methodType(float.class, float.class)),
             Map.entry("greet", MethodType.methodType(String.class, String.class)),
+            Map.entry("requireMonster", MethodType.methodType(void.class, String.class)),
+            Map.entry("sumAll", MethodType.methodType(int.class, int[].class)),
+            Map.entry("joinAll", MethodType.methodType(String.class, String[].class)),
             Map.entry("nullString", MethodType.methodType(String.class)),
             Map.entry("newCounter", MethodType.methodType(Counter.class, int.class)),
             Map.entry("counterValue", MethodType.methodType(int.class, Counter.class)),
@@ -141,6 +145,28 @@ final class TestFixtures {
     /// `greet(string) -> string`.
     static String greet(String name) {
         return "Hello, " + name + "!";
+    }
+
+    /// `requireMonster(string)`: accepts `skeleton`, and fails for any other name as a host function reports a
+    /// problem of the script, with a message for its author.
+    static void requireMonster(String name) {
+        if (!"skeleton".equals(name)) {
+            throw new HostFunctionException("no monster named '" + name + "'");
+        }
+    }
+
+    /// `sumAll(Array<i32>) -> i32`: the sum of a copy of the script's array.
+    static int sumAll(int[] values) {
+        var sum = 0;
+        for (var value : values) {
+            sum += value;
+        }
+        return sum;
+    }
+
+    /// `joinAll(Array<string>) -> string`: the strings of a copy of the script's array, separated by `,`.
+    static String joinAll(String[] values) {
+        return String.join(",", values);
     }
 
     /// `log(string)`: prints `log: ` and its argument.

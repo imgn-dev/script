@@ -96,8 +96,8 @@ Milestone 5 adds (milestone 5 design 6, 9, 11):
   `COLLECTION_TOO_LARGE`, with `INDEX_OUT_OF_BOUNDS`, `INVALID_ARGUMENT` and `CALL_DEPTH_EXCEEDED` documented for
   their causes in collection code (5.6);
 - `vm.function` and `vm.call` refusing an exported function whose signature holds a collection, and `vm.variable` a
-  host array's name, with `IllegalArgumentException`. No collection crosses to Java as an object, and no
-  `ScriptType` names a collection: host arrays are the host's way to share bulk data with scripts.
+  host array's name, with `IllegalArgumentException`. No `ScriptType` names a collection: host arrays are the
+  host's way to share bulk data with scripts. Values at the host boundary (below) let collections cross as copies.
 
 Milestone 6 adds (milestone 6 design 10.1):
 
@@ -260,6 +260,28 @@ Modules in folders (language 2, 11.3) add:
   its dotted `name()`; `ScriptStackFrame.sourceName()`, `SourceLocation.sourceName()` and `Diagnostic.render()` give
   the source's whole name, folders and all.
 
+Values at the host boundary (5.19) add:
+
+- **Reading content.** `Vm.value(String module, String name)` and `Vm.value(String, String, Class<T>)`, the value of
+  an exported constant or module variable in its default form or as the class given; `IllegalArgumentException` for a
+  module that is not installed, a name the module does not declare or does not export, a function or a type, a
+  primitive class, and a type that cannot cross as the class given.
+- **Collections, `Option`s and enums.** `vm.function` and `vm.call` call exported functions whose signatures hold
+  collections (as Java arrays, `List` or `Collection` copies), `Option`s (`Optional`, `OptionalInt`, `OptionalLong`, a
+  nullable reference) and enums without fields; host functions take Java arrays and, through a host interface, `List<X>`
+  parameters, as copies. `Engine.Builder.mapEnum(Class<? extends Enum<?>>, String)` maps a Java enum to a module's enum,
+  checked at compile time (E0298).
+- **Exports.** `Vm.exports(String)` and `CompiledModule.exports()`, a list of the record `Export(name, kind, type,
+  location)`, whose `type` is the sealed interface `TypeInfo` (`Builtin`, `Struct`, `EnumType`, `ListOf`, `ArrayOf`,
+  `MapOf`, `OptionOf`, `ResultOf`, `NullableOf`, `JavaClass`, `FunctionOf`, `Other`).
+- **Host errors.** `Diagnostic.error(SourceLocation, String code, String message, Source)`, an error the host reports
+  at a location of a script, rendered with the source line and carets; the exception `HostFunctionException`, whose
+  message is a host function's trap's whole message; `ScriptTrap.location()`, the innermost script frame's line, and
+  `ScriptTrap.render()`, the trap as `source:line: message` and its script stack trace.
+- **Changed behaviour.** The message of a `java exception` trap ends with its cause's class and message. Exported
+  functions with an `Option`, a collection or an enum without fields are callable from the host, and the messages of
+  `vm.function` and `vm.call` for a Java type a value cannot cross as name the parameter and both types.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).
@@ -267,19 +289,21 @@ state (a module name in use, a redefinition the rules of 5.9 reject).
 **Script types and host interfaces.** Where Java types meet script types (the method types of host functions and of host
 interfaces), the mapping is exact: `int` is `i32`, `long` `i64`, `float` `f32`, `boolean` `bool`, `String` `string`, a
 class the engine declares its class type (M3), a record the engine declares or maps as a struct that struct (M4), `void`
-no value; boxed classes and every other type are rejected. A Java method type carries no nullness, so these types are
-all non-null (a `null` result traps, 5.5, and a `null` argument is rejected, 5.6). Values passed as `Object` (`vm.call`,
-`vm.defineVariable`, `GlobalVariable.set`) are boxed (`Integer`, `Long`, `Float`, `Boolean`, `String`) or, for a Java
-class type, the object itself, or for a struct an instance of its record, and are checked against the type before
-anything changes (`HostTypes.requireValue`): of the exact boxed class, or an instance of the declared class, and `null`
-only for a nullable type (`NullPointerException` otherwise, naming the parameter), so that no `null` or object of the
-wrong class reaches script code as a raw `NullPointerException` or `ClassCastException`. `vm.function`, `vm.snippet` and
-`defineFunction(path, interface, implementation)` take a **host functional interface**: a public, non-sealed interface
-with exactly one abstract method in the sense of JLS 9.8 (abstract methods matching a public method of `Object` do not
-count), in a package its module exports to everyone (any package on the class path). The engine finds the method with
-`Class.getMethods()`, reaches it with `MethodHandles.publicLookup().findVirtual` on the interface itself, and builds
-instances with `MethodHandleProxies.asInterfaceInstance`, which need exactly those access conditions: the method may be
-inherited from an interface that is not public, since it is reached through the public one, as Java code would call it.
-A generic interface's erased types do not map (`Supplier<String>` returns `Object`), so an `f32` or `string` result
-needs an interface of the host's own; the JDK's primitive interfaces (`IntBinaryOperator`, `LongUnaryOperator`,
+no value; boxed classes and every other type are rejected, except the forms of 5.19: a Java array or `List<X>` parameter
+of a host function, and the collection, `Option` and enum forms of the methods of `vm.function`'s interfaces. A Java
+method type carries no nullness, so these types are all non-null (a `null` result traps, 5.5, and a `null` argument is
+rejected, 5.6). Values passed as `Object` (`vm.call`, `vm.defineVariable`, `GlobalVariable.set`) are boxed (`Integer`,
+`Long`, `Float`, `Boolean`, `String`) or, for a Java class type, the object itself, or for a struct an instance of its
+record, and are checked against the type before anything changes (`HostTypes.requireValue`): of the exact boxed class,
+or an instance of the declared class, and `null` only for a nullable type (`NullPointerException` otherwise, naming the
+parameter), so that no `null` or object of the wrong class reaches script code as a raw `NullPointerException` or
+`ClassCastException`. `vm.function`, `vm.snippet` and `defineFunction(path, interface, implementation)` take a **host
+functional interface**: a public, non-sealed interface with exactly one abstract method in the sense of JLS 9.8
+(abstract methods matching a public method of `Object` do not count), in a package its module exports to everyone (any
+package on the class path). The engine finds the method with `Class.getMethods()`, reaches it with
+`MethodHandles.publicLookup().findVirtual` on the interface itself, and builds instances with
+`MethodHandleProxies.asInterfaceInstance`, which need exactly those access conditions: the method may be inherited from
+an interface that is not public, since it is reached through the public one, as Java code would call it. A generic
+interface's erased types do not map (`Supplier<String>` returns `Object`), so an `f32` or `string` result needs an
+interface of the host's own; the JDK's primitive interfaces (`IntBinaryOperator`, `LongUnaryOperator`,
 `BooleanSupplier`, `Runnable`) fit where their types do.

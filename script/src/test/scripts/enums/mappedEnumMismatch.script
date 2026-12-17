@@ -1,0 +1,5 @@
+// An enum the engine maps to a Java enum (design 5.19) that does not match its constants by name, or whose variants
+// have fields, is an error at its name: the test engines map the fixture enum Direction, whose constants are NORTH,
+// EAST, SOUTH and WEST, to 'compass.Direction'.
+// module: compass
+export enum Direction { NORTH, EAST, SOUTH } // expect error E0298: enum 'Direction' does not match the Java enum be.imgn.script.testsuite.fixtures.Direction that the engine maps to it: it has no variant 'WEST'

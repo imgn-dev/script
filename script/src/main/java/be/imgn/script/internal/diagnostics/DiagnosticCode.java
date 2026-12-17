@@ -152,6 +152,7 @@ public enum DiagnosticCode {
             "E0295", "operator '%s' cannot be applied to '%s' and '%s'; convert one operand, as in '%s(...)'"),
     BITWISE_ON_I64("E0296", "operator '%s' does not apply to 'i64'; bitwise operators and shifts take 'i32'"),
     CONSTANT_TRAPS("E0297", "this constant expression traps with '%s'"),
+    ENUM_MAPPING_MISMATCH("E0298", "enum '%s' does not match the Java enum %s that the engine maps to it: %s"),
 
     // Errors about modules, the global scope and events: E03xx.
     MODULE_NOT_INSTALLED("E0301", "no module named '%s' is installed"),

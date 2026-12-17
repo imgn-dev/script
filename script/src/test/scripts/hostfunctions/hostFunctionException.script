@@ -1,0 +1,8 @@
+// setup: function requireMonster
+// A host function that throws a HostFunctionException reports a problem of the script: the trap's message is the
+// exception's alone, at the line of the call.
+fn summon(name: string) {
+    requireMonster(name); // expect trap: no monster named 'skeletn'
+}
+summon("skeleton");
+summon("skeletn");

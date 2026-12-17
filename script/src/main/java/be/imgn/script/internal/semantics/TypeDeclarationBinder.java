@@ -259,7 +259,53 @@ final class TypeDeclarationBinder {
             }
         }
         symbol.defineVariants(variants);
+        checkEnumMapping(declaration, symbol);
         return valid;
+    }
+
+    /// Checks the variants of `symbol`, the enum `declaration` declares, against the Java enum the engine maps to
+    /// it with `Engine.Builder.mapEnum`, if any (design 5.19): each variant without fields, and one per constant,
+    /// by name (E0298).
+    private void checkEnumMapping(EnumDeclaration declaration, SumTypeSymbol symbol) {
+        var mapping = context.javaClasses().enumMapping(moduleName + "." + symbol.name());
+        if (mapping.isEmpty()) {
+            return;
+        }
+        var javaEnum = mapping.get();
+        var constants = new ArrayList<String>();
+        for (var constant : javaEnum.getEnumConstants()) {
+            constants.add(((Enum<?>) constant).name());
+        }
+        var reason = mismatchOf(symbol.variants(), constants, javaEnum);
+        if (reason != null) {
+            context.report(
+                    DiagnosticCode.ENUM_MAPPING_MISMATCH,
+                    declaration.nameSpan(),
+                    symbol.name(),
+                    javaEnum.getName(),
+                    reason);
+        }
+    }
+
+    /// Returns why `variants` do not match the constants `constants` of `javaEnum`, or `null` if they do.
+    private static @Nullable String mismatchOf(
+            List<VariantSymbol> variants, List<String> constants, Class<?> javaEnum) {
+        var names = new HashSet<String>();
+        for (var variant : variants) {
+            if (!variant.fields().isEmpty()) {
+                return "its variant '" + variant.name() + "' has fields";
+            }
+            if (!constants.contains(variant.name())) {
+                return javaEnum.getSimpleName() + " has no constant " + variant.name();
+            }
+            names.add(variant.name());
+        }
+        for (var constant : constants) {
+            if (!names.contains(constant)) {
+                return "it has no variant '" + constant + "'";
+            }
+        }
+        return null;
     }
 
     /// Resolves the types of `declarations` into `fields`; a field named like an earlier one is reported and left

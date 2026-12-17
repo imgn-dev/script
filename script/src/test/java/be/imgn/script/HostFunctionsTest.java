@@ -94,7 +94,8 @@ class HostFunctionsTest {
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("host function 'f' cannot take a parameter of the Java type double (parameter 1): only "
                         + "int, long, float, boolean, String, the classes declared on the engine, the records declared "
-                        + "or mapped as structs and, as a return type, void map to script types");
+                        + "or mapped as structs and, as a return type, void map to script types, and as a parameter, "
+                        + "arrays and lists of those");
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(Object.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("java.lang.Object (parameter 1)");
@@ -254,7 +255,9 @@ class HostFunctionsTest {
 
         assertThat(failure.getStackTrace()).isEmpty();
         assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
-        assertThat(trap).hasMessage("java exception").hasCause(failure);
+        assertThat(trap)
+                .hasMessage("java exception: " + StacklessFailure.class.getName() + ": broken")
+                .hasCause(failure);
         assertThat(trap.moduleName()).isEqualTo("rules");
         assertThat(trap.scriptStackTrace())
                 .containsExactly(

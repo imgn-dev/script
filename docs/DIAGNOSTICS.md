@@ -1409,6 +1409,20 @@ by zero is E0233.
 const NEXT = i64.max + 1i64;
 ```
 
+### E0298
+
+`enum 'Direction' does not match the Java enum game.Direction that the engine maps to it: it has no variant 'WEST'`:
+the engine maps a Java enum to this enum with `Engine.Builder.mapEnum` ([design 5.19](design/05-19-host-values.md)),
+and their names do not match one to one. Each variant must name a constant of the Java enum, each constant a variant,
+and no variant may have fields; order does not matter. The message names the first difference: a variant with fields,
+a variant the Java enum has no constant for, or a constant the enum has no variant for. Rename the variants, or map
+the Java enum to the right script enum.
+
+```
+// The engine maps game.Direction, with NORTH, EAST, SOUTH and WEST, to compass.Direction.
+export enum Direction { NORTH, EAST, SOUTH }
+```
+
 ## Errors about modules, the global scope and events
 
 ### E0301

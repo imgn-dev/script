@@ -3,4 +3,4 @@ let failing = new Failing();
 let counter = new Counter(1)
     .plus(2)
     .plus(failing
-        .failChecked()); // expect trap: java exception
+        .failChecked()); // expect trap: java exception: java.io.IOException: a checked failure

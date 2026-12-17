@@ -75,6 +75,7 @@ One file per chapter, with its subsections listed below it.
   - 10.10 Host arrays *(M5, M7)*
   - 10.11 Functions as Java callbacks *(M6)*
   - 10.12 Java values in saves *(M7)*
+  - 10.13 Script content in the host
 - [11. Scopes, snippets and modules *(M2; modules and publishing M6; reload M7; console and timing M9)*](11-scopes-snippets-and-modules.md)
   - 11.1 The global scope *(M2; publishing and replacement M6; timing M9)*
   - 11.2 Snippets *(M2, console M9)*

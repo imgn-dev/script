@@ -1,0 +1,14 @@
+// An enum the engine maps to a Java enum (Engine.Builder.mapEnum, design 5.19) declares one variant without fields per
+// constant of the Java enum, by name, in any order: the test engines map the fixture enum Direction, whose constants
+// are NORTH, EAST, SOUTH and WEST, to 'compass.Direction'. Scripts use it as any other enum, and another module's enum
+// of the same name is not mapped.
+// module: compass
+export enum Direction { WEST, SOUTH, EAST, NORTH }
+export fn turn(d: Direction) -> Direction {
+    return match d { Direction.NORTH => Direction.EAST, Direction.EAST => Direction.SOUTH,
+        Direction.SOUTH => Direction.WEST, Direction.WEST => Direction.NORTH };
+}
+print(turn(Direction.WEST) == Direction.NORTH); // expect: true
+// module: other
+enum Direction { UP, DOWN }
+print(Direction.UP == Direction.DOWN); // expect: false

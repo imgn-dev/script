@@ -70,4 +70,5 @@ subsection instead; the introduction of each is in the file of its first subsect
   - [5.16 Struct records *(M4)*](05-16-struct-records.md)
   - [5.17 Host arrays *(M5, M7)*](05-17-host-arrays.md)
   - [5.18 Tooling *(M9, M10)*](05-18-tooling.md)
+  - [5.19 Values at the host boundary](05-19-host-values.md)
 - [6. Testing *(M0, grows every milestone)*](06-testing.md)

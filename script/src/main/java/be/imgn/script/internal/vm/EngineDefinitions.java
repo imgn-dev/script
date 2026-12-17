@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /// The global definitions of an engine (design 1.3): constants, host functions, declared Java classes (milestone 3
@@ -88,7 +89,8 @@ public final class EngineDefinitions {
         /// looked up, never iterated.
         private final Map<String, Function<JavaClasses, ? extends Signature>> pendingSignatures = new HashMap<>();
 
-        private final Map<String, ConstantCallSite> callSites = new HashMap<>();
+        /// The target of the calls of each host function, by path, from the engine's Java classes.
+        private final Map<String, Function<JavaClasses, MethodHandle>> pendingTargets = new HashMap<>();
 
         /// The script names of the engine struct types declared so far, whose definitions are made when the engine
         /// is built, once their fields are known.
@@ -108,18 +110,21 @@ public final class EngineDefinitions {
             add(DefinitionRecord.newEngineDefinition(path, new ConstantSignature(type, value)));
         }
 
-        /// Defines a host function whose calls go to `target`, the implementation adapted to the script semantics.
-        /// [#build(JavaClasses)] computes its signature with `signature` from the engine's Java classes: a
-        /// struct record in its Java type is a struct type, which each engine this builder builds makes anew
-        /// (milestone 4 design 8.2).
+        /// Defines a host function. [#build(JavaClasses)] computes its signature with `signature` from the
+        /// engine's Java classes: a struct record in its Java type is a struct type, which each engine this
+        /// builder builds makes anew (milestone 4 design 8.2); then the target of its calls with `target`,
+        /// from the classes and the signature: the implementation adapted to the script semantics, which
+        /// copies a collection argument into the Java form the implementation takes (design 5.19).
         ///
         /// @throws IllegalStateException if the path is defined already, is a namespace, or extends a
         ///     definition
         public void defineFunction(
-                String path, Function<JavaClasses, FunctionSignature> signature, MethodHandle target) {
+                String path,
+                Function<JavaClasses, FunctionSignature> signature,
+                BiFunction<JavaClasses, FunctionSignature, MethodHandle> target) {
             add(DefinitionRecord.newEngineDefinition(path, PENDING_SIGNATURE));
             pendingSignatures.put(path, signature);
-            callSites.put(path, new ConstantCallSite(target));
+            pendingTargets.put(path, javaClasses -> target.apply(javaClasses, signature.apply(javaClasses)));
         }
 
         /// Declares a host array (milestone 5 design 6.4) at `path`, whose signature [#build(JavaClasses)] computes
@@ -187,6 +192,11 @@ public final class EngineDefinitions {
                 eventSignatures.add(signature.apply(javaClasses));
             }
             snapshot = snapshot.withEvents(events.build(eventSignatures));
+            var callSites = new HashMap<String, ConstantCallSite>();
+            for (var target : pendingTargets.entrySet()) {
+                callSites.put(
+                        target.getKey(), new ConstantCallSite(target.getValue().apply(javaClasses)));
+            }
             return new EngineDefinitions(snapshot, callSites);
         }
 

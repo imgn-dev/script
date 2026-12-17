@@ -2,7 +2,7 @@
 // setup: function fail
 fn check(ready: bool) {
     if !ready {
-        fail(); // expect trap: java exception
+        fail(); // expect trap: java exception: java.lang.IllegalStateException: the fixture 'fail' failed
     }
 }
 check(true);

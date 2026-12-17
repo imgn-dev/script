@@ -79,8 +79,8 @@ in that module's scope, with `vm.evaluateInModule(module, text)`, as a console d
 
 `vm.evaluate(text)` runs a snippet whose type the game does not state, and returns its value boxed, `null` for none:
 `vm.evaluate("party.gold += 100; party.gold")` adds 100 gold and returns `130` as an `Integer` (an `i64` as a `Long`).
-It suits a console or a one-off check; a value the host cannot receive, such as an `Option` or a `List`, is a compile
-error.
+It suits a console or a one-off check; a value `evaluate` cannot return, such as an `Option` or a `List`, is a compile
+error. The game reads such values from what a module exports instead ([reading content](content.md)).
 
 ## Caching and cost
 

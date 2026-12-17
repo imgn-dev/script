@@ -14,6 +14,7 @@ import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
+import java.util.List;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -70,23 +71,39 @@ final class DefinitionChecks {
         }
     }
 
-    /// Checks the arguments of a host function implemented by a method handle, on an engine whose classes and
-    /// records are `classes`, and returns its script signature.
-    static FunctionSignature functionSignature(String name, MethodHandle implementation, JavaClasses classes) {
-        checkFunction(name, implementation);
-        return HostFunctions.signatureOf(name, implementation.type(), classes);
+    /// Checks the arguments of a host function implemented by a method handle whose parameters have the Java
+    /// types `parameters`, on an engine whose classes and records are `classes`, and returns its script signature.
+    static FunctionSignature functionSignature(
+            String name, MethodHandle implementation, List<java.lang.reflect.Type> parameters, JavaClasses classes) {
+        checkNameAndImplementation(name, implementation);
+        return HostFunctions.signatureOf(name, implementation.type(), parameters, classes);
     }
 
-    /// Checks the arguments of a host function implemented by a method handle, on an engine builder whose classes
-    /// `classes` finds and that declares or maps the records `isStructRecord` accepts: each type of the handle must
-    /// have a script type.
+    /// Checks the arguments of a host function implemented by a method handle whose parameters have the Java
+    /// types `parameters`, on an engine builder whose classes `classes` finds and that declares or maps the
+    /// records `isStructRecord` accepts: each type of the handle must have a script type.
     static void checkFunction(
-            String name, MethodHandle implementation, ClassLookup classes, Predicate<Class<?>> isStructRecord) {
-        checkFunction(name, implementation);
-        HostFunctions.requireScriptTypes(name, implementation.type(), classes, isStructRecord);
+            String name,
+            MethodHandle implementation,
+            List<java.lang.reflect.Type> parameters,
+            ClassLookup classes,
+            Predicate<Class<?>> isStructRecord) {
+        checkNameAndImplementation(name, implementation);
+        HostFunctions.requireScriptTypes(name, implementation.type(), parameters, classes, isStructRecord);
     }
 
-    private static void checkFunction(String name, MethodHandle implementation) {
+    /// Returns the Java types of the parameters of the method of `functionalInterface`, a host interface: generic,
+    /// so that a `List` parameter names its element type.
+    static List<java.lang.reflect.Type> parameterTypesOf(Class<?> functionalInterface) {
+        return List.of(HostInterfaces.functionalMethod(functionalInterface).getGenericParameterTypes());
+    }
+
+    /// Returns the Java types of the parameters of `implementation`: their classes.
+    static List<java.lang.reflect.Type> parameterTypesOf(MethodHandle implementation) {
+        return List.copyOf(implementation.type().parameterList());
+    }
+
+    private static void checkNameAndImplementation(String name, MethodHandle implementation) {
         requireNonNull(name, "name");
         requireNonNull(implementation, "implementation");
         GlobalPaths.validate(name);

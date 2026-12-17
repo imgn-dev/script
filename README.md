@@ -73,6 +73,11 @@ A game with many scripts loads a folder at once, `vm.loadAll(Source.allIn(Path.o
 module named after its path (`monsters/skeleton.script` is `monsters.skeleton`, imported with `import
 monsters.skeleton;`), and the batch installs in an order its imports and names fix, whatever the file system's.
 
+Content declared in scripts reaches the game's Java code as copies: `vm.value("monsters", "SKELETON", MonsterDef.class)`
+reads an exported constant as a record, `vm.value("monsters", "spawnRates", int[].class)` a list as an array, and
+`vm.exports("monsters")` lists every export with its type and the location of its declaration, where
+`Diagnostic.error` reports the game's own validation errors.
+
 The [examples](script-examples) show complete hosts: global definitions and snippets, declared Java classes, data
 types, collections, events, saves, mods and a cutscene written as coroutines.
 

@@ -2,6 +2,8 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.syntax.SourceText;
+
 /// A problem the compiler found in a script: an error, which prevents the script from being loaded, or a warning.
 ///
 /// The code is stable across versions (`E0201` for an error, `W0001` for a warning); the message is meant for people
@@ -25,6 +27,43 @@ public record Diagnostic(Severity severity, String code, String message, SourceL
         requireNonNull(message, "message");
         requireNonNull(location, "location");
         requireNonNull(sourceLine, "sourceLine");
+    }
+
+    /// Returns an error the host reports in a script, at `location`, under a code of its own: for example a value
+    /// a module declares that the host's validation rejects, at the declaration [Export#location()] gives. Its
+    /// [#render()] shows the line of `source`, the source `location` is in, with the problem marked by carets, as
+    /// the compiler's diagnostics do.
+    ///
+    /// ```java
+    /// var error = Diagnostic.error(export.location(), "MONSTER01", "a monster needs some health", source);
+    /// System.err.print(error.render());
+    /// ```
+    ///
+    /// @param location where the problem is
+    /// @param code the host's code for the problem, such as `MONSTER01`: a code of its own, which the
+    ///     compiler's `E` and `W` codes do not collide with unless the host chooses one of their form
+    /// @param message the human-readable description
+    /// @param source the source `location` is in, whose line it shows; an empty line if `location` is past its end
+    /// @return the error
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `code` or `message` is blank, or `location` names another source than
+    ///     `source`
+    /// @since 0.1.0
+    public static Diagnostic error(SourceLocation location, String code, String message, Source source) {
+        requireNonNull(location, "location");
+        requireNonNull(code, "code");
+        requireNonNull(message, "message");
+        requireNonNull(source, "source");
+        if (code.isBlank() || message.isBlank()) {
+            throw new IllegalArgumentException("a diagnostic needs a code and a message");
+        }
+        if (!location.sourceName().equals(source.name())) {
+            throw new IllegalArgumentException(
+                    "the location is in '" + location.sourceName() + "', not in the source '" + source.name() + "'");
+        }
+        var text = new SourceText(source.name(), source.text());
+        var sourceLine = location.line() <= text.lineOf(text.length()) ? text.lineText(location.line()) : "";
+        return new Diagnostic(Severity.ERROR, code, message, location, sourceLine);
     }
 
     /// Returns the diagnostic in the form `name:line:column: error E0202: message`.

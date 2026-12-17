@@ -2,4 +2,4 @@
 // the line of the snippet's value.
 // snippet: Strict
 let value = -1;
-Strict { value: value } // expect trap: java exception
+Strict { value: value } // expect trap: java exception: java.lang.IllegalArgumentException: negative value: -1

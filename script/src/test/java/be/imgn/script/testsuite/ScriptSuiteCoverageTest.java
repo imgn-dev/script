@@ -33,6 +33,9 @@ class ScriptSuiteCoverageTest {
     /// The limit a limit trap's message ends with, such as ` (limit 5000 steps)`, or ` (limit 2)` for a count.
     private static final Pattern LIMIT_SUFFIX = Pattern.compile(" \\(limit \\d+( \\w+)?\\)$");
 
+    /// The exception a `java exception` trap's message ends with, such as `: java.io.IOException: a failure`.
+    private static final Pattern CAUSE_SUFFIX = Pattern.compile("(?<=^java exception): .+$");
+
     private static final Pattern DOCUMENTED_CODE = Pattern.compile("^### ([EW]\\d{4})", Pattern.MULTILINE);
 
     /// The section of `docs/DIAGNOSTICS.md` that lists the codes no longer reported, which need no script test.
@@ -109,8 +112,10 @@ class ScriptSuiteCoverageTest {
         for (var file : SuiteFiles.scriptFiles()) {
             var matcher = EXPECTED_TRAP.matcher(SuiteFiles.read(file));
             while (matcher.find()) {
-                // A limit trap's message ends with the limit (milestone 8 design TR1), after its kind's description.
-                testedTraps.add(LIMIT_SUFFIX.matcher(matcher.group(1).strip()).replaceFirst(""));
+                // A limit trap's message ends with the limit (milestone 8 design TR1), after its kind's description;
+                // a Java exception's ends with the exception (design 5.19).
+                var description = LIMIT_SUFFIX.matcher(matcher.group(1).strip()).replaceFirst("");
+                testedTraps.add(CAUSE_SUFFIX.matcher(description).replaceFirst(""));
             }
         }
 

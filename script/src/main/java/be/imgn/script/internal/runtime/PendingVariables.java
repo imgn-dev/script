@@ -128,6 +128,17 @@ final class PendingVariables {
         }
     }
 
+    /// Checks that the host may read `cell`, the first cell of a module variable, by
+    /// [Vm#value][be.imgn.script.Vm#value(String, String)]: if phase 3 runs, the variable's initialiser must
+    /// have run.
+    ///
+    /// @throws IllegalStateException if it has not
+    static void checkHostRead(Object cell) {
+        if (CURRENT.isBound()) {
+            CURRENT.get().use(cell);
+        }
+    }
+
     private void resolve(ScriptClassLoader loader, Object entry) {
         var variable = byCell.get(entry);
         if (variable == null) {

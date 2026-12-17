@@ -23,6 +23,7 @@ of a script. The builder's other options each have their page:
 |---|---|
 | `declareClass`, `declareStruct`, `mapRecord`, `declareHostArray` | [Java classes](java-classes.md) |
 | `declareEvent` | [host events](host-events.md) |
+| `mapEnum` | [reading content](content.md) |
 | `declareCodec`, `saveHostArray` | [saving](saving.md) |
 | `metering`, `limits` | [limits](limits.md) |
 | `timing` | [tooling](tooling.md) |
@@ -68,9 +69,13 @@ world.hour = 20; // expect error E0240: cannot assign to 'world.hour' because it
 
 `dice.roll` draws from the VM's own random generator, [`vm.random()`](api:be.imgn.script.VmRandom), the one scripts use
 with `random`: one deterministic sequence for the game and its scripts, saved with the VM. A host function's parameters
-and result are `int`, `long`, `float`, `boolean`, `String`, a declared class or a record declared as a struct; an
-exception it throws becomes a `java exception` trap at the script's call. The host may define a path again: with the
-same type, handles and compiled code keep working; with another type, only if no installed module uses it.
+and result are `int`, `long`, `float`, `boolean`, `String`, a declared class or a record declared as a struct, and a
+parameter may also be an array of those (`int[]`, `String[]`) or, in a host interface, a `List`, which receives a copy
+of the script's collection ([reading content](content.md)). An exception it throws becomes a `java exception` trap at
+the script's call, whose message names the exception; a
+[`HostFunctionException`](api:be.imgn.script.HostFunctionException) reports a problem of the script, with its message
+alone ([errors](errors.md#traps)). The host may define a path again: with the same type, handles and compiled code keep
+working; with another type, only if no installed module uses it.
 
 ## Loading modules
 
@@ -175,11 +180,13 @@ void sendCart() {
 The interface's method takes the function's types exactly: `int` for `i32`, `long` for `i64`, `float` for `f32`,
 `boolean` for `bool`, `String` for `string`, the class for a declared Java class, the record for a struct, never boxed.
 The JDK's interfaces fit where their types do (`Runnable`, `IntUnaryOperator`, `LongUnaryOperator`, `BooleanSupplier`);
-`f32` needs an interface of the game's own. A function whose signature holds a sum type, an `Option`, a `Result` or a
-collection is for scripts only, and so is a `coroutine fn`, which scripts start: the host gets an
-`IllegalArgumentException` naming the type, as it does for a private function or a wrong argument. A trap in the call
-throws a `ScriptTrap` with the script's stack; what the script wrote before it stays, and the VM stays usable. The
-[errors](errors.md#traps) page lists the traps.
+`f32` needs an interface of the game's own. A collection, an `Option` or an enum without fields crosses too, as a copy:
+a Java array or a `List`, an `Optional`, a Java enum or the variant's name ([reading content](content.md)). A function
+whose signature holds a sum type with fields, a `Result`, a function type or a struct declared by a script is for
+scripts only, and so is a `coroutine fn`, which scripts start: the host gets an `IllegalArgumentException` naming the
+type, as it does for a private function or a wrong argument. A trap in the call throws a `ScriptTrap` with the script's
+stack; what the script wrote before it stays, and the VM stays usable. The [errors](errors.md#traps) page lists the
+traps.
 
 ## Advancing time
 

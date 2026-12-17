@@ -10,6 +10,6 @@ if let Ok(_) = quests.riddle("") {
 }
 print("the 'Ok' arm drops the error unread");
 // expect: the 'Ok' arm drops the error unread
-if let Err(message) = quests.riddle("") { // expect trap: java exception
+if let Err(message) = quests.riddle("") { // expect trap: java exception: java.lang.IllegalStateException: the message is garbled
     print(message);
 }

@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.runtime.HostCalls;
+import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetInterfaces;
 import be.imgn.script.internal.runtime.VmRuntime;
@@ -289,17 +290,26 @@ public final class Vm {
     /// names, built from the struct's values for each call; a record the function returns is read component by
     /// component.
     ///
+    /// A parameter may also be a Java array of one of those types, or of arrays (`int[]`, `String[]`, `Monster[]`,
+    /// `int[][]`): an `Array<T>` of the element's script type, which the function receives as a fresh array for
+    /// each call, a copy of the script's collection. A [List] parameter is a `List<T>`, received as an
+    /// unmodifiable copy, but only the generic method of a host interface declares its element type, so a handle
+    /// cannot take one. The function cannot return a collection.
+    ///
     /// ```java
     /// var type = MethodType.methodType(int.class, int.class, int.class);
     /// vm.defineFunction("arithmetic.add", MethodHandles.lookup().findStatic(Math.class, "addExact", type));
     /// ```
     ///
-    /// An exception the function throws becomes a [TrapKind#JAVA_EXCEPTION] trap at the script call, and a `null`
-    /// it returns for a `String`, a class or a record a [TrapKind#JAVA_RETURNED_NULL] trap, as does a `null` that
-    /// a record returned from it holds in a non-null component; a [ScriptTrap] it throws passes through. A host
-    /// function may call back into this VM: call script code, use globals, even define globals or load modules.
-    /// Loading a module compiles it at the script's current stack depth, so a host function should not do that deep
-    /// in a script's recursion.
+    /// A [HostFunctionException] the function throws reports a problem of the script: it becomes a
+    /// [TrapKind#JAVA_EXCEPTION] trap whose message is the exception's alone, which [ScriptTrap#render()] shows
+    /// at the script's line, as `monsters/skeleton.script:12: no monster named 'skeletn'`. Any other exception
+    /// the function throws becomes a [TrapKind#JAVA_EXCEPTION] trap at the script call, whose message names the
+    /// exception and its message, and a `null` it returns for a `String`, a class or a record a
+    /// [TrapKind#JAVA_RETURNED_NULL] trap, as does a `null` that a record returned from it holds in a non-null
+    /// component; a [ScriptTrap] it throws passes through. A host function may call back into this VM: call
+    /// script code, use globals, even define globals or load modules. Loading a module compiles it at the
+    /// script's current stack depth, so a host function should not do that deep in a script's recursion.
     ///
     /// Redefining the function with the same signature makes every call, from code installed before or after, use
     /// the new implementation from its next call. The record classes of the handle's type are part of the
@@ -316,9 +326,8 @@ public final class Vm {
     /// @since 0.1.0
     public void defineFunction(String name, MethodHandle implementation) {
         runtime.requireDefinitionsUnlocked();
-        var signature = DefinitionChecks.functionSignature(
-                name, implementation, engine.state().javaClasses());
-        runtime.defineFunction(name, signature, implementation);
+        requireNonNull(implementation, "implementation");
+        defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation));
     }
 
     /// Defines a host function implemented by an instance of a host functional interface, or redefines one: the
@@ -349,7 +358,19 @@ public final class Vm {
     /// @since 0.1.0
     public <F> void defineFunction(String name, Class<F> functionalInterface, F implementation) {
         runtime.requireDefinitionsUnlocked();
-        defineFunction(name, DefinitionChecks.boundImplementation(name, functionalInterface, implementation));
+        defineFunction(
+                name,
+                DefinitionChecks.boundImplementation(name, functionalInterface, implementation),
+                DefinitionChecks.parameterTypesOf(functionalInterface));
+    }
+
+    private void defineFunction(String name, MethodHandle implementation, List<java.lang.reflect.Type> parameters) {
+        var javaClasses = engine.state().javaClasses();
+        var signature = DefinitionChecks.functionSignature(name, implementation, parameters, javaClasses);
+        runtime.defineFunction(
+                name,
+                signature,
+                HostFunctions.withCollectionParameters(implementation, signature, parameters, javaClasses));
     }
 
     /// Permits the module `moduleName` to replace the function at `path`, which the host defined in this VM or a
@@ -466,9 +487,18 @@ public final class Vm {
     /// [Engine.Builder#mapRecord(Class, String)] maps to it. The call reads every component of each record
     /// argument, then runs the function, then builds a new record of its result. The components are read inside
     /// the call: an accessor of a record argument that throws makes the call trap ([TrapKind#JAVA_EXCEPTION])
-    /// at the line where the function is declared, before any of its statements runs. A function whose
-    /// signature has a sum type, an `Option`, a `Result`, a collection, a function type, a `Subscription`, a struct
-    /// the module declares, or a struct without a record cannot be called from the host.
+    /// at the line where the function is declared, before any of its statements runs.
+    ///
+    /// The other values that cross take the forms of [#value(String, String, Class)], converted at each call:
+    /// a collection as a Java array or a [List] (an array or any [java.util.Collection] as an argument, a fresh
+    /// array or an unmodifiable list as a result, never a view of the VM's storage), an `Option` as an
+    /// [Optional], an [java.util.OptionalInt] or [java.util.OptionalLong], or a nullable reference, and an
+    /// enum without fields as its Java enum ([Engine.Builder#mapEnum(Class, String)]) or the name of its variant.
+    /// A `Map` crosses as a result only, as an unmodifiable [java.util.SequencedMap]. Those calls allocate; the
+    /// calls of functions whose types are all primitives, strings, Java classes and structs with a record do
+    /// not convert anything. A function whose signature has a sum type with fields, a `Result`, a function type,
+    /// a `Subscription`, a struct the module declares or a struct without a record cannot be called from the
+    /// host.
     ///
     /// An argument passed as `null` for a parameter of a type that is not nullable, such as `string`, throws a
     /// [NullPointerException] naming the parameter, before the call enters script code.
@@ -489,9 +519,10 @@ public final class Vm {
     ///     host interface, no module of that name is installed (a module whose top-level statements are running
     ///     is not installed yet), the module exports no function of that name, the function is a coroutine
     ///     function, which script code starts, the function's signature has a type the host cannot pass or
-    ///     receive (a sum type, an `Option`, a `Result`, a collection, a function type, a `Subscription`, or a
+    ///     receive (a sum type with fields, a `Result`, a `Map` parameter, a function type, a `Subscription`, or a
     ///     struct without a primary record), or the interface's method does not match the function's signature,
-    ///     such as a record that is not the primary record of its struct; the message then shows both
+    ///     such as a record that is not the primary record of its struct, or a Java type a collection, an
+    ///     `Option` or an enum cannot cross as; the message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         runtime.requireUsable();
@@ -513,24 +544,29 @@ public final class Vm {
     /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for [#function(String,
     /// String, Class)]: the components of a record argument are read inside the call, so an accessor that
     /// throws makes the call trap ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared.
+    /// Collections, `Option`s and enums without fields cross as for [#function(String, String, Class)], the
+    /// result in its default form ([#value(String, String)]).
     ///
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function
     /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Long` for `i64`, a
     ///     `Float` for `f32`, a `Boolean` for `bool`, a `String` for `string`, an instance of the class for the
-    ///     type of a Java class, an instance of the primary record for a struct; `null` only for a parameter of a
-    ///     nullable type, such as `string?`
-    /// @return the result, boxed the same way (an object as it is, a new record for a struct), or `null` for a
-    ///     function without a return type or a `null` result of a nullable type
+    ///     type of a Java class, an instance of the primary record for a struct, a Java array or a
+    ///     [java.util.Collection] for a `List` or an `Array`, an [Optional] for an `Option`, and the Java enum's
+    ///     constant or the variant's name for an enum; `null` only for a parameter of a nullable type, such as
+    ///     `string?`
+    /// @return the result, boxed the same way (an object as it is, a new record for a struct, a copy of a
+    ///     collection), or `null` for a function without a return type or a `null` result of a nullable type
     /// @throws NullPointerException if `moduleName`, `functionName` or `arguments` is `null`, or an element of
     ///     `arguments` is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
     ///     no function of that name, the function is a coroutine function, which script code starts, the
-    ///     function's signature has a type the host cannot pass or receive (a sum type, an `Option`, a `Result`,
-    ///     a collection, a function type, a `Subscription`, or a struct without a primary record), `arguments` has
-    ///     not one element per parameter, or an argument is not of its parameter's type: of the exact class of a
-    ///     built-in type, an instance of a Java class, or of exactly the primary record of a struct
+    ///     function's signature has a type the host cannot pass or receive (a sum type with fields, a `Result`, a
+    ///     `Map` parameter, a function type, a `Subscription`, or a struct without a primary record), `arguments`
+    ///     has not one element per parameter, or an argument is not of its parameter's type: of the exact class of
+    ///     a built-in type, an instance of a Java class, of exactly the primary record of a struct, or of the
+    ///     forms above for a collection, an `Option` or an enum
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
@@ -540,6 +576,117 @@ public final class Vm {
         requireNonNull(arguments, "arguments");
         HostCalls.validateFunctionName(functionName);
         return runtime.call(moduleName, functionName, arguments);
+    }
+
+    /// Returns the value of an exported constant or module variable of an installed module, in its default form: a
+    /// new Java object that holds a copy of the value, never a view of the VM's storage.
+    ///
+    /// ```java
+    /// // monsters.script: export let names: List<string> = ["skeleton", "ghoul"];
+    /// var names = (List<?>) vm.value("monsters", "names"); // an unmodifiable list of "skeleton" and "ghoul"
+    /// ```
+    ///
+    /// The default form of each type: an `Integer` for `i32`, a `Long` for `i64`, a `Float` for `f32`, a `Boolean`
+    /// for `bool`, a `String` for `string`, the object for the type of a Java class, the primary record for a
+    /// struct ([Engine.Builder#mapRecord(Class, String)]), an unmodifiable [List] for a `List` or an `Array`, an
+    /// unmodifiable [java.util.SequencedMap] in iteration order for a `Map`, an [Optional] for an `Option`, and for
+    /// an enum whose variants have no fields, the constant of the Java enum mapped to it
+    /// ([Engine.Builder#mapEnum(Class, String)]), or else the variant's name. `null` stands for the `null` of a
+    /// nullable type, such as `string?`. A sum type with fields, a `Result`, a function type and a struct without a
+    /// record cannot be read.
+    ///
+    /// The host reads exported declarations only: the module's `export` is its interface, to the host as to other
+    /// modules, and a declaration that is not exported can change or disappear in a reload without breaking it. A
+    /// value read after a reload or a restore is the module's current one.
+    ///
+    /// @param moduleName the name of the installed module
+    /// @param name the name of the exported constant or variable
+    /// @return the value, or `null` for the `null` of a nullable type
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed (a module whose top-level statements
+    ///     are running is not installed yet), the module declares no constant or module variable `name`, does not
+    ///     export it, or its type cannot cross to the host
+    /// @throws IllegalStateException if this VM is unusable after a failed restore, or if a host function reads,
+    ///     during a restore, a variable new to the save whose initialiser has not run yet
+    /// @since 0.1.0
+    public @Nullable Object value(String moduleName, String name) {
+        runtime.requireUsable();
+        requireNonNull(moduleName, "moduleName");
+        requireNonNull(name, "name");
+        return runtime.value(moduleName, name, Object.class);
+    }
+
+    /// Returns the value of an exported constant or module variable of an installed module, as `type`: a new Java
+    /// object that holds a copy of the value, never a view of the VM's storage.
+    ///
+    /// ```java
+    /// // monsters.script: export const SKELETON: MonsterDef = MonsterDef { name: "skeleton", health: 30 }
+    /// MonsterDef skeleton = vm.value("monsters", "SKELETON", MonsterDef.class);
+    /// // export var spawnRates: Array<i32> = [3, 1, 4]
+    /// int[] rates = vm.value("monsters", "spawnRates", int[].class);
+    /// ```
+    ///
+    /// `type` chooses the form among those the value's type allows, as the method of an interface does for
+    /// [#function(String, String, Class)], with boxes for the primitive types: `Integer` for `i32`, `Long` for
+    /// `i64`, `Float` for `f32`, `Boolean` for `bool`, `String` for `string`, the class for the type of a Java
+    /// class, any record declared or mapped to a struct; for a `List` or an `Array`, a new Java array of its
+    /// element's form (`int[]`, `long[]`, `float[]`, `boolean[]`, `String[]`, a record's array, or arrays of those
+    /// for nested collections) or an unmodifiable [List] of the elements' default forms; for a `Map`, an
+    /// unmodifiable [java.util.SequencedMap]; for an `Option`, an [Optional], an [java.util.OptionalInt] for an
+    /// `Option<i32>`, an [java.util.OptionalLong] for an `Option<i64>`, or the payload's own class, `null` for
+    /// `none`, when the payload is a reference that cannot itself be `null`; for an enum whose variants have no
+    /// fields, the Java enum mapped to it ([Engine.Builder#mapEnum(Class, String)]) or `String` for the variant's
+    /// name. [Object] gives the default form of [#value(String, String)]. The rules on exported declarations, on
+    /// copies and on reloads are those of [#value(String, String)].
+    ///
+    /// @param <T> the type of the value
+    /// @param moduleName the name of the installed module
+    /// @param name the name of the exported constant or variable
+    /// @param type the class to read the value as
+    /// @return the value, or `null` for the `null` of a nullable type or a `none` read as the payload's class
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed (a module whose top-level statements
+    ///     are running is not installed yet), the module declares no constant or module variable `name`, does not
+    ///     export it, `type` is a primitive class, or the value's type cannot cross to the host as `type`; the
+    ///     message then shows both
+    /// @throws IllegalStateException if this VM is unusable after a failed restore, or if a host function reads,
+    ///     during a restore, a variable new to the save whose initialiser has not run yet
+    /// @since 0.1.0
+    public <T> @Nullable T value(String moduleName, String name, Class<T> type) {
+        runtime.requireUsable();
+        requireNonNull(moduleName, "moduleName");
+        requireNonNull(name, "name");
+        requireNonNull(type, "type");
+        if (type.isPrimitive()) {
+            throw new IllegalArgumentException("cannot read a value as the primitive class " + type.getName()
+                    + ": read it as its box, such as Integer.class for an i32");
+        }
+        return type.cast(runtime.value(moduleName, name, type));
+    }
+
+    /// Returns the exported declarations of an installed module, in source order, with their kinds, types and the
+    /// locations of their declarations: what the host can read with [#value(String, String)], call with
+    /// [#function(String, String, Class)] or name, as [CompiledModule#exports()] lists them before installation.
+    ///
+    /// ```java
+    /// for (var export : vm.exports("monsters")) {
+    ///     if (export.type() instanceof TypeInfo.Struct struct && struct.records().contains(MonsterDef.class)) {
+    ///         register(vm.value("monsters", export.name(), MonsterDef.class), export.location());
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// @param moduleName the name of the installed module
+    /// @return the exports, unmodifiable; empty if the module exports nothing
+    /// @throws NullPointerException if `moduleName` is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed (a module whose top-level
+    ///     statements are running is not installed yet)
+    /// @throws IllegalStateException if this VM is unusable after a failed restore
+    /// @since 0.1.0
+    public List<Export> exports(String moduleName) {
+        runtime.requireUsable();
+        requireNonNull(moduleName, "moduleName");
+        return runtime.exports(moduleName);
     }
 
     /// Returns an instance of a host functional interface whose method raises an event the engine declares

@@ -3,5 +3,5 @@
 // setup: hostarray weights: f32 = [1.0, 2.0]
 // setup: function hostArrays.setLength
 for var w in weights {
-    hostArrays.setLength(1); // expect trap: java exception
+    hostArrays.setLength(1); // expect trap: java exception: java.lang.IllegalStateException: host array 'weights' cannot be bound or resized while a script loop iterates it
 }

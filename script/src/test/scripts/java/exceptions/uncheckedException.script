@@ -1,3 +1,3 @@
 // An unchecked exception thrown by a Java method becomes a trap at the line of the call.
 let failing = new Failing();
-failing.failUnchecked(); // expect trap: java exception
+failing.failUnchecked(); // expect trap: java exception: java.lang.IllegalStateException: an unchecked failure

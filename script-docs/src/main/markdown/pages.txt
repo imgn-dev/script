@@ -12,6 +12,7 @@ errors.md
 standard-library.md
 embedding.md
 java-classes.md
+content.md
 host-events.md
 snippets.md
 saving.md

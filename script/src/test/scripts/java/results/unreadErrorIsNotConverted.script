@@ -6,7 +6,7 @@ match quests.riddle("") {
     Ok(riddle) => print(riddle),
     Err(_) => print("no riddle"), // expect: no riddle
 }
-match quests.riddle("") { // expect trap: java exception
+match quests.riddle("") { // expect trap: java exception: java.lang.IllegalStateException: the message is garbled
     Ok(riddle) => print(riddle),
     Err(message) => print(message),
 }

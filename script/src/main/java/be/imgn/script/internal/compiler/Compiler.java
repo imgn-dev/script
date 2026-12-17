@@ -285,7 +285,8 @@ public final class Compiler {
                         function.parameters().stream().map(LocalVariable::name).toList(),
                         function.symbol().parameterTypes(),
                         function.symbol().returnType(),
-                        HostBridges.typeWithoutRecord(function.symbol(), structRecords)))
+                        HostBridges.typeWithoutRecord(function.symbol(), structRecords),
+                        HostBridges.typeThatCannotCross(function.symbol(), structRecords)))
                 .toList();
     }
 

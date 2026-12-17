@@ -5,6 +5,7 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.testsuite.fixtures.Creature;
+import be.imgn.script.testsuite.fixtures.Direction;
 import be.imgn.script.testsuite.fixtures.Position;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,6 +14,8 @@ import org.jspecify.annotations.Nullable;
 /// The engines test files run on (milestone 3 plan, amendments 15 and 29). Every engine declares each fixture class
 /// of [FixtureClasses], but those declared only on request, which it declares only when a directive names them,
 /// then declares or maps the fixture records of [FixtureClasses#structs()] as structs (milestone 4 design 13.1).
+/// It maps the fixture enum [Direction] to the script enum `compass.Direction` (design 5.19), whose module a test
+/// file declares when it tests the mapping.
 /// The **standard engine**, which declares them with default options, is built once per test run and shared by
 /// every file without `// setup: class`, `// setup: struct`, `// setup: record` or `// setup: hostarray` directives;
 /// a file with such directives gets an engine of its own, which declares the classes those directives name with
@@ -29,6 +32,9 @@ import org.jspecify.annotations.Nullable;
 /// engine of its own when it has class directives. Its units are audited by `MeteringAudit` rather than
 /// digested.
 final class TestEngines {
+
+    /// The script enum the engines map the fixture enum [Direction] to.
+    private static final String MAPPED_ENUM = "compass.Direction";
 
     private static @Nullable Engine standard;
     private static @Nullable Engine uncheckedStandard;
@@ -148,6 +154,7 @@ final class TestEngines {
             }
         }
         declareStructs(builder, structDirectives);
+        builder.mapEnum(Direction.class, MAPPED_ENUM);
         declareHostArrays(builder, hostArrays, edits.unsavedHostArrays());
         declareCodecs(builder, edits);
         try {

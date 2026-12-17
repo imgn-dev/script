@@ -94,13 +94,15 @@ or between two cell writes of one value.
   lowered function (the size check weighs it, `FunctionEmitter` emits it, line numbers and handlers come with it). It
   takes the primary record of each struct parameter in place of its scalars, calls every accessor of every record
   argument (nested records first into hidden locals, `checkReturned` on non-null components), calls `f`, reads every
-  register of the result into hidden locals, and only then builds the result record. Every node of the bridge is at
-  the function's name, the line its trap reports. The VM-owned host call site of the function targets `f$host`, so
+  register of the result into hidden locals, and only then builds the result record. Every node of the bridge is at the
+  function's name, the line its trap reports. The VM-owned host call site of the function targets `f$host`, so
   `vm.function` and `vm.call` bind to it as to any function (5.5), and script stack traces leave out an `f$host` frame
   that called `f`. The compiler reports for each exported function the first compound type that is not a struct with a
-  primary record (`ExportedFunction.typeWithoutRecord`): a function with a sum type, an `Option`, a `Result`, a struct
-  the module declares, or a built-in struct no record is mapped to cannot be called from the host, and `vm.function`
-  and `vm.call` throw `IllegalArgumentException` naming the function and that type.
+  primary record (`ExportedFunction.typeWithoutRecord`): such a function has no bridge. The host calls it through the
+  converted calls of 5.19 when each of its types has a host form (an `Option`, an enum without fields, a collection);
+  one with a sum type with fields, a `Result`, a struct the module declares, or a built-in struct no record is mapped to
+  cannot be called from the host, and `vm.function` and `vm.call` throw `IllegalArgumentException` naming the function
+  and that type (`HostBridges.typeThatCannotCross`).
 - **Snippets.** A typed snippet whose expected type is `ScriptType.of(R)` returns an `R`: the expected result is
   `ExpectedResult.AsRecord(struct, record)`, part of the `SnippetKey` and of the snippet method's type, so two records
   of one struct are two cache entries. An untyped snippet whose value is a struct with a primary record returns that
@@ -124,8 +126,8 @@ or between two cell writes of one value.
   record class; the typed accessors throw `IllegalStateException`. The definition sets its initial value through
   `set$host`, so an invalid initial value leaves no definition behind; redefinition and unloading follow 5.9 and 5.10.
 - **Tokens.** `ScriptType.of(R)` with a declared or mapped record names that struct, seen through `R`, resolved at the
-  engine like a class token; `defineConstant` rejects it. Its nullable form would be an `Option`, which the host cannot
-  receive, so it is rejected where the engine resolves it, with `IllegalArgumentException` naming the record.
+  engine like a class token; `defineConstant` rejects it. Its nullable form would be an `Option`, which no `ScriptType`
+  names, so it is rejected where the engine resolves it, with `IllegalArgumentException` naming the record.
 
 **Costs** (milestone 4 benchmarks). A record passed to Java costs one allocation of the record per crossing, exactly
 what Java allocates for the same call; a call through a bridge taking and returning a `vec3` costs about 1.8 ns more

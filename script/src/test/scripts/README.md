@@ -310,6 +310,9 @@ test. The fixtures are:
 | `half(f32) -> f32`           | its argument divided by 2                         |
 | `isEven(i32) -> bool`        | whether its argument is even                      |
 | `greet(string) -> string`    | `Hello, ` followed by its argument and `!`        |
+| `requireMonster(string)`     | nothing for `skeleton`; for another name, throws a `HostFunctionException`, `no monster named 'NAME'`, which is the trap's message |
+| `sumAll(Array<i32>) -> i32`  | the sum of the elements of its argument, received as an `int[]` copy |
+| `joinAll(Array<string>) -> string` | the elements of its argument, received as a `String[]` copy, joined with `,` |
 | `log(string)`                | prints `log: ` followed by its argument           |
 | `rollDie(i32) -> i32`        | a roll of a die with that many sides, from the VM's generator: `random.range(1, sides)` |
 | `fail()`                     | throws an `IllegalStateException` (a `java exception` trap) |

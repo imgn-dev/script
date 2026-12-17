@@ -1,0 +1,3 @@
+// The variants of an enum the engine maps to a Java enum (design 5.19) have no fields, and each names a constant.
+// module: compass
+export enum Direction { NORTH, EAST(i32), SOUTH, WEST } // expect error E0298: enum 'Direction' does not match the Java enum be.imgn.script.testsuite.fixtures.Direction that the engine maps to it: its variant 'EAST' has fields

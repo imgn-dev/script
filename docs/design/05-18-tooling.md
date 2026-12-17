@@ -84,10 +84,12 @@ from each installation's state schema (5.13.17), the global scope, the host arra
 *(M10)*, the scheduler's live coroutines.
 
 **What the host can hold.** No `ScriptType` names a collection, a function type, a sum type or a struct without a
-record, and `vm.variable`, `vm.function` and `vm.call` refuse them with `IllegalArgumentException`. The message points
-to `Vm.console()` (5.18.4) and `Vm.inspect()`; a snippet can also compute a value the host can hold (`items.length`). A host-side object
-model of script collections would be a second API over the storages, with its own copy and lifetime rules, for no
-requirement the brief states.
+record, and `vm.variable` refuses them with `IllegalArgumentException`. Collections, `Option`s and enums without fields
+reach the host as copies, through `Vm.value` and the converted calls of `vm.function` and `vm.call` (5.19); a function
+type, a sum type with fields, a `Result` and a struct without a record never do, and the message of `vm.function` and
+`vm.call` for them points to `Vm.console()` (5.18.4) and `Vm.inspect()`; a snippet can also compute a value the host can
+hold (`items.length`). A host-side object model of script collections, views over the storages rather than copies, would
+be a second API with its own lifetime rules, for no requirement the brief states.
 
 #### 5.18.2 Change notifications
 

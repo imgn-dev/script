@@ -56,7 +56,7 @@ declared supertype `D`, accepts a value of type `D` only if `D` itself is assign
 parameter is opaque, held and passed back but never indexed (*(M5)* `cannot index a value of type '<opaque
 com.example.Hero[]>'`), and has no `length`. A variable-arity method is an ordinary method whose last parameter is an
 array, so a script can only pass it an array that came from Java. Hosts expose data through methods, or *(M5)* as host
-arrays (10.10).
+arrays (10.10). A host function's array parameter is another matter: it takes a script collection, copied (10.13).
 
 **Equality.** `==` and `!=` compare two declared class values by identity, when the type of one is assignable to the
 other's; `string?` values compare by content (6.3). Nothing else compares references, and no other operator applies
@@ -207,7 +207,8 @@ the read: a `null` there traps with `java returned null` at that line, so it nev
 
 A `java.lang.Exception` thrown by a Java method or constructor **traps** with `java exception` at the line of the
 call (the line of the method's name, in a chain split over lines), whose cause is the exception, unless the host
-mapped it to a result. A trap raised by script code that the Java method called back passes through the Java call
+mapped it to a result. The trap's message names the exception, its class and its message: `java exception:
+java.io.IOException: disk full`. A trap raised by script code that the Java method called back passes through the Java call
 unchanged. JVM errors (`Error`) are not caught: they reach the host as they are, except a stack overflow, which
 becomes the `call depth exceeded` trap (15). Reading or writing a field cannot throw an exception.
 
@@ -343,9 +344,10 @@ record: `settings.origin = vec3(1.0, settings.origin.y, settings.origin.z);` or 
 two records mapped to `vec3` are ambiguous for a `vec3` argument.
 
 **The host's side.** The host calls an exported function (`vm.function`, `vm.call`) whose parameters and result are
-scalar types, declared classes or structs with a primary record, passing and receiving the primary records. An exported
-function whose signature holds a sum type, an `Option`, a `Result`, *(M5)* a collection, a struct declared by a script,
-or a struct without a primary record (a vector type no record is mapped to) cannot be called by the host, which gets an
+scalar types, declared classes or structs with a primary record, passing and receiving the primary records, and one
+whose signature holds a collection, an `Option` or an enum without fields, converting them (10.13). An exported
+function whose signature holds a sum type with fields, a `Result`, a function type, a struct declared by a script, or a
+struct without a primary record (a vector type no record is mapped to) cannot be called by the host, which gets an
 `IllegalArgumentException` naming the type; scripts still call it. Host functions take and return records (11.1),
 snippets return them (11.2), and global variables may hold them (11.1).
 
@@ -491,3 +493,56 @@ are saved as follows.
   **binding**: the save holds its path and type only, and a restore keeps the value the restoring host gave it, after
   checking that the variable still exists with that type. Read-only host variables, constants and host functions are not
   saved: the host defines them again before it restores.
+
+### 10.13 Script content in the host
+
+A game often declares its content in scripts, a table of monsters for example, and reads it from Java. The host reads
+the **exported** constants and module variables of an installed module (`Vm.value`), calls exported functions whose
+signatures hold collections, `Option`s and enums (`vm.function`, `vm.call`), passes nothing but copies, and finds every
+export with its type and the location of its declaration ([design 5.19](../design/05-19-host-values.md)):
+
+```
+export struct Loot { gold: i32 }
+export const SKELETON: MonsterDef = MonsterDef { name: "skeleton", health: 30 };
+export let spawnRates: Array<i32> = [3, 1, 4];
+export let boss: Option<MonsterDef> = None;
+const HIDDEN = 7;
+```
+
+The host reads `SKELETON` as its record, `spawnRates` as an `int[]` or an unmodifiable list, `boss` as an empty
+`Optional`; it cannot read `HIDDEN`, which the module does not export, nor `Loot`, a type. `export` is the module's
+whole interface, to the host as to other modules (11.3), so a declaration a module keeps to itself can change or go
+away in a reload without breaking the host. A value read after a reload or a restore is the module's current one.
+
+**What crosses.** Each value reaches Java as a new object, never a view of the VM's data, so later changes by the script
+do not show in what the host holds:
+
+| Script type                    | Java                                                                                     |
+|--------------------------------|------------------------------------------------------------------------------------------|
+| `i32`, `i64`, `f32`, `bool`    | `Integer`, `Long`, `Float`, `Boolean`, or `int`, `long`, `float`, `boolean` in a method  |
+| `string`, a declared class     | the object; `null` for the `null` of a nullable type                                      |
+| a struct with a record (10.9)  | a new record                                                                             |
+| `List<T>`, `Array<T>`          | an unmodifiable `List`, or a new Java array (`int[]`, `String[]`, `MonsterDef[]`, `int[][]`) |
+| `Map<K, V>`                    | an unmodifiable `SequencedMap` in the map's order; the host never passes a map            |
+| `Option<T>`                    | `Optional`, `OptionalInt`, `OptionalLong`, or the payload itself with `null` for `None`   |
+| an enum whose variants have no fields | the Java enum mapped to it, or the name of the variant                            |
+
+The Java type the host asks for chooses among the forms of a row. A sum type with fields, a `Result`, a function type,
+a `Subscription`, a coroutine and a struct without a record (one a module declares) do not cross: the host gets an
+`IllegalArgumentException` naming the type and the reason, and scripts still use them freely. A host function takes a
+`List` or an `Array` as a Java array parameter, or a `java.util.List` parameter of a host interface's method, and
+receives a copy for each call; it cannot return a collection.
+
+**Enums mapped to Java enums.** The host may map a Java enum to an enum a module declares, by the module's name and the
+enum's (`Engine.Builder.mapEnum(Element.class, "monsters.Element")`). The enum's variants must then name the Java
+enum's constants, all of them, in any order, and have no fields; otherwise its declaration is an error (E0298):
+
+```
+// The engine maps game.Direction, with NORTH, EAST, SOUTH and WEST, to compass.Direction.
+export enum Direction { NORTH, EAST, SOUTH } // error E0298: ... it has no variant 'WEST'
+```
+
+**Locations and host errors.** Each export the host lists carries the location of its name, so the host can report its
+own validation error at the declaration, rendered like a compile error with the source line and carets, under a code of
+its own. A host function that rejects what a script passed it throws a `HostFunctionException`: the trap then has its
+message alone, at the script's line (15).

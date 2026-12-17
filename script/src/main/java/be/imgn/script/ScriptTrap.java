@@ -88,7 +88,7 @@ public final class ScriptTrap extends RuntimeException {
     /// still on the stack, such as an exception of a host function, whose own trace may be empty or belong to
     /// another thread (milestone 2 design 9). Otherwise it takes the cause's stack trace.
     ScriptTrap(TrapKind kind, @Nullable Throwable cause, boolean ownStackTrace) {
-        super(kind.description(), cause);
+        super(messageOf(kind, cause), cause);
         this.kind = kind;
         // The Java stack trace was captured by the superclass constructor; the script frames are computed now, while
         // the trap is created, so that the fields can be final.
@@ -114,6 +114,18 @@ public final class ScriptTrap extends RuntimeException {
         this.moduleName = frames.isEmpty() ? "" : frames.getFirst().moduleName();
         this.limit = limit;
         this.budgetOwner = owner == null || owner.equals(moduleName) ? null : owner;
+    }
+
+    /// Returns the message of a trap of kind `kind` caused by `cause`: the kind's description, followed for a
+    /// [TrapKind#JAVA_EXCEPTION] trap by the exception's class and message, or for a [HostFunctionException] only
+    /// its message, which the host wrote for the script's author.
+    private static String messageOf(TrapKind kind, @Nullable Throwable cause) {
+        if (kind != TrapKind.JAVA_EXCEPTION || cause == null) {
+            return kind.description();
+        }
+        return cause instanceof HostFunctionException failure
+                ? failure.getMessage()
+                : kind.description() + ": " + cause;
     }
 
     private static String limitMessage(TrapKind kind, long limit) {
@@ -234,6 +246,46 @@ public final class ScriptTrap extends RuntimeException {
     /// @since 0.1.0
     public List<ScriptStackFrame> scriptStackTrace() {
         return scriptStackTrace == null ? List.of() : scriptStackTrace;
+    }
+
+    /// Returns where the fault happened: the source and line of the innermost script frame. A JVM stack trace
+    /// records lines only, so the column is not known: the location's column is 1, and its offsets are 0.
+    ///
+    /// @return the location, or an empty value if the trap has no script frame ([#scriptStackTrace()])
+    /// @since 0.1.0
+    public Optional<SourceLocation> location() {
+        var frames = scriptStackTrace();
+        if (frames.isEmpty() || frames.getFirst().line() < 1) {
+            return Optional.empty();
+        }
+        var frame = frames.getFirst();
+        return Optional.of(new SourceLocation(frame.sourceName(), frame.line(), 1, 0, 0));
+    }
+
+    /// Returns the trap as a diagnostic of the script: `sourceName:line: message` at the innermost script frame,
+    /// then one line per script frame, innermost first, as a Java stack trace shows them.
+    ///
+    /// ```
+    /// monsters/skeleton.script:12: no monster named 'skeletn'
+    ///     at summon (monsters/skeleton.script:12)
+    ///     at <module initialiser> (monsters/skeleton.script:20)
+    /// ```
+    ///
+    /// @return the trap as several lines of text, each ending with a line feed; the message alone on the first
+    ///     line for a trap without a script frame
+    /// @since 0.1.0
+    public String render() {
+        var text = new StringBuilder();
+        location()
+                .ifPresent(location -> text.append(location.sourceName())
+                        .append(':')
+                        .append(location.line())
+                        .append(": "));
+        text.append(getMessage()).append('\n');
+        for (var frame : scriptStackTrace()) {
+            text.append("    at ").append(frame).append('\n');
+        }
+        return text.toString();
     }
 
     /// Returns the module at fault: the module of the innermost script frame, except for a

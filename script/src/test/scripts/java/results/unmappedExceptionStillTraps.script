@@ -10,7 +10,7 @@ match quests.launch(-3) {
     Ok() => print("launched"),
     Err(e) => print(e.reason()), // expect: cannot launch at -3
 }
-match quests.launch(1000) { // expect trap: java exception
+match quests.launch(1000) { // expect trap: java exception: java.lang.IllegalStateException: too far: 1000
     Ok() => print("launched"),
     Err(e) => print(e.reason()),
 }

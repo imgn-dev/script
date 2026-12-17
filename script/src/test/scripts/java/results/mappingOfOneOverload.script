@@ -9,4 +9,4 @@ if let Ok(quest) = quests.pick("tower") {
     print(quest); // expect: quest tower
 }
 print(quests.pick(2)); // expect: quest 2
-print(quests.pick(-1)); // expect trap: java exception
+print(quests.pick(-1)); // expect trap: java exception: be.imgn.script.testsuite.fixtures.BadInputException: no quest at -1

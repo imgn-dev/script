@@ -1,6 +1,6 @@
 // An exception without a stack trace, thrown deep in Java, still traps at the script's call.
 let failing = new Failing();
 fn deep(depth: i32) {
-    failing.failDeep(depth); // expect trap: java exception
+    failing.failDeep(depth); // expect trap: java exception: be.imgn.script.testsuite.fixtures.Failing$StacklessException: a failure without a stack trace
 }
 deep(40);

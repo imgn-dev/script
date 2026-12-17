@@ -491,10 +491,11 @@ elements.
 
 ### 9.9 What is not supported
 
-- The host sees collections as text through `Vm.inspect()` (M9) and asks a snippet for a value it can hold
-  (`items.length`); no `ScriptType` names a collection. So the host cannot define a global variable of a collection
-  type, read a published one (11.1), or call an exported function whose parameters or result hold a collection (it
-  gets an `IllegalArgumentException` that points to `Vm.inspect()`; scripts call it freely); modules share collections
-  through exported and published variables and functions (11.3).
+- The host receives a collection only as a copy, a Java array or an unmodifiable list (10.13): it reads an exported
+  module variable, calls an exported function that takes or returns one, or receives one as a host function's
+  argument. No `ScriptType` names a collection, so the host cannot define a global variable of a collection type or
+  read a published one through `vm.variable` (11.1), and a script never holds a Java collection; it sees collections
+  as text through `Vm.inspect()` (M9). Modules share collections through exported and published variables and
+  functions (11.3).
 - Not planned: list patterns, iterating a `string`, slices, sets, Java arrays as script collections, and sum types or
   references in host arrays.

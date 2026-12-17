@@ -1,0 +1,13 @@
+// setup: function sumAll
+// setup: function joinAll
+// A host function receives a copy of a collection: an empty one, an array, and one the script changes afterwards.
+var values: Array<i32> = [1, 2, 3];
+print(sumAll([])); // expect: 0
+print(sumAll(values)); // expect: 6
+let names: Array<string> = ["ghoul", "skeleton"];
+print(joinAll(names)); // expect: ghoul,skeleton
+values[0] = 10;
+print(sumAll(values)); // expect: 15
+let list: List<i32> = [4, 5];
+print(sumAll(list.toArray())); // expect: 9
+print(joinAll(["a"])); // expect: a

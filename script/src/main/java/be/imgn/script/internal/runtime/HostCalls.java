@@ -62,18 +62,20 @@ public final class HostCalls {
 
     /// Returns a new call site for each exported function `exportedFunctions` lists of the unit `loader` defines for
     /// the module `moduleName`, by function name, each targeting the function's method (design 5.1), or for a
-    /// function taking or returning structs, its host bridge `f$host` (milestone 4 design 8.3). A function whose
-    /// signature has another compound type gets no call site: the host cannot call it.
+    /// function taking or returning structs, its host bridge `f$host` (milestone 4 design 8.3). The call site of a
+    /// function whose signature has another compound type or a counted type targets the function's own method,
+    /// whose scalars the host's values are converted to and from (design 5.19). A function the host cannot call,
+    /// a coroutine or one with a type that cannot cross, gets no call site.
     static Map<String, ExportedCall> exportedCalls(
             ScriptClassLoader loader, String moduleName, List<ExportedFunction> exportedFunctions) {
         var functionsByMethod = new HashMap<String, ExportedFunction>();
         var calls = new HashMap<String, ExportedCall>();
         for (var function : exportedFunctions) {
-            var typeWithoutRecord = function.typeWithoutRecord();
-            if (typeWithoutRecord == null) {
-                functionsByMethod.put(function.methodName(), function);
+            var typeThatCannotCross = function.typeThatCannotCross();
+            if (typeThatCannotCross != null) {
+                calls.put(function.name(), new ExportedCall.NotCallable(function, typeThatCannotCross));
             } else {
-                calls.put(function.name(), new ExportedCall.NotCallable(function, typeWithoutRecord));
+                functionsByMethod.put(function.methodName(), function);
             }
         }
         try {
@@ -85,7 +87,9 @@ public final class HostCalls {
                 if (Modifier.isPublic(method.getModifiers()) && function != null) {
                     var callSite =
                             new MutableCallSite(MethodHandles.publicLookup().unreflect(method));
-                    calls.put(function.name(), new ExportedCall.Callable(function, callSite));
+                    calls.put(
+                            function.name(),
+                            new ExportedCall.Callable(function, callSite, function.typeWithoutRecord() != null));
                 }
             }
         } catch (ReflectiveOperationException exception) {
@@ -96,9 +100,8 @@ public final class HostCalls {
 
     /// Returns `call` if the host can call it.
     ///
-    /// @throws IllegalArgumentException if its function has a type the host cannot pass or receive: a struct
-    ///     without a primary record, or a sum type, an `Option`, a `Result`, a collection or a function type,
-    ///     which no record stands for; or if it is a coroutine function, which only script code starts
+    /// @throws IllegalArgumentException if it is a coroutine function, which only script code starts, or its
+    ///     signature has a type that the host can neither pass nor receive, even converted (design 5.19)
     static ExportedCall.Callable callable(ExportedCall call) {
         return switch (call) {
             case ExportedCall.Callable callable -> callable;
@@ -296,14 +299,20 @@ public final class HostCalls {
         /// A function the host calls through the VM's call site (design 5.1), never through the module class
         /// directly.
         ///
-        /// @param callSite its call site, targeting the function's method, or its host bridge for a
-        ///     function taking or returning structs (milestone 4 design 8.3)
-        record Callable(ExportedFunction function, MutableCallSite callSite) implements ExportedCall {}
+        /// @param callSite its call site, targeting the function's method, or its host bridge for a function
+        ///     taking or returning structs (milestone 4 design 8.3)
+        /// @param scalarised whether the call site targets the function's own method although its signature has
+        ///     a compound type that is not a struct with a primary record, or a counted type: the host's values
+        ///     are then converted to and from its scalars (design 5.19)
+        record Callable(ExportedFunction function, MutableCallSite callSite, boolean scalarised)
+                implements ExportedCall {}
 
-        /// A function whose signature has a compound type that is not a struct with a primary record (milestone 4
-        /// design 8.3), which the host can neither pass nor receive: it has no call site.
+        /// A function the host cannot call: a coroutine function, which only script code starts (milestone 10
+        /// design 2.5), or one whose signature has a type that cannot cross even converted (design 5.19). It
+        /// has no call site.
         ///
-        /// @param compoundType the first such type of its signature, in parameter order, then its result
+        /// @param compoundType `Coroutine`, the type of the handle a coroutine's start returns, or the
+        ///     first type of the signature that cannot cross
         record NotCallable(ExportedFunction function, Type compoundType) implements ExportedCall {}
     }
 }
