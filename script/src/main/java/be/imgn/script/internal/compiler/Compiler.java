@@ -37,10 +37,12 @@ import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.ModuleInterface;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import be.imgn.script.internal.vm.Publication;
+import be.imgn.script.internal.vm.ReloadScope;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -161,9 +163,11 @@ public final class Compiler {
     /// Compiles `source` as a snippet that must produce `expected` in the scope of the installed module whose state
     /// schema is `installed` and whose source is `moduleSource` (milestone 9 design 5.2), with the settings
     /// `settings`, resolving global names against `globals`, a VM's live definitions on its thread. The module's
-    /// source is checked again to rebuild its top-level scope, its own diagnostics left out; the snippet sees its
-    /// private and exported names, its imports, then the global scope, and calls its functions and uses its
-    /// variables through the module's installation, never through its class. The result's unit is a snippet's, as
+    /// source is checked again to rebuild its top-level scope, its own diagnostics left out, against the
+    /// definitions without its interface and its publications ([ReloadScope]), as it was compiled: the paths it
+    /// published are its own declarations, never another definer's. The snippet sees its private and exported
+    /// names, its imports, then the global scope, and calls its functions and uses its variables through the
+    /// module's installation, never through its class. The result's unit is a snippet's, as
     /// [#compileSnippet(Source, ExpectedResult, GlobalScope, CompilerSettings)] makes it.
     ///
     /// @throws IllegalStateException if the module's source no longer compiles against `globals`, or a function,
@@ -177,7 +181,8 @@ public final class Compiler {
             CompilerSettings settings) {
         var moduleName = installed.moduleName();
         return CompilingModule.compile(moduleName, () -> {
-            var scope = moduleScopeOf(moduleSource, moduleName, globals, settings);
+            var ownScope = new ReloadScope(globals, Set.of(moduleName));
+            var scope = moduleScopeOf(moduleSource, moduleName, ownScope, settings);
             var sourceText = new SourceText(source.name(), source.text());
             var diagnostics = new DiagnosticBag(sourceText);
             var tokens = Lexer.tokenize(sourceText, diagnostics);

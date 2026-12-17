@@ -287,8 +287,10 @@ function, which no global publishes, and `wait` in any console line is E0313, as
 
 **Binding.** A compiled module keeps its `Source` (`CompilationResult.source()`, which `CompiledModule` and
 `InstalledModule` reach). `Compiler.compileInModule` checks the module's source again against the VM's current
-definitions, under the module's name, to rebuild its top-level scope (`ModuleScope`: the checker's `BindingContext`
-with the module's statements bound, nothing lowered or emitted), then binds the snippet in it with `SnippetBinder`.
+definitions without the module's interface and the paths it published, as a reload of it would (`ReloadScope`, 5.13.10),
+since its `export global` declarations are the publications the VM holds; under the module's name, it rebuilds its
+top-level scope (`ModuleScope`: the checker's `BindingContext` with the module's statements bound, nothing lowered or
+emitted), then binds the snippet in it with `SnippetBinder`.
 The module's bag forwards every later report to the snippet's (`DiagnosticBag.forwardTo`), so the module's own warnings
 never reach the line's diagnostics. A source that no longer compiles against the definitions throws
 `IllegalStateException` naming its first error. `ModuleScopeChecks` then checks what the line links against the

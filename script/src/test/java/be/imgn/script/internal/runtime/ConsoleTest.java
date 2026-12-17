@@ -188,6 +188,26 @@ class ConsoleTest {
                 .hasMessage("no module named 'nowhere' is installed");
     }
 
+    /// A module that publishes into the global scope rebuilds its scope for a line: the publications the VM holds
+    /// are its own, so they do not conflict with the declarations that make them.
+    @Test
+    void aModuleThatPublishesHasAConsole() {
+        var vm = newVm();
+        vm.load(Source.of("waves.script", """
+                export global fn spawnWave(size: i32) -> i32 { return size * wave; }
+                export global const MAX_WAVE = 12;
+                export global var wave = 2;
+                export global struct Wave { size: i32 }
+                var spawned = 0;
+                """));
+
+        assertThat(vm.console("waves", "spawned += spawnWave(3); spawned")).isEqualTo(new ConsoleResult("i32", "6"));
+        assertThat(vm.console("waves", "Wave { size: MAX_WAVE }"))
+                .isEqualTo(new ConsoleResult("Wave", "Wave { size: 12 }"));
+        assertThat(vm.evaluateInModule("waves", "wave + MAX_WAVE")).isEqualTo(14);
+        VmInvariants.check(vm);
+    }
+
     // Coroutines (milestone 10 design 8).
 
     /// A line in a module's scope starts one of its coroutine functions, private or not, which the module starts:
