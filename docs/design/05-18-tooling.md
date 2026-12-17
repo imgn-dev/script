@@ -4,7 +4,8 @@ Debug UIs read a VM through two host-side features that run no script code: an *
 holds, and **change notifications** on variables. Both use one walker over values by their semantic type. A third,
 **timing**, measures what each module and each entry point consumes (5.18.3), and the **console** runs snippets of any
 result type in the global scope or in a module's, showing their results as inspection text (5.18.4). Editors read a
-module's source rather than a VM, through the editor API (3.8).
+module's source rather than a VM, through the editor API (3.8). On an engine without the built-in generator (5.14), the
+console reports `random` as E0314 like any snippet, and the editor API offers no `random` to complete or hover.
 
 #### 5.18.1 Inspection
 

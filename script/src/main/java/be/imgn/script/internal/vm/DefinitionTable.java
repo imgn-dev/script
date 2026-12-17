@@ -23,6 +23,10 @@ final class DefinitionTable implements GlobalScope {
 
     /// The events of the engine the definitions belong to (milestone 6 design 9.1), in their own namespace.
     private final EngineEvents events;
+
+    /// Whether the engine the definitions belong to has the built-in random generator.
+    private final boolean builtInRandom;
+
     private Map<String, DefinitionRecord> definitions;
 
     /// For each namespace, the number of definitions under it; a namespace exists while that number is positive.
@@ -47,6 +51,7 @@ final class DefinitionTable implements GlobalScope {
     DefinitionTable(JavaClasses javaClasses) {
         this.javaClasses = javaClasses;
         this.events = EngineEvents.NONE;
+        this.builtInRandom = true;
         this.definitions = new LinkedHashMap<>();
         this.namespaceSizes = new HashMap<>();
         this.moduleInterfaces = new LinkedHashMap<>();
@@ -60,6 +65,7 @@ final class DefinitionTable implements GlobalScope {
     DefinitionTable(Snapshot initial) {
         this.javaClasses = initial.javaClasses();
         this.events = initial.events();
+        this.builtInRandom = initial.builtInRandom();
         this.definitions = initial.definitionsByPath();
         this.namespaceSizes = initial.namespaceSizes();
         this.moduleInterfaces = initial.moduleInterfacesByName();
@@ -117,6 +123,11 @@ final class DefinitionTable implements GlobalScope {
         return events;
     }
 
+    @Override
+    public boolean builtInRandom() {
+        return builtInRandom;
+    }
+
     /// Returns an immutable view of the current definitions.
     Snapshot snapshot() {
         shared = true;
@@ -126,7 +137,8 @@ final class DefinitionTable implements GlobalScope {
                 Collections.unmodifiableMap(moduleInterfaces),
                 Collections.unmodifiableMap(permissions),
                 javaClasses,
-                events);
+                events,
+                builtInRandom);
     }
 
     /// Adds the definition of a path that is not defined, at the end of the definition order.
@@ -260,14 +272,15 @@ final class DefinitionTable implements GlobalScope {
             Map<String, String> permissions) {}
 
     /// An immutable view of the table at the time it was taken: its definitions, namespaces and module
-    /// interfaces, with the Java classes and the events of its engine.
+    /// interfaces, with the Java classes, the events and the built-in generator of its engine.
     record Snapshot(
             Map<String, DefinitionRecord> definitionsByPath,
             Map<String, Integer> namespaceSizes,
             Map<String, ModuleInterface> moduleInterfacesByName,
             Map<String, String> permissionsByPath,
             JavaClasses javaClasses,
-            EngineEvents events)
+            EngineEvents events,
+            boolean builtInRandom)
             implements GlobalScope {
 
         @Override
@@ -319,7 +332,8 @@ final class DefinitionTable implements GlobalScope {
                     moduleInterfacesByName,
                     permissionsByPath,
                     engineClasses,
-                    events);
+                    events,
+                    builtInRandom);
         }
 
         /// Returns this snapshot with the events `engineEvents`: the definitions of an engine, which its
@@ -331,7 +345,21 @@ final class DefinitionTable implements GlobalScope {
                     moduleInterfacesByName,
                     permissionsByPath,
                     javaClasses,
-                    engineEvents);
+                    engineEvents,
+                    builtInRandom);
+        }
+
+        /// Returns this snapshot of an engine with the built-in random generator if `engineRandom`: the definitions
+        /// of an engine, whose builder learns the setting when the engine is built.
+        Snapshot withBuiltInRandom(boolean engineRandom) {
+            return new Snapshot(
+                    definitionsByPath,
+                    namespaceSizes,
+                    moduleInterfacesByName,
+                    permissionsByPath,
+                    javaClasses,
+                    events,
+                    engineRandom);
         }
     }
 }

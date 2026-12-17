@@ -9,6 +9,7 @@ import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
@@ -33,8 +34,9 @@ public interface VmStateView {
     /// Returns the event registries, in the order the engine declares its events.
     List<RegistryState> registries();
 
-    /// Returns the state of the VM's random generator (design 4.9).
-    long generatorState();
+    /// Returns the state of the VM's random generator (design 4.9), empty for a VM of an engine without the
+    /// built-in generator, whose save holds no generator state.
+    OptionalLong generatorState();
 
     /// Returns the host arrays the engine opts into saves (K8), sorted by name.
     List<HostArrayState> savedHostArrays();

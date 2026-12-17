@@ -111,7 +111,9 @@ final class Completions {
             }
         }
         addGlobals(reference, byName);
+        var builtInRandom = symbols.globals().builtInRandom();
         for (var name : PredeclaredNames.names().stream()
+                .filter(name -> builtInRandom || !name.name().equals(PredeclaredNames.RANDOM))
                 .sorted(Comparator.comparing(PredeclaredNames.PredeclaredName::name))
                 .toList()) {
             add(byName, symbols.builtinInfo(name.name(), PredeclaredNames.editorTypeOf(name), reference));

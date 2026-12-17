@@ -92,7 +92,9 @@ On `hero`, a hover over `gold` at line 15 shows `MODULE_VARIABLE gold: i32`, and
 count UTF-16 code units, as most editors do. After `position.`, completion offers the fields `x` and `y`. Elsewhere it
 offers every name visible there, locals first, not filtered by what the scripter started to type: the editor filters.
 A source that ends at the `.` does not parse as a member access, so an editor completing `position.` analyses the
-text with a placeholder name after the dot, and asks at its end.
+text with a placeholder name after the dot, and asks at its end. On an engine without the built-in generator
+([a game's own generator](standard-library.md#a-games-own-generator)), completion does not offer `random`, a hover
+over it shows nothing, and the diagnostics hold E0314 where a script uses it.
 
 ## A console
 

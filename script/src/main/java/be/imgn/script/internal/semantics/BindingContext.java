@@ -9,6 +9,7 @@ import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.PatternAnalysis;
 import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.runtime.ScriptStacks;
+import be.imgn.script.internal.semantics.PredeclaredNames.PredeclaredName;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -173,6 +174,22 @@ final class BindingContext {
         } else {
             report(DiagnosticCode.PUBLISHED_IN_BATCH, span, first, publisher, publisher);
         }
+    }
+
+    /// Returns whether the predeclared name `name` exists on the engine compiled for: every one but `random` on an
+    /// engine without the built-in random generator, whose name stays reserved.
+    boolean isAvailable(PredeclaredName name) {
+        return globals.builtInRandom() || !name.name().equals(PredeclaredNames.RANDOM);
+    }
+
+    /// Returns whether the predeclared name `name`, written at `span`, does not exist on the engine compiled for,
+    /// after reporting it (E0314).
+    boolean reportedUnavailable(PredeclaredName name, SourceSpan span) {
+        if (isAvailable(name)) {
+            return false;
+        }
+        report(DiagnosticCode.BUILT_IN_RANDOM_UNAVAILABLE, span);
+        return true;
     }
 
     /// Returns the names the module's imports bind.
@@ -474,7 +491,7 @@ final class BindingContext {
             return;
         }
         var predeclared = PredeclaredNames.lookup(name);
-        if (predeclared != null) {
+        if (predeclared != null && isAvailable(predeclared)) {
             symbols.builtin(nameSpan, name, PredeclaredNames.editorTypeOf(predeclared));
         }
     }

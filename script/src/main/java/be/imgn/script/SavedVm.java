@@ -3,6 +3,7 @@ package be.imgn.script;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.save.SaveDecoder;
+import be.imgn.script.internal.save.SaveDirectory;
 import java.util.List;
 
 /// A save of a VM's state, parsed and checked: the bytes [Vm#save()] returned, ready to be restored.
@@ -25,13 +26,11 @@ import java.util.List;
 public final class SavedVm {
 
     private final byte[] bytes;
-    private final int formatVersion;
-    private final List<String> moduleNames;
+    private final SaveDirectory directory;
 
-    private SavedVm(byte[] bytes, int formatVersion, List<String> moduleNames) {
+    private SavedVm(byte[] bytes, SaveDirectory directory) {
         this.bytes = bytes;
-        this.formatVersion = formatVersion;
-        this.moduleNames = moduleNames;
+        this.directory = directory;
     }
 
     /// Parses and checks `bytes`, a save written by [Vm#save()].
@@ -45,8 +44,7 @@ public final class SavedVm {
     public static SavedVm parse(byte[] bytes) {
         requireNonNull(bytes, "bytes");
         var copy = bytes.clone();
-        var directory = SaveDecoder.parse(copy);
-        return new SavedVm(copy, directory.formatVersion(), directory.moduleNames());
+        return new SavedVm(copy, SaveDecoder.parse(copy));
     }
 
     /// Returns the version of the format the save was written in.
@@ -54,7 +52,7 @@ public final class SavedVm {
     /// @return the format version: 2 for the saves this engine writes, or 1 for an older save it still reads
     /// @since 0.1.0
     public int formatVersion() {
-        return formatVersion;
+        return directory.formatVersion();
     }
 
     /// Returns the names of the modules whose state the save holds, in the order of their positions in the VM
@@ -64,11 +62,27 @@ public final class SavedVm {
     /// @return the module names, unmodifiable
     /// @since 0.1.0
     public List<String> moduleNames() {
-        return moduleNames;
+        return directory.moduleNames();
+    }
+
+    /// Returns whether the save holds the state of the built-in random generator: it does when the engine of the
+    /// VM that wrote it has the built-in generator ([Engine.Builder#builtInRandom(boolean)]), and it then
+    /// restores only into a VM of such an engine; a save without it restores only into a VM of an engine without
+    /// the built-in generator.
+    ///
+    /// @return `true` if the save holds the generator's state
+    /// @since 0.1.0
+    public boolean holdsGenerator() {
+        return directory.holdsGenerator();
     }
 
     /// Returns the bytes of the save, which no one may change: for restoring it.
     byte[] bytes() {
         return bytes;
+    }
+
+    /// Returns what parsing the save kept besides its bytes.
+    SaveDirectory directory() {
+        return directory;
     }
 }

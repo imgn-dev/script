@@ -67,8 +67,12 @@ public interface SaveSink extends SequenceListener {
     /// order.
     default void registryList(int event, int[] subscriptions) {}
 
-    /// Receives the generator's state.
+    /// Receives the generator's state, if the save holds one.
     default void generator(long state) {}
+
+    /// Receives the offset of the section of the generator's state, once it is read, and whether the save holds
+    /// a state: a save of a VM of an engine without the built-in generator holds none.
+    default void generatorSection(int offset, boolean holdsState) {}
 
     /// Begins the host array `name` of length `length`; its columns follow.
     default void beginHostArray(String name, int length) {}

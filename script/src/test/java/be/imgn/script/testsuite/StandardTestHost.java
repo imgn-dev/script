@@ -129,7 +129,10 @@ final class StandardTestHost {
         return runOn(
                 script,
                 TestEngines.uncheckedForDirectives(
-                        script.classDirectives(), script.structDirectives(), script.hostArrays()),
+                        script.classDirectives(),
+                        script.structDirectives(),
+                        script.hostArrays(),
+                        script.engineOptions()),
                 false,
                 false,
                 _ -> {},

@@ -72,6 +72,20 @@
   a linkage entry of the units that use `random` (5.2). `DeterministicRandomTest` checks the outputs against a
   transcription of the C reference (itself checked against PCG's published demo output) and pins each method's
   results in a golden table.
+- **An engine without the built-in generator.** A host with randomness of its own (a generator per entity or per
+  system, a stream it shares with its engine code) builds its engine with `Engine.Builder.builtInRandom(false)`. The
+  checker then reports every use of `random` as E0314 ([language 14.5](../language/14-standard-library.md)), which
+  `BindingContext` decides from `GlobalScope.builtInRandom()`, so no unit links the generator and the editor API
+  neither completes nor resolves the name; `random` stays predeclared, so a script means the same on every engine.
+  `Vm.random()` throws `IllegalStateException`. Each VM still holds its `DeterministicRandom` object, never drawn
+  from, so that transactions and reloads, which snapshot it, need no special case. A save holds an empty `GENERATOR`
+  section (5.13.3), and a restore refuses a save whose generator state the engine disagrees with (5.13.9).
+  Determinism is then the host's: the scripts reach its generators only through what it passes them (objects of a
+  declared class, host functions, host variables), and **the host saves and restores its generators' state itself**,
+  beside `vm.save()`, as it does any Java object a codec does not cover: through a codec of the generator's class when
+  scripts hold the generator in their state, else in the host's own save. A transaction does not roll a host generator
+  back either, so a host that draws inside `vm.transaction` and needs the draws undone saves and restores its
+  generator around the transaction, as for any other Java state (5.6).
 - Nothing observable depends on identity hash codes, wall-clock time or thread scheduling.
 - *(M7)* **Across a save** (5.13.11). The writer's order is fixed by the VM's state and the file's own content, never
   by an identity hash or a hash iteration, so the same state saves to the same bytes (D1), given deterministic codecs.

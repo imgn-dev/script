@@ -33,7 +33,8 @@ The built-in type names `i32`, `i64`, `f32`, `bool`, `string`, `vec2`, `vec3`, `
 and `events`, and the variants `Some`, `None`, `Ok` and `Err` are not keywords but **predeclared names**: no function,
 constant, variable, parameter, pattern binding, type or variant may be declared with one of them. *(M5)* `Array`, `List`
 and `Map` name the collection types (9). *(M6)* `Subscription` names the handle of a subscription and `events` the
-namespace of events (12). *(M10)* `Coroutine` names the handle of a coroutine (13.4).
+namespace of events (12). *(M10)* `Coroutine` names the handle of a coroutine (13.4). *(after M10)* `random` stays
+predeclared on an engine without the built-in generator, where using it is an error (14.5).
 
 *(M10)* **Contextual words.** A few words mean something only where they stand, and are names everywhere else: `next`
 after `wait`, followed by `;` (`wait next;`, 13.3). A local named `next` is waited on as `wait (next);`.

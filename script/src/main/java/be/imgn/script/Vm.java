@@ -773,7 +773,7 @@ public final class Vm {
     ///
     /// A snippet is the contents of a block: statements, each ending with `;` (the last one too), then an optional
     /// trailing expression. It sees this VM's global definitions and the predeclared names, such as `print` and
-    /// `random`; its `let`, `var` and `const` declare locals. The interface follows the rules of
+    /// `math`; its `let`, `var` and `const` declare locals. The interface follows the rules of
     /// [#defineFunction(String, Class, Object)]; its method takes no parameters, and its return type states the
     /// snippet's result: `int` (`i32`), `long` (`i64`), `float` (`f32`), `boolean` (`bool`), `String` (`string`) or
     /// a class the engine declares (its type) for a snippet that must end with a trailing expression of that type,
@@ -967,7 +967,7 @@ public final class Vm {
     /// Saves this VM's state: the values of the variables of its installed modules, of its writable host variables
     /// of script-value types (`i32`, `i64`, `f32`, `bool`, `string`, their nullable forms, and structs whose fields
     /// are of such types), the collections, function values and subscriptions they reach, the subscriptions of its
-    /// events, its random generator, the host arrays the engine opts into saves
+    /// events, its random generator if its engine has one, the host arrays the engine opts into saves
     /// ([Engine.Builder#saveHostArray(String)]), its coroutines (the clock and tick of [#advance(float)], each live
     /// coroutine's function, starting module, wait and live frame variables, and the ended ones a handle or an
     /// owner still names), and the Java objects all of these hold, through the engine's codecs
@@ -1005,7 +1005,8 @@ public final class Vm {
     /// @throws NullPointerException if an argument or a module is `null`
     /// @throws IllegalArgumentException if a module was compiled by another engine, or two have one name
     /// @throws InvalidSaveException if the save holds what this VM's engine refuses: a struct without fields
-    ///     whose name is no engine struct without fields
+    ///     whose name is no engine struct without fields; or if the save holds the state of the built-in random
+    ///     generator and this VM's engine has none, or the other way round ([SavedVm#holdsGenerator()])
     /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
     /// @throws DefinitionsChangedException if a module does not match this VM's definitions, the VM unchanged
     /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
@@ -1039,7 +1040,9 @@ public final class Vm {
     /// which orders event handlers; new modules come after them, in list order, which `compileAll` fixes by
     /// imports and module names. The saved writable host variables of script-value types, the host arrays the
     /// engine saves and the random generator take their saved values; event subscriptions are listed again in
-    /// their saved order.
+    /// their saved order. A save holds the generator's state exactly when the engine that wrote it has the
+    /// built-in generator ([Engine.Builder#builtInRandom(boolean)]), and restores only into a VM of an engine that
+    /// agrees: the state is never dropped, and a generator never seeded in its place.
     ///
     /// Every mismatch is collected first, and the migration asked about each (see [Mismatch]); while the save is
     /// matched, codecs and the migration run, and every method of this VM throws an [IllegalStateException]. If a
@@ -1066,7 +1069,8 @@ public final class Vm {
     /// @throws NullPointerException if an argument or a module is `null`
     /// @throws IllegalArgumentException if a module was compiled by another engine, or two have one name
     /// @throws InvalidSaveException if the save holds what this VM's engine refuses: a struct without fields
-    ///     whose name is no engine struct without fields
+    ///     whose name is no engine struct without fields; or if the save holds the state of the built-in random
+    ///     generator and this VM's engine has none, or the other way round ([SavedVm#holdsGenerator()])
     /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
     /// @throws DefinitionsChangedException if a module does not match this VM's definitions, every difference
     ///     listed, the VM unchanged
@@ -1095,7 +1099,7 @@ public final class Vm {
             }
             results.add(module.compilationResult());
         }
-        return runtime.restore(save.bytes(), save.moduleNames(), results, migration);
+        return runtime.restore(save.bytes(), save.directory(), results, migration);
     }
 
     /// Reloads `sources` into this VM with [Migration#DEFAULT]: compiles them for a reload against its definitions
@@ -1241,12 +1245,19 @@ public final class Vm {
 
     /// Returns this VM's random generator: the one scripts draw from with `random`, so that host functions, such as
     /// a dice roller, draw from the same deterministic sequence. A new VM's generator is seeded with `0`; the host
-    /// seeds it with [VmRandom#seed(long)].
+    /// seeds it with [VmRandom#seed(long)]. A VM of an engine without the built-in generator
+    /// ([Engine.Builder#builtInRandom(boolean)]) has none.
     ///
     /// @return the generator of this VM, always the same object
+    /// @throws IllegalStateException if this VM is unusable after a failed restore, or its engine has no built-in
+    ///     generator
     /// @since 0.1.0
     public VmRandom random() {
         runtime.requireUsable();
+        if (!engine.builtInRandom()) {
+            throw new IllegalStateException("this VM has no random generator: its engine was built with "
+                    + "builtInRandom(false), so the host passes scripts generators of its own");
+        }
         return random;
     }
 

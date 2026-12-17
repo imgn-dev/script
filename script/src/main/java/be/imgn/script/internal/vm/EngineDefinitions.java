@@ -60,6 +60,11 @@ public final class EngineDefinitions {
         return table.events();
     }
 
+    /// Returns whether the engine has the built-in random generator, which scripts reach through `random`.
+    public boolean builtInRandom() {
+        return table.builtInRandom();
+    }
+
     /// Returns the call site of the host function `path`.
     ///
     /// @throws IllegalStateException if the engine defines no host function `path`
@@ -175,6 +180,12 @@ public final class EngineDefinitions {
         /// definitions and their snapshots carry (milestone 3 plan, amendment 23); later definitions do not
         /// change them.
         public EngineDefinitions build(JavaClasses javaClasses) {
+            return build(javaClasses, true);
+        }
+
+        /// Returns the definitions made so far, as [#build(JavaClasses)] does, of an engine with the built-in random
+        /// generator if `builtInRandom`.
+        public EngineDefinitions build(JavaClasses javaClasses, boolean builtInRandom) {
             var snapshot = pendingSignatures.isEmpty()
                     ? table.snapshot().withJavaClasses(javaClasses)
                     : withComputedSignatures(javaClasses);
@@ -191,7 +202,7 @@ public final class EngineDefinitions {
             for (var signature : pendingEvents) {
                 eventSignatures.add(signature.apply(javaClasses));
             }
-            snapshot = snapshot.withEvents(events.build(eventSignatures));
+            snapshot = snapshot.withEvents(events.build(eventSignatures)).withBuiltInRandom(builtInRandom);
             var callSites = new HashMap<String, ConstantCallSite>();
             for (var target : pendingTargets.entrySet()) {
                 callSites.put(

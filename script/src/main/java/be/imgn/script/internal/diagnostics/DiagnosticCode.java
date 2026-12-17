@@ -169,6 +169,10 @@ public enum DiagnosticCode {
     COROUTINE_MISUSED("E0311", "'%s' is a coroutine: %s"),
     WRONG_COROUTINE_OPERAND("E0312", "%s"),
     WAIT_MISPLACED("E0313", "%s"),
+    BUILT_IN_RANDOM_UNAVAILABLE(
+            "E0314",
+            "'random' is not available: this engine has no built-in random generator; the host must pass a generator "
+                    + "to scripts"),
 
     // Warnings: Wxxxx.
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),

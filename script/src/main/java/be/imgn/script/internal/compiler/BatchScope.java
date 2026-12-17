@@ -128,4 +128,9 @@ final class BatchScope implements GlobalScope {
     public EngineEvents events() {
         return snapshot.events();
     }
+
+    @Override
+    public boolean builtInRandom() {
+        return snapshot.builtInRandom();
+    }
 }

@@ -194,6 +194,7 @@ class DeterminismTest {
                 script.metered(),
                 script.transactional(),
                 script.noRoundTrip(),
+                script.engineOptions(),
                 script.restoreEngine(),
                 sections,
                 script.expectations());

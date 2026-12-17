@@ -1614,6 +1614,19 @@ coroutine fn count() -> i32 { wait next; return 1; }
 coroutine fn run() { var total = 0; total += wait count(); }
 ```
 
+### E0314
+
+`'random' is not available: this engine has no built-in random generator; the host must pass a generator to
+scripts`: the engine was built with `Engine.builder().builtInRandom(false)`, and a module, a snippet or a console
+line uses `random`: a draw, any other member, or the name alone. Such an engine leaves randomness to the host, which
+passes scripts generators of its own, for instance as objects of a declared class or through host functions. The
+name stays reserved: declaring it is still E0215, so that a script means the same on every engine.
+
+```
+// on an engine built with builtInRandom(false)
+let roll = random.range(1, 6);
+```
+
 ## Warnings
 
 A module with warnings but no errors compiles and runs.

@@ -27,6 +27,7 @@ of a script. The builder's other options each have their page:
 | `declareCodec`, `saveHostArray` | [saving](saving.md) |
 | `metering`, `limits` | [limits](limits.md) |
 | `timing` | [tooling](tooling.md) |
+| `builtInRandom` | [the standard library](standard-library.md#a-games-own-generator) |
 | `snippetCacheCapacity` | [snippets](snippets.md) |
 
 A function the engine defines is shared by every VM of the engine, possibly on several threads at once, so it holds no
@@ -68,7 +69,9 @@ world.hour = 20; // expect error E0240: cannot assign to 'world.hour' because it
 ```
 
 `dice.roll` draws from the VM's own random generator, [`vm.random()`](api:be.imgn.script.VmRandom), the one scripts use
-with `random`: one deterministic sequence for the game and its scripts, saved with the VM. A host function's parameters
+with `random`: one deterministic sequence for the game and its scripts, saved with the VM; a game with generators of
+its own builds its engine without this one ([a game's own generator](standard-library.md#a-games-own-generator)). A
+host function's parameters
 and result are `int`, `long`, `float`, `boolean`, `String`, a declared class or a record declared as a struct, and a
 parameter may also be an array of those (`int[]`, `String[]`) or, in a host interface, a `List`, which receives a copy
 of the script's collection ([reading content](content.md)). An exception it throws becomes a `java exception` trap at

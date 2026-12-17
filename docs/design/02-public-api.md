@@ -282,6 +282,17 @@ Values at the host boundary (5.19) add:
   functions with an `Option`, a collection or an enum without fields are callable from the host, and the messages of
   `vm.function` and `vm.call` for a Java type a value cannot cross as name the parameter and both types.
 
+An engine without the built-in generator (5.14) adds:
+
+- **The switch.** `Engine.Builder.builtInRandom(boolean)`, on by default and fixed when the engine is built, and
+  `Engine.builtInRandom()`. Off, every use of `random` in a module, a snippet or a console line is E0314 (language
+  14.5), `random` stays a reserved name, and the editor API (3.8) neither completes nor resolves it.
+- **The host's generator.** `Vm.random()` throws `IllegalStateException` in a VM of such an engine: there is no
+  generator for the host to seed or draw from, and the host passes scripts generators of its own.
+- **Saves.** `SavedVm.holdsGenerator()`, whether a save holds generator state. A VM of such an engine saves none, and a
+  save restores only into a VM whose engine agrees: generator state into an engine without the generator, or none into
+  an engine with it, is an `InvalidSaveException` naming the cause (5.13.3, 5.13.9).
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).

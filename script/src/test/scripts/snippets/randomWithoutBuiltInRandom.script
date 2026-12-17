@@ -1,0 +1,4 @@
+// On an engine without the built-in generator, a snippet's use of `random` is E0314, at the snippet's line.
+// setup: engine without random
+// snippet: i32
+random.range(1, 6) // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts

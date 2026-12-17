@@ -153,13 +153,20 @@ The form of `range` is chosen by the argument types, as for `math`; mixing `i32`
 
 The generator is **PCG32** (PCG-XSH-RR with a 64-bit state, on PCG's default stream), with Lemire's method for the
 bounded draws ([design 5.14](../design/05-14-determinism.md)): its results are a function of its seed and of the draws
-made, in order, the same on every machine and every Java release. Each VM has one generator, which scripts and the host
-share: a host function such as a dice roller draws from the same sequence. A new VM's generator is seeded with `0`; only
-the host seeds it (`vm.random().seed(...)`), so a script cannot. *(M7)* A save holds its state, so a restored VM draws
-what the saved VM would have; a reload does not change it.
+made, in order, the same on every machine and every Java release. Each VM has one generator (unless its engine has
+none, below), which scripts and the host share: a host function such as a dice roller draws from the same sequence. A
+new VM's generator is seeded with `0`; only the host seeds it (`vm.random().seed(...)`), so a script cannot. *(M7)* A
+save holds its state, so a restored VM draws what the saved VM would have; a reload does not change it.
 
 Each draw takes 32-bit outputs of the generator: `nextF32` and the `f32` `range` take one; an `i32` draw takes one per
 attempt and an `i64` draw two, the first giving the high half. A bounded draw makes a new attempt only when the last one
 fell in the few values that would bias it, with a probability of at most 1/2 and far below it for small bounds, so
 `random.range(1, 6)` almost always takes one output; a `range` over every value of its type (`random.range(i32.min,
 i32.max)`, `random.range(i64.min, i64.max)`) always takes one attempt.
+
+*(after M10)* **An engine without the generator.** A host that brings randomness of its own builds its engine with
+`Engine.builder().builtInRandom(false)`. On such an engine every use of `random` in a module, a snippet or a console
+line is a compile error, E0314, and the host passes scripts generators of its own: objects of a declared class whose
+methods draw, or host functions. `random` stays a reserved name, so a script cannot declare its own and means the same
+on every engine; editor completions and hovers do not offer it. A save of such a VM holds no generator state, and the
+host saves its own generators itself ([design 5.14](../design/05-14-determinism.md)).

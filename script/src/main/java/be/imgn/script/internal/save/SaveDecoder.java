@@ -91,7 +91,7 @@ public final class SaveDecoder {
     public static SaveDirectory parse(byte[] bytes) {
         var sink = new DirectorySink();
         var version = decode(bytes, sink);
-        return new SaveDirectory(version, sink.moduleNames());
+        return new SaveDirectory(version, sink.moduleNames(), sink.holdsGenerator(), sink.generatorOffset());
     }
 
     /// Decodes `bytes` into `sink` and returns their format version.
@@ -176,7 +176,7 @@ public final class SaveDecoder {
         readSection(
                 SaveFormat.SECTION_ROOTS,
                 () -> new RootReader(input, schema, objects, sequences).read(modules, hostVariables, sink));
-        readSection(SaveFormat.SECTION_GENERATOR, () -> sink.generator(input.readLong()));
+        readSection(SaveFormat.SECTION_GENERATOR, this::readGenerator);
         readSection(SaveFormat.SECTION_HOST_ARRAYS, () -> new HostArrayReader(input).read(sink));
         readSection(SaveFormat.SECTION_COROUTINES, () -> readCoroutines(sequences));
         objects.checkComplete();
@@ -214,6 +214,17 @@ public final class SaveDecoder {
         input.requireEnd();
         context.enterSection(name);
         input.limitTo(fileLimit);
+    }
+
+    /// Reads the generator's state, or nothing: an empty section is the save of a VM of an engine without the
+    /// built-in generator (design 5.13.3).
+    private void readGenerator() {
+        var offset = input.position();
+        var holdsState = input.remaining() > 0;
+        if (holdsState) {
+            sink.generator(input.readLong());
+        }
+        sink.generatorSection(offset, holdsState);
     }
 
     private void readSchema() {

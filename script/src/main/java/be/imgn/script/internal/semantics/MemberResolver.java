@@ -61,6 +61,10 @@ final class MemberResolver {
             return expressions.bindSymbolAsValue(export, asName(access));
         }
         var predeclared = predeclaredReceiver(access);
+        if (predeclared != null
+                && context.reportedUnavailable(predeclared, access.receiver().span())) {
+            return new BoundExpression.ErrorExpression(access.span());
+        }
         return predeclared == null ? bindGlobalMember(access) : bindPredeclaredMember(predeclared, access);
     }
 
@@ -216,7 +220,8 @@ final class MemberResolver {
                 : expressions.globalPaths().bindCall(namespace + "." + access.name(), access, call);
     }
 
-    /// Binds `name.member(arguments)` where `name` is a predeclared name: a conversion form of `i32` or `f32`
+    /// Binds `name.member(arguments)` where `name` is a predeclared name, unless it does not exist on the engine
+    /// (E0314): a conversion form of `i32` or `f32`
     /// (milestone 3 design 4.5), `Array.filled` or `List.filled`, where a value of type `expected` is expected
     /// if not `null`, or a function of a namespace.
     private BoundExpression bindPredeclaredCall(
@@ -224,6 +229,10 @@ final class MemberResolver {
             Expression.MemberAccess access,
             Expression.CallExpression call,
             @Nullable Type expected) {
+        if (context.reportedUnavailable(predeclared, access.receiver().span())) {
+            expressions.bindArgumentValues(call.arguments(), List.of());
+            return new BoundExpression.ErrorExpression(call.span());
+        }
         if (CollectionBinder.namesFilled(predeclared, access)) {
             return expressions.collections().bindFilled(predeclared.name(), call, expected);
         }
@@ -416,7 +425,9 @@ final class MemberResolver {
         }
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
-            reportPredeclaredMemberAssigned(predeclared, access);
+            if (!context.reportedUnavailable(predeclared, access.receiver().span())) {
+                reportPredeclaredMemberAssigned(predeclared, access);
+            }
             return null;
         }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
@@ -519,7 +530,7 @@ final class MemberResolver {
             return null;
         }
         var predeclared = PredeclaredNames.lookup(name.name());
-        if (predeclared != null) {
+        if (predeclared != null && context.isAvailable(predeclared)) {
             context.recordName(name.name(), name.span());
             context.recordPredeclaredMembers(access.nameSpan(), name.name());
         }

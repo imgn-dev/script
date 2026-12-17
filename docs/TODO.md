@@ -3,13 +3,6 @@
 Features asked for by the owner and not yet built. Remove an entry when it is done. Letters and numbers are those of
 the owner's request of 2026-12-17.
 
-## B. Randomness (must)
-
-1. An engine option that removes the built-in `random` namespace: `random.range(...)` is then a compile error with a
-   code of its own.
-2. With it off, `vm.save()` writes no generator state and `restore` expects none.
-3. With it off, `vm.random()` throws.
-
 ## D. Getting content out of scripts (must)
 
 6. The column of a trap's script position: `ScriptTrap.location()` gives the line of the innermost script frame only.

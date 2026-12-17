@@ -90,7 +90,9 @@ a global namespace's definitions and namespaces, `events`' events and namespaces
 `subscribe`, a declared class's static members, and a predeclared type's or namespace's constants and functions.
 Elsewhere, it lists the names visible there: the locals declared before it whose innermost enclosing construct (a block,
 a match arm, an `if` arm, a lambda, a function, an operator, a handler, a loop) encloses it too, innermost first; the
-module's declarations and imports; the global scope's top-level definitions and namespaces; and the predeclared names.
+module's declarations and imports; the global scope's top-level definitions and namespaces; and the predeclared names,
+without `random` on an engine without the built-in generator (5.14), where `symbolAt` resolves no symbol for it either
+and the analysis reports E0314.
 A name hides the later ones of the same name. Each completion's reference is the identifier being written, which an
 editor replaces, or an empty span at the position.
 

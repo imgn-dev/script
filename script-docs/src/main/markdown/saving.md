@@ -186,6 +186,15 @@ variable traps, leaves it unusable: the game discards it and keeps the old one.
 The file starts with a format version, which [`formatVersion()`](api:be.imgn.script.SavedVm) returns: a new version
 of the library reads every earlier format and refuses a later one, and the saves of every format stay in its tests.
 
+## The game's own generators
+
+A save holds the built-in random generator. On an engine built with `builtInRandom(false)`
+([a game's own generator](standard-library.md#a-games-own-generator)), it holds none: the generators are the game's,
+and the game saves their state itself, beside the VM's bytes, or through a [codec](#java-objects-in-a-save) of their
+class when scripts keep one in their state. A save restores only into a VM whose engine agrees:
+[`holdsGenerator()`](api:be.imgn.script.SavedVm) says whether a save holds generator state, and restoring a save
+with one into an engine without the generator, or the reverse, is an `InvalidSaveException` that says which.
+
 ## Size and cost
 
 A save takes about the bytes of its scalars: a list of 5,000 structs of ten numbers and flags costs 34 bytes an

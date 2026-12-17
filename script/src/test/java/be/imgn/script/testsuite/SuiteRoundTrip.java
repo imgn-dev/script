@@ -2,12 +2,12 @@ package be.imgn.script.testsuite;
 
 import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
-import be.imgn.script.SavedVm;
 import be.imgn.script.StateMismatchException;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.internal.runtime.VmRuntime;
+import be.imgn.script.internal.save.SaveDecoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -92,10 +92,10 @@ final class SuiteRoundTrip {
     /// @throws TestScriptException if a mismatch is left unresolved, after printing each, or the restored VM
     ///     saves other bytes
     List<Mismatch> restore(Vm vm, VmRuntime runtime, byte[] bytes, Consumer<String> output) {
-        var savedModules = SavedVm.parse(bytes).moduleNames();
+        var directory = SaveDecoder.parse(bytes);
         List<Mismatch> report;
         try {
-            report = objects.during(() -> runtime.restore(bytes, savedModules, installed, migration));
+            report = objects.during(() -> runtime.restore(bytes, directory, installed, migration));
         } catch (StateMismatchException unresolved) {
             unresolved.unresolved().forEach(mismatch -> output.accept("migration: " + mismatch.description()));
             var failure = new TestScriptException("the restore failed: " + unresolved.getMessage());
@@ -118,8 +118,8 @@ final class SuiteRoundTrip {
     ///
     /// @throws be.imgn.script.StateMismatchException if a mismatch is left unresolved
     List<Mismatch> restoreChanged(VmRuntime runtime, byte[] bytes, List<CompilationResult> modules) {
-        var savedModules = SavedVm.parse(bytes).moduleNames();
-        return objects.during(() -> runtime.restore(bytes, savedModules, modules, migration));
+        var directory = SaveDecoder.parse(bytes);
+        return objects.during(() -> runtime.restore(bytes, directory, modules, migration));
     }
 
     /// A setup step the host performed, with the object it created for a `// setup: object` step, `null`

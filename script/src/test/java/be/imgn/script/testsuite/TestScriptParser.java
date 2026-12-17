@@ -56,6 +56,7 @@ final class TestScriptParser {
     private static final Pattern TRANSACTIONAL = Pattern.compile("^setup: transactional\\s*$");
     private static final Pattern NO_ROUND_TRIP = Pattern.compile("^setup: no round trip(?:: (.*\\S))?\\s*$");
     private static final Pattern RESTORE_ENGINE = Pattern.compile("^setup: restore engine (.*\\S)\\s*$");
+    private static final Pattern ENGINE = Pattern.compile("^setup: engine (.*\\S)\\s*$");
     private static final String SCRIPT_EXTENSION = ".script";
 
     private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
@@ -82,6 +83,7 @@ final class TestScriptParser {
     private boolean transactional;
     private @Nullable String noRoundTrip;
     private RestoreEngine restoreEngine = RestoreEngine.SAME;
+    private EngineOptions engineOptions = EngineOptions.DEFAULT;
 
     private TestScriptParser(String sourceName) {
         this.sourceName = sourceName;
@@ -103,6 +105,7 @@ final class TestScriptParser {
                 parser.metered || parser.setupSteps.stream().anyMatch(SetupStep.Limits.class::isInstance),
                 parser.transactional,
                 parser.noRoundTrip,
+                parser.engineOptions,
                 parser.restoreEngine,
                 sections,
                 parser.expectations);
@@ -297,6 +300,8 @@ final class TestScriptParser {
             parseNoRoundTrip(comment, lineNumber);
         } else if (RESTORE_ENGINE.matcher(comment).matches()) {
             parseRestoreEngine(comment, lineNumber);
+        } else if (ENGINE.matcher(comment).matches()) {
+            parseEngine(comment, lineNumber);
         } else if (ClassDirectiveParser.isClassDirective(comment)) {
             parseClassDirective(comment, lineNumber);
         } else if (StructDirectiveParser.isStructDirective(comment)) {
@@ -385,6 +390,17 @@ final class TestScriptParser {
             throw new IllegalStateException("not a restore engine directive: " + comment);
         }
         restoreEngine = restoreEngine.with(matcher.group(1), lineNumber, classNames);
+    }
+
+    /// Reads `// setup: engine EDIT`, which changes an option of the engine the file runs on ([EngineOptions]): it
+    /// comes before every section, every other setup directive and all code, as a class directive does.
+    private void parseEngine(String comment, int lineNumber) {
+        requireBeforeEverythingElse("engine", lineNumber);
+        var matcher = ENGINE.matcher(comment);
+        if (!matcher.matches()) {
+            throw new IllegalStateException("not an engine directive: " + comment);
+        }
+        engineOptions = engineOptions.with(matcher.group(1), lineNumber);
     }
 
     /// Reads a `// setup: class` directive, which configures the engine the file runs on: it must come before every

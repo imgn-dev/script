@@ -1,0 +1,11 @@
+// A save of a VM whose engine has no built-in generator holds no generator state, so it does not restore into a VM
+// of an engine with one: its generator is never seeded silently. The file goes on in the VM it saved.
+// setup: engine without random
+// setup: restore engine with random
+// module: game
+export var rounds = 2;
+// restore: game
+// expect restore error: invalid save at byte 57 (GENERATOR): the save holds no state of the built-in random generator, since the engine that wrote it had none, but this engine has the built-in generator; restore it into a VM of an engine built with builtInRandom(false)
+export var rounds = 2;
+// snippet in game: i32
+rounds // expect: 2

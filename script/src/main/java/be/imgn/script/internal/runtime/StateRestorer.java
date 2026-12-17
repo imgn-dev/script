@@ -233,7 +233,9 @@ final class StateRestorer {
             var binding = Objects.requireNonNull(runtime.hostArrays().get(hostArray.name()), "a saved host array");
             binding.restoreContents(hostArray.length(), hostArray.columns());
         }
-        runtime.random().restoreState(state.generator());
+        if (runtime.engineState().definitions().builtInRandom()) {
+            runtime.random().restoreState(state.generator());
+        }
         for (var registry : state.registries()) {
             var eventRegistry = runtime.events().registry(registry.eventPath());
             for (var subscription : registry.subscriptions()) {

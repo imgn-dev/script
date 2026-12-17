@@ -37,6 +37,8 @@ import org.jspecify.annotations.Nullable;
 /// @param noRoundTrip why the file's end state cannot be saved, from `// setup: no round trip: REASON`, or
 ///     `null`: the host then saves the VM at the end of the run, restores it into a new VM and checks that it
 ///     saves the same bytes (milestone 7 plan, refinement 10)
+/// @param engineOptions the options of the file's engine that its `// setup: engine` directives change; when they
+///     are not the default ones, the file runs on an engine of its own
 /// @param restoreEngine how the engine of the file's restores of changed code differs from the file's own,
 ///     from its `// setup: restore engine` directives
 /// @param sections the modules to load, the snippets to evaluate and the modules to reload or restore, in order
@@ -49,6 +51,7 @@ record TestScript(
         boolean metered,
         boolean transactional,
         @Nullable String noRoundTrip,
+        EngineOptions engineOptions,
         RestoreEngine restoreEngine,
         List<Section> sections,
         List<Expectation> expectations) {
@@ -70,6 +73,7 @@ record TestScript(
                 true,
                 transactional,
                 noRoundTrip,
+                engineOptions,
                 restoreEngine,
                 sections,
                 expectations);
@@ -85,6 +89,7 @@ record TestScript(
                 metered,
                 true,
                 noRoundTrip,
+                engineOptions,
                 restoreEngine,
                 sections,
                 expectations);

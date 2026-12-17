@@ -1,0 +1,7 @@
+// On an engine without the built-in generator, `random` stays a reserved name: a script cannot declare its own, so
+// that it means the same on every engine.
+// setup: engine without random
+const random = 1; // expect error E0215: 'random' is a built-in name and cannot be redefined
+fn pick(random: i32) -> i32 { // expect error E0215: 'random' is a built-in name and cannot be redefined
+    return 1;
+}

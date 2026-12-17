@@ -106,6 +106,7 @@ or `advance:`.
 | `// setup: disable NAME` or `enable NAME` | the host disables or enables the module `NAME` (`vm.disableModule`, `vm.enableModule`); a restore enables every module, so a round trip binds neither again |
 | `// expect faults: NAME=N ...`         | at the end of the file, each module named has the fault count `N` (`vm.faultCount`); at most one per file |
 | `// setup: metered`                       | the file runs on a metered engine (see below) |
+| `// setup: engine EDIT`                   | the file runs on an engine of its own, which differs from the standard one by `EDIT` (see below) |
 | `// setup: limits NAME=VALUE ...` or `none` | the host sets the VM's limits, the components named and the others unlimited (see below) |
 | `// setup: transactional`                 | each snippet section runs in a transaction of its own (`vm.transaction`); a trap rolls it back (see below) |
 | `// setup: hostarray PATH: TYPE = [...]` | the file's engine declares a host array, which the host binds to new arrays holding the elements (see below) |
@@ -284,7 +285,15 @@ keeps the engine). The file needs a restore batch. `EDIT` is one of `class CLASS
 replacing the file's directive for that fixture), `without event PATH`, `event PATH: TYPE, ...` (`i32`, `f32`,
 `bool`, `string` or a fixture class), `without codec NAME`, `without hostarray PATH`, `unsaved hostarray PATH`
 (declared but not saved) and `hostarray PATH: TYPE = [...]` (declared with this element type instead of the file's,
-and bound to these elements rather than to the running VM's arrays).
+and bound to these elements rather than to the running VM's arrays), `with random` and `without random` (with or
+without the built-in random generator, whatever the file's engine has).
+
+**Engine options.** `// setup: engine EDIT`, before every section, every other setup directive and all code, runs the
+file on an engine of its own, built as the standard one but for `EDIT`, which a file may repeat with different edits.
+`EDIT` is `without random`: an engine without the built-in random generator (`Engine.Builder.builtInRandom(false)`),
+on which every use of `random` is E0314, and whose saves hold no generator state. The file's restore batches use the
+same options, unless a `// setup: restore engine with random` or `without random` says otherwise. Any other edit fails
+the test.
 
 **Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM as
 `// setup: save and restore` does, and checks the new VM, without running anything in it. A failure fails the test,

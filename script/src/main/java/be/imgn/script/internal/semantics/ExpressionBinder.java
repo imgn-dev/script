@@ -521,6 +521,8 @@ final class ExpressionBinder {
         var predeclared = PredeclaredNames.lookup(name.name());
         if (predeclared == null) {
             context.reportUnknown(DiagnosticCode.UNKNOWN_NAME, name.span(), name.name());
+        } else if (context.reportedUnavailable(predeclared, name.span())) {
+            return new BoundExpression.ErrorExpression(name.span());
         } else if (predeclared.kind() == NameKind.FUNCTION) {
             context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
         } else {

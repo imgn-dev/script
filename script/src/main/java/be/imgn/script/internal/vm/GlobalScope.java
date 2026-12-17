@@ -56,4 +56,8 @@ public interface GlobalScope {
     /// Returns the events of the engine the definitions belong to (milestone 6 design 9.1), which scripts reach
     /// through `events`, in a namespace of their own.
     EngineEvents events();
+
+    /// Returns whether the engine the definitions belong to has the built-in random generator, which scripts reach
+    /// through `random`: without it, every use of `random` is E0314.
+    boolean builtInRandom();
 }

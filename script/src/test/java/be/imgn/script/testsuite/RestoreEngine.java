@@ -5,11 +5,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /// How the engine of a file's restores of changed code (`// restore:` sections) differs from the file's own
 /// engine, as its `// setup: restore engine EDIT` directives say (milestone 7 design 9.2: what only a restore
 /// meets, a reload keeping the engine): classes declared with other options, events removed or declared with
-/// other parameters, codecs removed, and host arrays removed, not saved or declared anew.
+/// other parameters, codecs removed, host arrays removed, not saved or declared anew, and the built-in random
+/// generator added or removed.
 ///
 /// @param classes the class directives of the restore engine, which replace the file's for the same fixture
 /// @param withoutEvents the events the restore engine does not declare
@@ -19,6 +21,8 @@ import java.util.regex.Pattern;
 /// @param unsavedHostArrays the host arrays of the file it declares without opting them into saves
 /// @param hostArrays the host arrays it declares instead of the file's of the same path, which the host binds to
 ///     the directive's elements rather than to the arrays of the VM it saved
+/// @param builtInRandom whether the restore engine has the built-in random generator, `null` for the file's
+///     choice
 record RestoreEngine(
         List<ClassDirective> classes,
         List<String> withoutEvents,
@@ -26,15 +30,17 @@ record RestoreEngine(
         List<String> withoutCodecs,
         List<String> withoutHostArrays,
         List<String> unsavedHostArrays,
-        List<SetupStep.DefineHostArray> hostArrays) {
+        List<SetupStep.DefineHostArray> hostArrays,
+        @Nullable Boolean builtInRandom) {
 
     /// The engine of a file without `// setup: restore engine` directives: the file's own.
     static final RestoreEngine SAME =
-            new RestoreEngine(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+            new RestoreEngine(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null);
 
     private static final Pattern WITHOUT = Pattern.compile("^without (event|codec|hostarray) (\\S+)$");
     private static final Pattern UNSAVED = Pattern.compile("^unsaved hostarray (\\S+)$");
     private static final Pattern EVENT = Pattern.compile("^event (\\S+): (.+)$");
+    private static final Pattern RANDOM = Pattern.compile("^(with|without) random$");
     private static final String CLASS = "class ";
     private static final String HOST_ARRAY = "hostarray ";
 
@@ -67,7 +73,8 @@ record RestoreEngine(
     /// Returns this engine with the edit `edit`, the text after `setup: restore engine `, of the directive on
     /// line `line`: `class CLASS OPTIONS` (as `// setup: class`), `without event PATH`, `event PATH: TYPE, ...`
     /// (`i32`, `f32`, `bool`, `string` or a fixture class), `without codec NAME`, `without hostarray PATH`,
-    /// `unsaved hostarray PATH` or `hostarray PATH: TYPE = [...]` (as `// setup: hostarray`). `classNames` maps
+    /// `unsaved hostarray PATH`, `hostarray PATH: TYPE = [...]` (as `// setup: hostarray`), `with random` or
+    /// `without random`. `classNames` maps
     /// the names of the fixture classes, as the file's engine declares them, to the classes.
     ///
     /// @throws TestScriptException if the edit is malformed
@@ -81,7 +88,8 @@ record RestoreEngine(
                     withoutCodecs,
                     withoutHostArrays,
                     unsavedHostArrays,
-                    hostArrays);
+                    hostArrays,
+                    builtInRandom);
         }
         if (edit.startsWith(HOST_ARRAY)) {
             var step = SetupDirectiveParser.parse("setup: " + edit, line, classNames);
@@ -95,7 +103,8 @@ record RestoreEngine(
                     withoutCodecs,
                     withoutHostArrays,
                     unsavedHostArrays,
-                    appended(hostArrays, hostArray));
+                    appended(hostArrays, hostArray),
+                    builtInRandom);
         }
         var unsaved = UNSAVED.matcher(edit);
         if (unsaved.matches()) {
@@ -117,7 +126,8 @@ record RestoreEngine(
                         withoutCodecs,
                         withoutHostArrays,
                         unsavedHostArrays,
-                        hostArrays);
+                        hostArrays,
+                        builtInRandom);
             case "without codec" ->
                 new RestoreEngine(
                         classes,
@@ -126,7 +136,8 @@ record RestoreEngine(
                         appended(withoutCodecs, name),
                         withoutHostArrays,
                         unsavedHostArrays,
-                        hostArrays);
+                        hostArrays,
+                        builtInRandom);
             case "unsaved hostarray" ->
                 new RestoreEngine(
                         classes,
@@ -135,7 +146,8 @@ record RestoreEngine(
                         withoutCodecs,
                         withoutHostArrays,
                         appended(unsavedHostArrays, name),
-                        hostArrays);
+                        hostArrays,
+                        builtInRandom);
             default ->
                 new RestoreEngine(
                         classes,
@@ -144,12 +156,26 @@ record RestoreEngine(
                         withoutCodecs,
                         appended(withoutHostArrays, name),
                         unsavedHostArrays,
-                        hostArrays);
+                        hostArrays,
+                        builtInRandom);
         };
     }
 
-    /// Returns this engine with the event of the edit `event PATH: TYPE, ...`.
+    /// Returns this engine with the edit `with random` or `without random`, or the event of the edit `event PATH:
+    /// TYPE, ...`.
     private RestoreEngine withEvent(String edit, int line) {
+        var random = RANDOM.matcher(edit);
+        if (random.matches()) {
+            return new RestoreEngine(
+                    classes,
+                    withoutEvents,
+                    events,
+                    withoutCodecs,
+                    withoutHostArrays,
+                    unsavedHostArrays,
+                    hostArrays,
+                    "with".equals(random.group(1)));
+        }
         var event = EVENT.matcher(edit);
         if (!event.matches()) {
             throw malformed(edit, line);
@@ -166,13 +192,14 @@ record RestoreEngine(
                 withoutCodecs,
                 withoutHostArrays,
                 unsavedHostArrays,
-                hostArrays);
+                hostArrays,
+                builtInRandom);
     }
 
     private static TestScriptException malformed(String edit, int line) {
         return new TestScriptException("line " + line + ": a restore engine directive is one of class CLASS "
                 + "OPTIONS, without event PATH, event PATH: TYPE, ..., without codec NAME, without hostarray PATH, "
-                + "unsaved hostarray PATH and hostarray PATH: TYPE = [...]: " + edit);
+                + "unsaved hostarray PATH, hostarray PATH: TYPE = [...], with random and without random: " + edit);
     }
 
     private static ScriptType typeOf(String typeName, int line) {

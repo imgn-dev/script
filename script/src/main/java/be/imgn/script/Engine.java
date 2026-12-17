@@ -76,7 +76,7 @@ public final class Engine {
         this.timing = builder.timing;
         var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs))
                 .withEnumMappings(builder.enumMappings);
-        var definitions = builder.definitions.build(javaClasses);
+        var definitions = builder.definitions.build(javaClasses, builder.builtInRandom);
         var saveConfiguration = builder.saveConfiguration(definitions);
         this.state = new EngineState(
                 builder.snippetCacheCapacity,
@@ -266,7 +266,7 @@ public final class Engine {
     /// assignable to it, such as a `Hero` for `Hero?`. For the type of a record the engine declares or maps as a
     /// struct, it must end with a value of that struct, which the snippet returns as a new instance of that record
     /// (another record of the same struct is another result type). It sees the global definitions of
-    /// `definitions` and the predeclared names, such as `print` and `random`.
+    /// `definitions` and the predeclared names, such as `print` and `math`.
     ///
     /// The compiled snippet is also kept in the engine's snippet cache, so that a VM of this engine evaluating the
     /// same text for the same type finds it there instead of compiling it again: a host that changed definitions
@@ -347,6 +347,15 @@ public final class Engine {
         return state.compilerSettings().metered();
     }
 
+    /// Returns whether this engine has the built-in random generator ([Builder#builtInRandom(boolean)]): whether its
+    /// scripts can use `random`, and each of its VMs has a generator, [Vm#random()], whose state its saves hold.
+    ///
+    /// @return `true` if the engine has the built-in generator
+    /// @since 0.1.0
+    public boolean builtInRandom() {
+        return state.definitions().builtInRandom();
+    }
+
     /// Returns whether every VM of this engine times its modules and entry points ([Builder#timing(boolean)]).
     boolean timing() {
         return timing;
@@ -386,6 +395,9 @@ public final class Engine {
 
         /// Whether the VMs of the engines this builder builds time their modules and entry points.
         private boolean timing;
+
+        /// Whether the engines this builder builds have the built-in random generator.
+        private boolean builtInRandom = true;
 
         /// Where the engines this builder builds pass the bytes of each unit of their own, the event bridge and the
         /// adapters, by unit name: for the digest of the test suite's classes; `null` for none.
@@ -966,6 +978,28 @@ public final class Engine {
         /// @since 0.1.0
         public Builder timing(boolean timing) {
             this.timing = timing;
+            return this;
+        }
+
+        /// Builds engines with the built-in random generator, the default, or without it. With it, each VM has a
+        /// deterministic generator ([Vm#random()]) that scripts draw from through the namespace `random`
+        /// (`random.range(1, 6)`), and a save holds its state.
+        ///
+        /// Without it, the namespace `random` does not exist for scripts: every use of it, in a module, a
+        /// snippet or a console line, is a compile error (E0314), and editors do not offer it. The name stays
+        /// reserved, so no script can declare its own `random`, and a script means the same on every engine.
+        /// [Vm#random()] throws, a save holds no generator state, and a save that holds one cannot be restored
+        /// into a VM of such an engine, nor a save without one into a VM of an engine with the generator
+        /// ([Vm#restore(SavedVm, List, Migration)]). A host that wants scripts to draw only from generators it
+        /// chooses, such as a world generator for the scripts that generate zones and another for gameplay,
+        /// gives them its own generator objects, of a class it declares ([#declareClass(Class, Consumer)]), as
+        /// arguments or variables; their state is then the host's to save.
+        ///
+        /// @param builtInRandom whether the engine has the built-in generator
+        /// @return this builder
+        /// @since 0.1.0
+        public Builder builtInRandom(boolean builtInRandom) {
+            this.builtInRandom = builtInRandom;
             return this;
         }
 

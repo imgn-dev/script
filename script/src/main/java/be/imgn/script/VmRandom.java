@@ -15,7 +15,8 @@ import be.imgn.script.internal.runtime.support.DeterministicRandom;
 /// The generator is deterministic: its results are a function of its seed and of the calls made on it, by scripts
 /// and by the host, in order, the same on every machine and every Java release. It is PCG32 (PCG-XSH-RR with a
 /// 64-bit state on PCG's default stream), with Lemire's method for bounded draws. A new VM's generator is seeded with
-/// `0`. Scripts cannot seed it: seeding is the host's.
+/// `0`. Scripts cannot seed it: seeding is the host's. A VM of an engine built with
+/// [Engine.Builder#builtInRandom(boolean)] off has no generator, and [Vm#random()] throws.
 ///
 /// The methods check their arguments and throw [IllegalArgumentException] where a script's call would trap with
 /// [TrapKind#INVALID_ARGUMENT]. Like its VM, the generator is confined to one thread at a time.

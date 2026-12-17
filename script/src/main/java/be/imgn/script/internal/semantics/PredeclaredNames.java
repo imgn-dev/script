@@ -8,6 +8,9 @@ import org.jspecify.annotations.Nullable;
 /// declare any of them.
 public final class PredeclaredNames {
 
+    /// The namespace of the VM's random generator, which an engine without the built-in generator does not have.
+    static final String RANDOM = "random";
+
     private static final Map<String, PredeclaredName> NAMES = Map.ofEntries(
             predeclared("i32", NameKind.TYPE),
             predeclared("i64", NameKind.TYPE),
@@ -27,7 +30,7 @@ public final class PredeclaredNames {
             predeclared("Subscription", NameKind.TYPE),
             predeclared("Coroutine", NameKind.TYPE),
             predeclared("math", NameKind.NAMESPACE),
-            predeclared("random", NameKind.NAMESPACE),
+            predeclared(RANDOM, NameKind.NAMESPACE),
             predeclared("events", NameKind.NAMESPACE),
             predeclared("Some", NameKind.VARIANT),
             predeclared("None", NameKind.VARIANT),

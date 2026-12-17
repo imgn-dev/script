@@ -70,9 +70,9 @@ did before it threw is the host's. *(M5)* The changes made to collections stay t
 partial loops included, and no collection stays pinned or lent after a trap: the next call may change any of them.
 *(M8)* Unless the host made the call inside a **transaction** (`vm.transaction`): a trap that leaves the transaction
 undoes everything the calls inside it wrote to the VM's state, its module, global and host variables and what they
-hold, its subscriptions, *(M10)* its coroutines and their clock (13.5), its random generator and the host arrays the
-host saves with it. What is not the VM's state stays as it is: Java objects, host arrays the host does not save, what
-host functions did, and what was printed.
+hold, its subscriptions, *(M10)* its coroutines and their clock (13.5), its random generator if its engine has one
+(14.5), and the host arrays the host saves with it. What is not the VM's state stays as it is: Java objects, host
+arrays the host does not save, what host functions did, and what was printed.
 
 *(M5)* **Collections too large for the heap.** Without a cap on collection lengths (*(M8)* in an engine without
 metering, or under a cap larger than the heap holds), a collection so large that the JVM cannot allocate it (`List.filled(2000000000, "x")` on a small heap) reaches the host as an `OutOfMemoryError`, not a trap.

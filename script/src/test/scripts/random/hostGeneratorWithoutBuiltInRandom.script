@@ -1,0 +1,13 @@
+// On an engine without the built-in generator, scripts run, save and restore as on any other, with what the host
+// passes them, here a host function, and the other predeclared namespaces.
+// setup: engine without random
+// setup: function add
+var rolls = 0;
+fn play() -> i32 {
+    rolls = add(rolls, 1);
+    return math.max(rolls, 1);
+}
+print(play()); // expect: 1
+// setup: save and restore
+// snippet in hostGeneratorWithoutBuiltInRandom: i32
+rolls // expect: 1

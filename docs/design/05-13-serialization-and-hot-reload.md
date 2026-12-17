@@ -68,7 +68,7 @@ code back to life and let a shared save inject code into the game (5.13.13). So:
 | engine definitions, declared classes, events, structs  | no: engine configuration; events and types appear in the schema by name |
 | storages, function values and subscriptions reachable from the roots | each once: identities and captures for function values, subscriptions in dispatch order |
 | declared handlers                                      | no: code, registered from the current code ([language 12](../language/12-events.md)) |
-| the random generator; opted-in host arrays             | yes; other host arrays are the host's                         |
+| the random generator; opted-in host arrays             | yes, the generator if the engine has it (5.14); other host arrays are the host's |
 | Java objects in VM state                               | through codecs (5.13.7)                                       |
 | the counters of counted objects                        | no: recomputed by the recount; a storage's immortal flag is saved, a function value's derived |
 | storage capacities, removed map entries                | no: not observable (D4)                                       |
@@ -127,7 +127,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | 4    | `JAVA`        | the Java object table: each object's codec and bytes, or enum constant           |
 | 5    | `OBJECTS`     | counted objects and subscriptions, in post-order                                 |
 | 6    | `ROOTS`       | module variable values, host variable values, registry lists                     |
-| 7    | `GENERATOR`   | the random generator's state                                                     |
+| 7    | `GENERATOR`   | the random generator's state, empty if the engine has no built-in generator       |
 | 8    | `HOST_ARRAYS` | the opted-in host arrays' contents                                               |
 | 9    | `COROUTINES`  | the scheduler's clock and tick, then the coroutine entries (version 2)          |
 
@@ -285,7 +285,10 @@ in `HOST` order; then the **registry lists**: a count, then, for each event with
 schema index of the event, the event's index, the number of its active subscriptions and their object indices in
 dispatch order (by owner position, then in subscription order), declared handlers excluded.
 
-**The `GENERATOR` section** holds the PCG32 state, 8 bytes (5.14). **The `HOST_ARRAYS` section** holds a count, then,
+**The `GENERATOR` section** holds the PCG32 state, 8 bytes (5.14), or nothing when the saving VM's engine was built
+without the built-in generator (`builtInRandom(false)`): an empty section is the save's record that there is no
+generator, which a reader of any version accepts, so the absence needed no new version (FMT9), and the files written
+with a generator are byte for byte what they were. **The `HOST_ARRAYS` section** holds a count, then,
 for each host array the engine opted in, sorted by name: its name, its length, its column count, then each column's name
 (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`, 18 `i64`) and its `length` entries.
 
@@ -323,7 +326,9 @@ meets.
   was written in format 3; this engine reads formats up to 2`). The committed golden files of every version stay and
   keep loading: version 2 (M10) added coroutines, and a version 1 file loads as a VM without them. The type kind 18,
   `i64`, and its 8-byte leaf belong to version 2 too: no file written before them holds one, so the files of version 2
-  read as they did, and a version 1 file that names kind 18 is malformed.
+  read as they did, and a version 1 file that names kind 18 is malformed. An empty `GENERATOR` section, the save of an
+  engine without the built-in generator, is read in every version: it is a state no earlier writer produced, and
+  every earlier file restores as it did.
 - **Fingerprints are part of the format.** A lambda's fingerprint (5.12) is frozen with format 1 and a coroutine
   function's body fingerprint with format 2, both pinned by the golden files: changing one would change every saved
   identity of its kind, so it is a compatibility event, handled as a version change.
@@ -782,7 +787,12 @@ List<Mismatch> report = vm.restore(save, engine.compileAll(sources, vm.definitio
 `restore(save, modules)` is `restore(save, modules, Migration.DEFAULT)`. Restore requires a VM in which no module was
 ever installed (`IllegalStateException`: `restore needs a VM in which no module was ever installed`), on its thread,
 between calls (SP1). `SavedVm.moduleNames()` lets a host see which modules (mods) a save needs before it compiles
-anything. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
+anything, and `SavedVm.holdsGenerator()` whether it holds generator state. A save restores only into a VM whose
+engine agrees on the built-in generator (5.14): before anything else, a save with generator state restored into a VM of
+an engine without the generator, or one without generator state into a VM of an engine with it, is an
+`InvalidSaveException` at the `GENERATOR` section's offset, naming the cause, the VM unchanged and usable. Neither is
+guessed: dropping the state would change what the scripts draw next, and seeding a generator the save never had would
+start a sequence the saved VM never drew from. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
 
 1. **Prepare**, which changes nothing in the VM: run the install checks of each module against the VM (5.11),
    collecting every difference into one `DefinitionsChangedException`; once they pass, match the save's schema to the
@@ -802,8 +812,8 @@ anything. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
    them, so that a snippet compiled in phase 3 finds the fingerprint of every publication it uses (plan amendment 145);
    then make the modules' replacements in installation order, so that of two modules that replaced one function, the one
    later in the saved order is in force, as in the saved VM; write the restored values into the cells, the saved host
-   variables and the host arrays; restore the generator; then recount (V8), the restored subscriptions phase 3 registers
-   counted as roots, so that every script of phase 3 runs on exact counts. No script or host code runs. *(M8)* The
+   variables and the host arrays; restore the generator, if the engine has one; then recount (V8), the restored
+   subscriptions phase 3 registers counted as roots, so that every script of phase 3 runs on exact counts. No script or host code runs. *(M8)* The
    loaded active subscriptions are added to their owners' subscription counts here, so that an initialiser of phase 3
    that subscribes meets the cap as the saved VM would have. *(M10)* The scheduler takes the restored coroutines here,
    before the recount, which counts their frames as roots: its clock and tick, the live coroutines in their saved
@@ -1062,7 +1072,7 @@ A VM saved, restored with the same code and continued behaves exactly as if it h
 | `Vm.save()` → `byte[]`                                                      | saves (5.13.2 to 5.13.4)                     |
 | `Vm.restore(SavedVm, List<CompiledModule>)`, `restore(..., Migration)` → `List<Mismatch>` | restores into a fresh VM (5.13.9) |
 | `Vm.installReload(List<CompiledModule>, Migration)`, `Vm.reload(List<Source>)`, `reload(..., Migration)` → `List<Mismatch>` | reloads; `reload` compiles first (5.13.10) |
-| `SavedVm` (`parse(byte[])`, `formatVersion()`, `moduleNames()`)             | a validated save; immutable, thread-safe     |
+| `SavedVm` (`parse(byte[])`, `formatVersion()`, `moduleNames()`, `holdsGenerator()`) | a validated save; immutable, thread-safe |
 | `ValueCodec<T>`; `Migration`, `Mismatch` (sealed, 17 records), `Resolution` | 5.13.7, 5.13.8                               |
 | `InvalidSaveException` (an `IllegalArgumentException`); `StateMismatchException` (an `IllegalStateException`) | malformed input (5.13.5); unresolved mismatches (5.13.8) |
 
@@ -1077,6 +1087,7 @@ threads.
 | save, restore or reload during a call, or from a codec or hook; a change of modules or definitions in phases 2 to 4 | `IllegalStateException` (SP1, SP3) |
 | save meets a Java object without a codec, or a codec throws      | `IllegalStateException` with the path (W1)             |
 | malformed bytes                                                  | `InvalidSaveException` with the offset (5.13.5)        |
+| a save whose generator state the engine disagrees with (5.13.9)  | `InvalidSaveException` at the `GENERATOR` section       |
 | restore into a VM where a module was installed; any use of a VM whose restore failed after phase 1 | `IllegalStateException` |
 | any use of a VM whose reload's rollback failed                  | `IllegalStateException`                                |
 | unresolved mismatches                                            | `StateMismatchException` listing them                  |

@@ -103,4 +103,9 @@ final class BatchOverlay implements GlobalScope {
     public EngineEvents events() {
         return definitions.events();
     }
+
+    @Override
+    public boolean builtInRandom() {
+        return definitions.builtInRandom();
+    }
 }

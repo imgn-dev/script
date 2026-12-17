@@ -441,6 +441,8 @@ final class AssignmentBinder {
             context.reportNotAssignable(target.span(), target.name(), ExpressionBinder.MODULE_DESCRIPTION);
         } else if (predeclared == null) {
             context.reportUnknown(DiagnosticCode.UNKNOWN_NAME, target.span(), target.name());
+        } else if (context.reportedUnavailable(predeclared, target.span())) {
+            return;
         } else if (predeclared.kind() == NameKind.FUNCTION) {
             context.reportNotAssignable(target.span(), target.name(), NameKind.FUNCTION.description());
         } else {

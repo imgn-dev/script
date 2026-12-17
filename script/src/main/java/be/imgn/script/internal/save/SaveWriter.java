@@ -196,7 +196,8 @@ public final class SaveWriter {
         writeRoots(section);
         sections.add(new SaveOutput.Section(SaveFormat.SECTION_ROOTS, section));
         section = file.section();
-        section.writeLong(view.generatorState());
+        // An engine without the built-in generator writes an empty section, which a restore requires of it.
+        view.generatorState().ifPresent(section::writeLong);
         sections.add(new SaveOutput.Section(SaveFormat.SECTION_GENERATOR, section));
         section = file.section();
         writeHostArrays(section);

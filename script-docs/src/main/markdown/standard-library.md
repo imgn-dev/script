@@ -93,6 +93,35 @@ excluded. The generator is deterministic: each VM has one, seeded by the game an
 restored game draws the numbers the saved one would have, and the game and its scripts share the sequence. A script
 cannot seed it.
 
+### A game's own generator
+
+A game whose engine code already has generators, one per system or per entity, can leave the built-in one out and pass
+its own to scripts, here as a declared class:
+
+```java
+static Engine diceEngine() {
+    return Engine.builder().builtInRandom(false).declareClass(Dice.class).build();
+}
+
+static void giveDice(Vm vm, long seed) {
+    vm.defineReadOnlyVariable("dice", ScriptType.of(Dice.class), new Dice(new SplittableRandom(seed)));
+}
+```
+
+```script fixture=OwnDice
+let roll = dice.roll(20);
+print(roll >= 1 && roll <= 20); // expect: true
+```
+
+On such an engine `random` is an error, so no script draws from a sequence the game does not control:
+
+```script invalid fixture=OwnDice
+let roll = random.range(1, 20); // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+```
+
+`vm.random()` throws, and a save holds no generator: the game saves its generators' state itself, beside the VM's
+save ([saving](saving.md#the-games-own-generators)).
+
 ## Text
 
 `print` writes a value's text form to wherever the game sends it: a console, a log, a test. Numbers, `bool`s, strings,

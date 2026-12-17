@@ -110,4 +110,9 @@ public final class ReloadScope implements GlobalScope {
     public EngineEvents events() {
         return definitions.events();
     }
+
+    @Override
+    public boolean builtInRandom() {
+        return definitions.builtInRandom();
+    }
 }

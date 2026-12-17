@@ -9,6 +9,7 @@ import be.imgn.script.PrintSink;
 import be.imgn.script.ResourceLimits;
 import be.imgn.script.Source;
 import be.imgn.script.Timing;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.LinkageRequest;
@@ -42,6 +43,7 @@ import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.save.CellScalars;
 import be.imgn.script.internal.save.IdentityTable;
+import be.imgn.script.internal.save.SaveDirectory;
 import be.imgn.script.internal.save.SaveWriter;
 import be.imgn.script.internal.save.SavedFunction;
 import be.imgn.script.internal.semantics.BoundExpression;
@@ -969,18 +971,41 @@ public final class VmRuntime {
     ///     ([be.imgn.script.StateMismatchException]) or a definition the modules use differs
     ///     ([be.imgn.script.DefinitionsChangedException]), the VM unchanged; if phases 2 to 4 fail, the VM then
     ///     unusable
-    /// @throws be.imgn.script.InvalidSaveException if the save holds what this engine refuses (plan refinement 4)
+    /// @throws be.imgn.script.InvalidSaveException if the save holds what this engine refuses (plan refinement 4),
+    ///     or holds the generator's state while this engine has no built-in generator, or the other way round
     /// @throws be.imgn.script.ScriptTrap if a new initialiser traps, the VM then unusable
     public List<Mismatch> restore(
-            byte[] bytes, List<String> savedModules, List<CompilationResult> modules, Migration migration) {
+            byte[] bytes, SaveDirectory directory, List<CompilationResult> modules, Migration migration) {
         entryState.requireDefinitionsUnlocked();
         entryState.requireBetweenCalls("a VM can be restored or reloaded only between calls into it");
         if (installations != 0) {
             throw new IllegalStateException("restore needs a VM in which no module was ever installed");
         }
+        requireGeneratorAgrees(directory);
+        var savedModules = directory.moduleNames();
         try (var _ = entryState.beginBatch()) {
             return new StateRestorer(this, entryState, bytes, savedModules, modules, migration).restore();
         }
+    }
+
+    /// Checks that a save whose directory is `directory` holds the generator's state exactly when this engine has
+    /// the built-in generator (design 5.13.9): a state is never dropped, and a generator never seeded silently.
+    ///
+    /// @throws be.imgn.script.InvalidSaveException if it does not
+    private void requireGeneratorAgrees(SaveDirectory directory) {
+        var builtInRandom = engineState.definitions().builtInRandom();
+        if (directory.holdsGenerator() == builtInRandom) {
+            return;
+        }
+        var offset = directory.generatorOffset();
+        var cause = builtInRandom
+                ? "the save holds no state of the built-in random generator, since the engine that wrote it had none, "
+                        + "but this engine has the built-in generator; restore it into a VM of an engine built with "
+                        + "builtInRandom(false)"
+                : "the save holds the state of the built-in random generator, but this engine has none; restore it "
+                        + "into a VM of an engine with the built-in generator";
+        throw ApiAccess.factory()
+                .newInvalidSaveException(offset, "invalid save at byte " + offset + " (GENERATOR): " + cause);
     }
 
     /// Checks that the VM's modules and definitions may change: that it is usable and no restore is past its first

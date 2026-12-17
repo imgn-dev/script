@@ -17,6 +17,7 @@ import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import org.jspecify.annotations.Nullable;
 
 /// What a save reads of one VM (milestone 7 plan refinement 3): the roots of its state ([VmRoots]), its installed
@@ -102,8 +103,10 @@ final class VmSaveView implements VmStateView {
     }
 
     @Override
-    public long generatorState() {
-        return roots.generator().state();
+    public OptionalLong generatorState() {
+        return runtime.engineState().definitions().builtInRandom()
+                ? OptionalLong.of(roots.generator().state())
+                : OptionalLong.empty();
     }
 
     @Override

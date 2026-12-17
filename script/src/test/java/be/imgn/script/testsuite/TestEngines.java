@@ -27,6 +27,8 @@ import org.jspecify.annotations.Nullable;
 /// checked, except the unchecked ones [ScopedValueCoverageTest] asks for, whose arena really reuses its objects
 /// (milestone 6 design F11 rule 8).
 ///
+/// A file with `// setup: engine` directives ([EngineOptions]) gets an engine of its own, built with those options.
+///
 /// A metered file (`// setup: metered`, or any `// setup: limits` directive) runs on a metered engine
 /// (milestone 8 design MS1): the **metered standard engine**, shared as the standard one is, or a metered
 /// engine of its own when it has class directives. Its units are audited by `MeteringAudit` rather than
@@ -45,7 +47,8 @@ final class TestEngines {
     /// Returns the standard engine, building it on first use.
     static synchronized Engine standard() {
         if (standard == null) {
-            standard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, true, false);
+            standard =
+                    declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, EngineOptions.DEFAULT, true, false);
         }
         return standard;
     }
@@ -61,7 +64,14 @@ final class TestEngines {
             List<SetupStep.DefineHostArray> hostArrays) {
         return classDirectives.isEmpty() && structDirectives.isEmpty() && hostArrays.isEmpty()
                 ? standard()
-                : declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, true, false);
+                : declaring(
+                        classDirectives,
+                        structDirectives,
+                        hostArrays,
+                        RestoreEngine.SAME,
+                        EngineOptions.DEFAULT,
+                        true,
+                        false);
     }
 
     /// Returns the engine of `script`: the engine of its directives ([#forDirectives(List, List, List)]), metered
@@ -72,31 +82,50 @@ final class TestEngines {
         var classDirectives = script.classDirectives();
         var structDirectives = script.structDirectives();
         var hostArrays = script.hostArrays();
+        var options = script.engineOptions();
+        if (!options.isDefault()) {
+            return declaring(
+                    classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, options, true, script.metered());
+        }
         if (!script.metered()) {
             return forDirectives(classDirectives, structDirectives, hostArrays);
         }
         if (!classDirectives.isEmpty() || !structDirectives.isEmpty() || !hostArrays.isEmpty()) {
-            return declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, true, true);
+            return declaring(
+                    classDirectives,
+                    structDirectives,
+                    hostArrays,
+                    RestoreEngine.SAME,
+                    EngineOptions.DEFAULT,
+                    true,
+                    true);
         }
         if (meteredStandard == null) {
-            meteredStandard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, true, true);
+            meteredStandard =
+                    declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, EngineOptions.DEFAULT, true, true);
         }
         return meteredStandard;
     }
 
-    /// Returns the engine for a file with these directives as [#forDirectives(List, List, List)] does, but with
-    /// the borrow checker off.
+    /// Returns the engine for a file with these directives and the engine options `options` as
+    /// [#forDirectives(List, List, List)] does, but with the borrow checker off: a new engine when the options are
+    /// not the default ones.
     ///
     /// @throws TestScriptException if the engine rejects a declaration, naming the directive's line
     static synchronized Engine uncheckedForDirectives(
             List<ClassDirective> classDirectives,
             List<StructDirective> structDirectives,
-            List<SetupStep.DefineHostArray> hostArrays) {
-        if (!classDirectives.isEmpty() || !structDirectives.isEmpty() || !hostArrays.isEmpty()) {
-            return declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, false, false);
+            List<SetupStep.DefineHostArray> hostArrays,
+            EngineOptions options) {
+        if (!classDirectives.isEmpty()
+                || !structDirectives.isEmpty()
+                || !hostArrays.isEmpty()
+                || !options.isDefault()) {
+            return declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, options, false, false);
         }
         if (uncheckedStandard == null) {
-            uncheckedStandard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, false, false);
+            uncheckedStandard =
+                    declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, EngineOptions.DEFAULT, false, false);
         }
         return uncheckedStandard;
     }
@@ -124,7 +153,14 @@ final class TestEngines {
             }
         }
         hostArrays.addAll(edits.hostArrays());
-        return declaring(classes, script.structDirectives(), hostArrays, edits, borrowChecks, script.metered());
+        return declaring(
+                classes,
+                script.structDirectives(),
+                hostArrays,
+                edits,
+                script.engineOptions(),
+                borrowChecks,
+                script.metered());
     }
 
     private static Engine declaring(
@@ -132,9 +168,13 @@ final class TestEngines {
             List<StructDirective> structDirectives,
             List<SetupStep.DefineHostArray> hostArrays,
             RestoreEngine edits,
+            EngineOptions engineOptions,
             boolean borrowChecks,
             boolean metered) {
-        var builder = Engine.builder().metering(metered);
+        var builtInRandom = edits.builtInRandom();
+        var builder = Engine.builder()
+                .metering(metered)
+                .builtInRandom(builtInRandom == null ? engineOptions.builtInRandom() : builtInRandom);
         if (borrowChecks) {
             ApiAccess.factory().enableBorrowChecks(builder);
         }

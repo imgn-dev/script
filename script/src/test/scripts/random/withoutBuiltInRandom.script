@@ -1,0 +1,13 @@
+// On an engine without the built-in generator, every use of `random` is E0314, whatever member follows it: a draw
+// of each form, a member that never existed, the namespace as a value and as a place.
+// setup: engine without random
+fn roll() -> i32 {
+    return random.range(1, 6); // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+}
+let wide = random.nextI64(10i64); // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+let fraction = random.nextF32(); // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+random.seed(1); // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+let generator = random; // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+let bound = random.nextI32; // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+random = 3; // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts
+random.state = 3; // expect error E0314: 'random' is not available: this engine has no built-in random generator; the host must pass a generator to scripts

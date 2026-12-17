@@ -1,0 +1,10 @@
+// A save of a VM whose engine has the built-in generator holds its state, so it does not restore into a VM of an
+// engine without one: the state is never dropped. The file goes on in the VM it saved.
+// setup: restore engine without random
+// module: game
+export var rounds = 2;
+// restore: game
+// expect restore error: invalid save at byte 57 (GENERATOR): the save holds the state of the built-in random generator, but this engine has none; restore it into a VM of an engine with the built-in generator
+export var rounds = 2;
+// snippet in game: i32
+rounds // expect: 2
