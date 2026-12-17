@@ -1,7 +1,7 @@
 ## 16. Grammar summary
 
-Draft grammar for the whole language (ISO EBNF). Milestones refine it; the parser is hand-written recursive descent
-with precedence climbing for binary operators.
+The grammar of the whole language in outline (ISO EBNF); 16.1 gives it as the parser implements it. The
+parser is hand-written recursive descent with precedence climbing for binary operators.
 
 ```
 module-body        = { import-declaration } , { top-level-item } ;
@@ -13,7 +13,7 @@ import-declaration = "import" , identifier , [ "as" , identifier ] , ";"
                    | "from" , identifier , "import" , identifier , { "," , identifier } , ";" ;
 export-modifier    = "export" , [ "global" ] ;
 event-handler      = "on" , path , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" , block ;
-coroutine-declaration = "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;
+coroutine-declaration = "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 
 struct-declaration = "struct" , identifier , "{" , field , { "," , field } , [ "," ] ,
                      { method | operator-definition } , "}" ;
@@ -106,9 +106,10 @@ so that `while i < n { ... }` and `if flag { ... }` are unambiguous; write `if (
 cannot be the body, is error E0115. For the same reason a block is not allowed in a `head-expression` outside
 parentheses, a call's argument list, an interpolation or another block: write `if ({ ... }) { ... }`.
 
-### 16.1 Implemented subset
+### 16.1 Implemented grammar
 
-Milestones 0 to 10 implement this subset:
+Milestones 0 to 10 implement this grammar; the notes in parentheses give the milestone that brought a form, and its
+restrictions:
 
 ```
 module-body          = { import-declaration } , { top-level-item } ;                                   (imports: M6)
@@ -126,7 +127,8 @@ export-modifier      = "export" , [ "global" ] ;                                
 event-handler        = "on" , path , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
                        block ;                                                                         (M6)
 path                 = identifier , { "." , identifier } ;
-coroutine-declaration = "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;              (M10)
+coroutine-declaration = "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
+                                                                                                               (M10)
 function-declaration = "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;

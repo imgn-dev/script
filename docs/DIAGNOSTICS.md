@@ -398,8 +398,8 @@ module variable may be named like one.
 ### E0215
 
 `'math' is a built-in name and cannot be redefined`: the predeclared names (built-in types, functions, namespaces
-and variants, including those of later milestones) cannot be declared by a script. A variant of a sum type cannot be
-named `Some`, `None`, `Ok` or `Err` either.
+and variants) cannot be declared by a script. A variant of a sum type cannot be named `Some`, `None`, `Ok` or `Err`
+either.
 
 ### E0216
 
@@ -542,7 +542,7 @@ Milestone 5 adds the members of collections ([language 9.3](language/09-collecti
 three, `toList` on arrays, `toArray`, `add`, `insert`, `removeAt`, `swapRemove`, `removeLast` and `clear` on lists, and
 `contains`, `remove` and `clear` on maps; an array has none of the methods that change a length (`'Array<i32>' has no
 member 'add'`), and a map has no `add` (`m[k] = v` inserts). Milestone 6 adds the members that take a function
-([language 9.9](language/09-collections.md)): `indexWhere`, `find`, `any`, `sort`, `sortDescending`, `sortBy` and
+([language 9.3](language/09-collections.md)): `indexWhere`, `find`, `any`, `sort`, `sortDescending`, `sortBy` and
 `sortByDescending` on arrays and lists, and `removeWhere` on lists only, since it changes the length: `'Array<i32>' has
 no member 'removeWhere'`. Maps have none of them. An event's members are `raise` and `subscribe` ([design 9.3 and 9.4
 of milestone 6](milestones/06-modules-functions-events/design.md)): `'events.tick' has no member 'fire'`. A
@@ -1355,7 +1355,7 @@ points.sortBy(fn(p) => p);
 ### E0294
 
 `a lambda written in a snippet must be called or passed to a collection member where it is written`: a snippet has
-no module to hold a function value's code, so a lambda in a snippet cannot be created as a value yet. A lambda called
+no module to hold a function value's code, so a lambda in a snippet cannot be created as a value. A lambda called
 where it is written, bound to a `let` local that is only called, or passed where it is written to a collection member
 that takes a function (`scores.removeWhere(fn(s) => s < 5)`, which inlines it), needs no value and runs. Reported at the lambda's
 `fn`. Write the lambda in a module.
@@ -1650,10 +1650,10 @@ reported for a top-level `let` or `var` until milestone 2 brought module variabl
 
 ### E0237
 
-`the built-in name 'Coroutine' is not supported yet`: reported for a predeclared name whose feature a later milestone
-brings, and during milestone 10 for the forms of `wait` its later steps completed (`a 'wait' inside a 'for' loop is
-not supported yet`). It is retired in milestone 10, which makes every predeclared name available and supports every
-form of `wait`.
+`the built-in name 'Coroutine' is not supported yet`: reported, until milestone 10, for a predeclared name whose
+feature a later milestone was to bring, and during milestone 10 for the forms of `wait` its later steps completed (`a
+'wait' inside a 'for' loop is not supported yet`). It is retired in milestone 10, which makes every predeclared name
+available and supports every form of `wait`.
 
 ### E0246
 

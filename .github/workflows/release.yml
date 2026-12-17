@@ -195,3 +195,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "v$RELEASE_VERSION" --title "v$RELEASE_VERSION" --generate-notes
+
+  # Built from the tag, so it does not wait for the deployment to be published
+  # in the Central portal. If it never is, remove the documentation with the
+  # API docs workflow.
+  docs:
+    needs: release
+    permissions:
+      # The publish job of the API docs workflow pushes to gh-pages.
+      contents: write
+    uses: ./.github/workflows/docs.yml
+    with:
+      version: ${{ inputs.releaseVersion }}

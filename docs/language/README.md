@@ -61,7 +61,7 @@ One file per chapter, with its subsections listed below it.
   - 9.6 Element access and `for var`
   - 9.7 Host arrays
   - 9.8 Cost and limits
-  - 9.9 What comes later
+  - 9.9 What is not supported
 - [10. Java integration *(M3; callbacks M6; saves M7)*](10-java-integration.md)
   - 10.1 Declared classes
   - 10.2 Types
@@ -100,4 +100,4 @@ One file per chapter, with its subsections listed below it.
   - 14.5 Randomness *(M2)*
 - [15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M7, M8, M9)*](15-runtime-errors.md)
 - [16. Grammar summary](16-grammar-summary.md)
-  - 16.1 Implemented subset
+  - 16.1 Implemented grammar

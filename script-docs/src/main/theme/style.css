@@ -1,0 +1,266 @@
+:root {
+  color-scheme: light dark;
+  --text: #1f2328;
+  --muted: #59636e;
+  --background: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d1d9e0;
+  --accent: #0a5aa8;
+  --code: #eff2f5;
+  --invalid: #cf222e;
+  --trap: #9a6700;
+  --keyword: #8250df;
+  --string: #0a3069;
+  --number: #0550ae;
+  --comment: #59636e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6edf3;
+    --muted: #9198a1;
+    --background: #0d1117;
+    --surface: #151b23;
+    --border: #3d444d;
+    --accent: #6cb2f2;
+    --code: #1f2630;
+    --invalid: #f85149;
+    --trap: #d29922;
+    --keyword: #d2a8ff;
+    --string: #a5d6ff;
+    --number: #79c0ff;
+    --comment: #9198a1;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+header {
+  display: flex;
+  gap: 1.5rem;
+  align-items: baseline;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+header a {
+  text-decoration: none;
+}
+
+header .brand {
+  margin-right: auto;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1.2rem;
+}
+
+.layout {
+  display: flex;
+  gap: 2.5rem;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+nav {
+  position: sticky;
+  top: 1.5rem;
+  align-self: flex-start;
+  flex: 0 0 15rem;
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+}
+
+/* The title of a section of the site: the guide, the reference. */
+nav h2 {
+  margin: 1rem 0 0.25rem;
+  padding: 0 0.75rem;
+  border: none;
+  color: var(--text);
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+nav h2:first-child {
+  margin-top: 0;
+}
+
+nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+nav a {
+  display: block;
+  padding: 0.3rem 0.75rem;
+  border-left: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav a:hover {
+  color: var(--text);
+}
+
+nav a[aria-current="page"] {
+  border-left-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+main {
+  flex: 1;
+  min-width: 0;
+  max-width: 50rem;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  scroll-margin-top: 1rem;
+}
+
+h1 {
+  margin-top: 0;
+}
+
+h2 {
+  margin-top: 2.5rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+
+code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--code);
+  font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+pre code {
+  padding: 0;
+  background: none;
+}
+
+/* A block of code that does not compile, with the errors its comments state. */
+pre.invalid {
+  border-left: 4px solid var(--invalid);
+}
+
+pre.invalid::before {
+  content: "Does not compile";
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--invalid);
+  font: 600 0.8em/1.5 system-ui, sans-serif;
+}
+
+/* A block of code that compiles, then traps where its comment says. */
+pre.trap {
+  border-left: 4px solid var(--trap);
+}
+
+pre.trap::before {
+  content: "Traps";
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--trap);
+  font: 600 0.8em/1.5 system-ui, sans-serif;
+}
+
+/* Script code, highlighted from the tokens of the editor API. */
+.keyword {
+  color: var(--keyword);
+}
+
+.string {
+  color: var(--string);
+}
+
+.number {
+  color: var(--number);
+}
+
+.comment {
+  color: var(--comment);
+  font-style: italic;
+}
+
+table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+th {
+  background: var(--surface);
+}
+
+td code {
+  white-space: nowrap;
+}
+
+@media (max-width: 48rem) {
+  .layout {
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  nav {
+    position: static;
+    flex: none;
+    max-height: none;
+  }
+
+  nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  nav a {
+    border-left: none;
+    border-bottom: 2px solid transparent;
+  }
+
+  nav a[aria-current="page"] {
+    border-bottom-color: var(--accent);
+  }
+
+  header {
+    padding: 0.75rem 1rem;
+  }
+}

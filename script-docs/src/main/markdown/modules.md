@@ -1,0 +1,142 @@
+# Modules
+
+## One file, one module
+
+Each script the game loads is a **module**, named by the game when it [loads it](embedding.md#loading-modules) (usually
+after the file: `combat.script` is the module `combat`). A module holds functions, types, constants, variables, and
+statements at the top level, which run once, when the module is installed. Everything is private to the module unless
+marked `export`:
+
+```script
+// module: combat
+export const CRITICAL_ROLL = 18;
+
+export struct Blow { damage: i32, critical: bool }
+
+export var blowsStruck = 0;
+
+export fn strike(roll: i32, armor: i32) -> Blow {
+    blowsStruck += 1;
+    let critical = roll >= CRITICAL_ROLL;
+    let damage = math.max(roll - armor, 1);
+    return Blow { damage: if critical { damage * 2 } else { damage }, critical };
+}
+
+// module: arena
+import combat;
+from combat import strike, Blow;
+
+fn report(blow: Blow) -> string {
+    return if blow.critical { "critical: ${blow.damage}" } else { "${blow.damage}" };
+}
+
+print(report(strike(12, 4))); // expect: 8
+print(report(combat.strike(combat.CRITICAL_ROLL, 3))); // expect: critical: 30
+print("${combat.blowsStruck} blows"); // expect: 2 blows
+```
+
+`import combat;` makes the module's exports members of the name `combat`; `import combat as c;` picks another name;
+`from combat import strike, Blow;` binds the exports named, unqualified. Imports come first in a module. An exported
+struct or enum comes with its fields, variants and methods.
+
+An exported variable is read-only to the importers: only its module assigns it or changes it in place, so the state of
+a module stays under its control. Private names cannot be reached at all:
+
+```script invalid
+// module: combat
+export var blowsStruck = 0;
+var lastRoll = 0;
+
+// module: cheats
+import combat;
+
+fn reset() {
+    combat.blowsStruck = 0; // expect error E0240: cannot assign to 'combat.blowsStruck' because it belongs to module 'combat'
+    print(combat.lastRoll); // expect error E0302: module 'combat' exports no 'lastRoll'
+}
+```
+
+An exported function may not mention a private type of its module in its parameters or result, since an importer
+could not name it. Two modules may declare the same names: each `Blow` is its own type.
+
+## Load order
+
+A module can import only modules already installed, so the game loads a module after those it imports; a host that
+loads several at once has them sorted for it. Modules cannot import each other in a cycle: what both need goes into a
+third module. A module that fails to compile is not installed, and neither is one whose top-level statements trap:
+the game can fix it and load it again.
+
+## Module state
+
+A module's variables are its state, kept in the VM between calls for as long as the VM lives, and [saved](saving.md)
+with it. A quest, a shop or a combat log keeps its progress in module variables, which its exported functions read and
+change.
+
+When the game [**reloads**](reloading.md) a module, to apply an edit while it runs, the module keeps its state and gets
+new code:
+
+```script fixture=Reloading
+const GREETING = "Welcome";
+var visits = 0;
+print("The tavern opens."); // expect: The tavern opens.
+
+export fn visit() {
+    visits += 1;
+    print("${GREETING}, visitor ${visits}");
+}
+
+// The game calls visit twice, then reloads the new version below and calls it again:
+// expect: Welcome, visitor 1
+// expect: Welcome, visitor 2
+// expect: Good evening, visitor 3; 4 rooms free
+```
+
+The new version:
+
+```script
+const GREETING = "Good evening";
+var visits = 0;
+var rooms = 4;
+print("The tavern opens."); // expect: The tavern opens.
+
+export fn visit() {
+    visits += 1;
+    print("${GREETING}, visitor ${visits}; ${rooms} rooms free");
+}
+```
+
+After the reload, `visits` is still 2: a variable keeps its value even though its initialiser says 0. `rooms` is new,
+so its initialiser runs. `GREETING` is a constant, which is code, not state, so it takes its new value. And the
+top-level `print` does not run again, since the module was installed already. Restoring a saved game into a newer
+version of a script works the same way.
+
+So a value meant to be tuned between versions belongs in a `const`, and an effect that must happen at every load
+belongs in an exported function the game calls after loading. A reload that would break the state, such as a
+variable whose type changed, is refused unless the game says how to convert it, and a module with compile errors
+leaves the old version running.
+
+## The global scope
+
+Besides modules, every script sees the **global scope**: the variables, constants and functions the game
+[defines](embedding.md#a-vm-and-its-globals) for scripts (`party.gold`, `dice.roll(...)`), at dotted paths. A module can
+also publish into it with `export global`, so that every other module and every snippet of the game, such as a dialogue
+condition, can use the name without an import:
+
+```script
+// module: waves
+export global var waveNumber = 1;
+
+export global fn nextWave() {
+    waveNumber += 1;
+}
+
+// module: spawner
+nextWave();
+print("wave ${waveNumber}"); // expect: wave 2
+```
+
+A published name has one owner, the module that published it, and another module cannot publish the same path.
+A module's own names and its imports hide a global of the same name.
+
+The reference has the full rules: [source files and modules](../../../../docs/language/02-source-files-and-modules.md)
+and [scopes, snippets and modules](../../../../docs/language/11-scopes-snippets-and-modules.md).

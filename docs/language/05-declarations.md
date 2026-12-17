@@ -123,7 +123,7 @@ functions and `random` included) are not constant. *(M4)* Constant expressions a
   An exported constant of function type is not copied into its importers' code: they use the exporting module's value.
 
 Operators and methods applied to structs call functions, and `==` between two structs is not folded: neither is a
-constant expression. Later milestones may add forms.
+constant expression.
 
 ```
 const maxHealth = 100;

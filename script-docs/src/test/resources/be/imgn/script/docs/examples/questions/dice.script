@@ -1,0 +1,3 @@
+export fn roll() -> i32 {
+    return random.range(1, 6);
+}

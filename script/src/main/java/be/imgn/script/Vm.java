@@ -825,7 +825,7 @@ public final class Vm {
     /// restored collection's capacity is its length.
     ///
     /// The same state always saves to the same bytes, provided the codecs are deterministic. That is a property
-    /// of the writer: [SavedVm#parse(byte[])] also accepts a file whose encodings differ from the writer's. A
+    /// of the writer: [SavedVm#parse(byte\[\])] also accepts a file whose encodings differ from the writer's. A
     /// VM is saved only between calls into it: never from a host function, a callback, an event handler's trap
     /// listener or a codec. While it saves, every method of the VM and of its handles ([GlobalVariable],
     /// [HostArray], [VmRandom], entry points, snippet handles) throws an [IllegalStateException], so a codec
@@ -1407,9 +1407,11 @@ public final class Vm {
     /// nested in another call into this VM: `function combat.update` for [#function(String, String, Class)] and
     /// [#call(String, String, Object...)], `initializer combat` for a module's installation, `event entity.hit` for
     /// a raise, `callback combat.onHit` for a Java callback of a function value, named by its function as
-    /// [Inspection] names it, `snippet` for every snippet and evaluation together, and `transaction`. Each counts
-    /// everything its calls consumed, the calls nested in them included; see [#moduleTimings()] for steps
-    /// and bytes.
+    /// [Inspection] names it, `snippet` for every global-scope snippet and evaluation together, `console` for every
+    /// line of [#console(String)] together, `console combat` for the lines of [#console(String, String)] and the
+    /// evaluations of [#evaluateInModule(String, String)] in the module `combat`, `tick` for every
+    /// [#advance(float)], and `transaction`. Each counts everything its calls consumed, the calls nested in them
+    /// included; see [#moduleTimings()] for steps and bytes.
     ///
     /// @return the figures of each entry point called
     /// @throws IllegalStateException if this VM's engine is not timed

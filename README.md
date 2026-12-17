@@ -74,6 +74,11 @@ types, collections, events, saves, mods and a cutscene written as coroutines.
 
 ## Documents
 
+The guide, in [script-docs/src/main/markdown](script-docs/src/main/markdown/index.md), is published with each release
+at [imgn.dev/script](https://imgn.dev/script/), with the language reference at
+[imgn.dev/script/reference](https://imgn.dev/script/reference/). API documentation:
+[snapshot](https://imgn.dev/script/api/snapshot/), or [every published version](https://imgn.dev/script/api/).
+
 - [Language reference](docs/language/README.md): the language as designed, with the milestone that implements each part.
 - [Design](docs/design/README.md): the architecture of the compiler, the runtime and the VM.
 - [Diagnostics](docs/DIAGNOSTICS.md): every compile error and warning.

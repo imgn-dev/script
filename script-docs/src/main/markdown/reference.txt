@@ -1,0 +1,20 @@
+# The pages of the language reference, in the order of the navigation, relative to the repository. The first is
+# the reference's home page, and every Markdown file of its directory is listed.
+docs/language/README.md
+docs/language/01-overview.md
+docs/language/02-source-files-and-modules.md
+docs/language/03-lexical-structure.md
+docs/language/04-types.md
+docs/language/05-declarations.md
+docs/language/06-expressions.md
+docs/language/07-statements.md
+docs/language/08-pattern-matching.md
+docs/language/09-collections.md
+docs/language/10-java-integration.md
+docs/language/11-scopes-snippets-and-modules.md
+docs/language/12-events.md
+docs/language/13-coroutines.md
+docs/language/14-standard-library.md
+docs/language/15-runtime-errors.md
+docs/language/16-grammar-summary.md
+docs/DIAGNOSTICS.md

@@ -10,8 +10,11 @@ script/                      be.imgn.script:script, JPMS module be.imgn.script
   src/test/scripts/          the script test suite (one directory per language area)
 script-benchmarks/           be.imgn.script:script-benchmarks, JMH benchmarks, never published (see 1.4)
 script-examples/             be.imgn.script:script-examples, game scripts and a Java host, never published (see 1.4)
+script-docs/                 be.imgn.script:script-docs, the user guide and the site generator, never published: the
+                             guide and docs/language/ (with docs/DIAGNOSTICS.md) as the site imgn.dev/script
 docs/                        brief, language reference, design, milestone records
-.github/workflows/           ci.yml (push to main, pull requests), release.yml (manual)
+scripts/                     javadoc.sh (the API documentation), docs-site.sh (the gh-pages site)
+.github/workflows/           ci.yml (push to main, pull requests), release.yml (manual), docs.yml (the site)
 ```
 
 ### 1.2 Maven
@@ -21,8 +24,9 @@ lists the modules; `be.imgn.script:script` inherits `be.imgn.script:parent`. The
 (json, ecs, inject): the Maven Wrapper (`./mvnw`, generated from the parent's managed wrapper plugin), the Apache
 License 2.0 in `LICENSE` with copyright "The IMGN developers", no licence header in source files, `///` Markdown
 documentation comments, a CI workflow on Java 25 with actions pinned by commit SHA (it runs `./mvnw -B verify
-javadoc:javadoc`: json runs the javadoc lint in its documentation workflow, which this project does not have yet), and a
-manual release workflow publishing to Maven Central with organisation-level secrets.
+javadoc:javadoc`: json runs the javadoc lint in its documentation workflow, as this project's `docs.yml` does when it
+builds the API documentation), a manual release workflow publishing to Maven Central with organisation-level secrets,
+and the documentation workflow, which publishes the API documentation, the guide and the reference to GitHub Pages.
 
 **What the parent provides and this project relies on:** Java release 25; Error Prone with NullAway at `ERROR` for
 packages under `be.imgn` (so this whole project), with JSpecify annotations (`org.jspecify:jspecify`, version managed

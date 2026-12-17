@@ -8,10 +8,10 @@ package be.imgn.script;
 ///
 /// The hook runs on the VM's thread, while the save is matched, before anything in the VM changes; it may not
 /// call the VM. It is asked once per element of the saved schema (one [Mismatch.FieldMissing] for a field,
-/// however many values hold it), and once per value-level problem, in the matcher's order: modules, variables,
-/// host variables, types, type changes, fields and variants, functions, events, host arrays, then values as
-/// they are met. An answer the mismatch does not accept counts as [Resolution#fail()], and the failure says so.
-/// An exception the hook throws propagates unchanged, and the VM is left as it was.
+/// however many values hold it), and once per value-level problem, in the matcher's order: modules, coroutine
+/// functions, variables, host variables, types, type changes, fields and variants, functions, events, host arrays,
+/// then values as they are met. An answer the mismatch does not accept counts as [Resolution#fail()], and the
+/// failure says so. An exception the hook throws propagates unchanged, and the VM is left as it was.
 ///
 /// A known limit: renaming an event (`rename` on a [Mismatch.EventMissing]) carries the subscriptions saved on
 /// it to the current event, but not the declared handlers of the event: a declared handler is known by its

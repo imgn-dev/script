@@ -489,13 +489,12 @@ elements.
 - **Equality and text form of recursive data** go as deep as the data: past the call depth, they trap with `call depth
   exceeded` (15): `==` at its own line, a text form at the line of the innermost `toString` it ran.
 
-### 9.9 What comes later
+### 9.9 What is not supported
 
 - The host sees collections as text through `Vm.inspect()` (M9) and asks a snippet for a value it can hold
   (`items.length`); no `ScriptType` names a collection. So the host cannot define a global variable of a collection
   type, read a published one (11.1), or call an exported function whose parameters or result hold a collection (it
   gets an `IllegalArgumentException` that points to `Vm.inspect()`; scripts call it freely); modules share collections
   through exported and published variables and functions (11.3).
-- A configurable cap on a collection's length, and budgets charging allocations and loop iterations (M8).
 - Not planned: list patterns, iterating a `string`, slices, sets, Java arrays as script collections, and sum types or
   references in host arrays.

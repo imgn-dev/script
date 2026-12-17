@@ -1,0 +1,225 @@
+# Embedding
+
+## The engine
+
+An [`Engine`](api:be.imgn.script.Engine) is the configuration scripts compile against: the constants and functions
+every VM starts with, the Java classes and records scripts may use, the events, and the settings. A game builds one
+when it starts and keeps it:
+
+```java
+static Engine engine() {
+    return Engine.builder()
+            .defineConstant("rules.maxStack", ScriptType.I32, 99)
+            .defineFunction("xp.forLevel", IntUnaryOperator.class, level -> level * level * 100)
+            .build();
+}
+```
+
+An engine is immutable and thread-safe; `Engine.create()` is one with nothing defined. Building it checks every
+declaration and initialises the declared classes, so a mistake in the configuration throws there, not in the middle
+of a script. The builder's other options each have their page:
+
+| Option | For |
+|---|---|
+| `declareClass`, `declareStruct`, `mapRecord`, `declareHostArray` | [Java classes](java-classes.md) |
+| `declareEvent` | [host events](host-events.md) |
+| `declareCodec`, `saveHostArray` | [saving](saving.md) |
+| `metering`, `limits` | [limits](limits.md) |
+| `timing` | [tooling](tooling.md) |
+| `snippetCacheCapacity` | [snippets](snippets.md) |
+
+A function the engine defines is shared by every VM of the engine, possibly on several threads at once, so it holds no
+state of its own: a function that needs one VM's state is defined on that VM.
+
+## A VM and its globals
+
+A [`Vm`](api:be.imgn.script.Vm) holds the scripts' state: their modules, their variables, their coroutines. It is
+created from the engine with the destination of the scripts' `print`, then given the globals of this game:
+
+```java
+ShopHost() {
+    engine = engine();
+    vm = engine.newVm(console::add);
+    gold = vm.defineVariable("party.gold", ScriptType.I32, 30);
+    hour = vm.defineReadOnlyVariable("world.hour", ScriptType.I32, 8);
+    vm.defineFunction(
+            "dice.roll", IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
+}
+```
+
+Each `print` calls the [`PrintSink`](api:be.imgn.script.PrintSink) once with the printed text, on the VM's thread: a
+list here, the game's console or log in a game. A variable comes back as a
+[`GlobalVariable`](api:be.imgn.script.GlobalVariable), the host's handle to read and set it without a lookup
+(`gold.getInt()`, `hour.setInt(9)`). Scripts see every global by its path, with no import:
+
+```script fixture=Globals
+print("${party.gold} gold at ${world.hour}:00"); // expect: 30 gold at 8:00
+print("level 3 needs ${xp.forLevel(3)} xp, stacks of ${rules.maxStack}"); // expect: level 3 needs 900 xp, stacks of 99
+party.gold -= 5;
+print(party.gold); // expect: 25
+```
+
+A read-only variable is the host's to change, every frame if it likes; scripts cannot assign it:
+
+```script invalid fixture=Globals
+world.hour = 20; // expect error E0240: cannot assign to 'world.hour' because it is read-only
+```
+
+`dice.roll` draws from the VM's own random generator, [`vm.random()`](api:be.imgn.script.VmRandom), the one scripts
+use with `random`: one deterministic sequence for the game and its scripts, saved with the VM. A host function's
+parameters and result are `int`, `float`, `boolean`, `String`, a declared class or a record declared as a struct; an
+exception it throws becomes a `java exception` trap at the script's call. The host may define a path again: with the
+same type, handles and compiled code keep working; with another type, only if no installed module uses it.
+
+## Loading modules
+
+A [`Source`](api:be.imgn.script.Source) is a name and a text. The module takes its name from the source's name, the
+part after the last `/` without `.script`: `scripts/shop.script` is the module `shop`. Only `/` counts as a separator,
+so a game names a source by its file name, or by its path under the scripts folder written with `/`, never with
+`Path.toString()`, which writes `\` on Windows. These two modules make a shop, whose prices are in a module of their
+own:
+
+```script
+export fn priceOf(item: string) -> i32 {
+    return match item {
+        "rope" => 8,
+        "lantern" => 25,
+        _ => 0,
+    };
+}
+```
+
+```script fixture=Shop
+import prices;
+
+var sold = 0;
+
+export fn buy(item: string) -> bool {
+    let price = prices.priceOf(item);
+    if price == 0 || party.gold < price {
+        return false;
+    }
+    party.gold -= price;
+    sold += 1;
+    print("${item} sold for ${price} gold, ${party.gold} left");
+    return true;
+}
+
+coroutine fn cart() {
+    print("The cart leaves at ${world.hour}:00");
+    wait 2.0;
+    print("The cart is back with ${dice.roll(6)} lanterns");
+}
+
+export fn sendCart() {
+    start cart();
+}
+
+// The game calls buy("rope"), buy("lantern"), sendCart(), then advances the clock by one second three times:
+// expect: rope sold for 8 gold, 22 left
+// expect: The cart leaves at 8:00
+// expect: The cart is back with 6 lanterns
+```
+
+`loadAll` compiles a batch and installs it in the order of its imports, whatever the order of the list:
+
+```java
+void load() {
+    vm.loadAll(List.of(
+            Source.of("scripts/shop.script", script("shop.script")),
+            Source.of("scripts/prices.script", script("prices.script"))));
+}
+```
+
+`vm.load(source)` does the same for one module, whose imports must be installed already. Loading compiles, runs the
+top-level statements, then installs. A compile error anywhere in the batch throws a
+[`CompilationException`](api:be.imgn.script.CompilationException) with every diagnostic, and installs nothing. A trap
+in a module's top-level statements throws a [`ScriptTrap`](api:be.imgn.script.ScriptTrap): the modules installed
+before it stay, that module and the ones after it are not installed, and can be loaded again once fixed. A module
+stays installed for the life of the VM; a new version replaces it through a [reload](reloading.md).
+
+## Calling scripts
+
+The host calls an exported function in two ways. `vm.call` takes boxed arguments and returns a boxed result, for
+occasional calls:
+
+```java
+boolean buy(String item) {
+    var sold = (Boolean) vm.call("shop", "buy", item);
+    return Objects.requireNonNull(sold);
+}
+```
+
+`vm.function` returns an implementation of a functional interface whose method calls the function, unboxed: the form
+for calls made every frame. A game takes the handle once and keeps it
+([performance](performance.md#calls-from-the-game)); it stays valid for the life of the VM, across reloads:
+
+```java
+void sendCart() {
+    Runnable sendCart = vm.function("shop", "sendCart", Runnable.class);
+    sendCart.run();
+}
+```
+
+The interface's method takes the function's types exactly: `int` for `i32`, `float` for `f32`, `boolean` for `bool`,
+`String` for `string`, the class for a declared Java class, the record for a struct. The JDK's interfaces fit where
+their types do (`Runnable`, `IntUnaryOperator`, `BooleanSupplier`); `f32` needs an interface of the game's own. A
+function whose signature holds a sum type, an `Option`, a `Result` or a collection is for scripts only, and so is a
+`coroutine fn`, which scripts start: the host gets an `IllegalArgumentException` naming the type, as it does for a
+private function or a wrong argument. A trap in the call throws a `ScriptTrap` with the script's stack; what the
+script wrote before it stays, and the VM stays usable. The [errors](errors.md#traps) page lists the traps.
+
+## Advancing time
+
+Coroutines wait for the game's clock, which moves only when the host calls `vm.advance` with the time elapsed, once
+per frame:
+
+```java
+void frame(float dt) {
+    try {
+        vm.advance(dt);
+    } catch (ScriptTrap trap) {
+        // The coroutine that trapped has ended; the others went on.
+        traps.add(trap);
+    }
+}
+```
+
+Each call is one tick: the coroutines ready to go on resume, once each, in the order they were started. A coroutine
+that traps ends; the tick goes on with the others, and throws the first trap at its end, the later ones attached as
+suppressed exceptions. A game that never calls `advance` never resumes a coroutine. The
+[coroutines](coroutines.md) page shows the script side.
+
+## Threads
+
+A VM is confined to one thread at a time, and does not check which: every call into it, the handles' included, comes
+from the game's thread. An engine, though, compiles on any thread, against a snapshot of the VM's definitions, so that a
+large module compiles without stalling frames:
+
+```java
+CompiledModule compileInBackground(Source source, Executor executor) {
+    var definitions = vm.definitions();
+    var compiling = CompletableFuture.supplyAsync(() -> engine.compile(source, definitions), executor);
+    // ... the game goes on with its frames meanwhile ...
+    var module = compiling.join();
+    vm.install(module);
+    return module;
+}
+```
+
+`install` checks that the definitions the module uses are still those it compiled against, and throws a
+[`DefinitionsChangedException`](api:be.imgn.script.DefinitionsChangedException) otherwise, so that the game compiles
+again. `compileAll` and `compileSnippet` work the same way. A script function passed to Java as a callback enters
+the VM when Java calls it, so a Java API that calls back on another thread needs one that hands the work to the
+game's thread.
+
+## The life of a VM
+
+A VM lives as long as the game holds it; there is nothing to close. Dropping it lets its compiled classes be
+collected, and a reload lets the classes of the replaced version go while the VM lives on. To load a saved game, the
+host creates a new VM, defines its globals again, and restores the save into it ([saving](saving.md)). A failed
+restore, or a failed reload's failed rollback, leaves a VM unusable: every call then throws an
+`IllegalStateException`, and the game discards it.
+
+The reference has the full rules: [Java integration](../../../../docs/language/10-java-integration.md) and
+[scopes, snippets and modules](../../../../docs/language/11-scopes-snippets-and-modules.md).

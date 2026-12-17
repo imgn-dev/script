@@ -1,0 +1,9 @@
+fn greeting(name: string) -> string {
+    return "Hello, ${name}!";
+}
+
+export fn greet(name: string) {
+    print(greeting(name));
+}
+
+print(greeting("world")); // expect: Hello, world!

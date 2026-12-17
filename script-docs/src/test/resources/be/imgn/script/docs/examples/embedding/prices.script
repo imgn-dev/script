@@ -1,0 +1,7 @@
+export fn priceOf(item: string) -> i32 {
+    return match item {
+        "rope" => 8,
+        "lantern" => 25,
+        _ => 0,
+    };
+}

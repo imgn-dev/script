@@ -1,0 +1,28 @@
+var rounds = 0;
+
+coroutine fn patrol(guard: string) {
+    while true {
+        rounds += 1;
+        print("${guard} walks round ${rounds}");
+        wait 1.0;
+    }
+}
+
+coroutine fn bell() {
+    while true {
+        wait 2.0;
+        print("The bell rings");
+    }
+}
+
+export fn begin() {
+    start patrol("Ostap");
+    start bell();
+}
+
+// The game calls begin, advances the clock by one second, reloads the new version below, and advances twice more:
+// expect: Ostap walks round 1
+// expect: Ostap walks round 2
+// expect: Ostap guards the gate, round 3
+// expect: The bell rings
+// expect: Ostap guards the gate, round 4

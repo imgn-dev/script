@@ -1,0 +1,27 @@
+struct Recruit { name: string, level: i32 }
+
+var recruits: List<Recruit> = [];
+var bag: List<string> = ["rope"];
+var captain: Captain? = null;
+var day = 1;
+
+export fn recruit(name: string) {
+    recruits.add(Recruit { name, level: 1 });
+    if captain == null {
+        captain = Captain.named(name);
+    }
+}
+
+coroutine fn march() {
+    print("Day ${day}: the column marches");
+    wait 10.0;
+    day += 1;
+    print("Day ${day}: the column reaches the ford");
+}
+
+export fn setOut() {
+    start march();
+}
+
+// The game recruits Oksana and Dmytro, sets out, and lets four seconds pass:
+// expect: Day 1: the column marches

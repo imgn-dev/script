@@ -1,0 +1,31 @@
+struct Recruit { name: string, level: i32, morale: i32 = 5 }
+
+var recruits: List<Recruit> = [];
+var backpack: List<string> = [];
+var captain: Captain? = null;
+var day = 1;
+var weather = "rain";
+
+export fn recruit(name: string) {
+    recruits.add(Recruit { name, level: 1 });
+}
+
+coroutine fn march() {
+    print("Day ${day}: the column marches in the ${weather}");
+    wait 10.0;
+    day += 1;
+    print("Day ${day}: the column reaches the ford");
+}
+
+export fn setOut() {
+    start march();
+}
+
+export fn report() {
+    let leader = if let c = captain { c.name() } else { "nobody" };
+    print("recruits: ${recruits.length}, leader: ${leader}, morale: ${recruits[0].morale}, items: ${backpack.length}");
+}
+
+// In a new game, the game recruits Iryna, sets out, and asks for a report:
+// expect: Day 1: the column marches in the rain
+// expect: recruits: 1, leader: nobody, morale: 5, items: 0

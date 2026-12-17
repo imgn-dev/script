@@ -1,0 +1,9 @@
+const GREETING = "Good evening";
+var visits = 0;
+var rooms = 4;
+print("The tavern opens."); // expect: The tavern opens.
+
+export fn visit() {
+    visits += 1;
+    print("${GREETING}, visitor ${visits}; ${rooms} rooms free");
+}

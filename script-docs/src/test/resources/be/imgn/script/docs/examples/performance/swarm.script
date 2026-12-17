@@ -1,0 +1,26 @@
+struct Bee {
+    x: f32,
+    speed: f32,
+}
+
+var bees: List<Bee> = [];
+
+export fn spawn(count: i32) {
+    for i in 0..count {
+        bees.add(Bee { x: 0.0, speed: 1.0 + f32(i) });
+    }
+}
+
+export fn update(dt: f32) {
+    for i in 0..bees.length {
+        bees[i].x += bees[i].speed * dt;
+    }
+}
+
+export fn farthest() -> f32 {
+    var best = 0.0;
+    for bee in bees {
+        best = math.max(best, bee.x);
+    }
+    return best;
+}

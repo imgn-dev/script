@@ -1,0 +1,29 @@
+import prices;
+
+var sold = 0;
+
+export fn buy(item: string) -> bool {
+    let price = prices.priceOf(item);
+    if price == 0 || party.gold < price {
+        return false;
+    }
+    party.gold -= price;
+    sold += 1;
+    print("${item} sold for ${price} gold, ${party.gold} left");
+    return true;
+}
+
+coroutine fn cart() {
+    print("The cart leaves at ${world.hour}:00");
+    wait 2.0;
+    print("The cart is back with ${dice.roll(6)} lanterns");
+}
+
+export fn sendCart() {
+    start cart();
+}
+
+// The game calls buy("rope"), buy("lantern"), sendCart(), then advances the clock by one second three times:
+// expect: rope sold for 8 gold, 22 left
+// expect: The cart leaves at 8:00
+// expect: The cart is back with 6 lanterns

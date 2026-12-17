@@ -1,0 +1,24 @@
+struct Position {
+    x: f32,
+    y: f32,
+}
+
+var gold = 0;
+var position = Position { x: 0.0, y: 0.0 };
+
+coroutine fn rest(seconds: f32) {
+    wait seconds;
+    print("The hero wakes up");
+}
+
+export fn loot(amount: i32) {
+    gold += amount;
+}
+
+export fn walk(dx: f32) {
+    position.x += dx;
+}
+
+export fn sleep() {
+    start rest(8.0);
+}

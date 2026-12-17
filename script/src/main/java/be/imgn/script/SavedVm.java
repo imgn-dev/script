@@ -7,7 +7,7 @@ import java.util.List;
 
 /// A save of a VM's state, parsed and checked: the bytes [Vm#save()] returned, ready to be restored.
 ///
-/// [#parse(byte[])] checks the whole file against every rule that needs the file alone (milestone 7 design 6):
+/// [#parse(byte\[\])] checks the whole file against every rule that needs the file alone (milestone 7 design 6):
 /// its frame and checksum, its schema, the bounds of every count and index, the types of every reference, the
 /// registry lists, and that no key of a map repeats. Bytes from an untrusted source, a file edited by hand or a
 /// hostile mod included, either parse or throw [InvalidSaveException], with memory and time bounded by their size;
@@ -18,7 +18,7 @@ import java.util.List;
 /// whose order or encodings differ from the writer's, such as a longer varint or a string written twice. That
 /// the same state saves to the same bytes is a property of the writer alone.
 ///
-/// A `SavedVm` is immutable and thread-safe: it keeps its own copy of the bytes. [#parse(byte[])] may run on any
+/// A `SavedVm` is immutable and thread-safe: it keeps its own copy of the bytes. [#parse(byte\[\])] may run on any
 /// thread, concurrently with the VM that wrote the save.
 ///
 /// @since 0.1.0
@@ -51,7 +51,7 @@ public final class SavedVm {
 
     /// Returns the version of the format the save was written in.
     ///
-    /// @return the format version, 1 for saves of this engine
+    /// @return the format version: 2 for the saves this engine writes, or 1 for an older save it still reads
     /// @since 0.1.0
     public int formatVersion() {
         return formatVersion;

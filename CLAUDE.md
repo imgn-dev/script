@@ -45,3 +45,7 @@ Never edit `docs/PROJECT_BRIEF.md` unless the user asks for a change to the requ
   run in order on one thread. A test class must not depend on state another class changes.
 - The script test suite lives in `script/src/test/scripts/`; its comment syntax is in the `README.md` there.
 - No Dependabot: do not add `.github/dependabot.yml`.
+- `script-docs` holds the user guide (`src/main/markdown`) and generates the site published at imgn.dev/script: the
+  guide, and the language reference from `docs/language/` (with `docs/DIAGNOSTICS.md`), under `reference/`. Every
+  code block of the guide is checked by its tests; a broken link in the guide or the reference fails the build. Its
+  conventions are in `script-docs/README.md`.

@@ -1,0 +1,21 @@
+var rounds = 0;
+
+coroutine fn patrol(guard: string) {
+    while true {
+        rounds += 1;
+        print("${guard} guards the gate, round ${rounds}");
+        wait 1.0;
+    }
+}
+
+coroutine fn bell() {
+    while true {
+        wait 2.0;
+        print("The bell rings");
+    }
+}
+
+export fn begin() {
+    start patrol("Ostap");
+    start bell();
+}

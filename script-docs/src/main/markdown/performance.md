@@ -1,0 +1,113 @@
+# Performance
+
+Scripts compile to JVM bytecode, and the JIT compiles that bytecode as it compiles the game's own: script code that
+does what Java code does runs about as fast. The costs to plan for are at the edges: calls between the game and its
+scripts, compiling, saving and reloading. All figures here come from the project's JMH benchmarks, on one machine
+(aarch64, 10 cores, JDK 25), as recorded with each milestone; they compare code paths, and are not promises.
+
+## Calls from the game
+
+A handle from `vm.function` is an instance of a Java interface; the game takes it once, after loading, and calls it
+every frame:
+
+```java
+Swarm(Vm vm) {
+    vm.load(Source.of("swarm.script", script("swarm.script")));
+    vm.call("swarm", "spawn", 100);
+    update = vm.function("swarm", "update", Update.class);
+}
+
+/// Runs the scripts of one frame.
+void frame(float dt) {
+    update.update(dt);
+}
+```
+
+where `Update` is a public interface whose method is `void update(float dt)`, and `swarm.script`:
+
+```script
+struct Bee {
+    x: f32,
+    speed: f32,
+}
+
+var bees: List<Bee> = [];
+
+export fn spawn(count: i32) {
+    for i in 0..count {
+        bees.add(Bee { x: 0.0, speed: 1.0 + f32(i) });
+    }
+}
+
+export fn update(dt: f32) {
+    for i in 0..bees.length {
+        bees[i].x += bees[i].speed * dt;
+    }
+}
+
+export fn farthest() -> f32 {
+    var best = 0.0;
+    for bee in bees {
+        best = math.max(best, bee.x);
+    }
+    return best;
+}
+```
+
+A call through such a handle costs about 3.8 ns, what a call through any Java interface proxy costs, and passes its
+arguments and result unboxed. `vm.call` boxes them, and builds an adapter at each call: it is for set-up and
+tools, not for every frame. A cached snippet handle costs about 5 ns, and `vm.evaluate` of a text seen before
+about 26 ns.
+
+| Operation | Time | Source |
+|---|---|---|
+| a call through a `vm.function` handle | 3.8 ns | [M9](../../../../docs/milestones/09-tooling-performance/benchmarks.md) |
+| a raise to ten script handlers | 50 ns | M9 |
+| a cached snippet handle; `vm.evaluate` of a cached text | 4.9 ns; 26 ns | M9 |
+| a new snippet: compile, install, first call, in a warm VM | 113 µs on average | M9 |
+| the first snippet in a fresh JVM | 1.1 ms | M9 |
+| a call of a script function value from Java (a Java lambda: 0.3 ns) | about 6 ns | [M6](../../../../docs/milestones/06-modules-functions-events/benchmarks.md) |
+| `vm.inspect()`; `engine.analyze` of a source | 113 µs; 291 µs | M9 |
+| a save of a game state of ten modules; its restore, 0.75 ms of which installs the modules | 0.4 ms; 2.1 ms | [M10](../../../../docs/milestones/10-coroutines/benchmarks.md) |
+| a reload of one module, compile included | 2.3 ms | M10 |
+
+The game state of the last two rows is the benchmarks' realistic one: 5,000 entities and 3,000 map entries, 200 KB
+once saved ([M7](../../../../docs/milestones/07-serialization-hot-reload/benchmarks.md)).
+
+## Script code against Java code
+
+On the benchmarks that pit a script against the same algorithm in Java, most scripts take 0.5 to 1.4 times Java's
+time ([M4](../../../../docs/milestones/04-data-types/benchmarks.md),
+[M5](../../../../docs/milestones/05-collections/benchmarks.md), M6):
+
+- **At Java's speed or faster:** arithmetic, vectors and structs, which are scalars on the stack and never
+  allocate; loops over lists of structs and over host arrays (an n-body simulation of 1,000 bodies: 0.98 of Java);
+  `match`; calls between modules; dispatch of events; sorting a list by a key (0.64 of `ArrayList.sort` of records);
+  sorting numbers (0.99 of `Arrays.sort`).
+- **Slower:** `removeWhere` (3.5 times a hand-written compaction), removing from the middle of a list of structs, and
+  calling a script lambda from Java (about 6 ns a call, against 0.3 ns for a Java lambda the JIT inlines).
+
+A list of structs stores each field in its own array, so it holds no object per element and the GC never sees it:
+a list of 10,000 entities costs no more garbage to update than a Java `float[]`. A map costs about 45 bytes per
+entry, where a Java `HashMap<Integer, Integer>` allocates a node and two boxes.
+
+## What costs more
+
+- **Metering** makes scripts about 1.2 times slower on average, and adds about 2.7 ns per call from the game; see
+  [limits](limits.md#what-limits-cost). A game that runs only its own scripts leaves it off.
+- **Timing** adds about 45 ns per call from the game and 34 ns per event handler: on in development builds, off in
+  release ones ([tooling](tooling.md#a-profiler)).
+- **Watches** cost about 20 ns per watched value per call from the game, nothing when there are none.
+- **Transactions** cost about 1.5 µs, 9 µs with a saved host array, plus a copy of each collection they change
+  ([M8](../../../../docs/milestones/08-limits-fault-handling/benchmarks.md)).
+- **Snippets** compile on first use: precompile the ones a game knows in advance, off the game's thread
+  ([snippets](snippets.md)).
+- **Java objects** cross into scripts as references, at the cost of a Java call; records the engine maps as structs
+  are copied field by field at each crossing, which costs one allocation when they come back to Java.
+
+## Measuring a game
+
+The game's own profiler sees script code as Java methods of classes named `script.<module>`, with the script's line
+numbers. An engine built with `timing(true)` reports the time and calls of each module and entry point, and a
+metered one the steps and bytes they spent ([tooling](tooling.md#a-profiler)). The project's JMH benchmarks are in the
+module `script-benchmarks`; each milestone's `benchmarks.md` gives the command it ran them with.
