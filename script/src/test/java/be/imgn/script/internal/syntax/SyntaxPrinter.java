@@ -115,10 +115,10 @@ final class SyntaxPrinter {
         };
     }
 
-    /// Prints `wait next`, or `wait` and its operand.
+    /// Prints `wait next`, or `wait` and its operand, followed by `ticks` for a count of ticks.
     private static String printWaitStatement(Statement statement) {
         return switch (statement) {
-            case Statement.WaitStatement wait -> printWait(wait.operand()) + ";";
+            case Statement.WaitStatement wait -> printWait(wait.operand()) + (wait.ticks() ? " ticks;" : ";");
             case Statement.WaitUntilStatement wait -> "wait until " + print(wait.condition()) + ";";
             default -> throw new IllegalArgumentException("not a wait: " + statement);
         };

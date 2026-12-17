@@ -89,7 +89,7 @@ class SavingExamplesTest {
         assertThatThrownBy(() -> SavedVm.parse(damaged))
                 .isInstanceOf(InvalidSaveException.class)
                 .hasMessageEndingWith(": the checksum does not match; the file is damaged");
-        assertThat(SavedVm.parse(save).formatVersion()).isEqualTo(2);
+        assertThat(SavedVm.parse(save).formatVersion()).isEqualTo(3);
     }
 
     @Test

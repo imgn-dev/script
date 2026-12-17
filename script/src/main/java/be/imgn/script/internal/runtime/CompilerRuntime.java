@@ -791,12 +791,16 @@ public final class CompilerRuntime {
             MethodTypeDesc.of(CD_void, CD_int, CD_Object),
             MemberKind.INSTANCE_METHOD);
 
-    /// The suspensions of `wait next` and `wait seconds`, which return what the resume method returns.
+    /// The suspensions of `wait next`, `wait seconds` and `wait n ticks`, which return what the resume method
+    /// returns.
     public static final RuntimeMember COROUTINE_FRAME_SUSPEND_NEXT = new RuntimeMember(
             COROUTINE_FRAME, "suspendNext", MethodTypeDesc.of(CD_int, CD_int), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember COROUTINE_FRAME_SUSPEND_FOR = new RuntimeMember(
             COROUTINE_FRAME, "suspendFor", MethodTypeDesc.of(CD_int, CD_int, CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_SUSPEND_TICKS = new RuntimeMember(
+            COROUTINE_FRAME, "suspendTicks", MethodTypeDesc.of(CD_int, CD_int, CD_long), MemberKind.INSTANCE_METHOD);
 
     /// The join of `wait handle;` and `wait f(args)` (milestone 10 design 4.5): the state, the coroutine joined and
     /// whether the waiter owns it; whether the waiter goes on at once.
@@ -1328,6 +1332,7 @@ public final class CompilerRuntime {
                             COROUTINE_FRAME_STORE_REFERENCE,
                             COROUTINE_FRAME_SUSPEND_NEXT,
                             COROUTINE_FRAME_SUSPEND_FOR,
+                            COROUTINE_FRAME_SUSPEND_TICKS,
                             COROUTINE_FRAME_JOIN,
                             COROUTINE_FRAME_FINISH_INT,
                             COROUTINE_FRAME_FINISH_FLOAT,

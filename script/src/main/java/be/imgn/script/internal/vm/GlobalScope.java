@@ -61,6 +61,10 @@ public interface GlobalScope {
     /// through `random`: without it, every use of `random` is E0314.
     boolean builtInRandom();
 
+    /// Returns the number of ticks per second of the engine the definitions belong to, whose clock then counts
+    /// whole ticks, or 0 if its clock counts seconds, where `wait n ticks` is E0315.
+    int ticksPerSecond();
+
     /// Returns the host's description of the definition at `path`, of the engine or the host, or `null` if it has
     /// none: what `VmDefinitions` lists, never part of compilation.
     @Nullable

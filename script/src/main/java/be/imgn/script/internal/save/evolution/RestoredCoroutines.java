@@ -172,11 +172,12 @@ final class RestoredCoroutines {
             var frame = frame(entry);
             var saved = matching.saved(entry);
             if (outcome == CoroutineMatching.RESET) {
-                frame.restoreSuspension(0, CoroutineFrame.WAIT_NEXT, 0, skeleton.tick(), null, false);
+                frame.restoreSuspension(0, CoroutineFrame.WAIT_NEXT, 0, 0, skeleton.tick(), null, false);
             } else {
                 var joined = matching.joined(entry);
                 var kind = switch (saved.waitKind()) {
                     case SaveFormat.WAIT_SECONDS -> CoroutineFrame.WAIT_DEADLINE;
+                    case SaveFormat.WAIT_TICK -> CoroutineFrame.WAIT_TICK;
                     case SaveFormat.WAIT_JOIN -> CoroutineFrame.WAIT_JOIN;
                     default -> CoroutineFrame.WAIT_NEXT;
                 };
@@ -184,6 +185,7 @@ final class RestoredCoroutines {
                         saved.state(),
                         kind,
                         saved.deadline(),
+                        saved.tickDeadline(),
                         saved.suspendedTick(),
                         joined < 0 ? null : handle(joined),
                         matching.owns(entry));

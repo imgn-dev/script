@@ -1595,7 +1595,16 @@ through an imported module.
 
 The same code reports a `wait` on a value it cannot wait on: `cannot wait on a value of type 'i32'; wait takes
 seconds (f32), a Coroutine, or a coroutine call`. An integer literal gets the hint to write it as a float, since
-no value is converted implicitly: `wait 2;` adds `write 2.0`.
+no value is converted implicitly: `wait 2;` adds `write 2.0`, and, on an engine whose clock counts ticks, `write 2.0
+for seconds or 2 ticks`.
+
+The same code reports the count of `wait n ticks;` when it is no integer of the two widths: `cannot wait for a count
+of ticks of type 'f32'; it must be an i32 or an i64`.
+
+```
+// on an engine built with ticksPerSecond(60)
+coroutine fn pause() { wait 0.5 ticks; }
+```
 
 ### E0313
 
@@ -1626,6 +1635,18 @@ name stays reserved: declaring it is still E0215, so that a script means the sam
 ```
 // on an engine built with builtInRandom(false)
 let roll = random.range(1, 6);
+```
+
+### E0315
+
+`'wait ... ticks' needs an engine whose clock counts ticks; this engine's clock counts seconds, so wait for seconds
+instead`: a `wait n ticks;` or `wait 1 tick;` in a module of an engine built without
+`Engine.builder().ticksPerSecond(n)`. Such an engine's clock is a number of seconds that each tick advances by what
+the host passes, so a count of ticks has no fixed length there; a wait for seconds means the same on both clocks.
+
+```
+// on an engine built without ticksPerSecond
+coroutine fn pause() { wait 30 ticks; }
 ```
 
 ## Warnings

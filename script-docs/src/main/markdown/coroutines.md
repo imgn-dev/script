@@ -35,6 +35,7 @@ exported. `start f(args)` runs it at once, up to its first `wait`, and returns; 
 | Statement | Goes on |
 |---|---|
 | `wait 2.0;` | once the clock has advanced by 2 seconds (an `f32`: `wait 2;` does not compile) |
+| `wait 30 ticks;`, `wait 1 tick;` | once 30 ticks, or 1, have run, on a [clock in ticks](#counting-ticks) |
 | `wait next;` | at the next tick of the clock |
 | `wait until condition;` | as soon as the condition holds, testing it at once and then at each tick |
 | `wait handle;` | when the coroutine of that handle has ended |
@@ -65,6 +66,41 @@ start alchemist();
 
 Local variables and parameters keep their values across a `wait`, whatever their type, collections included. A
 collection a coroutine holds is its own: changes other code makes to the original while it waits do not reach it.
+
+## Counting ticks
+
+A game that runs its simulation in fixed steps can give its engine a clock that [counts
+ticks](embedding.md#advancing-time) instead of seconds: 60 per second on this example, which runs one tick at a time
+and keeps the global `frame` set to the number run. A coroutine there waits a number of ticks, and a wait in seconds
+lasts the nearest whole number of ticks, `wait 0.5;` 30 of them:
+
+```script fixture=Frames
+coroutine fn torch() {
+    print("[${frame}] The torch is lit.");
+    wait 0.5;
+    print("[${frame}] It flickers.");
+    wait 1 tick;
+    print("[${frame}] It flares.");
+    wait 45 ticks;
+    print("[${frame}] It goes out.");
+}
+
+start torch();
+
+// expect: [0] The torch is lit.
+// expect: [30] It flickers.
+// expect: [31] It flares.
+// expect: [76] It goes out.
+```
+
+Every wait ends on a known tick, the same on every machine and after a save, which suits lockstep multiplayer and
+replays. A `ticks` wait compiles only on such an engine; on an engine whose clock counts seconds, it is an error:
+
+```script invalid
+coroutine fn torch() {
+    wait 45 ticks; // expect error E0315: 'wait ... ticks' needs an engine whose clock counts ticks; this engine's clock counts seconds, so wait for seconds instead
+}
+```
 
 ## Handles and cancelling
 

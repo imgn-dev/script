@@ -130,6 +130,11 @@ final class VmSaveView implements VmStateView {
     }
 
     @Override
+    public int ticksPerSecond() {
+        return runtime.scheduler().ticksPerSecond();
+    }
+
+    @Override
     public List<CoroutineHandle> liveCoroutines() {
         var handles = new ArrayList<CoroutineHandle>();
         for (var frame : runtime.scheduler().liveCoroutines()) {

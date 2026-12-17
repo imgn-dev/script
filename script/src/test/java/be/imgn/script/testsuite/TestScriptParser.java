@@ -47,7 +47,8 @@ final class TestScriptParser {
     private static final Pattern BATCH_ERROR = Pattern.compile("^expect (reload|restore) error: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
     private static final Pattern INSPECT = Pattern.compile("^inspect: (\\S+)$");
-    private static final Pattern ADVANCE = Pattern.compile("^advance: ([0-9]+(?:\\.[0-9]+)?)(?: x([1-9][0-9]*))?$");
+    private static final Pattern ADVANCE =
+            Pattern.compile("^advance: ([0-9]+(?:\\.[0-9]+)?)( ticks?)?(?: x([1-9][0-9]*))?$");
     private static final Pattern COROUTINES = Pattern.compile("^expect coroutines: ([0-9]+)$");
     private static final Pattern SNIPPET = Pattern.compile("^snippet(?: in ([\\w.]+))?: (\\w+)$");
     private static final Pattern BATCH = Pattern.compile("^(reload|restore): (\\S+)( removed)?$");
@@ -321,7 +322,8 @@ final class TestScriptParser {
         inspections.add(new TestScript.Inspect(lineNumber, inspect.group(1)));
     }
 
-    /// Reads `// advance: SECONDS [xN]` (milestone 10), alone on its line inside a module or snippet section.
+    /// Reads `// advance: SECONDS [xN]` (milestone 10) or `// advance: COUNT ticks [xN]`, alone on its line inside
+    /// a module or snippet section.
     private void parseAdvanceDirective(String line, String comment, int lineNumber) {
         var advance = ADVANCE.matcher(comment.stripTrailing());
         if (!line.strip().startsWith("//") || !advance.matches()) {
@@ -329,9 +331,13 @@ final class TestScriptParser {
                     + "seconds of a tick and optionally its count, alone on its line: // advance: 0.5 x3: // "
                     + comment);
         }
-        var times = advance.group(2);
-        advances.add(new TestScript.Advance(
-                lineNumber, Float.parseFloat(advance.group(1)), times == null ? 1 : Integer.parseInt(times)));
+        var times = advance.group(3);
+        var count = times == null ? 1 : Integer.parseInt(times);
+        if (advance.group(2) != null) {
+            advances.add(new TestScript.Advance(lineNumber, 0, Long.parseLong(advance.group(1)), count));
+        } else {
+            advances.add(new TestScript.Advance(lineNumber, Float.parseFloat(advance.group(1)), -1, count));
+        }
     }
 
     /// Reads `// setup: load together`, which makes the file's module sections load as one batch (milestone 6

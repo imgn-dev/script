@@ -72,6 +72,12 @@ final class ExpressionParser {
     /// The contextual word of `wait until condition;`, unless `;` follows it.
     private static final String WAIT_UNTIL_WORD = "until";
 
+    /// The contextual words of `wait count ticks;` and `wait 1 tick;`, after the operand: no expression goes on
+    /// with an identifier, so they are never part of it.
+    private static final String TICKS_WORD = "ticks";
+
+    private static final String TICK_WORD = "tick";
+
     private final TokenStream tokens;
     private final Parser statements;
 
@@ -523,6 +529,15 @@ final class ExpressionParser {
         return tokens.at(TokenKind.IDENTIFIER)
                 && tokens.current().text().equals(WAIT_UNTIL_WORD)
                 && tokens.peek(1).kind() != TokenKind.SEMICOLON;
+    }
+
+    /// Returns whether the token after the operand of a `wait` is the contextual word `ticks` or `tick`.
+    boolean atTickUnit() {
+        if (!tokens.at(TokenKind.IDENTIFIER)) {
+            return false;
+        }
+        var text = tokens.current().text();
+        return text.equals(TICKS_WORD) || text.equals(TICK_WORD);
     }
 
     /// Parses what follows `wait` (milestone 10 design 2.3): `null` for the contextual word `next` followed by

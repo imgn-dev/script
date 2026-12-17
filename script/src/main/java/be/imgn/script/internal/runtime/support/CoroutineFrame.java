@@ -14,7 +14,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Generated code calls, as the compiler-runtime allowlist lists them: [#state()] and the slot reads in the resume
 /// method's prologue; the slot stores in a suspension's spill and in the start method; [#suspendNext(int)],
-/// [#suspendFor(int, float)] and [#join(int, CoroutineHandle, boolean)], which record a wait; the `finish` methods
+/// [#suspendFor(int, float)], [#suspendTicks(int, long)] and [#join(int, CoroutineHandle, boolean)], which record a
+/// wait; the `finish` methods
 /// of a `return`, which store the result; and the `takeResult` methods and [#endJoin()] after a `wait f(args)`,
 /// which take the result of the child it joined.
 ///
@@ -46,12 +47,13 @@ public final class CoroutineFrame {
     /// What the resume method returns when the coroutine's body returned.
     public static final int FINISHED = 1;
 
-    /// The waits of a suspended coroutine: the next tick, a deadline of the clock, or the end of the coroutine it
-    /// joined ([#awaited]).
+    /// The waits of a suspended coroutine: the next tick, a deadline of the clock in seconds, the end of the
+    /// coroutine it joined ([#awaited]), or a deadline of a clock in ticks.
     public static final int WAIT_NEXT = 0;
 
     public static final int WAIT_DEADLINE = 1;
     public static final int WAIT_JOIN = 2;
+    public static final int WAIT_TICK = 3;
 
     /// The statuses of a coroutine: running (in a resume, or its start), suspended, or ended: finished, cancelled
     /// or trapped.
@@ -116,11 +118,14 @@ public final class CoroutineFrame {
     /// Whether it was cancelled while it ran: it ends as cancelled at its next suspension or return.
     private boolean cancelRequested;
 
-    /// What it waits for while suspended: [#WAIT_NEXT], [#WAIT_DEADLINE] or [#WAIT_JOIN].
+    /// What it waits for while suspended: [#WAIT_NEXT], [#WAIT_DEADLINE], [#WAIT_JOIN] or [#WAIT_TICK].
     private int waitKind;
 
     /// The clock at which a wait with a deadline resumes.
     private double deadline;
+
+    /// The tick at which a wait with a tick deadline resumes, [TickClock#NEVER] for never.
+    private long tickDeadline;
 
     /// The tick during which it last suspended.
     private long suspendedTick;
@@ -251,10 +256,29 @@ public final class CoroutineFrame {
 
     /// Records the suspension of state `suspendedState` for `seconds` of the clock (`wait seconds`), and returns
     /// [#SUSPENDED], which the resume method returns: `0.0`, a negative value and NaN wait for the next tick, as
-    /// `wait next` does; `+∞` never resumes.
+    /// `wait next` does; `+∞` never resumes. On a clock in ticks, the wait lasts the ticks
+    /// [TickClock#ticksOf(float, int)] gives.
     public int suspendFor(int suspendedState, float seconds) {
+        var ticksPerSecond = scheduler.ticksPerSecond();
+        if (ticksPerSecond > 0) {
+            return suspendTicks(suspendedState, TickClock.ticksOf(seconds, ticksPerSecond));
+        }
         if (seconds > 0) {
             suspend(suspendedState, WAIT_DEADLINE, scheduler.clock() + seconds);
+        } else {
+            suspend(suspendedState, WAIT_NEXT, 0);
+        }
+        return SUSPENDED;
+    }
+
+    /// Records the suspension of state `suspendedState` for `ticks` ticks of a clock in ticks (`wait n ticks`),
+    /// and returns [#SUSPENDED], which the resume method returns: it resumes at the tick `ticks` after the last
+    /// one, that is the one running or, between ticks, the last one run; 0 and a negative count wait for the next
+    /// tick, as `wait next` does.
+    public int suspendTicks(int suspendedState, long ticks) {
+        if (ticks > 0) {
+            suspend(suspendedState, WAIT_TICK, 0);
+            tickDeadline = TickClock.deadline(suspendedTick, ticks);
         } else {
             suspend(suspendedState, WAIT_NEXT, 0);
         }
@@ -688,6 +712,7 @@ public final class CoroutineFrame {
         return switch (waitKind) {
             case WAIT_NEXT -> suspendedTick < currentTick;
             case WAIT_DEADLINE -> suspendedTick < currentTick && deadline <= clock;
+            case WAIT_TICK -> suspendedTick < currentTick && tickDeadline <= currentTick;
             default -> joinsEnded();
         };
     }
@@ -962,6 +987,7 @@ public final class CoroutineFrame {
         cancelRequested = source.cancelRequested;
         waitKind = source.waitKind;
         deadline = source.deadline;
+        tickDeadline = source.tickDeadline;
         suspendedTick = source.suspendedTick;
         awaited = source.awaited;
         ownsAwaited = source.ownsAwaited;
@@ -1019,7 +1045,7 @@ public final class CoroutineFrame {
         return holdsResult;
     }
 
-    /// Returns what it waits for while suspended: [#WAIT_NEXT], [#WAIT_DEADLINE] or [#WAIT_JOIN].
+    /// Returns what it waits for while suspended: [#WAIT_NEXT], [#WAIT_DEADLINE], [#WAIT_JOIN] or [#WAIT_TICK].
     public int waitKind() {
         return waitKind;
     }
@@ -1027,6 +1053,11 @@ public final class CoroutineFrame {
     /// Returns the clock at which a wait with a deadline resumes.
     public double deadline() {
         return deadline;
+    }
+
+    /// Returns the tick at which a wait with a tick deadline resumes, [TickClock#NEVER] for never.
+    public long tickDeadline() {
+        return tickDeadline;
     }
 
     /// Returns the tick during which it last suspended.
@@ -1072,18 +1103,21 @@ public final class CoroutineFrame {
     // What a restore sets of it (milestone 10 design 6.4), on a coroutine [Scheduler#restoredCoroutine] made.
 
     /// Makes it suspended at the state `suspendedState`, since the tick `tick`, waiting as `kind` says: until the
-    /// clock reaches `resumesAt` for [#WAIT_DEADLINE], or for the end of `coroutine` for [#WAIT_JOIN], which it
-    /// owns if `owned`. It joins the waiters of `coroutine` when the scheduler takes it ([Scheduler#restore]).
+    /// clock reaches `resumesAt` for [#WAIT_DEADLINE], until the tick `resumesAtTick` for [#WAIT_TICK], or for
+    /// the end of `coroutine` for [#WAIT_JOIN], which it owns if `owned`. It joins the waiters of `coroutine` when
+    /// the scheduler takes it ([Scheduler#restore]).
     public void restoreSuspension(
             int suspendedState,
             int kind,
             double resumesAt,
+            long resumesAtTick,
             long tick,
             @Nullable CoroutineHandle coroutine,
             boolean owned) {
         state = suspendedState;
         waitKind = kind;
         deadline = resumesAt;
+        tickDeadline = resumesAtTick;
         suspendedTick = tick;
         awaited = coroutine;
         ownsAwaited = owned;
@@ -1158,7 +1192,10 @@ public final class CoroutineFrame {
                 .append(state)
                 .append(", wait ")
                 .append(waitKind);
-        text.append(' ').append(deadline).append(" at ").append(suspendedTick);
+        text.append(' ')
+                .append(waitKind == WAIT_TICK ? tickDeadline : deadline)
+                .append(" at ")
+                .append(suspendedTick);
         text.append(", cancel ").append(cancelRequested).append(", result ").append(holdsResult);
         var joined = awaited;
         if (joined != null) {

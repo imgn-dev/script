@@ -90,14 +90,14 @@ class InvalidSaveExceptionTest {
 
     @Test
     void framingFailuresHaveNoContext() {
-        var later = new SaveFileBuilder().version(3).build();
+        var later = new SaveFileBuilder().version(4).build();
         var damaged = new SaveFileBuilder().build();
         damaged[damaged.length - 1] ^= 1;
 
         assertThat(ParseOracle.rejected(new byte[3]).getMessage())
                 .isEqualTo("invalid save at byte 0: not a save of imgn script");
         assertThat(ParseOracle.rejected(later).getMessage())
-                .isEqualTo("this save was written in format 3; this engine reads formats up to 2");
+                .isEqualTo("this save was written in format 4; this engine reads formats up to 3");
         assertThat(ParseOracle.rejected(damaged).getMessage())
                 .isEqualTo("invalid save at byte " + (damaged.length - Integer.BYTES)
                         + ": the checksum does not match; the file is damaged");

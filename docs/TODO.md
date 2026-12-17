@@ -7,10 +7,6 @@ the owner's request of 2026-12-17.
 
 6. The column of a trap's script position: `ScriptTrap.location()` gives the line of the innermost script frame only.
 
-## E. Time (should)
-
-1. A clock in whole steps: `vm.advanceTick()` or `advance(long ticks)`, with `wait` able to count ticks.
-
 ## F. Allocation and performance (must)
 
 1. A complete documented list of what allocates: entry-point calls, event raises, handler dispatch, coroutine resume,

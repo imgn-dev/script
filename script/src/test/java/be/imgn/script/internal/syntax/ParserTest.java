@@ -390,6 +390,28 @@ class ParserTest {
         assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
     }
 
+    /// A count of ticks: `ticks` or `tick` after the operand of `wait`, which stay names everywhere else, even as
+    /// the operand itself.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '~',
+            value = {
+                "wait 30 ticks; ~ wait 30 ticks;",
+                "wait 1 tick; ~ wait 1 ticks;",
+                "wait n + 1 ticks; ~ wait (n + 1) ticks;",
+                "wait ticks ticks; ~ wait ticks ticks;",
+                "wait tick; ~ wait tick;",
+                "wait ticks; ~ wait ticks;",
+                "wait 0.5; ~ wait 0.5;",
+                "let ticks = tick; ~ let ticks = tick;"
+            })
+    void aWaitCountsTicksWithTheWordAfterItsOperand(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
+    }
+
     /// Function types (milestone 6 design 1.1): `->` binds to the right, a `?` after the parameters makes the
     /// function type nullable, and one after the result makes the result nullable.
     @ParameterizedTest

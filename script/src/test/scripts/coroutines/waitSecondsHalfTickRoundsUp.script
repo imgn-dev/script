@@ -1,0 +1,19 @@
+// A wait in seconds that falls exactly halfway between two ticks rounds up: at 2 ticks per second, 1.25 seconds is
+// 2.5 ticks, so 3, and 0.25 seconds is half a tick, so 1.
+// setup: engine ticks per second 2
+coroutine fn timed() {
+    wait 1.25;
+    print("three ticks");
+    wait 0.25;
+    print("one tick");
+}
+
+start timed();
+// advance: 2 ticks
+// snippet: void
+print("two ticks"); // expect: two ticks
+// advance: 1 tick
+// expect: three ticks
+// advance: 1 tick
+// expect: one tick
+// expect coroutines: 0

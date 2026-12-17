@@ -288,16 +288,16 @@ public sealed interface BoundStatement {
         }
     }
 
-    /// A suspension of a coroutine (milestone 10 design 2.3): `wait next;`, `wait seconds;`, `wait handle;` or the
-    /// `wait` of `wait f(args)`, a statement of a coroutine function's body only, which lowering turns into a
-    /// [Suspend]; `wait until c;` is bound as a loop of `wait next;`, and the result of `wait f(args)` as a
-    /// [BoundExpression.JoinResult] right after it. It completes normally: the coroutine goes on after it when it
-    /// resumes.
+    /// A suspension of a coroutine (milestone 10 design 2.3): `wait next;`, `wait seconds;`, `wait n ticks;`, `wait
+    /// handle;` or the `wait` of `wait f(args)`, a statement of a coroutine function's body only, which lowering
+    /// turns into a [Suspend]; `wait until c;` is bound as a loop of `wait next;`, and the result of `wait f(args)`
+    /// as a [BoundExpression.JoinResult] right after it. It completes normally: the coroutine goes on after it when
+    /// it resumes.
     ///
     /// @param form which wait
-    /// @param operand the seconds, an `f32`, for [WaitForm#SECONDS]; the handle, a `Coroutine`, for
-    ///     [WaitForm#HANDLE]; the [BoundExpression.Start] of the owned child for [WaitForm#CALL]; `null` for
-    ///     [WaitForm#NEXT]
+    /// @param operand the seconds, an `f32`, for [WaitForm#SECONDS]; the count, an `i32` or an `i64`, for
+    ///     [WaitForm#TICKS]; the handle, a `Coroutine`, for [WaitForm#HANDLE]; the [BoundExpression.Start] of the
+    ///     owned child for [WaitForm#CALL]; `null` for [WaitForm#NEXT]
     /// @param until whether it is the `wait next;` of a `wait until c;`, which inspection describes as waiting
     ///     until a condition (milestone 10 design 8)
     record Wait(WaitForm form, @Nullable BoundExpression operand, boolean until, SourceSpan span)
@@ -318,7 +318,9 @@ public sealed interface BoundStatement {
         /// `wait handle;`: resumes once the coroutine finished, and is cancelled if it ends otherwise.
         HANDLE,
         /// `wait f(args)`: starts the owned child, then waits for it as [#HANDLE] does.
-        CALL
+        CALL,
+        /// `wait n ticks;`: resumes at the tick `n` after the last one, on a clock in ticks.
+        TICKS
     }
 
     /// A lowered [Wait] (milestone 10 design 4.2, 4.3), which only lowering creates: it records the wait, spills

@@ -46,8 +46,8 @@ public record SavedCoroutine(List<Variable> variables, List<State> states, int o
 
     /// A state.
     ///
-    /// @param form [SaveFormat#FORM_NEXT], [SaveFormat#FORM_SECONDS], [SaveFormat#FORM_HANDLE] or
-    ///     [SaveFormat#FORM_CALL]
+    /// @param form [SaveFormat#FORM_NEXT], [SaveFormat#FORM_SECONDS], [SaveFormat#FORM_HANDLE],
+    ///     [SaveFormat#FORM_CALL] or [SaveFormat#FORM_TICKS]
     /// @param callee the function entry of a `wait f(args)`'s callee, a coroutine function; -1 for another form
     /// @param liveSet the positions of the frame variables live there, increasing
     public record State(int form, int callee, List<Integer> liveSet) {

@@ -44,6 +44,28 @@ class EmbeddingExamplesTest {
     }
 
     @Test
+    void aFixedStepHostResumesAWaitOfHalfASecondAtTheThirtiethTick() {
+        var host = new FixedStepHost();
+        host.load("""
+                coroutine fn blink() {
+                    wait 0.5;
+                    print("blink");
+                }
+                start blink();
+                """);
+
+        for (var frame = 0; frame < 29; frame++) {
+            host.frame();
+        }
+        assertThat(host.console()).isEmpty();
+        host.frame();
+
+        assertThat(host.console()).containsExactly("blink");
+        assertThat(host.ticks()).isEqualTo(30);
+        assertThat(host.traps()).isEmpty();
+    }
+
+    @Test
     void aModuleCompiledOnAnotherThreadInstallsOnTheVmsThread() throws Exception {
         var host = new ShopHost();
         host.load();

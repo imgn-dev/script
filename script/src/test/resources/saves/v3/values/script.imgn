@@ -1,0 +1,36 @@
+// Every scalar kind and the value type kinds in module variables, the host variables, the host array and the
+// generator after draws.
+// module: values
+struct Point { x: i32, y: f32, }
+enum Shape { Dot, Box(i32, i32), Labelled { label: string, at: Point } }
+var count = -7;
+var ratio = 0.1;
+var negativeZero = -0.0;
+var yes = true;
+var text = "é\t\u{1F600}";
+var nothing: string? = null;
+var some: string? = "here";
+var point = Point { x: 1, y: 2.5 };
+var shapes = [Shape.Dot, Shape.Box(2, 3), Shape.Labelled { label: "home", at: Point { x: 4, y: 0.25 } }];
+var maybe: Option<Point> = Some(Point { x: 5, y: 6.0 });
+var none: Option<i32> = None;
+var ok: Result<i32, string> = Ok(3);
+var err: Result<Point, string> = Err("lost");
+var unit: Option<()> = Some();
+var done: Result<(), Shape> = Ok();
+var mood = Mood.ANGRY;
+var draw = random.range(0, 100);
+player.gold = player.gold + 5;
+player.name = player.name + "!";
+particles[1].alive = true;
+particles[0].x = 4.5;
+export fn resume() {
+    print("${count} ${ratio} ${negativeZero} ${yes} ${text} ${nothing == null} ${some == "here"}");
+    print("${point.x} ${point.y} ${shapes.length} ${maybe == Some(Point { x: 5, y: 6.0 })} ${none == None}");
+    for shape in shapes {
+        print(match shape { Shape.Dot => "dot", Shape.Box(w, h) => "box ${w * h}", Shape.Labelled { label, at } => label });
+    }
+    print("${ok == Ok(3)} ${err == Err("lost")} ${unit == Some()} ${done == Ok()} ${mood == Mood.ANGRY}");
+    print("${draw} ${random.range(0, 100)} ${player.gold} ${player.name}");
+    print("${particles.length} ${particles[0].x} ${particles[1].alive}");
+}

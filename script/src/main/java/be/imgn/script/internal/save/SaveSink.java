@@ -16,7 +16,8 @@ import java.util.List;
 /// ([SequenceListener]), then [#endObject(int)]; every object it refers to has ended before; the roots, each
 /// [#moduleVariable(int, int)] or [#hostVariable(int)] followed by the sequence of its one value; each
 /// [#registryList(int, int[])]; [#generator(long)]; each host array, [#beginHostArray(String, int)] and its
-/// columns; [#coroutineClock(double, long)] and each coroutine, [#coroutine(int, SavedCoroutineEntry)] followed by
+/// columns; [#coroutineClock(double, long, int, int)] and each coroutine, [#coroutine(int, SavedCoroutineEntry)]
+/// followed by
 /// its values; and [#end()].
 ///
 /// Every method but [#modules(List)] and the two of a reload's round trip ignores what it receives, so that an
@@ -89,8 +90,10 @@ public interface SaveSink extends SequenceListener {
     /// Receives the `bool` column `name` of the host array begun last.
     default void hostColumn(String name, boolean[] values) {}
 
-    /// Receives the clock and the tick of the VM's scheduler (milestone 10 design 6.1): 0 and 0 in version 1.
-    default void coroutineClock(double clock, long tick) {}
+    /// Receives the clock, the tick and the ticks per second of the VM's scheduler (milestone 10 design 6.1), 0 for
+    /// a clock in seconds, and the offset of the section's content: 0, 0 and 0 in version 1, and 0 ticks per second
+    /// in version 2.
+    default void coroutineClock(double clock, long tick, int ticksPerSecond, int offset) {}
 
     /// Begins the entry `entry` of `COROUTINES`, `header` as read and checked: for a suspended one, the sequences of
     /// its live variables follow, each after [#coroutineVariable(int, int)]; for one with a result, its sequence

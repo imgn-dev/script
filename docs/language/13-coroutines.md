@@ -36,17 +36,22 @@ coroutine function (E0312).
 
 | Form | Type rule | Resumes |
 |------|-----------|---------|
-| `wait seconds;` | `seconds: f32` | at the first tick whose clock has reached the deadline, the clock at the suspension plus `seconds`; `0.0`, a negative number and NaN are `wait next` |
+| `wait seconds;` | `seconds: f32` | at the first tick whose clock has reached the deadline, the clock at the suspension plus `seconds`; on a clock in ticks, after `seconds` rounded to ticks (13.5); `0.0`, a negative number and NaN are `wait next` |
+| `wait count ticks;`, `wait 1 tick;` | `count: i32` or `i64` | on a clock in ticks only (13.5), at the tick `count` ticks after the one it suspends in; `0` and a negative count are `wait next` |
 | `wait next;` | — | at the next tick |
 | `wait until condition;` | `condition: bool` | tests `condition` at once, and goes on when it holds; otherwise at each tick until it holds: the loop `while !condition { wait next; }` |
 | `wait handle;` | `handle: Coroutine` | when that coroutine ends, at once if it has ended (13.4) |
 | `wait f(args);` | `f` a coroutine function | starts `f` as `start` does, then waits for it as `wait handle;` |
 | `let x = wait f(args);`, `var x = wait f(args);`, `x = wait f(args);` | `x` of `f`'s result type | as `wait f(args);`, then gives `x` the result of `f` |
 
-`wait` takes an `f32`, a `Coroutine` or a call of a coroutine function. An infinite number of seconds never resumes:
-only a cancel ends the wait. An integer is not converted, even a literal (`wait 2;` is E0312, which tells to write `2.0`).
-`next` and `until` are contextual words: `wait next;` is the tick form when `next` is followed by `;`, so a local named
-`next` is waited on as `wait (next);`, and `wait until` is the condition form unless `until` is followed by `;`.
+`wait` takes an `f32`, a `Coroutine` or a call of a coroutine function, and, followed by `ticks` or `tick`, an `i32` or
+an `i64` count (another type is E0312). An infinite number of seconds never resumes: only a cancel ends the wait. An
+integer is not converted, even a literal (`wait 2;` is E0312, which tells to write `2.0`, or `2 ticks` on a clock in
+ticks). `wait n ticks;` on an engine whose clock counts seconds is E0315: a tick has no fixed length there. `next`,
+`until`, `ticks` and `tick` are contextual words: `wait next;` is the tick form when `next` is followed by `;`, so a
+local named `next` is waited on as `wait (next);`, `wait until` is the condition form unless `until` is followed by
+`;`, and `ticks` or `tick` right after the operand of `wait` makes it a count, so `wait ticks ticks;` waits for the
+local `ticks`, counted in ticks.
 
 A `wait` is a **statement of a coroutine body**: it may stand in the body's blocks at any depth, in the branches of an
 `if`, an `if let` and a `match` statement, and in the body of a `while` and of a `for` loop without `var`. It is not
@@ -95,7 +100,10 @@ can take it.
 ### 13.5 Time
 
 The VM has a **clock**, in seconds from 0, which only the host moves: `vm.advance(seconds)` adds `seconds` to the clock
-and runs one **tick**, which resumes once each coroutine that is ready, in the order the coroutines were started. A
+and runs one **tick**, which resumes once each coroutine that is ready, in the order the coroutines were started.
+An engine built with `Engine.builder().ticksPerSecond(n)` has a **clock in ticks** instead: the count of ticks run,
+from 0, which the host moves with `vm.advanceTick()` and `vm.advanceTicks(count)`, one tick at a time, each tick
+being `1/n` of a second of the game's time; `vm.advance(seconds)` is refused there. A
 coroutine started or resumed during a tick that then waits for seconds, the next tick or a condition waits for the
 next tick, so the tick itself resumes each coroutine at most once. Joins are the exception: the waiters of a coroutine
 that ends during the tick are resumed in that tick, so a coroutine that joins coroutines ending in the same tick runs
@@ -109,8 +117,21 @@ coroutine, inside `start`, reaches the caller as a call's trap does.
 
 The coroutines of a disabled module, whether it defines their function or started them, are not resumed until it is
 enabled again, and starting one traps `module disabled`. The host can cancel every coroutine of a module with
-`vm.cancelCoroutines(module)`. A module whose installation fails cancels the coroutines it started. The clock is a `double` and the deadlines are computed in
-`double`, so two VMs advanced by the same steps resume the same coroutines at the same ticks.
+`vm.cancelCoroutines(module)`. A module whose installation fails cancels the coroutines it started.
+
+**Determinism.** Each clock gives these guarantees, on every machine and every JVM:
+
+- A clock in seconds is a `double`, and a deadline is the clock at the suspension plus the `f32` seconds, computed in
+  `double`: two VMs advanced by the same sequence of seconds, bit for bit, resume the same coroutines at the same
+  ticks. The sequence must match exactly: two VMs advanced by `0.1` ten times and by `1.0` once have different clocks.
+- A clock in ticks is a `long`, and a deadline is a tick, computed when the coroutine suspends: `wait n ticks;` ends at
+  the tick `n` after the one it suspends in (`wait 1 tick;` at the next one), so it resumes in the `n`-th tick the
+  host runs after it. A wait of `seconds` lasts the whole number of ticks nearest to `seconds × n`, computed exactly
+  from the value of the `f32`, a half rounded up, and at least 1: at 60 ticks per second, `wait 0.5;` is `wait 30
+  ticks;`, `wait 0.1;` is `wait 6 ticks;` (the `f32` nearest to `0.1` is slightly above it, and is not rounded up to
+  7), and `wait 0.001;` is `wait 1 tick;`. A wait of `+∞` seconds, or of more ticks than a `long` holds after the
+  current tick, never ends. Two VMs that ran the same number of ticks resume the same coroutines at the same ticks,
+  whether the host ran them one by one or in one `advanceTicks`.
 
 A transaction (15) undoes the coroutines its action started, resumed, cancelled or ended, with the clock: a
 coroutine that a rolled-back tick resumed is back where it was suspended, the collections of its variables as they
@@ -132,9 +153,12 @@ budget or the VM size.
 ### 13.6 Saves and changed code
 
 A save holds the VM's coroutines with the rest of its state: the clock, each suspended coroutine where it waits, with
-the variables it keeps across the suspension, and the coroutines that ended but that a handle or a waiting caller still
-names. A restored VM goes on tick for tick as the saved one would have: the same coroutines resume at the same ticks,
-in the same order ([design 5.13](../design/05-13-serialization-and-hot-reload.md)).
+the variables it keeps across the suspension and its deadline, in seconds or in ticks, and the coroutines that ended but
+that a handle or a waiting caller still names. A restored VM goes on tick for tick as the saved one would have: the
+same coroutines resume at the same ticks, in the same order ([design 5.13](../design/05-13-serialization-and-hot-reload.md)).
+A save restores only into a VM of an engine with the same clock, in seconds or of the same ticks per second: a deadline
+is never converted from one clock to another, and any other restore fails (`InvalidSaveException`). A save written
+before clocks in ticks existed holds a clock in seconds.
 
 A restore, or a reload, into code where a coroutine function is unchanged lets its coroutines go on, the functions they
 call running their current code. A coroutine function whose body changed, or that the new code lacks, or whose

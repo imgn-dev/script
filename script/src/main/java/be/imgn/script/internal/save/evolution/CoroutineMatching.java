@@ -361,6 +361,7 @@ final class CoroutineMatching {
             case SECONDS -> SaveFormat.FORM_SECONDS;
             case HANDLE -> SaveFormat.FORM_HANDLE;
             case CALL -> SaveFormat.FORM_CALL;
+            case TICKS -> SaveFormat.FORM_TICKS;
         };
     }
 

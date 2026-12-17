@@ -70,6 +70,26 @@ final class CoroutineSaves {
     /// The engine of the saves, which also compiles the module of a restore target.
     static final Engine ENGINE = Engine.builder().build();
 
+    /// The ticks per second of [#TICK_ENGINE].
+    static final int TICKS_PER_SECOND = 60;
+
+    /// The module `t` of the saves of a clock in ticks: a wait of ticks, a wait of seconds and a `wait next`.
+    static final String TICK_MODULE = """
+            coroutine fn counted() {
+                wait 5 ticks;
+            }
+            coroutine fn timed() {
+                wait 0.5;
+            }
+            coroutine fn stepped() {
+                wait next;
+            }
+            """;
+
+    /// The engine of the saves of a clock in ticks.
+    static final Engine TICK_ENGINE =
+            Engine.builder().ticksPerSecond(TICKS_PER_SECOND).build();
+
     private static final int HEADER_LENGTH = 12;
 
     private static final int VARINT_PAYLOAD = 0x7F;
@@ -92,6 +112,30 @@ final class CoroutineSaves {
         return Parts.of(vm.save());
     }
 
+    /// Returns the save of a VM of [#TICK_ENGINE] that loaded [#TICK_MODULE] as `t`, started each of its
+    /// coroutines and ran 3 ticks, taken apart.
+    static Parts tickParts() {
+        var vm = TICK_ENGINE.newVm(_ -> {});
+        vm.load(Source.of("t.script", TICK_MODULE));
+        vm.console("t", "start counted(); start timed(); start stepped();");
+        vm.advanceTicks(3);
+        return Parts.of(vm.save());
+    }
+
+    /// Returns `save`, a save of format 3 whose clock counts seconds, as format 2 writes it: without the ticks per
+    /// second of its clock.
+    static byte[] asFormat2(byte[] save) {
+        var file = SaveFileBuilder.of(save);
+        var section = file.section(SaveFormat.SECTION_COROUTINES);
+        var rate = Long.BYTES * 2;
+        var bytes = new SaveBytes()
+                .raw(Arrays.copyOfRange(section, 0, rate))
+                .raw(Arrays.copyOfRange(section, rate + 1, section.length));
+        return file.version(SaveFormat.VERSION_2)
+                .section(SaveFormat.SECTION_COROUTINES, bytes)
+                .build();
+    }
+
     /// The source of [#MODULE], as a restore target compiles it.
     static Source source() {
         return Source.of("m.script", MODULE);
@@ -111,7 +155,7 @@ final class CoroutineSaves {
     }
 
     /// A save taken apart: its sections, its schema as the reader gives it, the description of each coroutine
-    /// function by name, and its `COROUTINES` clock, tick and entries.
+    /// function by name, and its `COROUTINES` clock, tick, ticks per second and entries.
     record Parts(
             SaveFileBuilder file,
             SavedSchema schema,
@@ -119,6 +163,7 @@ final class CoroutineSaves {
             Map<String, Description> descriptions,
             long clockBits,
             long tick,
+            long ticksPerSecond,
             List<Entry> entries) {
 
         static Parts of(byte[] save) {
@@ -141,11 +186,12 @@ final class CoroutineSaves {
             var cursor = new Cursor(file.section(SaveFormat.SECTION_COROUTINES));
             var clockBits = cursor.i64();
             var tick = cursor.i64();
+            var ticksPerSecond = cursor.varint();
             var entries = new ArrayList<Entry>();
             for (var entry = 0; entry < schema.coroutineCount(); entry++) {
                 entries.add(Entry.read(cursor, schema));
             }
-            return new Parts(file, schema, functions, descriptions, clockBits, tick, entries);
+            return new Parts(file, schema, functions, descriptions, clockBits, tick, ticksPerSecond, entries);
         }
 
         /// Returns the index of the entry of the function `name`; of its `ordinal`-th one, counted from 0.
@@ -183,7 +229,12 @@ final class CoroutineSaves {
 
         /// Returns the save with this clock, tick and entries.
         byte[] with(long clock, long savedTick, List<Entry> changed) {
-            var bytes = new SaveBytes().i64(clock).i64(savedTick);
+            return with(clock, savedTick, ticksPerSecond, changed);
+        }
+
+        /// Returns the save with this clock, tick, ticks per second and entries.
+        byte[] with(long clock, long savedTick, long savedTicksPerSecond, List<Entry> changed) {
+            var bytes = new SaveBytes().i64(clock).i64(savedTick).varint(savedTicksPerSecond);
             for (var entry : changed) {
                 entry.write(bytes);
             }
@@ -346,7 +397,8 @@ final class CoroutineSaves {
     record State(int form, long callee, List<Long> live) {}
 
     /// An entry of `COROUTINES` as written: a suspended one's fields and the bytes of each of its live variables'
-    /// values; a result one's function and result bytes in `values`; nothing else for the others.
+    /// values; a result one's function and result bytes in `values`; nothing else for the others. The deadline of a
+    /// wait in ticks is in `deadlineBits`, as a count of ticks.
     record Entry(
             int status,
             long function,
@@ -383,7 +435,7 @@ final class CoroutineSaves {
             var deadlineBits = 0L;
             var joined = 0L;
             var owned = 0;
-            if (wait == SaveFormat.WAIT_SECONDS) {
+            if (wait == SaveFormat.WAIT_SECONDS || wait == SaveFormat.WAIT_TICK) {
                 deadlineBits = cursor.i64();
             } else if (wait == SaveFormat.WAIT_JOIN) {
                 joined = cursor.varint();
@@ -434,6 +486,11 @@ final class CoroutineSaves {
         Entry withWait(int changed) {
             return new Entry(
                     status, function, module, state, suspendedTick, changed, deadlineBits, joined, owned, values);
+        }
+
+        /// Returns the entry with the deadline of its wait in ticks changed to `deadline`.
+        Entry withTickDeadline(long deadline) {
+            return new Entry(status, function, module, state, suspendedTick, waitKind, deadline, joined, owned, values);
         }
 
         Entry withDeadline(double deadline) {
@@ -489,7 +546,7 @@ final class CoroutineSaves {
                     .varint(state)
                     .i64(suspendedTick)
                     .u8(waitKind);
-            if (waitKind == SaveFormat.WAIT_SECONDS) {
+            if (waitKind == SaveFormat.WAIT_SECONDS || waitKind == SaveFormat.WAIT_TICK) {
                 bytes.i64(deadlineBits);
             } else if (waitKind == SaveFormat.WAIT_JOIN) {
                 bytes.varint(joined).u8(owned);

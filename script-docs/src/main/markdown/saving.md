@@ -195,6 +195,15 @@ class when scripts keep one in their state. A save restores only into a VM whose
 [`holdsGenerator()`](api:be.imgn.script.SavedVm) says whether a save holds generator state, and restoring a save
 with one into an engine without the generator, or the reverse, is an `InvalidSaveException` that says which.
 
+## The clock
+
+A save holds the coroutines' clock and the tick each waiting coroutine resumes on. A clock that [counts
+ticks](embedding.md#advancing-time) is saved as a number of ticks, so a restored game resumes every coroutine on the
+same tick as the saved one would have. A save restores only into a VM whose engine has the same clock, in seconds or of
+the same ticks per second, which [`ticksPerSecond()`](api:be.imgn.script.SavedVm) tells: a wait of 30 ticks would be
+another time at another rate, so any other restore is an `InvalidSaveException`. A game that changes its tick rate
+starts new games with it.
+
 ## Size and cost
 
 A save takes about the bytes of its scalars: a list of 5,000 structs of ten numbers and flags costs 34 bytes an

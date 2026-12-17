@@ -8,8 +8,9 @@ import java.util.List;
 /// distinct names; the first `p` of them are the parameters, with the type's parameter types and the plain role,
 /// and are in every live set; a role is 0 to 2; a loop counter (role 1 or 2) is an `i32` whose held variable is
 /// another, plain, variable, of a list or an array type for role 1, of a map type for role 2, and in every live set
-/// that holds the counter; a form is 0 to 3; a live set is increasing and names frame variables. A callee's entry,
-/// which may come later, is checked once the table is read ([SchemaReader]). The work is linear in the bytes read.
+/// that holds the counter; a form is 0 to 3, or 4 from version 3; a live set is increasing and names frame
+/// variables. A callee's entry, which may come later, is checked once the table is read ([SchemaReader]). The work is
+/// linear in the bytes read.
 final class CoroutineEntryReader {
 
     /// The fewest bytes of a frame variable: its name, its type and its role.
@@ -21,9 +22,14 @@ final class CoroutineEntryReader {
     private final SaveInput input;
     private final List<SavedType> types;
 
-    CoroutineEntryReader(SaveInput input, List<SavedType> types) {
+    /// The last state form the save's version knows.
+    private final int lastForm;
+
+    /// Creates the reader of the coroutine function entries of a save of format `version`.
+    CoroutineEntryReader(SaveInput input, List<SavedType> types, int version) {
         this.input = input;
         this.types = types;
+        this.lastForm = version >= SaveFormat.VERSION ? SaveFormat.FORM_TICKS : SaveFormat.FORM_CALL;
     }
 
     /// Reads the frame of the entry that starts at `offset`, whose function type is `type`.
@@ -108,7 +114,7 @@ final class CoroutineEntryReader {
         for (var state = 1; state <= count; state++) {
             var formOffset = input.position();
             var form = input.readByte();
-            if (form > SaveFormat.FORM_CALL) {
+            if (form > lastForm) {
                 throw input.failure(formOffset, "unknown state form " + form);
             }
             var callee = -1;

@@ -4,10 +4,12 @@ import be.imgn.script.InvalidSaveException;
 
 /// Reads a save's `COROUTINES` section (milestone 10 design 6.1) and checks every entry against the description of
 /// its function the file gives, which [CoroutineEntryReader] proved well formed (6.3): the clock is finite and not
-/// negative, the tick in `[0, 2⁶²)`; a suspended entry names a coroutine function, a saved module, one of its
-/// function's states and a suspension tick at most the saved tick; its wait suits its state's form; a deadline is
-/// not NaN and not negative; a join names another entry, an owned one an entry of the callee in a state its owner
-/// can join; its live set's values have their types, and each loop counter is within its held collection; an entry
+/// negative, the tick in `[0, 2⁶²)`; from version 3, the ticks per second a positive `i32`, or 0 for a clock in
+/// seconds, and the clock 0 for a clock in ticks; a suspended entry names a coroutine function, a saved module, one
+/// of its function's states and a suspension tick at most the saved tick; its wait suits its state's form and the
+/// clock; a deadline is not NaN and not negative; a tick deadline is after the suspension tick; a join names another
+/// entry, an owned one an entry of the callee in a state its owner can join; its live set's values have their types,
+/// and each loop counter is within its held collection; an entry
 /// has at most one owner, and one with a result exactly one. The values go through the sequence reader, as roots'
 /// do; the work is linear in the bytes read and the allocation in the number of entries, which `SCHEMA` bounds by
 /// the bytes left.
@@ -31,7 +33,14 @@ final class CoroutineReader {
     private final int[] joinOffsets;
     private final int[] states;
 
-    CoroutineReader(SaveInput input, SavedSchema schema, ObjectTable objects, SequenceReader sequences) {
+    /// The format version of the save.
+    private final int version;
+
+    /// The ticks per second of the saved clock, 0 for a clock in seconds, once read.
+    private int ticksPerSecond;
+
+    CoroutineReader(SaveInput input, SavedSchema schema, ObjectTable objects, SequenceReader sequences, int version) {
+        this.version = version;
         this.input = input;
         this.schema = schema;
         this.objects = objects;
@@ -57,7 +66,18 @@ final class CoroutineReader {
         if (tick < 0 || tick >= TICK_LIMIT) {
             throw input.failure(tickOffset, "the tick " + tick + " is out of range");
         }
-        sink.coroutineClock(clock, tick);
+        if (version >= SaveFormat.VERSION) {
+            var rateOffset = input.position();
+            var rate = input.readVarint();
+            if (rate > Integer.MAX_VALUE) {
+                throw input.failure(rateOffset, "the clock's " + rate + " ticks per second are out of range");
+            }
+            if (rate > 0 && clock != 0) {
+                throw input.failure(clockOffset, "a clock in ticks has a time of " + clock + " seconds");
+            }
+            ticksPerSecond = (int) rate;
+        }
+        sink.coroutineClock(clock, tick, ticksPerSecond, clockOffset);
         var context = input.context();
         for (var entry = 0; entry < statuses.length; entry++) {
             context.setPart("coroutine", null, entry);
@@ -99,11 +119,12 @@ final class CoroutineReader {
         if (suspendedTick < 0 || suspendedTick > savedTick) {
             throw input.failure(tickOffset, "the suspension tick " + suspendedTick + " is after the saved tick");
         }
-        var wait = readWait(entry);
+        var wait = readWait(entry, suspendedTick);
         var form = coroutine.form((int) state);
         var fits = switch (form) {
             case SaveFormat.FORM_NEXT -> wait.kind() == SaveFormat.WAIT_NEXT;
             case SaveFormat.FORM_SECONDS -> wait.kind() != SaveFormat.WAIT_JOIN;
+            case SaveFormat.FORM_TICKS -> wait.kind() == SaveFormat.WAIT_NEXT || wait.kind() == SaveFormat.WAIT_TICK;
             case SaveFormat.FORM_HANDLE -> wait.kind() == SaveFormat.WAIT_JOIN && !wait.owns();
             default -> wait.kind() == SaveFormat.WAIT_JOIN && wait.owns();
         };
@@ -124,25 +145,43 @@ final class CoroutineReader {
                         suspendedTick,
                         wait.kind(),
                         wait.deadline(),
+                        wait.tickDeadline(),
                         wait.joined(),
                         wait.owns()));
         readLiveSet(entry, coroutine, (int) state, sink);
     }
 
-    /// Reads the wait of the suspended entry `entry`: its kind, then a deadline, not NaN and not negative, or the
-    /// entry it joins, another one, and whether it owns it.
-    private Wait readWait(int entry) {
+    /// Reads the wait of the suspended entry `entry`, suspended at the tick `suspendedTick`: its kind, then a
+    /// deadline, not NaN and not negative, on a clock in seconds; a tick after `suspendedTick`, on a clock in
+    /// ticks; or the entry it joins, another one, and whether it owns it.
+    private Wait readWait(int entry, long suspendedTick) {
         var offset = input.position();
         var kind = input.readByte();
         return switch (kind) {
-            case SaveFormat.WAIT_NEXT -> new Wait(kind, 0, -1, false, offset);
+            case SaveFormat.WAIT_NEXT -> new Wait(kind, 0, 0, -1, false, offset);
             case SaveFormat.WAIT_SECONDS -> {
+                if (ticksPerSecond > 0) {
+                    throw input.failure(offset, "a wait for seconds on a clock in ticks");
+                }
                 var deadlineOffset = input.position();
                 var deadline = Double.longBitsToDouble(input.readLong());
                 if (Double.isNaN(deadline) || deadline < 0) {
                     throw input.failure(deadlineOffset, "the deadline " + deadline + " is not a non-negative time");
                 }
-                yield new Wait(kind, deadline, -1, false, offset);
+                yield new Wait(kind, deadline, 0, -1, false, offset);
+            }
+            case SaveFormat.WAIT_TICK -> {
+                if (ticksPerSecond == 0) {
+                    throw input.failure(offset, "a wait for a tick on a clock in seconds");
+                }
+                var deadlineOffset = input.position();
+                var deadline = input.readLong();
+                if (deadline <= suspendedTick) {
+                    throw input.failure(
+                            deadlineOffset,
+                            "the tick deadline " + deadline + " is not after the suspension tick " + suspendedTick);
+                }
+                yield new Wait(kind, 0, deadline, -1, false, offset);
             }
             case SaveFormat.WAIT_JOIN -> {
                 joinOffsets[entry] = input.position();
@@ -150,7 +189,7 @@ final class CoroutineReader {
                 if (joined == entry) {
                     throw input.failure(joinOffsets[entry], "a coroutine joins itself");
                 }
-                yield new Wait(kind, 0, joined, input.readFlag("an owned"), offset);
+                yield new Wait(kind, 0, 0, joined, input.readFlag("an owned"), offset);
             }
             default -> throw input.failure(offset, "unknown wait " + kind);
         };
@@ -216,7 +255,7 @@ final class CoroutineReader {
         sink.coroutine(
                 entry,
                 new SavedCoroutineEntry(
-                        SaveFormat.COROUTINE_RESULT, function, -1, 0, 0, SaveFormat.WAIT_NEXT, 0, -1, false));
+                        SaveFormat.COROUTINE_RESULT, function, -1, 0, 0, SaveFormat.WAIT_NEXT, 0, 0, -1, false));
         sink.coroutineResult(entry);
         sequences.read(type.result(), 1, sink);
     }
@@ -290,12 +329,14 @@ final class CoroutineReader {
 
     /// The wait of a suspended entry as read.
     ///
-    /// @param kind [SaveFormat#WAIT_NEXT], [SaveFormat#WAIT_SECONDS] or [SaveFormat#WAIT_JOIN]
+    /// @param kind [SaveFormat#WAIT_NEXT], [SaveFormat#WAIT_SECONDS], [SaveFormat#WAIT_JOIN] or
+    ///     [SaveFormat#WAIT_TICK]
     /// @param deadline the deadline of a wait of seconds
+    /// @param tickDeadline the deadline of a wait for a tick
     /// @param joined the entry a join joins; -1 otherwise
     /// @param owns whether a join owns it
     /// @param offset where the wait starts
-    private record Wait(int kind, double deadline, int joined, boolean owns, int offset) {}
+    private record Wait(int kind, double deadline, long tickDeadline, int joined, boolean owns, int offset) {}
 
     /// Keeps the last `int` value and the last reference of the one value of a frame variable: a loop counter's
     /// value, or the reference to the collection a loop holds.

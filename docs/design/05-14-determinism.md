@@ -87,6 +87,20 @@
   back either, so a host that draws inside `vm.transaction` and needs the draws undone saves and restores its
   generator around the transaction, as for any other Java state (5.6).
 - Nothing observable depends on identity hash codes, wall-clock time or thread scheduling.
+- *(M10)* **The coroutine clock** ([language 13.5](../language/13-coroutines.md)). Only the host moves it, and a tick
+  resumes the ready coroutines in start order, so which coroutines resume, in which tick and in which order is a
+  function of the VM's state and the sequence of host calls. A clock in seconds is a `double`; a deadline is the
+  clock plus the wait's `f32` seconds widened to `double`, one rounding, and a coroutine is ready when the clock
+  has reached it, so two VMs advanced by the same sequence of `seconds`, bit for bit, agree; sequences that add up
+  to the same time in another way may not. A clock in ticks (`Engine.Builder.ticksPerSecond(n)`, 5.12) is a `long`
+  count, and every deadline is a tick computed in integers when the coroutine suspends: `wait k ticks` adds `k`,
+  and a wait of `s` seconds adds the whole number nearest to the exact product `s × n`, a half rounded up, at least
+  1 (`TickClock.ticksOf`, which works on the bits of the `f32` and never on a rounded `float` or `double`
+  product), every sum saturating at `Long.MAX_VALUE`, the tick that never comes. Rounding to the nearest tick
+  rather than up is chosen because most decimal seconds are not exact in `f32`: `0.1f` is slightly above `0.1`,
+  and rounding up would make `wait 0.1;` last 7 ticks at 60 per second instead of 6. Two VMs that ran the same
+  number of ticks agree, whether the host ran them one by one or with `advanceTicks`; `TickClockTest` checks the
+  rounding against an exact `BigDecimal` reference, and `TickClockVmTest` two VMs ticked alike and a restored one.
 - *(M7)* **Across a save** (5.13.11). The writer's order is fixed by the VM's state and the file's own content, never
   by an identity hash or a hash iteration, so the same state saves to the same bytes (D1), given deterministic codecs.
   A VM saved, restored with the same code and continued behaves exactly as if it had not been saved (D2): every cell,

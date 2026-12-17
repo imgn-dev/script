@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -88,7 +89,7 @@ public final class Engine {
                 .toList();
         var javaClasses =
                 JavaClasses.of(declarations, List.copyOf(builder.structs)).withEnumMappings(builder.enumMappings);
-        var definitions = builder.definitions.build(javaClasses, builder.builtInRandom);
+        var definitions = builder.definitions.build(javaClasses, builder.builtInRandom, builder.ticksPerSecond);
         var saveConfiguration = builder.saveConfiguration(definitions);
         this.state = new EngineState(
                 builder.snippetCacheCapacity,
@@ -391,6 +392,16 @@ public final class Engine {
         return state.definitions().builtInRandom();
     }
 
+    /// Returns the number of ticks per second of this engine's clock ([Builder#ticksPerSecond(int)]), or nothing if
+    /// its clock counts seconds, the default.
+    ///
+    /// @return the ticks per second, if the engine's clock counts whole ticks
+    /// @since 0.1.0
+    public OptionalInt ticksPerSecond() {
+        var ticksPerSecond = state.definitions().ticksPerSecond();
+        return ticksPerSecond == 0 ? OptionalInt.empty() : OptionalInt.of(ticksPerSecond);
+    }
+
     /// Returns whether every VM of this engine times its modules and entry points ([Builder#timing(boolean)]).
     boolean timing() {
         return timing;
@@ -433,6 +444,9 @@ public final class Engine {
 
         /// Whether the engines this builder builds have the built-in random generator.
         private boolean builtInRandom = true;
+
+        /// The ticks per second of the clock of the engines this builder builds, 0 for a clock in seconds.
+        private int ticksPerSecond;
 
         /// Whether the engines this builder builds show scripts only the members their declarations expose.
         private boolean exposedMembersOnly;
@@ -1195,6 +1209,36 @@ public final class Engine {
         /// @since 0.1.0
         public Builder builtInRandom(boolean builtInRandom) {
             this.builtInRandom = builtInRandom;
+            return this;
+        }
+
+        /// Builds engines whose VMs keep time in whole **ticks** of exactly `1 / ticksPerSecond` seconds, for a
+        /// game that advances in fixed steps; by default a VM's clock counts seconds instead, and the host
+        /// moves it by any number of seconds ([Vm#advance(float)]).
+        ///
+        /// The clock of a VM of such an engine is a tick count, a `long`: [Vm#advanceTick()] and
+        /// [Vm#advanceTicks(long)] move it by whole ticks, and [Vm#advance(float)] throws, so that a host
+        /// cannot mix the two clocks by accident. Scripts wait for ticks (`wait 30 ticks;`, `wait 1 tick;`) as
+        /// well as for seconds: `wait seconds;` lasts the whole number of ticks nearest to `seconds ×
+        /// ticksPerSecond`, computed exactly from the `f32` value, a half rounded up, and at least one tick,
+        /// whatever the tick it starts at; so `wait 0.5;` lasts exactly 30 ticks at 60 ticks per second, and
+        /// `wait 0.1;` 6 ticks. No floating-point step is ever accumulated: a coroutine resumes on the same
+        /// tick on every machine. On an engine without a tick rate, `wait n ticks;` is a compile error (E0315).
+        ///
+        /// A save of a VM of such an engine holds its tick count and its coroutines' tick deadlines, and
+        /// restores only into a VM of an engine with the same tick rate; a save of a VM whose clock counts
+        /// seconds, older saves included, restores only into a VM of an engine without one
+        /// ([Vm#restore(SavedVm, List, Migration)]).
+        ///
+        /// @param ticksPerSecond the number of ticks per second, such as 60 for steps of 1/60 s
+        /// @return this builder
+        /// @throws IllegalArgumentException if `ticksPerSecond` is not positive
+        /// @since 0.1.0
+        public Builder ticksPerSecond(int ticksPerSecond) {
+            if (ticksPerSecond <= 0) {
+                throw new IllegalArgumentException("ticksPerSecond must be positive, not " + ticksPerSecond);
+            }
+            this.ticksPerSecond = ticksPerSecond;
             return this;
         }
 

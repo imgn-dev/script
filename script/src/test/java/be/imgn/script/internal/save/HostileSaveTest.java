@@ -45,6 +45,9 @@ class HostileSaveTest {
     /// The save of a VM running coroutines, which the coroutine rows change.
     private static final CoroutineSaves.Parts COROUTINES = CoroutineSaves.parts();
 
+    /// The save of a VM whose clock counts ticks, running coroutines, which the rows of the clock in ticks change.
+    private static final CoroutineSaves.Parts TICKS = CoroutineSaves.tickParts();
+
     private static void assertRejected(byte[] save, String problem) {
         var failure =
                 WorkMeter.measure(save.length, () -> ParseOracle.rejected(save)).result();
@@ -73,12 +76,12 @@ class HostileSaveTest {
 
     @Test
     void aLaterFormatVersionIsRejected() {
-        var save = new SaveFileBuilder().version(3).build();
+        var save = new SaveFileBuilder().version(4).build();
 
         var failure = ParseOracle.rejected(save);
 
         assertThat(failure.getMessage())
-                .isEqualTo("this save was written in format 3; this engine reads formats up to 2");
+                .isEqualTo("this save was written in format 4; this engine reads formats up to 3");
         assertThat(failure.offset()).isEqualTo(8);
         assertRejected(new SaveFileBuilder().version(0).build(), "unknown format version 0");
         assertRejected(new SaveFileBuilder().version(0xFFFF_FFFFL).build(), "written in format 4294967295");
@@ -1271,13 +1274,13 @@ class HostileSaveTest {
                 COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withStatus(4)),
                 "unknown coroutine status 4");
         assertRejected(
-                COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withWait(3)), "unknown wait 3");
+                COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withWait(4)), "unknown wait 4");
         var description = COROUTINES.description("plain");
         var state = description.states().getFirst();
         assertRejected(
                 COROUTINES.withOtherFingerprint(
-                        "plain", description.withState(0, new CoroutineSaves.State(4, state.callee(), state.live()))),
-                "unknown state form 4");
+                        "plain", description.withState(0, new CoroutineSaves.State(5, state.callee(), state.live()))),
+                "unknown state form 5");
     }
 
     @Test
@@ -1371,6 +1374,67 @@ class HostileSaveTest {
         assertRejected(
                 COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withSuspendedTick(COROUTINES.tick() + 1)),
                 "the suspension tick 1 is after the saved tick");
+    }
+
+    @Test
+    void aWaitMustSuitTheClock() {
+        var timer = COROUTINES.entry("timer");
+        var timerEntry = COROUTINES.entries().get(timer);
+        assertRejected(
+                COROUTINES.withEntry(
+                        timer, timerEntry.withWait(SaveFormat.WAIT_TICK).withTickDeadline(10)),
+                "a wait for a tick on a clock in seconds");
+        var timed = TICKS.entry("timed");
+        var timedEntry = TICKS.entries().get(timed);
+        assertRejected(
+                TICKS.withEntry(
+                        timed, timedEntry.withWait(SaveFormat.WAIT_SECONDS).withDeadline(1)),
+                "a wait for seconds on a clock in ticks");
+        var counted = TICKS.entry("counted");
+        var countedEntry = TICKS.entries().get(counted);
+        assertRejected(
+                TICKS.withEntry(
+                        counted, countedEntry.withWait(SaveFormat.WAIT_JOIN).withJoin(timed, 0)),
+                "the wait 2 does not suit the form of state 1");
+    }
+
+    @Test
+    void theClockInTicksMustBeInRange() {
+        assertAccepted(TICKS.save());
+        assertRejected(
+                TICKS.with(TICKS.clockBits(), TICKS.tick(), 1L << (Integer.SIZE - 1), TICKS.entries()),
+                "the clock's 2147483648 ticks per second are out of range");
+        assertRejected(
+                TICKS.with(Double.doubleToRawLongBits(1), TICKS.tick(), TICKS.ticksPerSecond(), TICKS.entries()),
+                "a clock in ticks has a time of 1.0 seconds");
+        var counted = TICKS.entry("counted");
+        var entry = TICKS.entries().get(counted);
+        assertRejected(
+                TICKS.withEntry(counted, entry.withTickDeadline(entry.suspendedTick())),
+                "the tick deadline " + entry.suspendedTick() + " is not after the suspension tick "
+                        + entry.suspendedTick());
+        assertRejected(
+                TICKS.withEntry(counted, entry.withTickDeadline(Long.MIN_VALUE)),
+                "the tick deadline " + Long.MIN_VALUE + " is not after the suspension tick");
+    }
+
+    @Test
+    void format2KnowsNoClockInTicks() {
+        assertAccepted(CoroutineSaves.asFormat2(COROUTINES.save()));
+        var timer = COROUTINES.entry("timer");
+        var timerEntry = COROUTINES.entries().get(timer);
+        assertRejected(
+                CoroutineSaves.asFormat2(COROUTINES.withEntry(
+                        timer, timerEntry.withWait(SaveFormat.WAIT_TICK).withTickDeadline(10))),
+                "a wait for a tick on a clock in seconds");
+        var description = COROUTINES.description("plain");
+        var state = description.states().getFirst();
+        assertRejected(
+                CoroutineSaves.asFormat2(COROUTINES.withOtherFingerprint(
+                        "plain",
+                        description.withState(
+                                0, new CoroutineSaves.State(SaveFormat.FORM_TICKS, state.callee(), state.live())))),
+                "unknown state form 4");
     }
 
     @Test

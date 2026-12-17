@@ -11,6 +11,7 @@ import be.imgn.script.internal.semantics.OverloadableOperator;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.EventHandler;
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
@@ -250,6 +251,11 @@ public final class CanonicalSyntax {
                         && record instanceof TypeSyntax.Named
                         && component.getName().equals("module")) {
                     // Only a type written with its module writes one (milestone 6 plan amendment 63).
+                    continue;
+                }
+                if (Boolean.FALSE.equals(value) && record instanceof Statement.WaitStatement) {
+                    // Only a wait in ticks writes its unit, so that a wait in seconds keeps the fingerprint saves
+                    // hold for it.
                     continue;
                 }
                 push(pending, value);

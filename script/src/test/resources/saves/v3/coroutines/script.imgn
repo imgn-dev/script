@@ -1,0 +1,74 @@
+// Coroutines of every entry status and wait kind: suspended at `wait next` with a loop counter, at `wait seconds`
+// with a deadline and with `+∞`, at `wait until`, at a join on a handle and at an owned join; an owned child that
+// finished while its owner was held, with its result; handles to a coroutine that finished and to one that was
+// cancelled; and a frame holding a handle to its own coroutine.
+// module: workers
+export coroutine fn child(n: i32) -> i32 {
+    wait next;
+    return n * 2;
+}
+export coroutine fn slow(n: i32) -> i32 {
+    wait 100.0;
+    return n;
+}
+// module: owners
+import workers;
+export coroutine fn owner() {
+    let r = wait workers.child(21);
+    print("owner ${r}");
+}
+// module: starter
+import owners;
+start owners.owner();
+// disable: starter
+// advance: 0.25
+// module: coroutines
+import workers;
+var handles: List<Coroutine> = [];
+var ready = false;
+coroutine fn selfish() {
+    wait next;
+    let me = handles[0];
+    wait 1.0 / 0.0;
+    print(me.done);
+}
+coroutine fn counting(items: List<string>) {
+    for i in 0..items.length {
+        print("${i} ${items[i]}");
+        wait next;
+    }
+}
+coroutine fn waiting() {
+    wait until ready;
+    print("ready");
+}
+coroutine fn watcher(c: Coroutine) {
+    wait c;
+    print("watched");
+}
+coroutine fn parent() {
+    let r = wait workers.slow(5);
+    print("parent ${r}");
+}
+coroutine fn quick() {
+    print("quick");
+}
+coroutine fn cancelled() {
+    wait next;
+}
+handles.add(start selfish());
+start counting(["a", "b", "c", "d", "e", "f", "g"]);
+start waiting();
+let slow = start workers.slow(7);
+start watcher(slow);
+start parent();
+handles.add(start quick());
+let gone = start cancelled();
+gone.cancel();
+handles.add(gone);
+handles.add(slow);
+// advance: 0.25
+export fn resume() {
+    ready = true;
+    print("${handles[1].done} ${handles[2].done} ${handles[3].done}");
+}

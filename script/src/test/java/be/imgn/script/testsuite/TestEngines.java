@@ -176,6 +176,11 @@ final class TestEngines {
                 .metering(metered)
                 .builtInRandom(builtInRandom == null ? engineOptions.builtInRandom() : builtInRandom)
                 .exposedMembersOnly(engineOptions.exposedMembersOnly());
+        var restoreTicks = edits.ticksPerSecond();
+        var ticksPerSecond = restoreTicks == null ? engineOptions.ticksPerSecond() : restoreTicks;
+        if (ticksPerSecond > 0) {
+            builder.ticksPerSecond(ticksPerSecond);
+        }
         if (borrowChecks) {
             ApiAccess.factory().enableBorrowChecks(builder);
         }

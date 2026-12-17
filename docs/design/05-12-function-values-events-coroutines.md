@@ -184,13 +184,14 @@ console line), is how the scheduler knows which module started it (7.2). The **r
 body after the parameters are reloaded (state 0), or to the reload block of a suspension, which reloads the frame
 variables live there into their locals, restarts the chunk counters of the loops around it, and jumps back to the
 code after the suspension. A `wait` spills the live frame variables into the frame (`int`, `float`, `long` and reference
-slots, by type kind), records what it waits for (`suspendNext`, `suspendFor`) and returns `SUSPENDED`; the end of
-the body and each `return` return `FINISHED`. The reload blocks follow the body inside the range of its cleanup
+slots, by type kind), records what it waits for (`suspendNext`, `suspendFor`, and `suspendTicks` for `wait n ticks`,
+whose count the code widens to a `long`) and returns `SUSPENDED`; the end of the body and each `return` return
+`FINISHED`. The reload blocks follow the body inside the range of its cleanup
 handler, so each local keeps one slot and one `LocalVariableTable` entry, and a debugger sees the coroutine's locals
 by name across resumes. The handle holds the resume slot, how the coroutine ended and the frame, which it drops at
 the end unless the frame holds a result its owner can take, and then once the owner took or released it: an ended
-handle is 24 bytes, whatever the frame was (milestone 10 design 4.1, 14). The scheduler (`internal.runtime.support.Scheduler`, one per VM) holds the clock, the tick number and
-the live coroutines in start order; it calls resume methods through a `MethodHandles.exactInvoker` proxy, so no Java
+handle is 24 bytes, whatever the frame was (milestone 10 design 4.1, 14). The scheduler (`internal.runtime.support.Scheduler`, one per VM) holds the clock, the tick number, the
+engine's ticks per second and the live coroutines in start order; it calls resume methods through a `MethodHandles.exactInvoker` proxy, so no Java
 code of the engine catches what a resume lets out, and it ends a coroutine whose resume let a throwable out as
 trapped. While a transaction is open, it keeps a journal (`SchedulerJournal`, milestone 10 design 7.4) that every
 change of its list, its counts and its frames records first, and which a rollback writes back, made at the first
@@ -220,6 +221,17 @@ the repair at the next outermost host entry runs, after it completed a pending e
 coroutines a throwable left running or in their start, neither ended nor listed (milestone 10 design 3.3); a
 rollback forgets that work, its coroutines being as they were before it began. A waiter whose module is held keeps
 a satisfied join, which the first tick that no longer holds it resumes.
+
+*(After M10)* **The clock in ticks.** On an engine built with `ticksPerSecond(n)`, the scheduler's clock in seconds
+stays 0 and its tick number is the clock: `advanceTick()` runs the same host entry as `advance` without adding
+seconds, and `advanceTicks(count)` runs it `count` times, each a host entry with its own shares, ending after the
+first tick that threw. A frame's wait is then a tick deadline (`WAIT_TICK`, a `long`): `suspendTicks(state, count)`
+sets it to the suspension tick plus `count`, saturating at `Long.MAX_VALUE`, the tick that never comes, and makes a
+count of at most 0 a `wait next`; `suspendFor(state, seconds)` converts the seconds first, with `TickClock.ticksOf`,
+integer arithmetic on the bits of the `f32` that gives the nearest whole tick, a half rounded up, at least 1 (5.14). A
+frame is ready in a tick after the one it suspended in whose number has reached its deadline. The binder knows the
+engine's clock from the definitions (`GlobalScope.ticksPerSecond()`), so `wait n ticks` on a clock in seconds is
+E0315 at compile time, and no code that runs checks the clock.
 
 **A tick is a dispatch** (milestone 10 design 7.1): it pushes a tick record on the `DispatchStack` and handles a
 coroutine's trap as the dispatcher handles a handler's without a listener: unwound to the resume's pin depth, counted

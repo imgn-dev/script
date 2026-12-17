@@ -105,7 +105,7 @@ coroutines (M10) are the language's way to suspend in the middle of logic, and t
 ```
 file     = magic , version , section* , crc
 magic    = 89 53 43 52 0D 0A 1A 0A          (8 bytes: 0x89 "SCR" CR LF SUB LF)
-version  = u32                              (2; a reader reads 1 too)
+version  = u32                              (3; a reader reads 1 and 2 too)
 section  = kind:u8 , length:varint , content[length]
 crc      = u32                              (CRC32C of every byte before it)
 ```
@@ -129,7 +129,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | 6    | `ROOTS`       | module variable values, host variable values, registry lists                     |
 | 7    | `GENERATOR`   | the random generator's state, empty if the engine has no built-in generator       |
 | 8    | `HOST_ARRAYS` | the opted-in host arrays' contents                                               |
-| 9    | `COROUTINES`  | the scheduler's clock and tick, then the coroutine entries (version 2)          |
+| 9    | `COROUTINES`  | the scheduler's clock, tick and (version 3) ticks per second, then the coroutine entries (version 2) |
 
 **Leaves** (one value of a scalar type):
 
@@ -217,7 +217,8 @@ and `ROOTS` can refer to coroutines before they are read.
   name, type index and role byte: 0 plain, 1 the index of a suspending list or array loop, 2 the entry index of a
   suspending map loop, each of the last two followed by the index of the variable it holds) and its **states** (a
   count `n`, then for each state 1..n its form byte: 0 `wait next` or `wait until`, 1 `wait seconds`, 2 `wait
-  handle`, 3 `wait f(args)` followed by the callee's function index, a kind-4 entry; then the count and increasing
+  handle`, 3 `wait f(args)` followed by the callee's function index, a kind-4 entry, 4 (version 3) `wait n ticks`;
+  then the count and increasing
   indices of the frame variables live there). State 0, a coroutine a `reset` restarted, is implicit: the parameters
   live, form 0. An enclosing function is numbered before the functions it encloses, outermost first, so an
   enclosing index is always smaller. Every enclosing function is an entry, so binding sees the whole chain from a
@@ -292,14 +293,15 @@ with a generator are byte for byte what they were. **The `HOST_ARRAYS` section**
 for each host array the engine opted in, sorted by name: its name, its length, its column count, then each column's name
 (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`, 18 `i64`) and its `length` entries.
 
-**The `COROUTINES` section** holds the scheduler's clock (8 bytes, a `double`) and tick (8 bytes), then each entry, as
-many as `SCHEMA` counts (none in version 1, whose files read as a VM without coroutines, clock and tick 0): a status
-byte, and
+**The `COROUTINES` section** holds the scheduler's clock (8 bytes, a `double`) and tick (8 bytes), then, from version 3,
+the engine's ticks per second (a varint, 0 for a clock in seconds, the clock then being 0 when it is not), then each
+entry, as many as `SCHEMA` counts (none in version 1, whose files read as a VM without coroutines, clock and tick 0;
+a file of version 1 or 2 holds a clock in seconds): a status byte, and
 
 | Status | Entry                                       | Content                                                    |
 |--------|---------------------------------------------|------------------------------------------------------------|
 | 0      | finished                                    | nothing                                                    |
-| 1      | suspended                                   | its function's index, its starting module's index (its position in `MODULES`), its state index, its suspension tick (8 bytes), its wait byte (0 next; 1 seconds, then the deadline, 8 bytes; 2 join, then the awaited entry's index and an owned byte), then the values of its state's live set as one value of their types, in variable order |
+| 1      | suspended                                   | its function's index, its starting module's index (its position in `MODULES`), its state index, its suspension tick (8 bytes), its wait byte (0 next; 1 seconds, on a clock in seconds, then the deadline, 8 bytes; 2 join, then the awaited entry's index and an owned byte; 3, version 3, a tick, on a clock in ticks, then the tick deadline, 8 bytes, `Long.MAX_VALUE` for a wait that never ends), then the values of its state's live set as one value of their types, in variable order |
 | 2      | an owned child that finished, its result not taken | its function's index, its result as one value of the result type |
 | 3      | cancelled or trapped                        | nothing                                                    |
 
@@ -323,8 +325,10 @@ meets.
   NaN). Equal bytes for equal states is a guarantee of the writer only, tested on its output and on the golden files.
 - **FMT9. Versions.** The version is the format's, not the project's: it changes whenever the bytes written for some
   state change, whatever the reason. A reader reads every version up to its own and rejects a later one (`this save
-  was written in format 3; this engine reads formats up to 2`). The committed golden files of every version stay and
-  keep loading: version 2 (M10) added coroutines, and a version 1 file loads as a VM without them. The type kind 18,
+  was written in format 4; this engine reads formats up to 3`). The committed golden files of every version stay and
+  keep loading: version 2 (M10) added coroutines, and a version 1 file loads as a VM without them; version 3 added the
+  clock in ticks, the rate in `COROUTINES`, wait 3 and form 4, so that the saves of a clock in seconds changed too, by
+  one byte, and a version 2 file loads as a VM whose clock counts seconds. The type kind 18,
   `i64`, and its 8-byte leaf belong to version 2 too: no file written before them holds one, so the files of version 2
   read as they did, and a version 1 file that names kind 18 is malformed. An empty `GENERATOR` section, the save of an
   engine without the built-in generator, is read in every version: it is a state no earlier writer produced, and
@@ -436,14 +440,17 @@ then checks the rest against the restoring engine and code, decoding the file ag
   own: `parse` proves it well formed against the function type it names, by rules that need no code (the first `p`
   frame variables are the parameters, of the type's parameter types and role 0, unique by name, and in every live
   set; a role is 0 to 2; a loop index is an `i32` whose held variable is another, plain one, a list or an array for
-  role 1, a map for role 2, live wherever the index is; a form is 0 to 3; a form-3 callee is a kind-4 entry; a live set
+  role 1, a map for role 2, live wherever the index is; a form is 0 to 3, or 4 from version 3; a form-3 callee is a kind-4 entry; a live set
   is increasing); `restore` then requires it to equal the current function's, entry by entry, whenever the
   fingerprints are equal (`has the current fingerprint but another frame`, an `InvalidSaveException`). The entries:
-  the clock is finite and not negative; the tick is in [0, 2⁶²); a status is 0 to 3; a suspension tick is at most
-  the saved tick; a deadline is not NaN and not negative (`+∞` is accepted); a function is a kind-4 entry; the
+  the clock is finite and not negative; the tick is in [0, 2⁶²); the ticks per second fit an `i32`, and the clock is 0
+  when they are not; a status is 0 to 3; a suspension tick is at most the saved tick; a wait for seconds only on a
+  clock in seconds, a wait for a tick only on a clock in ticks; a deadline is not NaN and not negative (`+∞` is
+  accepted); a tick deadline is after the suspension tick; a function is a kind-4 entry; the
   starting module names a saved module; the state is 0 to the state count; the live set's values are read under
   their types, and each loop index is in `0..length` of its held collection; a result entry's function has a result;
-  the wait suits the state's form (form 0 and state 0 wait 0; form 1 wait 0 or 1; form 2 a join it does not own;
+  the wait suits the state's form (form 0 and state 0 wait 0; form 1 wait 0, 1 or 3; form 4 wait 0 or 3; form 2 a join
+  it does not own;
   form 3 an owned join to a suspended or result entry of the callee, to a finished one when the callee returns `()`,
   or to a cancelled one); a join names another entry, and its owned byte is 0 or 1; an entry has at most one owner,
   a result entry exactly one; join cycles are accepted, being states the VM reaches. The entries' shells are made
@@ -787,12 +794,15 @@ List<Mismatch> report = vm.restore(save, engine.compileAll(sources, vm.definitio
 `restore(save, modules)` is `restore(save, modules, Migration.DEFAULT)`. Restore requires a VM in which no module was
 ever installed (`IllegalStateException`: `restore needs a VM in which no module was ever installed`), on its thread,
 between calls (SP1). `SavedVm.moduleNames()` lets a host see which modules (mods) a save needs before it compiles
-anything, and `SavedVm.holdsGenerator()` whether it holds generator state. A save restores only into a VM whose
-engine agrees on the built-in generator (5.14): before anything else, a save with generator state restored into a VM of
-an engine without the generator, or one without generator state into a VM of an engine with it, is an
-`InvalidSaveException` at the `GENERATOR` section's offset, naming the cause, the VM unchanged and usable. Neither is
-guessed: dropping the state would change what the scripts draw next, and seeding a generator the save never had would
-start a sequence the saved VM never drew from. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
+anything, `SavedVm.holdsGenerator()` whether it holds generator state, and `SavedVm.ticksPerSecond()` its clock. A
+save restores only into a VM whose engine agrees on the built-in generator (5.14): before anything else, a save with
+generator state restored into a VM of an engine without the generator, or one without generator state into a VM of an
+engine with it, is an `InvalidSaveException` at the `GENERATOR` section's offset, naming the cause, the VM unchanged
+and usable. Neither is guessed: dropping the state would change what the scripts draw next, and seeding a generator
+the save never had would start a sequence the saved VM never drew from. Likewise for the clock (5.12): a save whose
+clock is in seconds, or counts other ticks per second than the engine's, is an `InvalidSaveException` at the offset
+of the `COROUTINES` clock, naming both clocks; no deadline is converted, since a count of ticks or seconds means
+another time on another clock and no rounding would resume the coroutines as the saved VM would have. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
 
 1. **Prepare**, which changes nothing in the VM: run the install checks of each module against the VM (5.11),
    collecting every difference into one `DefinitionsChangedException`; once they pass, match the save's schema to the
@@ -1042,7 +1052,8 @@ VM with the new definition, and restores.
 A VM saved, restored with the same code and continued behaves exactly as if it had not been saved:
 
 - **D2. Same inputs.** Restored: every cell, host variable and element, bit for bit (NaN payloads, which no script can
-  observe, excepted, 5.14); map insertion order; the generator's state; the order of handlers; which holders share
+  observe, excepted, 5.14); map insertion order; the generator's state; the clock, in seconds or in ticks, and each
+  coroutine's deadline on it; the order of handlers; which holders share
   each storage and function value, so the same changes copy (V8); storages' immortal flags; the identity of Java
   objects among themselves (K6); subscriptions and every handle's sharing of them.
 - **D3. Renumbering.** Installation numbers and subscription sequence numbers are VM-internal: only their order is
@@ -1072,7 +1083,7 @@ A VM saved, restored with the same code and continued behaves exactly as if it h
 | `Vm.save()` → `byte[]`                                                      | saves (5.13.2 to 5.13.4)                     |
 | `Vm.restore(SavedVm, List<CompiledModule>)`, `restore(..., Migration)` → `List<Mismatch>` | restores into a fresh VM (5.13.9) |
 | `Vm.installReload(List<CompiledModule>, Migration)`, `Vm.reload(List<Source>)`, `reload(..., Migration)` → `List<Mismatch>` | reloads; `reload` compiles first (5.13.10) |
-| `SavedVm` (`parse(byte[])`, `formatVersion()`, `moduleNames()`, `holdsGenerator()`) | a validated save; immutable, thread-safe |
+| `SavedVm` (`parse(byte[])`, `formatVersion()`, `moduleNames()`, `holdsGenerator()`, `ticksPerSecond()`) | a validated save; immutable, thread-safe |
 | `ValueCodec<T>`; `Migration`, `Mismatch` (sealed, 17 records), `Resolution` | 5.13.7, 5.13.8                               |
 | `InvalidSaveException` (an `IllegalArgumentException`); `StateMismatchException` (an `IllegalStateException`) | malformed input (5.13.5); unresolved mismatches (5.13.8) |
 
@@ -1088,6 +1099,7 @@ threads.
 | save meets a Java object without a codec, or a codec throws      | `IllegalStateException` with the path (W1)             |
 | malformed bytes                                                  | `InvalidSaveException` with the offset (5.13.5)        |
 | a save whose generator state the engine disagrees with (5.13.9)  | `InvalidSaveException` at the `GENERATOR` section       |
+| a save whose clock the engine disagrees with (5.13.9)            | `InvalidSaveException` at the `COROUTINES` clock        |
 | restore into a VM where a module was installed; any use of a VM whose restore failed after phase 1 | `IllegalStateException` |
 | any use of a VM whose reload's rollback failed                  | `IllegalStateException`                                |
 | unresolved mismatches                                            | `StateMismatchException` listing them                  |

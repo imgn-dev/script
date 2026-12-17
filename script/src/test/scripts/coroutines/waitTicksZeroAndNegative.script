@@ -1,0 +1,24 @@
+// A wait of zero or a negative number of ticks is a `wait next`, as a wait of zero or negative seconds is: it resumes
+// at the next tick. So are zero, negative and NaN seconds on a clock in ticks.
+// setup: engine ticks per second 60
+coroutine fn quick() {
+    wait 0 ticks;
+    print("zero");
+    wait -5 ticks;
+    print("negative");
+    wait -1.0;
+    print("negative seconds");
+    wait 0.0 / 0.0;
+    print("nan");
+}
+
+start quick();
+// advance: 1 tick
+// expect: zero
+// advance: 1 tick
+// expect: negative
+// advance: 1 tick
+// expect: negative seconds
+// advance: 1 tick
+// expect: nan
+// expect coroutines: 0

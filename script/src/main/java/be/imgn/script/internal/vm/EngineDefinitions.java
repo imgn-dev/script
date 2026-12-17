@@ -70,6 +70,12 @@ public final class EngineDefinitions {
         return table.builtInRandom();
     }
 
+    /// Returns the number of ticks per second of the engine, whose clock then counts whole ticks, or 0 if its clock
+    /// counts seconds.
+    public int ticksPerSecond() {
+        return table.ticksPerSecond();
+    }
+
     /// Returns the call site of the host function `path`.
     ///
     /// @throws IllegalStateException if the engine defines no host function `path`
@@ -190,12 +196,12 @@ public final class EngineDefinitions {
         /// definitions and their snapshots carry (milestone 3 plan, amendment 23); later definitions do not
         /// change them.
         public EngineDefinitions build(JavaClasses javaClasses) {
-            return build(javaClasses, true);
+            return build(javaClasses, true, 0);
         }
 
         /// Returns the definitions made so far, as [#build(JavaClasses)] does, of an engine with the built-in random
-        /// generator if `builtInRandom`.
-        public EngineDefinitions build(JavaClasses javaClasses, boolean builtInRandom) {
+        /// generator if `builtInRandom`, whose clock counts `ticksPerSecond` ticks per second, 0 for seconds.
+        public EngineDefinitions build(JavaClasses javaClasses, boolean builtInRandom, int ticksPerSecond) {
             var snapshot = pendingSignatures.isEmpty()
                     ? table.snapshot().withJavaClasses(javaClasses)
                     : withComputedSignatures(javaClasses);
@@ -212,7 +218,7 @@ public final class EngineDefinitions {
             for (var signature : pendingEvents) {
                 eventSignatures.add(signature.apply(javaClasses));
             }
-            snapshot = snapshot.withEvents(events.build(eventSignatures)).withBuiltInRandom(builtInRandom);
+            snapshot = snapshot.withEvents(events.build(eventSignatures)).withSettings(builtInRandom, ticksPerSecond);
             var callSites = new HashMap<String, ConstantCallSite>();
             for (var target : pendingTargets.entrySet()) {
                 callSites.put(

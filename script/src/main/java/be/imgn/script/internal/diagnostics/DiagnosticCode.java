@@ -173,6 +173,10 @@ public enum DiagnosticCode {
             "E0314",
             "'random' is not available: this engine has no built-in random generator; the host must pass a generator "
                     + "to scripts"),
+    TICKS_UNAVAILABLE(
+            "E0315",
+            "'wait ... ticks' needs an engine whose clock counts ticks; this engine's clock counts seconds, so wait "
+                    + "for seconds instead"),
 
     // Warnings: Wxxxx.
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),

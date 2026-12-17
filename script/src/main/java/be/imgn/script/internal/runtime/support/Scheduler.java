@@ -92,6 +92,10 @@ public final class Scheduler {
 
     private final SubscriptionCounts counts = SubscriptionCounts.ofCoroutines();
 
+    /// The ticks per second of a clock in ticks, whose [#clock] stays 0 and whose time is the tick count; 0 for a
+    /// clock in seconds.
+    private final int ticksPerSecond;
+
     private double clock;
     private long tick;
 
@@ -155,14 +159,17 @@ public final class Scheduler {
 
     /// Creates the scheduler of a VM whose pin stack is `pinStack`, whose return registers are `registers`, whose
     /// meter is `meter`, `null` if it is unmetered, whose dispatches keep their records and disabled modules in
-    /// `dispatches`, and whose trap policy `events` applies; `resumer` calls the resume methods.
+    /// `dispatches`, and whose trap policy `events` applies; `resumer` calls the resume methods. Its clock counts
+    /// `ticksPerSecond` ticks per second, or seconds if it is 0.
     public Scheduler(
             PinStack pinStack,
             ReturnRegisters registers,
             @Nullable Meter meter,
             DispatchStack dispatches,
             VmEvents events,
-            Resumer resumer) {
+            Resumer resumer,
+            int ticksPerSecond) {
+        this.ticksPerSecond = ticksPerSecond;
         this.pinStack = pinStack;
         this.registers = registers;
         this.meter = meter;
@@ -171,9 +178,15 @@ public final class Scheduler {
         this.resumer = resumer;
     }
 
-    /// Returns the clock, in seconds since the VM was created.
+    /// Returns the clock, in seconds since the VM was created; always 0 for a clock in ticks, whose time is
+    /// [#ticks()].
     public double clock() {
         return clock;
+    }
+
+    /// Returns the ticks per second of a clock in ticks, or 0 for a clock in seconds.
+    public int ticksPerSecond() {
+        return ticksPerSecond;
     }
 
     /// Returns the number of ticks so far.

@@ -1,0 +1,18 @@
+// `ticks` and `tick` are contextual words: after the count of a `wait`, they make it a wait for ticks; anywhere else
+// they are ordinary names.
+// setup: engine ticks per second 60
+coroutine fn counting() {
+    let ticks = 2;
+    let tick = 1;
+    wait ticks ticks;
+    print("after ${ticks}");
+    wait tick tick;
+    print("after ${tick} more");
+}
+
+start counting();
+// advance: 2 ticks
+// expect: after 2
+// advance: 1 tick
+// expect: after 1 more
+// expect coroutines: 0

@@ -248,6 +248,7 @@ class RuntimeChargeAuditTest {
                 + " design 7.4): the frame variables of the coroutine's function, as many as its source declares";
         treatments.put("CoroutineFrame.suspendNext(I)I", Treatment.bounded(journalled));
         treatments.put("CoroutineFrame.suspendFor(IF)I", Treatment.bounded(journalled));
+        treatments.put("CoroutineFrame.suspendTicks(IJ)I", Treatment.bounded(journalled));
         return treatments;
     }
 

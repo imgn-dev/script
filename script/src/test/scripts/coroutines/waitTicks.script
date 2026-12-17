@@ -1,0 +1,25 @@
+// On an engine whose clock counts ticks, `wait n ticks;` resumes at the n-th tick after the one in which the coroutine
+// suspended, and `wait 1 tick;` at the next one, as `wait next;` does. A count may be an `i32` or an `i64`.
+// setup: engine ticks per second 60
+coroutine fn steps() {
+    print("start");
+    wait 3 ticks;
+    print("three");
+    wait 1 tick;
+    print("four");
+    let n = 2i64;
+    wait n ticks;
+    print("six");
+}
+
+start steps(); // expect: start
+// advance: 1 tick x2
+// snippet: void
+print("after two"); // expect: after two
+// advance: 1 tick
+// expect: three
+// advance: 1 tick
+// expect: four
+// advance: 2 ticks
+// expect: six
+// expect coroutines: 0

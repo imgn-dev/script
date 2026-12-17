@@ -28,6 +28,9 @@ final class DefinitionTable implements GlobalScope {
     /// Whether the engine the definitions belong to has the built-in random generator.
     private final boolean builtInRandom;
 
+    /// The tick rate of the engine the definitions belong to, 0 for an engine whose clock counts seconds.
+    private final int ticksPerSecond;
+
     private Map<String, DefinitionRecord> definitions;
 
     /// For each namespace, the number of definitions under it; a namespace exists while that number is positive.
@@ -57,6 +60,7 @@ final class DefinitionTable implements GlobalScope {
         this.javaClasses = javaClasses;
         this.events = EngineEvents.NONE;
         this.builtInRandom = true;
+        this.ticksPerSecond = 0;
         this.definitions = new LinkedHashMap<>();
         this.namespaceSizes = new HashMap<>();
         this.moduleInterfaces = new LinkedHashMap<>();
@@ -72,6 +76,7 @@ final class DefinitionTable implements GlobalScope {
         this.javaClasses = initial.javaClasses();
         this.events = initial.events();
         this.builtInRandom = initial.builtInRandom();
+        this.ticksPerSecond = initial.ticksPerSecond();
         this.definitions = initial.definitionsByPath();
         this.namespaceSizes = initial.namespaceSizes();
         this.moduleInterfaces = initial.moduleInterfacesByName();
@@ -136,6 +141,11 @@ final class DefinitionTable implements GlobalScope {
     }
 
     @Override
+    public int ticksPerSecond() {
+        return ticksPerSecond;
+    }
+
+    @Override
     public @Nullable String description(String path) {
         return descriptions.get(path);
     }
@@ -151,7 +161,8 @@ final class DefinitionTable implements GlobalScope {
                 Collections.unmodifiableMap(descriptions),
                 javaClasses,
                 events,
-                builtInRandom);
+                builtInRandom,
+                ticksPerSecond);
     }
 
     /// Sets the description of the definition at `path` to `text`, or removes it if `text` is `null`: a
@@ -299,7 +310,7 @@ final class DefinitionTable implements GlobalScope {
             Map<String, String> permissions) {}
 
     /// An immutable view of the table at the time it was taken: its definitions, namespaces and module
-    /// interfaces, with the Java classes, the events and the built-in generator of its engine.
+    /// interfaces, with the Java classes, the events, the built-in generator and the tick rate of its engine.
     record Snapshot(
             Map<String, DefinitionRecord> definitionsByPath,
             Map<String, Integer> namespaceSizes,
@@ -308,7 +319,8 @@ final class DefinitionTable implements GlobalScope {
             Map<String, String> descriptionsByPath,
             JavaClasses javaClasses,
             EngineEvents events,
-            boolean builtInRandom)
+            boolean builtInRandom,
+            int ticksPerSecond)
             implements GlobalScope {
 
         @Override
@@ -367,7 +379,8 @@ final class DefinitionTable implements GlobalScope {
                     descriptionsByPath,
                     engineClasses,
                     events,
-                    builtInRandom);
+                    builtInRandom,
+                    ticksPerSecond);
         }
 
         /// Returns this snapshot with the events `engineEvents`: the definitions of an engine, which its
@@ -381,12 +394,14 @@ final class DefinitionTable implements GlobalScope {
                     descriptionsByPath,
                     javaClasses,
                     engineEvents,
-                    builtInRandom);
+                    builtInRandom,
+                    ticksPerSecond);
         }
 
-        /// Returns this snapshot of an engine with the built-in random generator if `engineRandom`: the definitions
-        /// of an engine, whose builder learns the setting when the engine is built.
-        Snapshot withBuiltInRandom(boolean engineRandom) {
+        /// Returns this snapshot of an engine with the built-in random generator if `engineRandom`, whose clock
+        /// counts `engineTicksPerSecond` ticks per second, 0 for seconds: the definitions of an engine, whose
+        /// builder learns the settings when the engine is built.
+        Snapshot withSettings(boolean engineRandom, int engineTicksPerSecond) {
             return new Snapshot(
                     definitionsByPath,
                     namespaceSizes,
@@ -395,7 +410,8 @@ final class DefinitionTable implements GlobalScope {
                     descriptionsByPath,
                     javaClasses,
                     events,
-                    engineRandom);
+                    engineRandom,
+                    engineTicksPerSecond);
         }
     }
 }

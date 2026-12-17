@@ -181,7 +181,7 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
     }
 
     @Override
-    public void coroutineClock(double savedClock, long savedTick) {
+    public void coroutineClock(double savedClock, long savedTick, int ticksPerSecond, int offset) {
         clock = savedClock;
         tick = savedTick;
     }

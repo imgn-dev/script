@@ -1,0 +1,27 @@
+// On an engine whose clock counts ticks, `wait seconds;` lasts the whole number of ticks nearest to seconds × ticks
+// per second, computed exactly from the `f32`: half a second is exactly 30 ticks at 60 ticks per second, and 0.1,
+// whose `f32` is a little above 0.1, is 6 ticks, not 7. A duration shorter than a tick lasts one.
+// setup: engine ticks per second 60
+coroutine fn timed() {
+    wait 0.5;
+    print("half a second");
+    wait 0.1;
+    print("a tenth");
+    wait 0.001;
+    print("a thousandth");
+}
+
+start timed();
+// advance: 29 ticks
+// snippet: void
+print("29 ticks"); // expect: 29 ticks
+// advance: 1 tick
+// expect: half a second
+// advance: 5 ticks
+// snippet: void
+print("5 ticks"); // expect: 5 ticks
+// advance: 1 tick
+// expect: a tenth
+// advance: 1 tick
+// expect: a thousandth
+// expect coroutines: 0

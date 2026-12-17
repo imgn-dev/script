@@ -1086,15 +1086,15 @@ public final class Vm {
     /// of script-value types (`i32`, `i64`, `f32`, `bool`, `string`, their nullable forms, and structs whose fields
     /// are of such types), the collections, function values and subscriptions they reach, the subscriptions of its
     /// events, its random generator if its engine has one, the host arrays the engine opts into saves
-    /// ([Engine.Builder#saveHostArray(String)]), its coroutines (the clock and tick of [#advance(float)], each live
-    /// coroutine's function, starting module, wait and live frame variables, and the ended ones a handle or an
-    /// owner still names), and the Java objects all of these hold, through the engine's codecs
-    /// ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names and the
-    /// types and identities of their functions are, so that the state can be matched to the code it is restored
-    /// with. `let` and `var` module variables are state; their initialisers do not run again on a restore. Host
-    /// variables of Java types are the host's: a save records their paths and types only. A collection's capacity
-    /// and a map's removed entries are not state, since no script can observe them: a restored collection's
-    /// capacity is its length.
+    /// ([Engine.Builder#saveHostArray(String)]), its coroutines (the clock, in seconds or in ticks
+    /// ([#advance(float)], [#advanceTick()]), each live coroutine's function, starting module, wait and live frame
+    /// variables, and the ended ones a handle or an owner still names), and the Java objects all of these hold,
+    /// through the engine's codecs ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved:
+    /// the modules' names and the types and identities of their functions are, so that the state can be matched to
+    /// the code it is restored with. `let` and `var` module variables are state; their initialisers do not run
+    /// again on a restore. Host variables of Java types are the host's: a save records their paths and types only.
+    /// A collection's capacity and a map's removed entries are not state, since no script can observe them: a
+    /// restored collection's capacity is its length.
     ///
     /// The same state always saves to the same bytes, provided the codecs are deterministic. That is a property
     /// of the writer: [SavedVm#parse(byte\[\])] also accepts a file whose encodings differ from the writer's. A
@@ -1523,10 +1523,16 @@ public final class Vm {
     /// Called by a transaction's action, it grants shares as an outermost tick does, and a rollback undoes it with
     /// the rest of the action ([#transaction(Runnable)]).
     ///
+    /// The clock in seconds is a `double`, and each deadline is the clock at the suspension plus the `f32` seconds
+    /// of the wait, computed in `double`: two VMs advanced by the same sequence of `seconds`, bit for bit, resume
+    /// the same coroutines at the same ticks, on every machine. A host that advances in fixed steps builds its
+    /// engine with a tick rate instead ([Engine.Builder#ticksPerSecond(int)]), whose clock counts whole ticks.
+    ///
     /// @param seconds the time elapsed since the last tick, in seconds
     /// @throws IllegalArgumentException if `seconds` is negative, infinite or NaN
     /// @throws IllegalStateException if the VM is unusable, a tick runs (a host function a coroutine calls cannot
-    ///     advance the VM), or a reload is running
+    ///     advance the VM), or a reload is running; or if its engine's clock counts ticks
+    ///     ([Engine.Builder#ticksPerSecond(int)]), so that a host cannot mix the two clocks
     /// @throws ScriptTrap the first trap a coroutine ended with
     /// @since 0.1.0
     public void advance(float seconds) {
@@ -1534,6 +1540,51 @@ public final class Vm {
             throw new IllegalArgumentException("seconds must be finite and not negative, not " + seconds);
         }
         runtime.advance(seconds);
+    }
+
+    /// Advances this VM's clock by one tick, on an engine whose clock counts ticks
+    /// ([Engine.Builder#ticksPerSecond(int)]), and runs that tick as [#advance(float)] runs one: resumes, once
+    /// each, in the order they were started, the coroutines that are ready, those whose wait in ticks or seconds
+    /// ends at this tick among them. The clock is a count of ticks, a `long`, and every deadline a tick computed
+    /// exactly when the coroutine suspends, so a coroutine resumes on the same tick on every machine.
+    ///
+    /// @throws IllegalStateException if the VM is unusable, a tick runs (a host function a coroutine calls cannot
+    ///     advance the VM), a reload is running, or its engine's clock counts seconds
+    /// @throws ScriptTrap the first trap a coroutine ended with
+    /// @since 0.1.0
+    public void advanceTick() {
+        runtime.advanceTicks(1);
+    }
+
+    /// Advances this VM's clock by `count` ticks, on an engine whose clock counts ticks
+    /// ([Engine.Builder#ticksPerSecond(int)]): runs [#advanceTick()] `count` times, each tick a host entry of its
+    /// own, which grants its own shares of the budget in a metered engine. A tick in which a coroutine traps is the
+    /// last: the call throws its first trap at its end, and the ticks after it do not run, so the host knows from
+    /// [#ticks()] how far the clock went. `advanceTicks(0)` does nothing.
+    ///
+    /// @param count the number of ticks to run
+    /// @throws IllegalArgumentException if `count` is negative
+    /// @throws IllegalStateException if the VM is unusable, a tick runs (a host function a coroutine calls cannot
+    ///     advance the VM), a reload is running, or its engine's clock counts seconds
+    /// @throws ScriptTrap the first trap a coroutine ended with, in the tick that ended the call
+    /// @since 0.1.0
+    public void advanceTicks(long count) {
+        if (count < 0) {
+            throw new IllegalArgumentException("count must not be negative, not " + count);
+        }
+        runtime.advanceTicks(count);
+    }
+
+    /// Returns the number of ticks this VM has run since it was created, or since the VM a restore brought back was
+    /// created: on an engine whose clock counts ticks ([Engine.Builder#ticksPerSecond(int)]), its clock; otherwise
+    /// the number of calls of [#advance(float)]. A transaction's rollback puts it back.
+    ///
+    /// @return the number of ticks run
+    /// @throws IllegalStateException if the VM is unusable after a failed restore
+    /// @since 0.1.0
+    public long ticks() {
+        runtime.requireUsable();
+        return runtime.scheduler().ticks();
     }
 
     /// Cancels every live coroutine that the module `module` started or whose function it defines, and returns how
@@ -1567,9 +1618,9 @@ public final class Vm {
     /// ```
     ///
     /// The state is what [#save()] writes: the module variables, the writable host variables and everything they
-    /// reach, the event subscriptions, the coroutines (those the action started, resumed with [#advance(float)],
-    /// cancelled or ended, their frames and the values they hold) with the clock and the tick, the random
-    /// generator, and the contents of the host arrays the engine opts into saves
+    /// reach, the event subscriptions, the coroutines (those the action started, resumed with [#advance(float)] or
+    /// [#advanceTicks(long)], cancelled or ended, their frames and the values they hold) with the clock and the
+    /// tick, the random generator, and the contents of the host arrays the engine opts into saves
     /// ([Engine.Builder#saveHostArray(String)]), whoever wrote them, the host included. **Not undone**, because
     /// they are not the VM's state: writes to fields and objects of Java and to the elements of host arrays the
     /// engine does not save, whatever else host functions did, printed output, the execution budget spent, and the
@@ -1693,9 +1744,9 @@ public final class Vm {
     /// a raise, `callback combat.onHit` for a Java callback of a function value, named by its function as
     /// [Inspection] names it, `snippet` for every global-scope snippet and evaluation together, `console` for every
     /// line of [#console(String)] together, `console combat` for the lines of [#console(String, String)] and the
-    /// evaluations of [#evaluateInModule(String, String)] in the module `combat`, `tick` for every
-    /// [#advance(float)], and `transaction`. Each counts everything its calls consumed, the calls nested in them
-    /// included; see [#moduleTimings()] for steps and bytes.
+    /// evaluations of [#evaluateInModule(String, String)] in the module `combat`, `tick` for every tick of
+    /// [#advance(float)], [#advanceTick()] and [#advanceTicks(long)], and `transaction`. Each counts everything its
+    /// calls consumed, the calls nested in them included; see [#moduleTimings()] for steps and bytes.
     ///
     /// @return the figures of each entry point called
     /// @throws IllegalStateException if this VM's engine is not timed

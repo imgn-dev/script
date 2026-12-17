@@ -64,7 +64,7 @@ final class FunctionEntryReader {
         var captures = kind == SaveFormat.FUNCTION_LAMBDA ? readCaptures() : List.<SavedFunctionEntry.Capture>of();
         var bodyFingerprint = kind == SaveFormat.FUNCTION_HANDLER ? input.readLong() : 0L;
         var coroutine = kind == SaveFormat.FUNCTION_COROUTINE
-                ? new CoroutineEntryReader(input, types).read(offset, (SavedType.Function) types.get(type))
+                ? new CoroutineEntryReader(input, types, version).read(offset, (SavedType.Function) types.get(type))
                 : null;
         return new SavedFunctionEntry(
                 kind, module, name, enclosing, (int) ordinal, fingerprint, type, captures, bodyFingerprint, coroutine);

@@ -1098,7 +1098,8 @@ public final class Parser {
         return new ReturnStatement(value, span);
     }
 
-    /// Parses `wait next;`, `wait until condition;` or `wait operand;` (milestone 10 design 2.3) from its `wait`.
+    /// Parses `wait next;`, `wait until condition;`, `wait operand;` or `wait count ticks;` (milestone 10 design
+    /// 2.3) from its `wait`.
     private Statement parseWait() {
         var keyword = tokens.advance();
         if (expressions.atWaitUntil()) {
@@ -1109,11 +1110,15 @@ public final class Parser {
                     tokens.statementHasError() ? new ErrorExpression(condition.span()) : condition, conditionSpan);
         }
         var operand = expressions.parseWaitOperand();
+        var ticks = operand != null && expressions.atTickUnit();
+        if (ticks) {
+            tokens.advance();
+        }
         var span = keyword.span().to(expectStatementEnd());
         if (operand != null && tokens.statementHasError()) {
             operand = new ErrorExpression(operand.span());
         }
-        return new WaitStatement(operand, span);
+        return new WaitStatement(operand, ticks, span);
     }
 
     /// Parses a statement starting with `fn` or `export`: `fn(` starts a lambda, the start of an expression

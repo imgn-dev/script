@@ -124,10 +124,11 @@ public record Inspection(
         /// @param function the name of its coroutine function, named as any function is (`quests.ask`)
         /// @param module the name of the module whose code started it, with `start` or `wait f(args)`, whose
         ///     limits it counts against; `null` if no installed module started it (a global-scope snippet)
-        /// @param state what it waits for: `waiting 1.25 s` (the seconds left before its deadline, as the
-        ///     text form of an `f32` writes them), `waiting for the next tick`, `waiting until a condition` or
-        ///     `waiting for quests.ask` (the function of the coroutine it joined); `running` while its code
-        ///     runs
+        /// @param state what it waits for: `waiting 1.25 s` (the seconds left before its deadline, as the text
+        ///     form of an `f32` writes them), `waiting 30 ticks` (the ticks left before its deadline, on a
+        ///     clock in ticks, `waiting 1 tick` for the last one, `waiting forever` for an endless wait),
+        ///     `waiting for the next tick`, `waiting until a condition` or `waiting for quests.ask` (the
+        ///     function of the coroutine it joined); `running` while its code runs
         /// @param location where it is suspended, as its source's name and the line of its `wait`
         ///     (`quests.script:12`); while it runs, the line of the `wait` it resumed from; for a coroutine a
         ///     restore reset to its start ([Resolution#reset()]), the line of its declaration

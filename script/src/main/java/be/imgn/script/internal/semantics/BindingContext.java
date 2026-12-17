@@ -182,6 +182,11 @@ final class BindingContext {
         return globals.builtInRandom() || !name.name().equals(PredeclaredNames.RANDOM);
     }
 
+    /// Returns whether the clock of the engine compiled for counts ticks, so that `wait n ticks;` is allowed.
+    boolean clockInTicks() {
+        return globals.ticksPerSecond() > 0;
+    }
+
     /// Returns whether the predeclared name `name`, written at `span`, does not exist on the engine compiled for,
     /// after reporting it (E0314).
     boolean reportedUnavailable(PredeclaredName name, SourceSpan span) {

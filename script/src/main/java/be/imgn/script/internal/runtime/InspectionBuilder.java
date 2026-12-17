@@ -8,6 +8,7 @@ import be.imgn.script.internal.inspect.ValueWalker;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.Scheduler;
 import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.runtime.support.TickClock;
 import be.imgn.script.internal.save.CellScalars;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CompilingModule;
@@ -307,6 +308,14 @@ final class InspectionBuilder {
                 var secondsLeft = (float)
                         Math.max(0, frame.deadline() - runtime.scheduler().clock());
                 yield "waiting " + TextForms.of(secondsLeft) + " s";
+            }
+            case CoroutineFrame.WAIT_TICK -> {
+                if (frame.tickDeadline() == TickClock.NEVER) {
+                    yield "waiting forever";
+                }
+                var ticksLeft =
+                        Math.max(0, frame.tickDeadline() - runtime.scheduler().ticks());
+                yield "waiting " + ticksLeft + (ticksLeft == 1 ? " tick" : " ticks");
             }
             case CoroutineFrame.WAIT_JOIN -> {
                 var joined = Objects.requireNonNull(frame.joined(), "joined");

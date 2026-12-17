@@ -1,0 +1,11 @@
+// A save of a VM whose clock counts 60 ticks per second does not restore into a VM of an engine whose clock counts
+// 30: a tick is not the same length. The file goes on in the VM it saved.
+// setup: engine ticks per second 60
+// setup: restore engine ticks per second 30
+// module: game
+export var rounds = 2;
+// restore: game
+// expect restore error: invalid save at byte 70 (COROUTINES): the save holds a clock of 60 ticks per second, but this engine's clock counts 30 ticks per second; restore it into a VM of an engine with the same clock
+export var rounds = 2;
+// snippet in game: i32
+rounds // expect: 2

@@ -1478,11 +1478,12 @@ final class RuntimeWarmUp {
         return null;
     }
 
-    /// The resume method of the warm-up's Java coroutine: suspends until the next tick, then reads its frame
-    /// variables and waits for half a second, then finishes.
+    /// The resume method of the warm-up's Java coroutine: suspends until the next tick, with `wait next` or, its
+    /// first variable not positive, a wait of no ticks, then reads its frame variables and waits for half a second,
+    /// then finishes.
     static int resumeWarm(@Nullable FunctionValue value, CoroutineFrame frame) {
         return switch (frame.state()) {
-            case 0 -> frame.suspendNext(1);
+            case 0 -> frame.intSlot(0) > 0 ? frame.suspendNext(1) : frame.suspendTicks(1, 0);
             case 1 ->
                 frame.intSlot(0) + frame.floatSlot(0) + frame.longSlot(0) > 0 && frame.referenceSlot(0) != null
                         ? frame.suspendFor(2, HALF_SECOND)

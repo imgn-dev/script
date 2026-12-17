@@ -1,0 +1,32 @@
+// A save of a VM whose clock counts ticks holds its tick count and the tick deadline of each coroutine: restored into
+// a VM of an engine with the same tick rate, a coroutine resumes on the tick it would have resumed on.
+// setup: engine ticks per second 60
+// module: game
+coroutine fn timed() {
+    wait 0.5;
+    print("half a second");
+    wait 10 ticks;
+    print("ten ticks");
+}
+start timed();
+// advance: 20 ticks
+// restore: game
+coroutine fn timed() {
+    wait 0.5;
+    print("half a second");
+    wait 10 ticks;
+    print("ten ticks");
+}
+// snippet: void
+print("restored"); // expect: restored
+// advance: 9 ticks
+// snippet: void
+print("29 ticks"); // expect: 29 ticks
+// advance: 1 tick
+// expect: half a second
+// advance: 9 ticks
+// snippet: void
+print("39 ticks"); // expect: 39 ticks
+// advance: 1 tick
+// expect: ten ticks
+// expect coroutines: 0

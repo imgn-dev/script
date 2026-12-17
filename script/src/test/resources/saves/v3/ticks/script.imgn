@@ -1,0 +1,32 @@
+// ticks per second: 60
+// The clock in ticks, after it ran some ticks: suspended at `wait n ticks` and at `wait seconds`, each with its tick
+// deadline, at a wait that never ends, and at a wait of no ticks, which is `wait next`.
+// module: early
+coroutine fn counted() {
+    wait 30 ticks;
+    print("counted");
+}
+coroutine fn forever() {
+    wait 1.0 / 0.0;
+    print("never");
+}
+start counted();
+start forever();
+// advance: 5
+// module: ticks
+coroutine fn timed() {
+    wait 0.25;
+    print("timed");
+}
+coroutine fn stepping() {
+    for i in 0..4 {
+        print("step ${i}");
+        wait 0 ticks;
+    }
+}
+start timed();
+start stepping();
+// advance: 1
+export fn resume() {
+    print("resumed");
+}

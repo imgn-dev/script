@@ -50,7 +50,7 @@ while-statement    = "while" , head-expression , block ;
 for-statement      = "for" , for-variables , "in" , head-expression , block ;
 for-variables      = [ "var" ] , loop-name | loop-name , "," , [ "var" ] , loop-name ;
 loop-name          = identifier | "_" ;
-wait-statement     = "wait" , ( expression | "until" , expression | "next" ) , ";" ;
+wait-statement     = "wait" , ( expression , [ "ticks" | "tick" ] | "until" , expression | "next" ) , ";" ;
 
 expression         = or-expression ;
 head-expression    = expression ;                (with the construction restriction below)
@@ -98,10 +98,10 @@ arm                = pattern , [ "if" , expression ] , "=>" , ( block | expressi
 arm-separator      = "," | (nothing, after an arm whose body is a block) ;
 ```
 
-`wait until` and `wait next` use contextual words (`until`, `next` are not reserved). A `match` that starts a statement
-is a statement, like a block or an `if`, and needs no `;`; an arm whose body is a block ends at its `}`. **Construction
-restriction:** in a `head-expression` (the condition of `if` and `while`, the collection of `for`, the scrutinee of
-`match`), a construction `Name { ... }` is not allowed anywhere outside parentheses, brackets or a call's argument list,
+`wait until`, `wait next` and `wait n ticks` use contextual words (`until`, `next`, `ticks` and `tick` are not
+reserved). A `match` that starts a statement is a statement, like a block or an `if`, and needs no `;`;
+an arm whose body is a block ends at its `}`. **Construction restriction:** in a `head-expression` (the condition
+of `if` and `while`, the collection of `for`, the scrutinee of `match`), a construction `Name { ... }` is not allowed anywhere outside parentheses, brackets or a call's argument list,
 so that `while i < n { ... }` and `if flag { ... }` are unambiguous; write `if (point == Point { x: 0.0, y: 0.0 }) { ...
 }`. A construction written there without parentheses, whose first field (`Name { x: ...` or `Name { x, ...`) shows it
 cannot be the body, is error E0115. For the same reason a block is not allowed in a `head-expression` outside
@@ -155,7 +155,8 @@ statement            = constant-declaration | variable-declaration | discard-sta
                      | if-statement | match-expression | while-statement | for-statement
                      | "break" , ";" | "continue" , ";" | "return" , [ expression ] , ";" | wait-statement
                      | block | expression , ";" ;
-wait-statement       = "wait" , ( "next" | "until" , expression | expression ) , ";" ;  (M10; only in a coroutine fn)
+wait-statement       = "wait" , ( "next" | "until" , expression | expression , [ "ticks" | "tick" ] ) , ";" ;
+                                                   (M10; only in a coroutine fn; "ticks" on a clock in ticks)
 constant-declaration = "const" , identifier , [ ":" , type ] , "=" , expression , ";" ;
 variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
 discard-statement    = "let" , "_" , "=" , expression , ";" ;                                         (M4)

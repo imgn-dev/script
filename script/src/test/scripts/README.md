@@ -69,7 +69,9 @@ rollback, a reload and a tick's coroutines; `console/` for snippets in a module'
 writes, calls and types, imports and globals, the snippet's diagnostics, a trap, a value after a loop that never
 ends, a disabled module and a coroutine started from the console; `coroutines/` for coroutines (`// advance:`): starts, waits (`wait until` too), the frame variables a
 wait keeps, of every kind, waits in loops, arms and nested blocks, handles, `done` and `cancel`, joins (`wait handle;`,
-`wait f(args)`) and the results they take, the cascades of an end, and traps in ticks and starts.
+`wait f(args)`) and the results they take, the cascades of an end, traps in ticks and starts, and the clock in ticks
+(`// setup: engine ticks per second N`): `wait n ticks;`, waits in seconds rounded to ticks, and waits of no ticks or
+that never end.
 A file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword), because
 the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
@@ -127,6 +129,7 @@ or `advance:`.
 | `// inspect: <coroutines>`               | after its section, the host prints each live coroutine as `vm.inspect()` gives it (see below) |
 | `// setup: watch PATH [in MODULE]`       | the host watches the global `PATH`, or the variable `PATH` of `MODULE` (`vm.watch`), and prints `changed PATH` each time the watch fires (see below) |
 | `// advance: SECONDS [xN]`               | after its section, the host advances the VM by `SECONDS` (`vm.advance`), `N` times (default 1) (see below) |
+| `// advance: COUNT ticks [xN]`           | after its section, the host runs `COUNT` ticks (`vm.advanceTicks`), `N` times (default 1), on a clock in ticks |
 | `// expect coroutines: N`                 | at the end of the file, `N` coroutines live: running or suspended; at most one per file |
 
 **Output.** Each call of `print` may print several lines: the printed text is split at every `\n`, empty lines
@@ -287,16 +290,18 @@ replacing the file's directive for that fixture), `without event PATH`, `event P
 `bool`, `string` or a fixture class), `without codec NAME`, `without hostarray PATH`, `unsaved hostarray PATH`
 (declared but not saved) and `hostarray PATH: TYPE = [...]` (declared with this element type instead of the file's,
 and bound to these elements rather than to the running VM's arrays), `with random` and `without random` (with or
-without the built-in random generator, whatever the file's engine has).
+without the built-in random generator, whatever the file's engine has), `ticks per second N` and `seconds` (a clock
+of `N` ticks per second, or a clock in seconds, whatever the file's engine has).
 
 **Engine options.** `// setup: engine EDIT`, before every section, every other setup directive and all code, runs the
 file on an engine of its own, built as the standard one but for `EDIT`, which a file may repeat with different edits.
 `EDIT` is `without random`: an engine without the built-in random generator (`Engine.Builder.builtInRandom(false)`),
 on which every use of `random` is E0314, and whose saves hold no generator state; or `exposed members only`: an
 engine on which scripts see only the members of fixture classes that the file's class directives expose
-(`Engine.Builder.exposedMembersOnly(true)`), every other fixture class being a type without members. The file's
-restore batches use the same options, unless a `// setup: restore engine with random` or `without random` says
-otherwise. Any other edit fails the test.
+(`Engine.Builder.exposedMembersOnly(true)`), every other fixture class being a type without members; or `ticks per
+second N`: an engine whose clock counts `N` ticks per second (`Engine.Builder.ticksPerSecond(N)`), which the file
+advances with `// advance: COUNT ticks`. The file's restore batches use the same options, unless a `// setup: restore
+engine` edit of the random generator or of the clock says otherwise. Any other edit fails the test.
 
 **Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM as
 `// setup: save and restore` does, and checks the new VM, without running anything in it. A failure fails the test,
@@ -515,7 +520,9 @@ coroutine no installed module started), or `coroutines: none`.
 
 **Advancing time.** `// advance: SECONDS [xN]`, alone on its line inside a module or snippet section, has the host
 advance the VM by `SECONDS`, a decimal number, `N` times (default 1) once the section has run, before its inspections
-(`vm.advance`, milestone 10 design 3.2): each call runs one tick, which resumes the coroutines that are ready. Several
+(`vm.advance`, milestone 10 design 3.2): each call runs one tick, which resumes the coroutines that are ready. On an
+engine whose clock counts ticks, `// advance: COUNT ticks [xN]` (or `1 tick`) has the host run `COUNT` ticks, `N`
+times (`vm.advanceTicks`). Several
 directives of one section run in file order. What the ticks print is compared with the `// expect:` lines in file
 order, as a section's output is; a trap of a tick is expected with `// expect trap:` on the line of the coroutine's
 code, and ends the file, as a section's trap does: the tick has run every other coroutine by then, so what they

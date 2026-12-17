@@ -28,8 +28,8 @@ gives an empty result, a line or column below 1 an `IllegalArgumentException`.
 
 The lexer keeps the span of each comment when asked (`Lexer.tokenizeKeepingComments`; `compile` does not ask, and its
 lexer keeps nothing). `SourceTokens` merges the comments into the tokens by position and maps each `TokenKind` to a
-`SourceToken.Kind`: the keywords (`coroutine`, `start` and `wait` among them; `next` and `until` are identifiers),
-`true`, `false`, `null` and `_` are `KEYWORD`; literals are `NUMBER` or `STRING`, the string parts of an interpolation
+`SourceToken.Kind`: the keywords (`coroutine`, `start` and `wait` among them; `next`, `until`, `ticks` and `tick` are
+identifiers), `true`, `false`, `null` and `_` are `KEYWORD`; literals are `NUMBER` or `STRING`, the string parts of an interpolation
 (`"hi ${`, `}!"`) being strings and its expressions ordinary tokens; brackets, `,`, `;`, `:`, `.`, `->`, `=>` and `?`
 are `PUNCTUATION`; every other symbol, ranges included, is an `OPERATOR`; a token the lexer rejected is `BAD`. Tokens
 never overlap, and only whitespace lies between them. The end of the file, which is empty, is left out.

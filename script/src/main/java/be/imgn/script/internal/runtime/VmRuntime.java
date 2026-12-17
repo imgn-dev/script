@@ -237,7 +237,14 @@ public final class VmRuntime {
         this.snippets = new VmSnippets(engineState, globals, entryState, this::defineUnit);
         this.globalBridges = new GlobalBridgeCompiler(engineState.javaClasses());
         this.events = new VmEvents(engineState, entryState, faults);
-        this.scheduler = new Scheduler(pinStack, registers, meter, dispatches, events, newResumer());
+        this.scheduler = new Scheduler(
+                pinStack,
+                registers,
+                meter,
+                dispatches,
+                events,
+                newResumer(),
+                engineState.definitions().ticksPerSecond());
     }
 
     /// Returns the timer of a VM of a timed engine (milestone 9 design 4.3), whose clock is the JVM's, unless a test
@@ -322,16 +329,46 @@ public final class VmRuntime {
     /// @throws ScriptTrap the first trap a coroutine ended with, the later ones suppressed
     public void advance(float seconds) {
         entryState.requireUsable();
+        if (scheduler.ticksPerSecond() > 0) {
+            throw new IllegalStateException("this VM's clock counts " + scheduler.ticksPerSecond()
+                    + " ticks per second: advance it with advanceTick() or advanceTicks(n), not by seconds");
+        }
         if (scheduler.ticking()) {
             throw new IllegalStateException(Scheduler.TICK_REFUSAL);
         }
+        // A proxy calls the handle without the engine's Java code catching Throwable, as HostCalls.call does.
+        advanceEntry().accept(seconds);
+    }
+
+    /// Advances the VM's clock in ticks by `count` ticks, one tick at a time, each through the host entry of
+    /// [#advance(float)] without moving the clock in seconds, so that each grants its shares as an outermost tick
+    /// does; the first trap ends the call at the end of its tick, the later ticks not run.
+    ///
+    /// @throws IllegalStateException if the VM's clock counts seconds, the VM is unusable or a tick runs
+    /// @throws ScriptTrap the first trap a coroutine ended with in the tick that trapped, the later ones suppressed
+    public void advanceTicks(long count) {
+        entryState.requireUsable();
+        if (scheduler.ticksPerSecond() == 0) {
+            throw new IllegalStateException("this VM's clock counts seconds: advance it with advance(seconds), or "
+                    + "build its engine with ticksPerSecond(n) to count ticks");
+        }
+        if (scheduler.ticking()) {
+            throw new IllegalStateException(Scheduler.TICK_REFUSAL);
+        }
+        var entry = advanceEntry();
+        for (var tick = 0L; tick < count; tick++) {
+            entry.accept(0);
+        }
+    }
+
+    /// Returns the host entry of the ticks, made the first time it is used.
+    private DoubleConsumer advanceEntry() {
         var entry = advanceEntry;
         if (entry == null) {
             entry = newAdvanceEntry();
             advanceEntry = entry;
         }
-        // A proxy calls the handle without the engine's Java code catching Throwable, as HostCalls.call does.
-        entry.accept(seconds);
+        return entry;
     }
 
     /// Returns the host entry of [#advance(float)]: [#tick(Scheduler, double)] bound to the scheduler.
@@ -982,6 +1019,7 @@ public final class VmRuntime {
             throw new IllegalStateException("restore needs a VM in which no module was ever installed");
         }
         requireGeneratorAgrees(directory);
+        requireClockAgrees(directory);
         var savedModules = directory.moduleNames();
         try (var _ = entryState.beginBatch()) {
             return new StateRestorer(this, entryState, bytes, savedModules, modules, migration).restore();
@@ -1006,6 +1044,28 @@ public final class VmRuntime {
                         + "into a VM of an engine with the built-in generator";
         throw ApiAccess.factory()
                 .newInvalidSaveException(offset, "invalid save at byte " + offset + " (GENERATOR): " + cause);
+    }
+
+    /// Checks that a save whose directory is `directory` has a clock of the kind of this engine's: in ticks, at the
+    /// same rate, or in seconds (design 5.13.9), so that no deadline is ever converted.
+    ///
+    /// @throws be.imgn.script.InvalidSaveException if it does not
+    private void requireClockAgrees(SaveDirectory directory) {
+        var engineRate = engineState.definitions().ticksPerSecond();
+        var savedRate = directory.ticksPerSecond();
+        if (savedRate == engineRate) {
+            return;
+        }
+        var saved = savedRate == 0 ? "a clock in seconds" : "a clock of " + savedRate + " ticks per second";
+        var engine = engineRate == 0
+                ? "this engine's clock counts seconds"
+                : "this engine's clock counts " + engineRate + " ticks per second";
+        var offset = directory.clockOffset();
+        throw ApiAccess.factory()
+                .newInvalidSaveException(
+                        offset,
+                        "invalid save at byte " + offset + " (COROUTINES): the save holds " + saved + ", but " + engine
+                                + "; restore it into a VM of an engine with the same clock");
     }
 
     /// Checks that the VM's modules and definitions may change: that it is usable and no restore is past its first

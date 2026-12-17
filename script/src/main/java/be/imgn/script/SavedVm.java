@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.save.SaveDecoder;
 import be.imgn.script.internal.save.SaveDirectory;
 import java.util.List;
+import java.util.OptionalInt;
 
 /// A save of a VM's state, parsed and checked: the bytes [Vm#save()] returned, ready to be restored.
 ///
@@ -74,6 +75,17 @@ public final class SavedVm {
     /// @since 0.1.0
     public boolean holdsGenerator() {
         return directory.holdsGenerator();
+    }
+
+    /// Returns the ticks per second of the clock the save holds, if it counts ticks
+    /// ([Engine.Builder#ticksPerSecond(int)]), or nothing for a clock in seconds, as every save of format 1 or 2
+    /// holds: the save restores only into a VM of an engine with the same clock.
+    ///
+    /// @return the ticks per second of the saved clock, or an empty value for a clock in seconds
+    /// @since 0.1.0
+    public OptionalInt ticksPerSecond() {
+        var rate = directory.ticksPerSecond();
+        return rate == 0 ? OptionalInt.empty() : OptionalInt.of(rate);
     }
 
     /// Returns the bytes of the save, which no one may change: for restoring it.

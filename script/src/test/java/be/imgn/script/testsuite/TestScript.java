@@ -259,12 +259,14 @@ record TestScript(
     record Inspect(int line, String name) {}
 
     /// `// advance: SECONDS [xN]` (milestone 10): after its section ran, the host advances the VM by `seconds`
-    /// (`vm.advance`), `times` times.
+    /// (`vm.advance`), `times` times; `// advance: COUNT ticks [xN]`, by `ticks` ticks (`vm.advanceTicks`),
+    /// `times` times.
     ///
     /// @param line the 1-based line of the directive
     /// @param seconds the seconds of each tick
-    /// @param times the number of ticks, at least 1
-    record Advance(int line, float seconds, int times) {}
+    /// @param ticks the ticks of each advance, on a clock in ticks; -1 for an advance by seconds
+    /// @param times the number of advances, at least 1
+    record Advance(int line, float seconds, long ticks, int times) {}
 
     /// The way a batch of sections replaces and adds modules (milestone 7 design 16.6).
     enum Route {

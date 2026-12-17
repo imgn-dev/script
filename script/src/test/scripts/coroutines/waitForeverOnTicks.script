@@ -1,0 +1,20 @@
+// An infinite number of seconds, and a count of ticks beyond the clock's range, never resume on a clock in ticks:
+// only a cancel ends the wait.
+// setup: engine ticks per second 60
+coroutine fn never() {
+    wait 1.0 / 0.0;
+    print("unreachable");
+}
+
+coroutine fn tooLong() {
+    wait 9223372036854775807i64 ticks;
+    print("unreachable");
+}
+
+let a = start never();
+let b = start tooLong();
+// advance: 1000 ticks
+// inspect: <coroutines>
+// expect: coroutine waitForeverOnTicks.never from waitForeverOnTicks: waiting forever at coroutines/waitForeverOnTicks.script:5
+// expect: coroutine waitForeverOnTicks.tooLong from waitForeverOnTicks: waiting forever at coroutines/waitForeverOnTicks.script:10
+// expect coroutines: 2

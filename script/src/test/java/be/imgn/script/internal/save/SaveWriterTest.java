@@ -34,8 +34,9 @@ class SaveWriterTest {
     /// The end of `SCHEMA` when no coroutine is saved: the count of `COROUTINES` entries, 0.
     private static final String NO_COROUTINE = " 00";
 
-    /// `COROUTINES` without coroutines, before any tick: the clock, 0.0, and the tick, 0.
-    private static final String NO_COROUTINES = "00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00";
+    /// `COROUTINES` without coroutines, before any tick: the clock, 0.0, the tick, 0, and the ticks per second, 0
+    /// for a clock in seconds.
+    private static final String NO_COROUTINES = "00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  00";
 
     private static Engine.Builder builder() {
         return Engine.builder()
@@ -71,7 +72,7 @@ class SaveWriterTest {
         var vm = builder().build().newVm(_ -> {});
 
         assertThat(SaveFiles.hex(vm.save())).isEqualTo(SaveFiles.normalised("""
-                        89 53 43 52 0d 0a 1a 0a  02 00 00 00
+                        89 53 43 52 0d 0a 1a 0a  03 00 00 00
                         01 06  00 00 00 00 00 00
                         02 01  00
                         03 01  00
@@ -80,8 +81,8 @@ class SaveWriterTest {
                         06 01  00
                         07 08  32 6d ba 84 11 ee 08 1a
                         08 01  00
-                        09 10  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
-                        26 5a 10 bd
+                        09 11  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  00
+                        a2 a5 f4 6f
                         """));
     }
 

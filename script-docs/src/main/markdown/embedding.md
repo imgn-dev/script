@@ -219,6 +219,29 @@ that traps ends; the tick goes on with the others, and throws the first trap at 
 suppressed exceptions. A game that never calls `advance` never resumes a coroutine. The
 [coroutines](coroutines.md) page shows the script side.
 
+A game whose simulation runs in fixed steps, a lockstep multiplayer game or one that replays its inputs, builds its
+engine with a tick rate instead, and runs one tick per step:
+
+```java
+Engine engine = Engine.builder().ticksPerSecond(60).build();
+```
+
+```java
+void frame() {
+    try {
+        vm.advanceTick();
+    } catch (ScriptTrap trap) {
+        traps.add(trap);
+    }
+}
+```
+
+Its clock is the number of ticks run (`vm.ticks()`), a whole number, and every wait is a whole number of ticks:
+scripts can wait for `30 ticks`, and a wait in seconds lasts the nearest number of ticks, `wait 0.5;` 30 of them. Two
+VMs that ran the same ticks resume the same coroutines on the same ticks, on every machine. `vm.advanceTicks(n)` runs
+`n` ticks at once, and stops after a tick in which a coroutine trapped. Such a VM refuses `advance(seconds)`, and its
+saves restore only into a VM of an engine with the same tick rate.
+
 ## Threads
 
 A VM is confined to one thread at a time, and does not check which: every call into it, the handles' included, comes

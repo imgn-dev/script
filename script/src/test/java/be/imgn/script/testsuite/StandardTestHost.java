@@ -224,7 +224,11 @@ final class StandardTestHost {
         for (var advance : advances) {
             for (var count = 0; count < advance.times(); count++) {
                 try {
-                    vm.advance(advance.seconds());
+                    if (advance.ticks() >= 0) {
+                        vm.advanceTicks(advance.ticks());
+                    } else {
+                        vm.advance(advance.seconds());
+                    }
                 } catch (ScriptTrap raised) {
                     trapped(raised);
                     return false;

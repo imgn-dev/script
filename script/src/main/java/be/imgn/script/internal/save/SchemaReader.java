@@ -48,7 +48,7 @@ final class SchemaReader {
 
     /// Reads the section's content from `input` and returns the schema with its type table's lookups. A struct
     /// without fields must have a name `fieldlessStructs` accepts, if it is not `null` (V4's engine-struct rule,
-    /// which only a restoring engine can check). In version 2, the section ends with the number of coroutines, at
+    /// which only a restoring engine can check). From version 2, the section ends with the number of coroutines, at
     /// most `bytesAfter`, the bytes after the section, since each takes at least one (milestone 10 design 6.1).
     ///
     /// @throws be.imgn.script.InvalidSaveException if the section is malformed
@@ -263,7 +263,7 @@ final class SchemaReader {
         }
     }
 
-    /// Reads the number of coroutines, which ends the section in version 2, at most `bytesAfter`.
+    /// Reads the number of coroutines, which ends the section from version 2, at most `bytesAfter`.
     private int readCoroutineCount(long bytesAfter) {
         var offset = input.position();
         var count = input.readVarint();

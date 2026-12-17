@@ -1,12 +1,15 @@
 package be.imgn.script.internal.save;
 
-/// The constants of the save format, version 2 (milestone 7 design 4, milestone 10 design 6.1): its magic, its
+/// The constants of the save format, version 3 (milestone 7 design 4, milestone 10 design 6.1): its magic, its
 /// version, the kinds of its sections, of its types, of its function identities, of its objects and of its Java
 /// table entries, the flags of its references, and the statuses, waits, roles and forms of its coroutines.
 public final class SaveFormat {
 
-    /// The version of the format this writer writes (FMT9).
-    public static final int VERSION = 2;
+    /// The version of the format this writer writes (FMT9): version 2 and a clock in ticks.
+    public static final int VERSION = 3;
+
+    /// The version of milestone 10, which added coroutines: the reader reads it too.
+    public static final int VERSION_2 = 2;
 
     /// The first version, which saves no coroutines: the reader reads it too (milestone 10 design 6.1).
     public static final int VERSION_1 = 1;
@@ -177,6 +180,9 @@ public final class SaveFormat {
     /// A wait for the end of a coroutine: its entry and an owned byte follow.
     public static final int WAIT_JOIN = 2;
 
+    /// A wait for a tick of a clock in ticks, which follows (version 3).
+    public static final int WAIT_TICK = 3;
+
     /// A frame variable that is no loop counter.
     public static final int ROLE_PLAIN = 0;
 
@@ -197,6 +203,9 @@ public final class SaveFormat {
 
     /// A state of `wait f(args)`, followed by its callee, a coroutine function entry.
     public static final int FORM_CALL = 3;
+
+    /// A state of `wait n ticks` (version 3).
+    public static final int FORM_TICKS = 4;
 
     /// A function value reference to an object.
     public static final int REFERENCE_OBJECT = 0;

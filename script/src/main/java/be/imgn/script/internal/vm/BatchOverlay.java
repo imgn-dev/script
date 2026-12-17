@@ -110,6 +110,11 @@ final class BatchOverlay implements GlobalScope {
     }
 
     @Override
+    public int ticksPerSecond() {
+        return definitions.ticksPerSecond();
+    }
+
+    @Override
     public @Nullable String description(String path) {
         return definitions.description(path);
     }

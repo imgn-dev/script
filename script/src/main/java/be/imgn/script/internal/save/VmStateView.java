@@ -57,6 +57,9 @@ public interface VmStateView {
     /// Returns the number of ticks so far.
     long ticks();
 
+    /// Returns the ticks per second of the VM's clock, or 0 if it counts seconds.
+    int ticksPerSecond();
+
     /// Returns the handles of the live coroutines, in start order (milestone 10 design 6.1).
     List<CoroutineHandle> liveCoroutines();
 

@@ -1,0 +1,17 @@
+// The inspection of a coroutine waiting on a clock in ticks gives the ticks left before its deadline.
+// setup: engine ticks per second 60
+coroutine fn waiting() {
+    wait 0.5;
+    wait 1 tick;
+}
+
+start waiting();
+// advance: 10 ticks
+// inspect: <coroutines>
+// expect: coroutine coroutineWaitingTicks.waiting from coroutineWaitingTicks: waiting 20 ticks at inspection/coroutineWaitingTicks.script:4
+// snippet: void
+print("later"); // expect: later
+// advance: 20 ticks
+// inspect: <coroutines>
+// expect: coroutine coroutineWaitingTicks.waiting from coroutineWaitingTicks: waiting 1 tick at inspection/coroutineWaitingTicks.script:5
+// expect coroutines: 1

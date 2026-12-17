@@ -69,6 +69,10 @@ vm.advance(1.0f); // prints: Oksana should find the village.
 vm.advance(1.0f); // prints: Off we go.
 ```
 
+A game that runs in fixed steps builds its engine with `Engine.builder().ticksPerSecond(60)`: its clock counts whole
+ticks, advanced by `vm.advanceTick()`, scripts may `wait 30 ticks;`, and every coroutine resumes on the same tick on
+every machine.
+
 A game with many scripts loads a folder at once, `vm.loadAll(Source.allIn(Path.of("scripts")))`: each script is the
 module named after its path (`monsters/skeleton.script` is `monsters.skeleton`, imported with `import
 monsters.skeleton;`), and the batch installs in an order its imports and names fix, whatever the file system's.

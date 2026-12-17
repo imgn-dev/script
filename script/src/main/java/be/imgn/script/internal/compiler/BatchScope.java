@@ -135,6 +135,11 @@ final class BatchScope implements GlobalScope {
     }
 
     @Override
+    public int ticksPerSecond() {
+        return snapshot.ticksPerSecond();
+    }
+
+    @Override
     public @Nullable String description(String path) {
         return snapshot.description(path);
     }

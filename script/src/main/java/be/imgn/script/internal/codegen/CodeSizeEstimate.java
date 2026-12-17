@@ -805,6 +805,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
                 jumpFreeBytes += localBytes + CONSTANT_BYTES + INVOKE_BYTES;
             }
             jumpFreeBytes += localBytes + CONSTANT_BYTES + localBytes + INVOKE_BYTES + ONE_BYTE;
+            if (form == BoundStatement.WaitForm.TICKS) {
+                // The i2l of an i32 count.
+                jumpFreeBytes += ONE_BYTE;
+            }
             if (metered) {
                 jumpFreeBytes += METER_CALL_BYTES;
             }

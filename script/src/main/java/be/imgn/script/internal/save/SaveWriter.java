@@ -294,11 +294,12 @@ public final class SaveWriter {
         return positions;
     }
 
-    /// Writes `COROUTINES` (milestone 10 design 6.1): the clock, the tick, then each entry, its status and what it
-    /// holds.
+    /// Writes `COROUTINES` (milestone 10 design 6.1): the clock, the tick, the ticks per second, then each entry,
+    /// its status and what it holds.
     private void writeCoroutines(SaveOutput output) {
         output.writeLong(Double.doubleToLongBits(view.clock()));
         output.writeLong(view.ticks());
+        output.writeCount(view.ticksPerSecond());
         var encoder = new ValueEncoder(output, schema, javaTable, graph, coroutines);
         SaveWork.charge(coroutineEntries.size());
         for (var entry : coroutineEntries) {
@@ -314,6 +315,10 @@ public final class SaveWriter {
                     case CoroutineFrame.WAIT_DEADLINE -> {
                         output.writeByte(SaveFormat.WAIT_SECONDS);
                         output.writeLong(Double.doubleToLongBits(frame.deadline()));
+                    }
+                    case CoroutineFrame.WAIT_TICK -> {
+                        output.writeByte(SaveFormat.WAIT_TICK);
+                        output.writeLong(frame.tickDeadline());
                     }
                     case CoroutineFrame.WAIT_JOIN -> {
                         output.writeByte(SaveFormat.WAIT_JOIN);

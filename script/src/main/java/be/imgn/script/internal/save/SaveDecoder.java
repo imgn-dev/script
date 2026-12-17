@@ -91,7 +91,13 @@ public final class SaveDecoder {
     public static SaveDirectory parse(byte[] bytes) {
         var sink = new DirectorySink();
         var version = decode(bytes, sink);
-        return new SaveDirectory(version, sink.moduleNames(), sink.holdsGenerator(), sink.generatorOffset());
+        return new SaveDirectory(
+                version,
+                sink.moduleNames(),
+                sink.holdsGenerator(),
+                sink.generatorOffset(),
+                sink.ticksPerSecond(),
+                sink.clockOffset());
     }
 
     /// Decodes `bytes` into `sink` and returns their format version.
@@ -145,7 +151,7 @@ public final class SaveDecoder {
                     "this save was written in format " + version + "; this engine reads formats up to "
                             + SaveFormat.VERSION);
         }
-        if (version != SaveFormat.VERSION && version != SaveFormat.VERSION_1) {
+        if (version < SaveFormat.VERSION_1) {
             throw SaveInput.failureWithoutContext(
                     MAGIC_LENGTH, "invalid save at byte " + MAGIC_LENGTH + ": unknown format version " + version);
         }
@@ -332,7 +338,8 @@ public final class SaveDecoder {
         sink.identityValue(index, table.get(input.readIndex(table.size(), "identity")));
     }
 
-    /// Reads `COROUTINES`: in version 1, a count of 0 alone; in version 2, the clock, the tick and the entries.
+    /// Reads `COROUTINES`: in version 1, a count of 0 alone; in version 2, the clock, the tick and the entries; in
+    /// version 3, the ticks per second of the clock too, after the tick.
     private void readCoroutines(SequenceReader sequences) {
         if (version == SaveFormat.VERSION_1) {
             var offset = input.position();
@@ -340,10 +347,10 @@ public final class SaveDecoder {
             if (count != 0) {
                 throw input.failure(offset, count + " coroutines: format 1 saves none");
             }
-            sink.coroutineClock(0, 0);
+            sink.coroutineClock(0, 0, 0, offset);
             return;
         }
-        new CoroutineReader(input, schema, objects, sequences).read(modules.size(), sink);
+        new CoroutineReader(input, schema, objects, sequences, version).read(modules.size(), sink);
     }
 
     /// Checks that `names`, whose entries start at `offsets`, are distinct.

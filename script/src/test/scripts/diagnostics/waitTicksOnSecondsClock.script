@@ -1,0 +1,6 @@
+// `wait n ticks;` needs an engine whose clock counts ticks (`Engine.Builder.ticksPerSecond`): on the default engine,
+// whose clock counts seconds, it is E0315.
+coroutine fn pause() {
+    wait 30 ticks; // expect error E0315: 'wait ... ticks' needs an engine whose clock counts ticks; this engine's clock counts seconds, so wait for seconds instead
+    wait 1 tick; // expect error E0315: 'wait ... ticks' needs an engine whose clock counts ticks; this engine's clock counts seconds, so wait for seconds instead
+}

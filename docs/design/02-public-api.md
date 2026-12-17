@@ -6,9 +6,9 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
 | `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread; analyses sources for editors (M9). Thread-safe. | M0 (minimal), M2, M3, M6, M7, M9 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9) | M2, M3, M4, M5, M6, M7, M8, M9 |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9); `ticksPerSecond(int)`, the clock in ticks (M10) | M2, M3, M4, M5, M6, M7, M8, M9 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, the clock of coroutines (M10) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, `advanceTick()`, `advanceTicks(count)` and `ticks()`, the clock of coroutines (M10) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10 |
 | `Source`             | A named piece of script text, its module named after its path or given (2, language 2) | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
@@ -132,9 +132,9 @@ Milestone 6 adds (milestone 6 design 10.1):
   it throws `IllegalArgumentException` for a negative or non-finite number of seconds, and `IllegalStateException`
   during a tick or a reload. Hosts start coroutines through script code: `vm.function` and `vm.call` refuse a
   coroutine function (`function 'f' is a coroutine: start it from script code`). `ResourceLimits.maxCoroutines`
-  caps, in a metered VM, the live coroutines each module started (`too many coroutines`). Until saves record them,
-  `save()` and `reload` throw `IllegalStateException` for a VM holding a live coroutine or a `Coroutine` variable.
-  A tick handles a coroutine's trap as a dispatch handles a handler's (5.6), and holds the coroutines of a disabled
+  caps, in a metered VM, the live coroutines each module started (`too many coroutines`). An engine may count time in
+  ticks instead of seconds (`Engine.Builder.ticksPerSecond`, below), advanced by `Vm.advanceTick()` and
+  `advanceTicks(count)`. A tick handles a coroutine's trap as a dispatch handles a handler's (5.6), and holds the coroutines of a disabled
   module; in a metered VM, an outermost tick, or one a transaction's action makes directly, gives each module a share
   of the budget for the coroutines it started, and in a timed VM a tick is the entry point `tick`. A transaction
   rolls back the coroutines its action started, resumed, cancelled or ended, with the clock and the tick.
@@ -293,6 +293,19 @@ An engine without the built-in generator (5.14) adds:
 - **Saves.** `SavedVm.holdsGenerator()`, whether a save holds generator state. A VM of such an engine saves none, and a
   save restores only into a VM whose engine agrees: generator state into an engine without the generator, or none into
   an engine with it, is an `InvalidSaveException` naming the cause (5.13.3, 5.13.9).
+
+An engine whose clock counts ticks (5.12, 5.14) adds:
+
+- **The setting.** `Engine.Builder.ticksPerSecond(int)`, positive (`IllegalArgumentException` otherwise), unset by
+  default and fixed when the engine is built, and `Engine.ticksPerSecond()`, an `OptionalInt`, empty for the default
+  clock in seconds. Set, `wait n ticks;` compiles (language 13.3); unset, it is E0315.
+- **The clock.** `Vm.advanceTick()` runs one tick, as `advance(seconds)` does, and `Vm.advanceTicks(long count)` runs
+  `count` ticks, each a host entry of its own, stopping after the first tick in which a coroutine trapped, whose first
+  trap it throws (`IllegalArgumentException` for a negative count). Each throws `IllegalStateException` on a clock in
+  seconds, and `advance(seconds)` throws it on a clock in ticks, so that no host mixes the two. `Vm.ticks()`, on
+  either clock, is the number of ticks the VM ran; a rollback puts it back.
+- **Saves.** `SavedVm.ticksPerSecond()`, the clock a save holds. A save restores only into a VM whose engine has the
+  same clock; any other restore is an `InvalidSaveException` naming both clocks (5.13.3, 5.13.9).
 
 Listing and restricting what scripts reach (5.15) adds:
 

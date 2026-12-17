@@ -12,6 +12,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CoroutineFrameLayout;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.LocalVariable;
@@ -299,13 +300,8 @@ final class CoroutineEmitter {
             var operand = suspend.operand();
             var joins =
                     suspend.form() == BoundStatement.WaitForm.HANDLE || suspend.form() == BoundStatement.WaitForm.CALL;
-            var operandSlot = -1;
-            if (operand != null) {
-                expressions.emit(operand);
-                var kind = joins ? TypeKind.REFERENCE : TypeKind.FLOAT;
-                operandSlot = context.slots().reserve(kind);
-                code.storeLocal(kind, operandSlot);
-            }
+            var ticks = suspend.form() == BoundStatement.WaitForm.TICKS;
+            var operandSlot = operand == null ? -1 : emitOperand(operand, joins, ticks, expressions);
             context.markLine(suspend.span());
             var resume = code.newLabel();
             if (joins) {
@@ -333,7 +329,7 @@ final class CoroutineEmitter {
                 // Stack: SUSPENDED, which the join recorded.
                 code.loadConstant(CoroutineFrame.SUSPENDED);
             } else {
-                emitWait(operandSlot, suspend.state());
+                emitWait(operandSlot, ticks, suspend.state());
             }
             context.leaveMeter();
             code.ireturn();
@@ -343,14 +339,37 @@ final class CoroutineEmitter {
                     suspend.state(), suspend.liveSet(), resume, context.activeChunks(), suspend.span()));
         }
 
-        /// Emits the record of `wait next` or `wait seconds`, at state `state`, the seconds in `secondsSlot`,
-        /// `-1` for `wait next`.
-        private void emitWait(int secondsSlot, int state) {
-            // Stack: frame, state[, seconds]; then what the method returns.
+        /// Emits `operand`, the operand of a suspension, which `joins` or counts `ticks`, into a local, and
+        /// returns its slot: a handle, a count of ticks widened to a `long`, or seconds.
+        private int emitOperand(BoundExpression operand, boolean joins, boolean ticks, ExpressionEmitter expressions) {
+            expressions.emit(operand);
+            TypeKind kind;
+            if (joins) {
+                kind = TypeKind.REFERENCE;
+            } else if (ticks) {
+                kind = TypeKind.LONG;
+                if (operand.type() == BuiltinType.I32) {
+                    code.i2l();
+                }
+            } else {
+                kind = TypeKind.FLOAT;
+            }
+            var slot = context.slots().reserve(kind);
+            code.storeLocal(kind, slot);
+            return slot;
+        }
+
+        /// Emits the record of `wait next`, `wait seconds` or, `ticks`, `wait n ticks`, at state `state`, the
+        /// seconds or the count in `operandSlot`, `-1` for `wait next`.
+        private void emitWait(int operandSlot, boolean ticks, int state) {
+            // Stack: frame, state[, seconds or count]; then what the method returns.
             code.aload(FRAME_SLOT);
             code.loadConstant(state);
-            if (secondsSlot >= 0) {
-                code.fload(secondsSlot);
+            if (ticks) {
+                code.lload(operandSlot);
+                RuntimeReferences.invokeVirtual(code, CompilerRuntime.COROUTINE_FRAME_SUSPEND_TICKS);
+            } else if (operandSlot >= 0) {
+                code.fload(operandSlot);
                 RuntimeReferences.invokeVirtual(code, CompilerRuntime.COROUTINE_FRAME_SUSPEND_FOR);
             } else {
                 RuntimeReferences.invokeVirtual(code, CompilerRuntime.COROUTINE_FRAME_SUSPEND_NEXT);

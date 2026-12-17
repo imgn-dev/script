@@ -1,0 +1,5 @@
+// `wait n ticks;` is a statement of a coroutine body, as every `wait` is (E0313).
+// setup: engine ticks per second 60
+fn plain() {
+    wait 3 ticks; // expect error E0313: 'wait' is only allowed in a coroutine fn
+}

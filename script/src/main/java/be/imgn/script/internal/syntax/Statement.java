@@ -96,11 +96,14 @@ public sealed interface Statement extends TopLevelItem {
     /// `return;` or `return value;`.
     record ReturnStatement(@Nullable Expression value, SourceSpan span) implements Statement {}
 
-    /// `wait next;` or `wait operand;` (milestone 10 design 2.3): suspends a coroutine. `next` is a contextual
-    /// word: `wait next;` is the tick form when `next` is followed by `;`.
+    /// `wait next;`, `wait operand;` or `wait count ticks;` (milestone 10 design 2.3): suspends a coroutine. `next`
+    /// is a contextual word: `wait next;` is the tick form when `next` is followed by `;`; so are `ticks` and
+    /// `tick` after an operand.
     ///
-    /// @param operand what is waited for: the seconds, a handle or a coroutine call; `null` for `wait next;`
-    record WaitStatement(@Nullable Expression operand, SourceSpan span) implements Statement {}
+    /// @param operand what is waited for: the seconds, a handle, a coroutine call or a count of ticks; `null` for
+    ///     `wait next;`
+    /// @param ticks whether the operand is a count of ticks, followed by `ticks` or `tick`
+    record WaitStatement(@Nullable Expression operand, boolean ticks, SourceSpan span) implements Statement {}
 
     /// `wait until condition;` (milestone 10 design 2.3): suspends a coroutine until `condition` holds, tested
     /// at once and then at each tick. `until` is a contextual word: `wait until` is this form unless `;`

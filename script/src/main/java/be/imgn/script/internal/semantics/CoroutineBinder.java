@@ -10,10 +10,11 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /// Binds what coroutines add to the language (milestone 10 design 2): `start f(args)`, `wait next;`, `wait
-/// seconds;`, `wait until condition;`, `wait handle;`, `wait f(args);` and the `wait f(args)` whose result a `let`,
+/// seconds;`, `wait n ticks;`, `wait until condition;`, `wait handle;`, `wait f(args);` and the `wait f(args)` whose
+/// result a `let`,
 /// a `var` or an assignment to a `var` local takes, and the members of a `Coroutine` handle; and reports the misuse
-/// of a coroutine function (E0311), a `wait` on a value it cannot wait on (E0312), and a `wait` where it is not
-/// allowed (E0313).
+/// of a coroutine function (E0311), a `wait` on a value it cannot wait on (E0312), a `wait` where it is not
+/// allowed (E0313), and a wait for ticks on an engine whose clock counts seconds (E0315).
 final class CoroutineBinder {
 
     private static final String WAIT_OUTSIDE_COROUTINE = "'wait' is only allowed in a coroutine fn";
@@ -98,21 +99,19 @@ final class CoroutineBinder {
         return symbol instanceof FunctionSymbol function && function.coroutine() ? function : null;
     }
 
-    /// Binds `wait next;`, `wait seconds;`, `wait handle;` or `wait f(args);` (design 2.3) where it stands,
-    /// `inForVar` when in the body of a `for var` loop, into `statements`: the [BoundStatement.Wait], then, for
-    /// `wait f(args);`, the discarded result of the child, which releases it.
+    /// Binds `wait next;`, `wait seconds;`, `wait n ticks;`, `wait handle;` or `wait f(args);` (design 2.3)
+    /// where it stands, `inForVar` when in the body of a `for var` loop, into `statements`: the
+    /// [BoundStatement.Wait], then, for `wait f(args);`, the discarded result of the child, which releases it.
     void bindWait(Statement.WaitStatement wait, boolean inForVar, List<BoundStatement> statements) {
         var syntax = wait.operand();
         var span = wait.span();
+        if (syntax != null && wait.ticks()) {
+            statements.add(bindTicks(syntax, span, inForVar));
+            return;
+        }
         var call = syntax == null ? null : coroutineCallIn(syntax);
-        if (syntax != null && call != null) {
-            var join = bindJoin(call.call(), call.function(), span, inForVar);
-            if (join == null) {
-                statements.add(erroneous(span));
-            } else {
-                statements.add(join.suspension());
-                statements.add(new BoundStatement.Discard(join.result(), span));
-            }
+        if (call != null) {
+            bindJoinStatement(call, span, inForVar, statements);
             return;
         }
         var operand = syntax == null ? null : bindOperand(syntax);
@@ -127,6 +126,44 @@ final class CoroutineBinder {
                     : BoundStatement.WaitForm.SECONDS;
             statements.add(new BoundStatement.Wait(form, operand, false, span));
         }
+    }
+
+    /// Binds `wait f(args);` at `span`, `call` calling the coroutine function, `inForVar` when in the body of a
+    /// `for var` loop, into `statements`: its suspension, then the discarded result of the child, which releases
+    /// it.
+    private void bindJoinStatement(
+            CoroutineCall call, SourceSpan span, boolean inForVar, List<BoundStatement> statements) {
+        var join = bindJoin(call.call(), call.function(), span, inForVar);
+        if (join == null) {
+            statements.add(erroneous(span));
+        } else {
+            statements.add(join.suspension());
+            statements.add(new BoundStatement.Discard(join.result(), span));
+        }
+    }
+
+    /// Binds `wait count ticks;` at `span`, `inForVar` when in the body of a `for var` loop: the count must be an
+    /// `i32` or an `i64` (E0312), and the engine's clock count ticks (E0315).
+    private BoundStatement bindTicks(Expression syntax, SourceSpan span, boolean inForVar) {
+        var count = expressions.bindValue(syntax);
+        var type = count.type();
+        var valid = type.isError() || type == BuiltinType.I32 || type == BuiltinType.I64;
+        if (!valid) {
+            context.report(
+                    DiagnosticCode.WRONG_COROUTINE_OPERAND,
+                    syntax.span(),
+                    "cannot wait for a count of ticks of type '" + type.displayName()
+                            + "'; it must be an i32 or an i64");
+        }
+        var allowed = !reportedPlace(span, inForVar);
+        var ticking = context.clockInTicks();
+        if (allowed && !ticking) {
+            context.report(DiagnosticCode.TICKS_UNAVAILABLE, span);
+        }
+        if (!valid || !allowed || !ticking || type.isError()) {
+            return erroneous(span);
+        }
+        return new BoundStatement.Wait(BoundStatement.WaitForm.TICKS, count, false, span);
     }
 
     /// Binds `wait`, the value of a `let`, a `var` or an assignment where it stands (design 2.3), `inForVar` when
@@ -257,12 +294,16 @@ final class CoroutineBinder {
 
     /// Returns the message of E0312 for a `wait` on `operand`, of type `type`: with the hint to write an integer
     /// literal as a float.
-    private static String wrongOperand(Expression operand, Type type) {
+    private String wrongOperand(Expression operand, Type type) {
         var message = "cannot wait on a value of type '" + type.displayName()
                 + "'; wait takes seconds (f32), a Coroutine, or a coroutine call";
-        return ExpressionBinder.withoutParentheses(operand) instanceof Expression.IntegerLiteral literal
-                ? message + "; write " + literal.value() + ".0"
-                : message;
+        if (ExpressionBinder.withoutParentheses(operand) instanceof Expression.IntegerLiteral literal) {
+            var hint = context.clockInTicks()
+                    ? "; write " + literal.value() + ".0 for seconds or " + literal.value() + " ticks"
+                    : "; write " + literal.value() + ".0";
+            return message + hint;
+        }
+        return message;
     }
 
     /// Returns the statement that stands for an erroneous one at `span`, after its report.
