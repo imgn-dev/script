@@ -41,6 +41,7 @@ import org.jspecify.annotations.Nullable;
 ///   they are every tag; a `bool` a [DecisionTree.BoolTest]; a nullable value a [DecisionTree.NullTest];
 /// - an `i32` column of literals only is an [DecisionTree.IntSwitch], one with a range a binary search of
 ///   [DecisionTree.IntRangeTest]s over its disjoint intervals;
+/// - an `i64` column is a binary [DecisionTree.LongRangeTest] of the first row's literal or range;
 /// - a Java enum is a chain of [DecisionTree.EnumTest]s in row order, its last constant untested when every one is
 ///   listed;
 /// - a string column with literals is a [DecisionTree.StringSwitch], whose default tests the ranges; `f32` patterns,
@@ -181,6 +182,7 @@ final class DecisionTreeBuilder {
         return switch (type) {
             case BOOL -> boolTest(matrix, column);
             case I32 -> intTests(matrix, column);
+            case I64 -> longTest(matrix, column);
             case F32 -> floatTest(matrix, column);
             case STRING -> stringTests(matrix, column);
             case UNIT -> new Rewritten(takenApart(matrix, column, Columns.SINGLE));
@@ -346,6 +348,20 @@ final class DecisionTreeBuilder {
             chain = new DecisionTree.EnumTest(occurrence, enumClass, constants.get(index), trees.get(index), chain);
         }
         return chain;
+    }
+
+    /// Returns a binary test of the first row's `i64` literal or range.
+    private Node longTest(ClauseMatrix matrix, int column) {
+        var tested = (Constructor.LongInterval) firstConstructor(matrix, column);
+        var occurrence = matrix.columns().get(column).occurrence();
+        return binaryTest(
+                matrix,
+                column,
+                tested,
+                null,
+                null,
+                trees -> new DecisionTree.LongRangeTest(
+                        occurrence, tested.low(), tested.high(), trees.get(0), trees.get(1)));
     }
 
     /// Returns a binary test of the first row's `f32` pattern.

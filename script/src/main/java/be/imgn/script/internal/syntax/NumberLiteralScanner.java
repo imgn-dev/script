@@ -4,7 +4,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import org.jspecify.annotations.Nullable;
 
-/// Scans integer and float literals (`docs/language/03-lexical-structure.md` 3.3) and decodes their values.
+/// Scans integer, `i64` and float literals (`docs/language/03-lexical-structure.md` 3.3) and decodes their values.
 final class NumberLiteralScanner {
 
     private static final int HEXADECIMAL_RADIX = 16;
@@ -16,6 +16,12 @@ final class NumberLiteralScanner {
     private static final long MAXIMUM_DECIMAL_MAGNITUDE = 2_147_483_648L;
 
     private static final int MAXIMUM_DECIMAL_DIGITS = 10;
+
+    /// The most significant digits an `i64` literal may have: 9223372036854775808 has 19.
+    private static final int MAXIMUM_I64_DECIMAL_DIGITS = 19;
+
+    /// The suffix of an `i64` literal.
+    private static final String I64_SUFFIX = "i64";
 
     private final LexerCursor cursor;
     private final DiagnosticBag diagnostics;
@@ -59,12 +65,40 @@ final class NumberLiteralScanner {
 
     private Token scanDecimal(int start) {
         var parts = scanDecimalParts();
+        if (!parts.isFloat() && isI64Suffix()) {
+            return scanI64(start, parts);
+        }
         var hasTrailingCharacters = consumeTrailingWordCharacters();
         var text = cursor.textFrom(start);
         if (hasTrailingCharacters || !parts.isWellFormed()) {
             return malformed(start, text);
         }
         return parts.isFloat() ? decodeFloat(start, text) : decodeDecimalInteger(start, text);
+    }
+
+    /// Returns whether the cursor stands on the suffix `i64`, which no other word character follows.
+    private boolean isI64Suffix() {
+        return cursor.current() == 'i'
+                && cursor.peek(1) == '6'
+                && cursor.peek(2) == '4'
+                && !LexerCursor.isWordCharacter(cursor.peek(I64_SUFFIX.length()));
+    }
+
+    /// Scans the suffix `i64` after the digits of a decimal integer literal, and decodes its magnitude: at most
+    /// 9223372036854775808, carried as [Long#MIN_VALUE] so that `-9223372036854775808i64` can be written.
+    private Token scanI64(int start, DecimalParts parts) {
+        cursor.advance(I64_SUFFIX.length());
+        var text = cursor.textFrom(start);
+        if (!parts.isWellFormed()) {
+            return malformed(start, text);
+        }
+        var digits = stripLeadingZeros(withoutUnderscores(parts.integerDigits()));
+        if (digits.length() > MAXIMUM_I64_DECIMAL_DIGITS
+                || Long.compareUnsigned(Long.parseUnsignedLong(digits), Long.MIN_VALUE) > 0) {
+            diagnostics.report(DiagnosticCode.I64_LITERAL_OUT_OF_RANGE, cursor.spanFrom(start), text);
+            return badToken(start, text);
+        }
+        return new Token(TokenKind.I64_LITERAL, cursor.spanFrom(start), text, Long.parseUnsignedLong(digits));
     }
 
     private DecimalParts scanDecimalParts() {

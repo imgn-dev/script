@@ -161,12 +161,12 @@ static final Migration CAMP_V2 = mismatch -> switch (mismatch) {
 };
 ```
 
-The bag's contents go to `backpack`, whose initialiser then does not run, and the march **restarts** from the top of
-its new body, with its saved arguments, at the next tick; `cancel()` would end it instead. A coroutine whose function
-did not change goes on where it waits. The report of the restored camp reads `recruits: 2, leader: Oksana, morale: 5,
-items: 1`. Other mismatches take `drop`, `convert` (an `i32` that became an `f32`), `replace` or `rebind`; each record
-of `Mismatch` lists the answers it accepts, and anything else fails. `restore` returns the mismatches resolved, for
-the game's log.
+The bag's contents go to `backpack`, whose initialiser then does not run, and the march **restarts** from the top of its
+new body, with its saved arguments, at the next tick; `cancel()` would end it instead. A coroutine whose function did
+not change goes on where it waits. The report of the restored camp reads `recruits: 2, leader: Oksana, morale: 5, items:
+1`. An `i32` that became an `i64` widens without a mismatch. Other mismatches take `drop`, `convert` (an `i32` that
+became an `f32`), `replace` or `rebind`; each record of `Mismatch` lists the answers it accepts, and anything else
+fails. `restore` returns the mismatches resolved, for the game's log.
 
 ## Damaged and hostile saves
 

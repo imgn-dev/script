@@ -204,6 +204,7 @@ final class RecordTransfers {
             var kind = kindOf(scalars.get(index).type());
             switch (kind) {
                 case FLOAT -> code.fconst_0();
+                case LONG -> code.lconst_0();
                 case REFERENCE -> code.aconst_null();
                 default -> code.iconst_0();
             }

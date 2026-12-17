@@ -20,13 +20,15 @@ public final class BuiltinTable {
     /// The canonical NaN, `0x7fc00000`.
     private static final float CANONICAL_NAN = Float.intBitsToFloat(0x7fc0_0000);
 
-    /// The constants of each built-in type and namespace, by its name and the member name: `Integer` and `Float`
-    /// values.
+    /// The constants of each built-in type and namespace, by its name and the member name: `Integer`, `Long` and
+    /// `Float` values.
     private static final Map<String, Map<String, Object>> CONSTANTS = Map.of(
             "math",
             Map.of("pi", (float) Math.PI, "tau", (float) (2 * Math.PI)),
             "i32",
             Map.of("min", Integer.MIN_VALUE, "max", Integer.MAX_VALUE),
+            "i64",
+            Map.of("min", Long.MIN_VALUE, "max", Long.MAX_VALUE),
             "f32",
             Map.of(
                     "nan",
@@ -42,7 +44,8 @@ public final class BuiltinTable {
                     "epsilon",
                     Math.ulp(1.0f)));
 
-    /// The functions of each namespace, and the conversion forms and `parse` of `i32` and `f32`, by its name and the
+    /// The functions of each namespace, and the conversion forms and `parse` of `i32`, `i64` and `f32`, by its name and
+    /// the
     /// function name: every form of each function.
     private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS = Map.of(
             "math",
@@ -51,6 +54,8 @@ public final class BuiltinTable {
             randomFunctions(),
             "i32",
             functionsOf(BuiltinType.I32, CompilerRuntime.NUMBERS_PARSE_I32),
+            "i64",
+            functionsOf(BuiltinType.I64, CompilerRuntime.NUMBERS_PARSE_I64),
             "f32",
             functionsOf(BuiltinType.F32, CompilerRuntime.NUMBERS_PARSE_F32));
 
@@ -116,6 +121,15 @@ public final class BuiltinTable {
     static @Nullable Object constant(String owner, String member) {
         var constants = CONSTANTS.get(owner);
         return constants == null ? null : constants.get(member);
+    }
+
+    /// Returns the type of a constant whose value is `value`, as [#constant(String, String)] returns it.
+    static Type constantType(@Nullable Object value) {
+        return switch (value) {
+            case Integer _ -> BuiltinType.I32;
+            case Long _ -> BuiltinType.I64;
+            case null, default -> BuiltinType.F32;
+        };
     }
 
     /// Returns the method or property `name` of values of type `receiverType`, or `null` if they have none.
@@ -238,8 +252,12 @@ public final class BuiltinTable {
                 new BuiltinFunction.GeneratorMethod(method));
     }
 
+    /// Returns the script type of a parameter or result of a helper of `math` or `random`: `int`, `long` or `float`.
     private static Type scriptTypeOf(ClassDesc type) {
-        return type.equals(ConstantDescs.CD_int) ? BuiltinType.I32 : BuiltinType.F32;
+        if (type.equals(ConstantDescs.CD_int)) {
+            return BuiltinType.I32;
+        }
+        return type.equals(ConstantDescs.CD_long) ? BuiltinType.I64 : BuiltinType.F32;
     }
 
     private static Map<MemberKey, BuiltinFunction> members(List<BuiltinFunction> functions) {

@@ -34,11 +34,13 @@ import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.I32Cell;
+import be.imgn.script.internal.runtime.support.I64Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaAdapter;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
+import be.imgn.script.internal.runtime.support.LongArithmetic;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.Numbers;
@@ -78,11 +80,13 @@ public final class CompilerRuntime {
     public static final ClassDesc VM_SERVICES = describe(VmServices.class);
     public static final ClassDesc TEXT_FORMS = describe(TextForms.class);
     public static final ClassDesc INTEGER_ARITHMETIC = describe(IntegerArithmetic.class);
+    public static final ClassDesc LONG_ARITHMETIC = describe(LongArithmetic.class);
     public static final ClassDesc STRINGS = describe(Strings.class);
     public static final ClassDesc DETERMINISTIC_MATH = describe(DeterministicMath.class);
     public static final ClassDesc DETERMINISTIC_RANDOM = describe(DeterministicRandom.class);
     public static final ClassDesc I32_CELL = describe(I32Cell.class);
     public static final ClassDesc F32_CELL = describe(F32Cell.class);
+    public static final ClassDesc I64_CELL = describe(I64Cell.class);
     public static final ClassDesc BOOL_CELL = describe(BoolCell.class);
     public static final ClassDesc STRING_CELL = describe(StringCell.class);
     public static final ClassDesc REFERENCE_CELL = describe(ReferenceCell.class);
@@ -148,6 +152,9 @@ public final class CompilerRuntime {
     public static final RuntimeMember TEXT_FORM_OF_F32 =
             new RuntimeMember(TEXT_FORMS, "of", MethodTypeDesc.of(CD_String, CD_float), MemberKind.STATIC_METHOD);
 
+    public static final RuntimeMember TEXT_FORM_OF_I64 =
+            new RuntimeMember(TEXT_FORMS, "of", MethodTypeDesc.of(CD_String, CD_long), MemberKind.STATIC_METHOD);
+
     public static final RuntimeMember TEXT_FORM_OF_BOOL =
             new RuntimeMember(TEXT_FORMS, "of", MethodTypeDesc.of(CD_String, CD_boolean), MemberKind.STATIC_METHOD);
 
@@ -171,6 +178,24 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember INTEGER_REMAINDER = new RuntimeMember(
             INTEGER_ARITHMETIC, "remainder", MethodTypeDesc.of(CD_int, CD_int, CD_int), MemberKind.STATIC_METHOD);
+
+    /// The `i64` operations that trap (design 4.3): `+`, `-`, `*` and unary `-` on overflow, `/` and `%` on a zero
+    /// divisor and `/` on overflow, and the conversions to `i32` and from `f32` out of range.
+    public static final RuntimeMember LONG_ADD = longArithmetic("add", CD_long, CD_long, CD_long);
+
+    public static final RuntimeMember LONG_SUBTRACT = longArithmetic("subtract", CD_long, CD_long, CD_long);
+
+    public static final RuntimeMember LONG_MULTIPLY = longArithmetic("multiply", CD_long, CD_long, CD_long);
+
+    public static final RuntimeMember LONG_NEGATE = longArithmetic("negate", CD_long, CD_long);
+
+    public static final RuntimeMember LONG_DIVIDE = longArithmetic("divide", CD_long, CD_long, CD_long);
+
+    public static final RuntimeMember LONG_REMAINDER = longArithmetic("remainder", CD_long, CD_long, CD_long);
+
+    public static final RuntimeMember LONG_TO_I32 = longArithmetic("toI32", CD_int, CD_long);
+
+    public static final RuntimeMember LONG_FROM_F32 = longArithmetic("fromF32", CD_long, CD_float);
 
     public static final RuntimeMember STRINGS_CONCAT = new RuntimeMember(
             STRINGS, "concat", MethodTypeDesc.of(CD_String, CD_String, CD_String), MemberKind.STATIC_METHOD);
@@ -256,6 +281,10 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember F32_CELL_SET = cellSet(F32_CELL, CD_float);
 
+    public static final RuntimeMember I64_CELL_GET = cellGet(I64_CELL, CD_long);
+
+    public static final RuntimeMember I64_CELL_SET = cellSet(I64_CELL, CD_long);
+
     public static final RuntimeMember BOOL_CELL_GET = cellGet(BOOL_CELL, CD_boolean);
 
     public static final RuntimeMember BOOL_CELL_SET = cellSet(BOOL_CELL, CD_boolean);
@@ -333,6 +362,12 @@ public final class CompilerRuntime {
     public static final RuntimeMember RETURN_REGISTERS_GET_FLOAT = new RuntimeMember(
             RETURN_REGISTERS, "getFloat", MethodTypeDesc.of(CD_float, CD_int), MemberKind.INSTANCE_METHOD);
 
+    public static final RuntimeMember RETURN_REGISTERS_SET_LONG = new RuntimeMember(
+            RETURN_REGISTERS, "setLong", MethodTypeDesc.of(CD_void, CD_int, CD_long), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_GET_LONG = new RuntimeMember(
+            RETURN_REGISTERS, "getLong", MethodTypeDesc.of(CD_long, CD_int), MemberKind.INSTANCE_METHOD);
+
     public static final RuntimeMember RETURN_REGISTERS_SET_REFERENCE = new RuntimeMember(
             RETURN_REGISTERS,
             "setReference",
@@ -364,10 +399,13 @@ public final class CompilerRuntime {
     public static final RuntimeMember VECTOR_MATH_NORMALIZED_4 =
             vectorMath("normalized4", RETURN_REGISTERS, CD_float, CD_float, CD_float, CD_float);
 
-    /// `i32.parse(s)` and `f32.parse(s)` (milestone 4 design 3.6): the registers first, then the text, returning
-    /// the tag of the `Option`.
+    /// `i32.parse(s)`, `i64.parse(s)` and `f32.parse(s)` (milestone 4 design 3.6): the registers first, then the
+    /// text, returning the tag of the `Option`.
     public static final RuntimeMember NUMBERS_PARSE_I32 = new RuntimeMember(
             NUMBERS, "parseI32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember NUMBERS_PARSE_I64 = new RuntimeMember(
+            NUMBERS, "parseI64", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
 
     public static final RuntimeMember NUMBERS_PARSE_F32 = new RuntimeMember(
             NUMBERS, "parseF32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
@@ -394,6 +432,9 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember COLUMN_STORAGE_FLOAT_COLUMN =
             storageMethod("floatColumn", CD_float.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_LONG_COLUMN =
+            storageMethod("longColumn", CD_long.arrayType(), CD_int);
 
     public static final RuntimeMember COLUMN_STORAGE_REFERENCE_COLUMN =
             storageMethod("referenceColumn", CD_Object.arrayType(), CD_int);
@@ -445,6 +486,9 @@ public final class CompilerRuntime {
     public static final RuntimeMember COLUMN_STORAGE_SET_FLOAT_KEY =
             storageMethod("setFloatKey", CD_void, CD_int, CD_float);
 
+    public static final RuntimeMember COLUMN_STORAGE_SET_LONG_KEY =
+            storageMethod("setLongKey", CD_void, CD_int, CD_long);
+
     public static final RuntimeMember COLUMN_STORAGE_SET_REFERENCE_KEY =
             storageMethod("setReferenceKey", CD_void, CD_int, CD_Object);
 
@@ -481,6 +525,8 @@ public final class CompilerRuntime {
     public static final RuntimeMember MAP_STORAGE_INT_COLUMN = mapMethod("intColumn", CD_int.arrayType(), CD_int);
 
     public static final RuntimeMember MAP_STORAGE_FLOAT_COLUMN = mapMethod("floatColumn", CD_float.arrayType(), CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_LONG_COLUMN = mapMethod("longColumn", CD_long.arrayType(), CD_int);
 
     public static final RuntimeMember MAP_STORAGE_REFERENCE_COLUMN =
             mapMethod("referenceColumn", CD_Object.arrayType(), CD_int);
@@ -532,11 +578,13 @@ public final class CompilerRuntime {
             COLUMN_STORAGE_BOOL_COLUMN,
             COLUMN_STORAGE_INT_COLUMN,
             COLUMN_STORAGE_FLOAT_COLUMN,
+            COLUMN_STORAGE_LONG_COLUMN,
             COLUMN_STORAGE_REFERENCE_COLUMN,
             MAP_STORAGE_TAG_COLUMN,
             MAP_STORAGE_BOOL_COLUMN,
             MAP_STORAGE_INT_COLUMN,
             MAP_STORAGE_FLOAT_COLUMN,
+            MAP_STORAGE_LONG_COLUMN,
             MAP_STORAGE_REFERENCE_COLUMN);
 
     /// The accessors of a map's read-only arrays, whose elements generated code may load but never store (milestone 5
@@ -609,6 +657,8 @@ public final class CompilerRuntime {
     public static final RuntimeMember FUNCTION_VALUE_FLOAT_CAPTURE =
             functionValueMethod("floatCapture", CD_float, CD_int);
 
+    public static final RuntimeMember FUNCTION_VALUE_LONG_CAPTURE = functionValueMethod("longCapture", CD_long, CD_int);
+
     public static final RuntimeMember FUNCTION_VALUE_REFERENCE_CAPTURE =
             functionValueMethod("referenceCapture", CD_Object, CD_int);
 
@@ -616,6 +666,9 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember FUNCTION_VALUE_INIT_FLOAT =
             functionValueMethod("initFloat", CD_void, CD_int, CD_float);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_LONG =
+            functionValueMethod("initLong", CD_void, CD_int, CD_long);
 
     public static final RuntimeMember FUNCTION_VALUE_INIT_REFERENCE =
             functionValueMethod("initReference", CD_void, CD_int, CD_Object);
@@ -681,7 +734,7 @@ public final class CompilerRuntime {
     public static final RuntimeMember COROUTINE_STARTER_CREATE = new RuntimeMember(
             COROUTINE_STARTER,
             "create",
-            MethodTypeDesc.of(COROUTINE_FRAME, FUNCTION_SLOT, CD_int, CD_int, CD_int),
+            MethodTypeDesc.of(COROUTINE_FRAME, FUNCTION_SLOT, CD_int, CD_int, CD_int, CD_int),
             MemberKind.INSTANCE_METHOD);
 
     /// The first run of a coroutine the start method filled, which returns its handle.
@@ -702,6 +755,9 @@ public final class CompilerRuntime {
     public static final RuntimeMember COROUTINE_FRAME_FLOAT_SLOT = new RuntimeMember(
             COROUTINE_FRAME, "floatSlot", MethodTypeDesc.of(CD_float, CD_int), MemberKind.INSTANCE_METHOD);
 
+    public static final RuntimeMember COROUTINE_FRAME_LONG_SLOT = new RuntimeMember(
+            COROUTINE_FRAME, "longSlot", MethodTypeDesc.of(CD_long, CD_int), MemberKind.INSTANCE_METHOD);
+
     public static final RuntimeMember COROUTINE_FRAME_REFERENCE_SLOT = new RuntimeMember(
             COROUTINE_FRAME, "referenceSlot", MethodTypeDesc.of(CD_Object, CD_int), MemberKind.INSTANCE_METHOD);
 
@@ -711,6 +767,9 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember COROUTINE_FRAME_STORE_FLOAT = new RuntimeMember(
             COROUTINE_FRAME, "storeFloat", MethodTypeDesc.of(CD_void, CD_int, CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_STORE_LONG = new RuntimeMember(
+            COROUTINE_FRAME, "storeLong", MethodTypeDesc.of(CD_void, CD_int, CD_long), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember COROUTINE_FRAME_STORE_REFERENCE = new RuntimeMember(
             COROUTINE_FRAME,
@@ -741,6 +800,9 @@ public final class CompilerRuntime {
     public static final RuntimeMember COROUTINE_FRAME_FINISH_FLOAT = new RuntimeMember(
             COROUTINE_FRAME, "finishFloat", MethodTypeDesc.of(CD_void, CD_float), MemberKind.INSTANCE_METHOD);
 
+    public static final RuntimeMember COROUTINE_FRAME_FINISH_LONG = new RuntimeMember(
+            COROUTINE_FRAME, "finishLong", MethodTypeDesc.of(CD_void, CD_long), MemberKind.INSTANCE_METHOD);
+
     public static final RuntimeMember COROUTINE_FRAME_FINISH_REFERENCE = new RuntimeMember(
             COROUTINE_FRAME, "finishReference", MethodTypeDesc.of(CD_void, CD_Object), MemberKind.INSTANCE_METHOD);
 
@@ -752,6 +814,9 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember COROUTINE_FRAME_TAKE_RESULT_FLOAT = new RuntimeMember(
             COROUTINE_FRAME, "takeResultFloat", MethodTypeDesc.of(CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_TAKE_RESULT_LONG = new RuntimeMember(
+            COROUTINE_FRAME, "takeResultLong", MethodTypeDesc.of(CD_long), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember COROUTINE_FRAME_TAKE_RESULT_REFERENCE = new RuntimeMember(
             COROUTINE_FRAME, "takeResultReference", MethodTypeDesc.of(CD_Object), MemberKind.INSTANCE_METHOD);
@@ -921,6 +986,7 @@ public final class CompilerRuntime {
     /// forms.
     private static final List<RuntimeMember> CHARGED_STRING_WORK = List.of(
             TEXT_FORM_OF_I32,
+            TEXT_FORM_OF_I64,
             TEXT_FORM_OF_F32,
             STRINGS_CONCAT,
             STRING_EQUALS,
@@ -940,6 +1006,7 @@ public final class CompilerRuntime {
             TEXT_FORMS_LIST,
             TEXT_FORMS_MAP,
             NUMBERS_PARSE_I32,
+            NUMBERS_PARSE_I64,
             NUMBERS_PARSE_F32);
 
     /// Each member that has a metered twin, followed by its twin.
@@ -1016,23 +1083,29 @@ public final class CompilerRuntime {
             EVENT_REGISTRY_FINISH);
 
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
-    /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
+    /// whose parameters and results are `int` (`i32`), `long` (`i64`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
             math("abs", CD_int, CD_int),
+            math("abs", CD_long, CD_long),
             math("abs", CD_float, CD_float),
             math("min", CD_int, CD_int, CD_int),
+            math("min", CD_long, CD_long, CD_long),
             math("min", CD_float, CD_float, CD_float),
             math("max", CD_int, CD_int, CD_int),
+            math("max", CD_long, CD_long, CD_long),
             math("max", CD_float, CD_float, CD_float),
             math("clamp", CD_int, CD_int, CD_int, CD_int),
+            math("clamp", CD_long, CD_long, CD_long, CD_long),
             math("clamp", CD_float, CD_float, CD_float, CD_float),
             math("sign", CD_int, CD_int),
+            math("sign", CD_long, CD_long),
             math("sign", CD_float, CD_float),
             math("floor", CD_float, CD_float),
             math("ceil", CD_float, CD_float),
             math("trunc", CD_float, CD_float),
             math("round", CD_float, CD_float),
             MATH_SQRT,
+            math("pow", CD_long, CD_long, CD_int),
             math("pow", CD_float, CD_float, CD_float),
             math("exp", CD_float, CD_float),
             math("log", CD_float, CD_float),
@@ -1044,7 +1117,10 @@ public final class CompilerRuntime {
             math("atan", CD_float, CD_float),
             math("atan2", CD_float, CD_float, CD_float),
             math("hypot", CD_float, CD_float, CD_float),
-            math("lerp", CD_float, CD_float, CD_float, CD_float));
+            math("lerp", CD_float, CD_float, CD_float, CD_float),
+            math("mulDiv", CD_long, CD_long, CD_long, CD_long),
+            math("mulDivRound", CD_long, CD_long, CD_long, CD_long),
+            math("mulDivCeil", CD_long, CD_long, CD_long, CD_long));
 
     private static final List<RuntimeMember> MEMBERS = Stream.concat(
                     Stream.of(
@@ -1052,6 +1128,7 @@ public final class CompilerRuntime {
                             LINKAGE_CALL_SITE,
                             VM_SERVICES_PRINT,
                             TEXT_FORM_OF_I32,
+                            TEXT_FORM_OF_I64,
                             TEXT_FORM_OF_F32,
                             TEXT_FORM_OF_BOOL,
                             TEXT_FORMS_QUOTED,
@@ -1059,6 +1136,14 @@ public final class CompilerRuntime {
                             TEXT_FORMS_MAP,
                             INTEGER_DIVIDE,
                             INTEGER_REMAINDER,
+                            LONG_ADD,
+                            LONG_SUBTRACT,
+                            LONG_MULTIPLY,
+                            LONG_NEGATE,
+                            LONG_DIVIDE,
+                            LONG_REMAINDER,
+                            LONG_TO_I32,
+                            LONG_FROM_F32,
                             STRINGS_CONCAT,
                             STRING_EQUALS,
                             STRING_COMPARE_TO,
@@ -1082,6 +1167,8 @@ public final class CompilerRuntime {
                             I32_CELL_SET,
                             F32_CELL_GET,
                             F32_CELL_SET,
+                            I64_CELL_GET,
+                            I64_CELL_SET,
                             BOOL_CELL_GET,
                             BOOL_CELL_SET,
                             STRING_CELL_GET,
@@ -1105,6 +1192,8 @@ public final class CompilerRuntime {
                             RETURN_REGISTERS_GET_INT,
                             RETURN_REGISTERS_SET_FLOAT,
                             RETURN_REGISTERS_GET_FLOAT,
+                            RETURN_REGISTERS_SET_LONG,
+                            RETURN_REGISTERS_GET_LONG,
                             RETURN_REGISTERS_SET_REFERENCE,
                             RETURN_REGISTERS_TAKE_REFERENCE,
                             VECTOR_MATH_NORMALIZED_2,
@@ -1112,6 +1201,7 @@ public final class CompilerRuntime {
                             VECTOR_MATH_NORMALIZED_4,
                             STRING_INDEX_OF,
                             NUMBERS_PARSE_I32,
+                            NUMBERS_PARSE_I64,
                             NUMBERS_PARSE_F32,
                             COLUMN_STORAGE_CREATE,
                             COLUMN_STORAGE_LENGTH,
@@ -1119,6 +1209,7 @@ public final class CompilerRuntime {
                             COLUMN_STORAGE_BOOL_COLUMN,
                             COLUMN_STORAGE_INT_COLUMN,
                             COLUMN_STORAGE_FLOAT_COLUMN,
+                            COLUMN_STORAGE_LONG_COLUMN,
                             COLUMN_STORAGE_REFERENCE_COLUMN,
                             COLUMN_STORAGE_CHECK_INDEX,
                             COLUMN_STORAGE_CHECK_INSERT_INDEX,
@@ -1138,6 +1229,7 @@ public final class CompilerRuntime {
                             COLUMN_STORAGE_REMOVE_MARKED,
                             COLUMN_STORAGE_SET_INT_KEY,
                             COLUMN_STORAGE_SET_FLOAT_KEY,
+                            COLUMN_STORAGE_SET_LONG_KEY,
                             COLUMN_STORAGE_SET_REFERENCE_KEY,
                             COLUMN_STORAGE_SORT_BY_KEYS,
                             COLUMN_STORAGE_SORT_ELEMENTS,
@@ -1151,6 +1243,7 @@ public final class CompilerRuntime {
                             MAP_STORAGE_BOOL_COLUMN,
                             MAP_STORAGE_INT_COLUMN,
                             MAP_STORAGE_FLOAT_COLUMN,
+                            MAP_STORAGE_LONG_COLUMN,
                             MAP_STORAGE_REFERENCE_COLUMN,
                             MAP_STORAGE_REMOVED_COLUMN,
                             MAP_STORAGE_HASH_COLUMN,
@@ -1185,9 +1278,11 @@ public final class CompilerRuntime {
                             FUNCTION_VALUE_TARGET,
                             FUNCTION_VALUE_INT_CAPTURE,
                             FUNCTION_VALUE_FLOAT_CAPTURE,
+                            FUNCTION_VALUE_LONG_CAPTURE,
                             FUNCTION_VALUE_REFERENCE_CAPTURE,
                             FUNCTION_VALUE_INIT_INT,
                             FUNCTION_VALUE_INIT_FLOAT,
+                            FUNCTION_VALUE_INIT_LONG,
                             FUNCTION_VALUE_INIT_REFERENCE,
                             FUNCTION_VALUE_RETAIN,
                             FUNCTION_VALUE_RELEASE,
@@ -1206,18 +1301,22 @@ public final class CompilerRuntime {
                             COROUTINE_FRAME_STATE,
                             COROUTINE_FRAME_INT_SLOT,
                             COROUTINE_FRAME_FLOAT_SLOT,
+                            COROUTINE_FRAME_LONG_SLOT,
                             COROUTINE_FRAME_REFERENCE_SLOT,
                             COROUTINE_FRAME_STORE_INT,
                             COROUTINE_FRAME_STORE_FLOAT,
+                            COROUTINE_FRAME_STORE_LONG,
                             COROUTINE_FRAME_STORE_REFERENCE,
                             COROUTINE_FRAME_SUSPEND_NEXT,
                             COROUTINE_FRAME_SUSPEND_FOR,
                             COROUTINE_FRAME_JOIN,
                             COROUTINE_FRAME_FINISH_INT,
                             COROUTINE_FRAME_FINISH_FLOAT,
+                            COROUTINE_FRAME_FINISH_LONG,
                             COROUTINE_FRAME_FINISH_REFERENCE,
                             COROUTINE_FRAME_TAKE_RESULT_INT,
                             COROUTINE_FRAME_TAKE_RESULT_FLOAT,
+                            COROUTINE_FRAME_TAKE_RESULT_LONG,
                             COROUTINE_FRAME_TAKE_RESULT_REFERENCE,
                             COROUTINE_FRAME_END_JOIN,
                             COROUTINE_HANDLE_DONE,
@@ -1240,6 +1339,8 @@ public final class CompilerRuntime {
             MAP_STORAGE_INT_COLUMN,
             COLUMN_STORAGE_FLOAT_COLUMN,
             MAP_STORAGE_FLOAT_COLUMN,
+            COLUMN_STORAGE_LONG_COLUMN,
+            MAP_STORAGE_LONG_COLUMN,
             COLUMN_STORAGE_REFERENCE_COLUMN,
             MAP_STORAGE_REFERENCE_COLUMN,
             COLUMN_STORAGE_IS_SHARED,
@@ -1293,12 +1394,14 @@ public final class CompilerRuntime {
             Linkage.class,
             TextForms.class,
             IntegerArithmetic.class,
+            LongArithmetic.class,
             Strings.class,
             DeterministicMath.class,
             DeterministicRandom.class,
             Floats.class,
             I32Cell.class,
             F32Cell.class,
+            I64Cell.class,
             BoolCell.class,
             StringCell.class,
             ReferenceCell.class,
@@ -1351,6 +1454,12 @@ public final class CompilerRuntime {
     private static RuntimeMember math(String name, ClassDesc result, ClassDesc... parameters) {
         return new RuntimeMember(
                 DETERMINISTIC_MATH, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the `LongArithmetic` method `name`, of this result and these parameter types.
+    private static RuntimeMember longArithmetic(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(
+                LONG_ARITHMETIC, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
     }
 
     /// Returns the `VectorMath` method `name`, of these parameter types, which returns a `float`.

@@ -3,12 +3,16 @@ package be.imgn.script.internal.semantics;
 import static be.imgn.script.internal.semantics.BuiltinType.BOOL;
 import static be.imgn.script.internal.semantics.BuiltinType.F32;
 import static be.imgn.script.internal.semantics.BuiltinType.I32;
+import static be.imgn.script.internal.semantics.BuiltinType.I64;
 import static be.imgn.script.internal.semantics.BuiltinType.STRING;
 
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.BinaryOperator;
+import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.UnaryOperator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// Which operators apply to which operand types, and what they produce (`docs/language/06-expressions.md`
@@ -20,6 +24,11 @@ final class OperatorTable {
 
     private static final Map<BinarySignature, BinaryResolution> BINARY_OPERATORS = buildBinaryOperators();
     private static final Map<UnarySignature, UnaryResolution> UNARY_OPERATORS = buildUnaryOperators();
+
+    /// The texts of the bitwise operators and shifts, and of their compound assignments, none of which takes an
+    /// `i64` (`docs/language/06-expressions.md` 6.2).
+    private static final Set<String> BITWISE_OPERATOR_TEXTS =
+            Set.of("&", "|", "^", "<<", ">>", ">>>", "~", "&=", "|=", "^=", "<<=", ">>=", ">>>=");
 
     private OperatorTable() {}
 
@@ -52,6 +61,11 @@ final class OperatorTable {
         add(table, BinaryOperator.MULTIPLY, I32, BoundBinaryOperator.I32_MULTIPLY, I32);
         add(table, BinaryOperator.DIVIDE, I32, BoundBinaryOperator.I32_DIVIDE, I32);
         add(table, BinaryOperator.REMAINDER, I32, BoundBinaryOperator.I32_REMAINDER, I32);
+        add(table, BinaryOperator.ADD, I64, BoundBinaryOperator.I64_ADD, I64);
+        add(table, BinaryOperator.SUBTRACT, I64, BoundBinaryOperator.I64_SUBTRACT, I64);
+        add(table, BinaryOperator.MULTIPLY, I64, BoundBinaryOperator.I64_MULTIPLY, I64);
+        add(table, BinaryOperator.DIVIDE, I64, BoundBinaryOperator.I64_DIVIDE, I64);
+        add(table, BinaryOperator.REMAINDER, I64, BoundBinaryOperator.I64_REMAINDER, I64);
         add(table, BinaryOperator.ADD, F32, BoundBinaryOperator.F32_ADD, F32);
         add(table, BinaryOperator.SUBTRACT, F32, BoundBinaryOperator.F32_SUBTRACT, F32);
         add(table, BinaryOperator.MULTIPLY, F32, BoundBinaryOperator.F32_MULTIPLY, F32);
@@ -64,6 +78,10 @@ final class OperatorTable {
         add(table, BinaryOperator.LESS_OR_EQUAL, I32, BoundBinaryOperator.I32_LESS_OR_EQUAL, BOOL);
         add(table, BinaryOperator.GREATER, I32, BoundBinaryOperator.I32_GREATER, BOOL);
         add(table, BinaryOperator.GREATER_OR_EQUAL, I32, BoundBinaryOperator.I32_GREATER_OR_EQUAL, BOOL);
+        add(table, BinaryOperator.LESS, I64, BoundBinaryOperator.I64_LESS, BOOL);
+        add(table, BinaryOperator.LESS_OR_EQUAL, I64, BoundBinaryOperator.I64_LESS_OR_EQUAL, BOOL);
+        add(table, BinaryOperator.GREATER, I64, BoundBinaryOperator.I64_GREATER, BOOL);
+        add(table, BinaryOperator.GREATER_OR_EQUAL, I64, BoundBinaryOperator.I64_GREATER_OR_EQUAL, BOOL);
         add(table, BinaryOperator.LESS, F32, BoundBinaryOperator.F32_LESS, BOOL);
         add(table, BinaryOperator.LESS_OR_EQUAL, F32, BoundBinaryOperator.F32_LESS_OR_EQUAL, BOOL);
         add(table, BinaryOperator.GREATER, F32, BoundBinaryOperator.F32_GREATER, BOOL);
@@ -77,6 +95,8 @@ final class OperatorTable {
     private static void addEqualities(Map<BinarySignature, BinaryResolution> table) {
         add(table, BinaryOperator.EQUAL, I32, BoundBinaryOperator.I32_EQUAL, BOOL);
         add(table, BinaryOperator.NOT_EQUAL, I32, BoundBinaryOperator.I32_NOT_EQUAL, BOOL);
+        add(table, BinaryOperator.EQUAL, I64, BoundBinaryOperator.I64_EQUAL, BOOL);
+        add(table, BinaryOperator.NOT_EQUAL, I64, BoundBinaryOperator.I64_NOT_EQUAL, BOOL);
         add(table, BinaryOperator.EQUAL, F32, BoundBinaryOperator.F32_EQUAL, BOOL);
         add(table, BinaryOperator.NOT_EQUAL, F32, BoundBinaryOperator.F32_NOT_EQUAL, BOOL);
         add(table, BinaryOperator.EQUAL, BOOL, BoundBinaryOperator.BOOL_EQUAL, BOOL);
@@ -109,10 +129,40 @@ final class OperatorTable {
     private static Map<UnarySignature, UnaryResolution> buildUnaryOperators() {
         return Map.of(
                 new UnarySignature(UnaryOperator.NEGATE, I32), new UnaryResolution(BoundUnaryOperator.I32_NEGATE, I32),
+                new UnarySignature(UnaryOperator.NEGATE, I64), new UnaryResolution(BoundUnaryOperator.I64_NEGATE, I64),
                 new UnarySignature(UnaryOperator.NEGATE, F32), new UnaryResolution(BoundUnaryOperator.F32_NEGATE, F32),
                 new UnarySignature(UnaryOperator.NOT, BOOL), new UnaryResolution(BoundUnaryOperator.BOOL_NOT, BOOL),
                 new UnarySignature(UnaryOperator.BIT_NOT, I32),
                         new UnaryResolution(BoundUnaryOperator.I32_BIT_NOT, I32));
+    }
+
+    /// Reports that the operator written `operatorText` does not apply to operands of types `left` and `right`,
+    /// at `span`: E0296 for a bitwise operator or a shift with an `i64` operand, E0295 for two different numeric
+    /// types one of which is `i64`, with the conversion that would make them agree, and E0202 otherwise.
+    static void reportMismatch(BindingContext context, SourceSpan span, String operatorText, Type left, Type right) {
+        if (BITWISE_OPERATOR_TEXTS.contains(operatorText) && (left == I64 || right == I64)) {
+            context.report(DiagnosticCode.BITWISE_ON_I64, span, operatorText);
+        } else if (!left.equals(right) && isNumeric(left) && isNumeric(right) && (left == I64 || right == I64)) {
+            var target = left == F32 || right == F32 ? F32 : I64;
+            context.report(
+                    DiagnosticCode.NUMERIC_TYPES_MIXED,
+                    span,
+                    operatorText,
+                    left.displayName(),
+                    right.displayName(),
+                    target.displayName());
+        } else {
+            context.report(
+                    DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
+                    span,
+                    operatorText,
+                    left.displayName(),
+                    right.displayName());
+        }
+    }
+
+    private static boolean isNumeric(Type type) {
+        return type == I32 || type == I64 || type == F32;
     }
 
     record BinarySignature(BinaryOperator operator, Type left, Type right) {}

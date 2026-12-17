@@ -93,6 +93,8 @@ final class PatternHeads {
         return switch (value) {
             case BoundPattern.IntLiteral literal -> new Interval(literal.value(), literal.value());
             case BoundPattern.IntRange range -> new Interval(range.low(), range.high());
+            case BoundPattern.LongLiteral literal -> new Constructor.LongInterval(literal.value(), literal.value());
+            case BoundPattern.LongRange range -> new Constructor.LongInterval(range.low(), range.high());
             case BoundPattern.BoolLiteral literal -> new Constructor.BoolValue(literal.value());
             case BoundPattern.FloatLiteral literal -> new Constructor.FloatValue(literal.value());
             case BoundPattern.FloatRange range ->

@@ -36,6 +36,7 @@ final class JvmTypes {
 
     private static final Map<Type, ClassDesc> DESCRIPTORS = Map.of(
             BuiltinType.I32, ConstantDescs.CD_int,
+            BuiltinType.I64, ConstantDescs.CD_long,
             BuiltinType.F32, ConstantDescs.CD_float,
             BuiltinType.BOOL, ConstantDescs.CD_boolean,
             BuiltinType.STRING, ConstantDescs.CD_String,
@@ -97,6 +98,7 @@ final class JvmTypes {
     static TypeKind typeKindOf(Type type) {
         return switch (type) {
             case BuiltinType.F32 -> TypeKind.FLOAT;
+            case BuiltinType.I64 -> TypeKind.LONG;
             case BuiltinType.UNIT -> TypeKind.VOID;
             case BuiltinType.STRING -> TypeKind.REFERENCE;
             case BuiltinType _ -> TypeKind.INT;

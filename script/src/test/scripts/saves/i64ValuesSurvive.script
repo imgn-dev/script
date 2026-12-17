@@ -1,0 +1,46 @@
+// `i64` values survive a save and restore in every place that holds them: module variables, struct and enum fields,
+// options, results, lists, maps by key and value, the captures of function values and the frames and results of
+// coroutines.
+// module: store
+export struct Account { id: i64, balance: i64, label: string }
+export enum Entry { Credit(i64), Move { source: i64, target: i64 }, Empty }
+export var total = -5000000000i64;
+export var account = Account { id: i64.max, balance: i64.min, label: "a" };
+export var entries = [Entry.Credit(7000000000i64), Entry.Move { source: 1i64, target: -1i64 }, Entry.Empty];
+export var maybe: Option<i64> = Some(i64.min);
+export var outcome: Result<i64, string> = Ok(123456789012i64);
+export var values: List<i64> = [1i64, i64.max, i64.min];
+export var frozen = [4000000000i64].toArray();
+export var byId: Map<i64, Account> = [9000000000i64: Account { id: 9000000000i64, balance: 1i64, label: "b" }];
+export var counts: Map<string, i64> = ["x": -1i64];
+export var scale = makeScale(3000000000i64);
+fn makeScale(factor: i64) -> fn(i64) -> i64 {
+    return fn(x) => x * factor;
+}
+coroutine fn tally(step: i64) -> i64 {
+    var sum = step;
+    wait next;
+    sum += step;
+    return sum;
+}
+coroutine fn watch() {
+    let result = wait tally(4000000000i64);
+    print(result);
+}
+start watch();
+// setup: save and restore
+// module: reader
+import store;
+print("${store.total} ${store.account.id} ${store.account.balance} ${store.account.label}"); // expect: -5000000000 9223372036854775807 -9223372036854775808 a
+print(store.entries[0] == store.Entry.Credit(7000000000i64)); // expect: true
+print(store.entries[1] == store.Entry.Move { source: 1i64, target: -1i64 }); // expect: true
+print(store.maybe == Some(i64.min)); // expect: true
+print(store.outcome == Ok(123456789012i64)); // expect: true
+print(store.values); // expect: [1, 9223372036854775807, -9223372036854775808]
+print(store.frozen[0]); // expect: 4000000000
+print(store.byId[9000000000i64].balance); // expect: 1
+print(store.counts["x"]); // expect: -1
+print(store.scale(3i64)); // expect: 9000000000
+// advance: 0.016 x2
+// expect: 8000000000
+// expect coroutines: 0

@@ -88,9 +88,9 @@ single-pattern     = "_" | identifier | "null" | literal-pattern | range-pattern
                    | identifier , ( identifier | "_" ) ;                 (a type pattern)
 field-patterns     = ".." | field-pattern , [ "," , [ field-patterns ] ] ;
 field-pattern      = identifier , [ ":" , pattern ] ;
-literal-pattern    = [ "-" ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+literal-pattern    = [ "-" ] , ( integer-literal | i64-literal | float-literal | numeric-constant ) | bool-literal
                    | string-literal ;                                   (without interpolations)
-numeric-constant   = ( "i32" | "f32" ) , "." , identifier ;
+numeric-constant   = ( "i32" | "i64" | "f32" ) , "." , identifier ;
 range-pattern      = literal-pattern , ( ".." | "..=" ) , literal-pattern ;
 match-expression   = "match" , head-expression , "{" , [ arm , { arm-separator , arm } , [ "," ] ] , "}" ;
 arm                = pattern , [ "if" , expression ] , "=>" , ( block | expression ) ;
@@ -189,7 +189,7 @@ postfix              = primary , { "." , identifier | "(" , [ arguments ] , ")" 
                                                    (the braces of a construction, after a path: M4; "[ ]": M5)
 field-initialisers   = field-initialiser , { "," , field-initialiser } , [ "," ] ;
 field-initialiser    = identifier , [ ":" , expression ] ;
-primary              = integer-literal | float-literal | bool-literal | string-literal
+primary              = integer-literal | i64-literal | float-literal | bool-literal | string-literal
                      | "null" | identifier | "(" , expression , ")" | block | if-expression
                      | match-expression | "new" , identifier , "(" , [ arguments ] , ")" | list-literal | map-literal
                      | lambda | "start" , postfix ;
@@ -211,9 +211,9 @@ single-pattern       = "_" | identifier | "null" | literal-pattern | range-patte
                      | identifier , ( identifier | "_" ) ;
 field-patterns       = ".." | field-pattern , [ "," , [ field-patterns ] ] ;
 field-pattern        = identifier , [ ":" , pattern ] ;
-literal-pattern      = [ "-" ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+literal-pattern      = [ "-" ] , ( integer-literal | i64-literal | float-literal | numeric-constant ) | bool-literal
                      | string-literal ;
-numeric-constant     = ( "i32" | "f32" ) , "." , identifier ;
+numeric-constant     = ( "i32" | "i64" | "f32" ) , "." , identifier ;
 range-pattern        = literal-pattern , ( ".." | "..=" ) , literal-pattern ;
 match-expression     = "match" , head-expression , "{" , [ arm , { arm-separator , arm } , [ "," ] ] , "}" ;
 arm                  = pattern , [ "if" , expression ] , "=>" , ( block | expression ) ;

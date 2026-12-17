@@ -14,6 +14,7 @@ import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
 import be.imgn.script.internal.syntax.Expression.ListLiteral;
 import be.imgn.script.internal.syntax.Expression.Literal;
+import be.imgn.script.internal.syntax.Expression.LongLiteral;
 import be.imgn.script.internal.syntax.Expression.MatchArm;
 import be.imgn.script.internal.syntax.Expression.MatchExpression;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
@@ -205,6 +206,7 @@ final class SyntaxPrinter {
     private static String printLiteral(Literal literal) {
         return switch (literal) {
             case IntegerLiteral integer -> Integer.toString(integer.value());
+            case LongLiteral integer -> integer.value() + "i64";
             case FloatLiteral floatingPoint -> Float.toString(floatingPoint.value());
             case BooleanLiteral bool -> Boolean.toString(bool.value());
             case StringLiteral string -> "\"" + string.value() + "\"";

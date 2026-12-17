@@ -176,6 +176,7 @@ final class TextHelperEmitter {
         columns.load(code, position, entry);
         var member = switch (columns.kindOf(position)) {
             case FLOAT -> CompilerRuntime.TEXT_FORM_OF_F32;
+            case LONG -> CompilerRuntime.TEXT_FORM_OF_I64;
             case BOOL -> CompilerRuntime.TEXT_FORM_OF_BOOL;
             default -> CompilerRuntime.TEXT_FORM_OF_I32;
         };

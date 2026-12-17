@@ -25,6 +25,9 @@ public sealed interface Expression {
     /// (`docs/language/03-lexical-structure.md` 3.3).
     record IntegerLiteral(int value, SourceSpan span) implements Literal {}
 
+    /// An `i64` literal, written with the suffix `i64`, already negated when a `-` was written directly before it.
+    record LongLiteral(long value, SourceSpan span) implements Literal {}
+
     record FloatLiteral(float value, SourceSpan span) implements Literal {}
 
     record BooleanLiteral(boolean value, SourceSpan span) implements Literal {}

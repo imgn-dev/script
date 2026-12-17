@@ -1,11 +1,11 @@
 package be.imgn.script.internal.runtime.support;
 
-/// `i32.parse` and `f32.parse` (milestone 4 design 3.6), which return an `Option`. Each takes the VM's return
-/// registers first and returns its result as a script function returns a compound value (design 7.4): the tag as
-/// its JVM result, `0` for `Some` and `1` for `None`, and the value in the register of its kind, `int` or `float`
-/// register 0, zero for `None`.
+/// `i32.parse`, `i64.parse` and `f32.parse` (milestone 4 design 3.6), which return an `Option`. Each takes the VM's
+/// return registers first and returns its result as a script function returns a compound value (design 7.4): the tag
+/// as its JVM result, `0` for `Some` and `1` for `None`, and the value in the register of its kind, `int`, `long` or
+/// `float` register 0, zero for `None`.
 ///
-/// Both accept ASCII digits only: Java's parsers accept every Unicode decimal digit, a set that grows with the
+/// All accept ASCII digits only: Java's parsers accept every Unicode decimal digit, a set that grows with the
 /// Unicode version of the running Java release, so the same text could parse on one machine and not on another.
 public final class Numbers {
 
@@ -38,6 +38,33 @@ public final class Numbers {
         }
         var value = negative ? -magnitude : magnitude;
         registers.setInt(0, (int) value);
+        return SOME_TAG;
+    }
+
+    /// Implements `i64.parse(text)`: an optional `-`, then one or more ASCII digits and nothing else, within the
+    /// range of `i64`; leading zeros are allowed.
+    public static int parseI64(ReturnRegisters registers, String text) {
+        var negative = text.startsWith("-");
+        var start = negative ? 1 : 0;
+        if (start == text.length() || digitsEnd(text, start) != text.length()) {
+            registers.setLong(0, 0);
+            return NONE_TAG;
+        }
+        // Accumulated negatively, so that i64.min, whose magnitude no long holds, needs no special case.
+        var value = 0L;
+        for (var index = start; index < text.length(); index++) {
+            var digit = text.charAt(index) - '0';
+            if (value < (Long.MIN_VALUE + digit) / RADIX) {
+                registers.setLong(0, 0);
+                return NONE_TAG;
+            }
+            value = value * RADIX - digit;
+        }
+        if (!negative && value == Long.MIN_VALUE) {
+            registers.setLong(0, 0);
+            return NONE_TAG;
+        }
+        registers.setLong(0, negative ? value : -value);
         return SOME_TAG;
     }
 
@@ -135,6 +162,13 @@ public final class Numbers {
     public static int parseI32Metered(ReturnRegisters registers, String text, Meter meter) {
         meter.chargeWork(text.length());
         return parseI32(registers, text);
+    }
+
+    /// The metered entry point of [#parseI64(ReturnRegisters, String)]: charges the text's length before parsing
+    /// it.
+    public static int parseI64Metered(ReturnRegisters registers, String text, Meter meter) {
+        meter.chargeWork(text.length());
+        return parseI64(registers, text);
     }
 
     /// The metered entry point of [#parseF32(ReturnRegisters, String)]: charges the text's length before parsing

@@ -60,21 +60,18 @@ final class StatementScopes {
         return false;
     }
 
-    /// Returns the zero of `type`, the type of a scalar variable that a script declares: `0`, `0.0`, `false` or
+    /// Returns the zero of `type`, the type of a scalar variable that a script declares: `0`, `0.0`, `0L`, `false` or
     /// `null`.
     private static BoundExpression zeroOf(Type type, SourceSpan span) {
-        if (type == BuiltinType.F32) {
-            return new BoundExpression.FloatLiteral(0, span);
-        }
-        if (type == BuiltinType.BOOL) {
-            return new BoundExpression.BooleanLiteral(false, span);
-        }
-        if (type == BuiltinType.STRING || !(type instanceof BuiltinType)) {
-            if (type instanceof JavaPrimitiveType) {
+        return switch (type) {
+            case BuiltinType.F32 -> new BoundExpression.FloatLiteral(0, span);
+            case BuiltinType.I64 -> new BoundExpression.LongLiteral(0L, span);
+            case BuiltinType.BOOL -> new BoundExpression.BooleanLiteral(false, span);
+            case BuiltinType.STRING -> new BoundExpression.NullLiteral(span);
+            case BuiltinType _ -> new BoundExpression.IntegerLiteral(0, span);
+            case JavaPrimitiveType _ ->
                 throw new IllegalStateException("a script variable of the Java primitive type " + type);
-            }
-            return new BoundExpression.NullLiteral(span);
-        }
-        return new BoundExpression.IntegerLiteral(0, span);
+            default -> new BoundExpression.NullLiteral(span);
+        };
     }
 }

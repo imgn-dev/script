@@ -198,6 +198,10 @@ public final class MapStorage extends Storage {
         return columns.floating(column);
     }
 
+    public long[] longColumn(int column) {
+        return columns.longInteger(column);
+    }
+
     @Override
     public @Nullable Object[] referenceColumn(int column) {
         return columns.reference(column);

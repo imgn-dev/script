@@ -53,12 +53,14 @@ final class CaptureScalars implements ScalarSource {
         var count = switch (kind) {
             case INT -> layout.intCount();
             case FLOAT -> layout.floatCount();
+            case LONG -> layout.longCount();
             case REFERENCE -> layout.referenceCount();
         };
         for (var index = 0; index < count; index++) {
             var candidate = switch (kind) {
                 case INT -> layout.intName(index);
                 case FLOAT -> layout.floatName(index);
+                case LONG -> layout.longName(index);
                 case REFERENCE -> layout.referenceName(index);
             };
             if (candidate.equals(name)) {
@@ -83,6 +85,12 @@ final class CaptureScalars implements ScalarSource {
     public float floatAt(int slot, int entry) {
         requireKind(slot, ScalarKind.FLOAT);
         return value.floatCapture(indices[slot]);
+    }
+
+    @Override
+    public long longAt(int slot, int entry) {
+        requireKind(slot, ScalarKind.LONG);
+        return value.longCapture(indices[slot]);
     }
 
     @Override

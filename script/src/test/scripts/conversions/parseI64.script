@@ -1,0 +1,21 @@
+// `i64.parse(s)` accepts every `i64`, `i64.min` included, and is `None` past either end of the range or for text
+// that is not an optional `-` and ASCII digits.
+fn show(parsed: Option<i64>) -> string {
+    return match parsed { Some(value) => "Some(${value})", None => "None" };
+}
+print(show(i64.parse("0"))); // expect: Some(0)
+print(show(i64.parse("-17"))); // expect: Some(-17)
+print(show(i64.parse("9223372036854775807"))); // expect: Some(9223372036854775807)
+print(show(i64.parse("-9223372036854775808"))); // expect: Some(-9223372036854775808)
+print(show(i64.parse("00000000009223372036854775807"))); // expect: Some(9223372036854775807)
+print(show(i64.parse("9223372036854775808"))); // expect: None
+print(show(i64.parse("-9223372036854775809"))); // expect: None
+print(show(i64.parse("99999999999999999999999"))); // expect: None
+print(show(i64.parse(""))); // expect: None
+print(show(i64.parse("-"))); // expect: None
+print(show(i64.parse("+1"))); // expect: None
+print(show(i64.parse(" 1"))); // expect: None
+print(show(i64.parse("1i64"))); // expect: None
+print(show(i64.parse("1.0"))); // expect: None
+print(show(i64.parse("1_000"))); // expect: None
+print(show(i64.parse("١٢"))); // expect: None

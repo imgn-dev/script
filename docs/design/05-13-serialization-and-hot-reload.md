@@ -109,7 +109,7 @@ section  = kind:u8 , length:varint , content[length]
 crc      = u32                              (CRC32C of every byte before it)
 ```
 
-- **FMT1.** Fixed-width numbers are **little-endian**: an `i32` or `u32` 4 bytes, a `u64` (fingerprints, the
+- **FMT1.** Fixed-width numbers are **little-endian**: an `i32` or `u32` 4 bytes, an `i64` or a `u64` (fingerprints, the
   generator's state) 8 bytes, a byte 1. Counts, lengths, indices and references are unsigned LEB128 **varints** of at
   most 5 bytes, holding a value below 2^32; the writer uses the shortest form.
 - **FMT2.** The magic's first byte is not ASCII and it holds CR LF, SUB and LF, so a text transfer that rewrites line
@@ -135,6 +135,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | Value                 | Encoding                                                                              |
 |-----------------------|---------------------------------------------------------------------------------------|
 | `i32`                 | 4 bytes                                                                               |
+| `i64`                 | 8 bytes (version 2)                                                                   |
 | `f32`                 | 4 bytes of `Float.floatToIntBits`: every NaN is `0x7FC00000` (5.14); `-0.0` kept      |
 | `bool`, tag           | 1 byte: 0 or 1; the variant's index in the **saved** type                             |
 | `string`              | a header varint `H`: if `H & 1` is 1, a new string of `H >>> 2` UTF-16 units follows, Latin-1 bytes if `H & 2` is 0, UTF-16LE units if it is 2; if `H & 1` is 0 and `H` is not 0, the string is the `(H / 2 - 1)`-th new string of the file |
@@ -199,6 +200,7 @@ and `ROOTS` can refer to coroutines before they are read.
   | 15   | `Subscription`      | nothing                                                                      |
   | 16   | `()`                | nothing                                                                      |
   | 17   | `Coroutine`         | nothing (version 2)                                                          |
+  | 18   | `i64`               | nothing (version 2)                                                          |
 
   Types refer to each other by index, so recursive types through collections (`Node { children: List<Node> }`) are
   expressible. **FMT6. Each type once**: a named type once per qualified name, a structural type once per kind and
@@ -314,7 +316,9 @@ meets.
 - **FMT9. Versions.** The version is the format's, not the project's: it changes whenever the bytes written for some
   state change, whatever the reason. A reader reads every version up to its own and rejects a later one (`this save
   was written in format 3; this engine reads formats up to 2`). The committed golden files of every version stay and
-  keep loading: version 2 (M10) added coroutines, and a version 1 file loads as a VM without them.
+  keep loading: version 2 (M10) added coroutines, and a version 1 file loads as a VM without them. The type kind 18,
+  `i64`, and its 8-byte leaf belong to version 2 too: no file written before them holds one, so the files of version 2
+  read as they did, and a version 1 file that names kind 18 is malformed.
 - **Fingerprints are part of the format.** A lambda's fingerprint (5.12) is frozen with format 1 and a coroutine
   function's body fingerprint with format 2, both pinned by the golden files: changing one would change every saved
   identity of its kind, so it is a compatibility event, handled as a version change.
@@ -480,10 +484,10 @@ part of the compiled module and of no interface fingerprint:
   computed as a lambda's is);
 - its **coroutine functions**, each with its body fingerprint, frame variables (names, types, roles, held variables)
   and states (forms, callees, live sets), the description a save writes (5.13.3);
-- a **deep layout fingerprint** of each function's signature and captures and of each variable's type: the hash of
-  its types with the layout of every struct and sum type they reach, through fields, variants, `Option`, `Result`,
-  collections and function types, as the interface fingerprints of 5.8 compute for exports. Its capture part covers
-  the physical capture layout: per kind (`int[]`, `float[]`, `Object[]`), the ordered capture names, their types'
+- a **deep layout fingerprint** of each function's signature and captures and of each variable's type: the hash of its
+  types with the layout of every struct and sum type they reach, through fields, variants, `Option`, `Result`,
+  collections and function types, as the interface fingerprints of 5.8 compute for exports. Its capture part covers the
+  physical capture layout: per kind (`int[]`, `float[]`, `long[]`, `Object[]`), the ordered capture names, their types'
   deep layouts and the counted flags, so a reordering of captures changes it.
 
 A slot for a restored value of a function the current code never takes as a value is made on demand from the table
@@ -625,9 +629,12 @@ modules.
 - **X2. Fields and variants by name.** A struct's fields match by name, whatever their order; a sum type's variants by
   name, whatever their tags; a variant's fields by name, positional fields being named `0`, `1`, ...; a change of
   variant form matches by these names.
-- **X3. Widening without a hook**: `string` to `string?`, a Java type `T` to `T?`, and a Java type to a declared
-  supertype when every saved object is an instance of it (checked per value: `ValueRejected` otherwise). Nothing else
-  converts implicitly: `i32` to `f32` loses information and asks the host.
+- **X3. Widening without a hook**: `string` to `string?`, `i32` to `i64`, a Java type `T` to `T?`, and a Java type to a
+  declared supertype when every saved object is an instance of it (checked per value: `ValueRejected` otherwise). `i32`
+  widens to `i64` wherever a single value lies (a variable, a field, a variant's field, an `Option` or `Result`
+  payload), but not as the element, key or value type of a collection: a collection is restored column by column into
+  storage of its current type, so `List<i32>` to `List<i64>` is a type change that asks the host. Nothing else converts
+  implicitly: `i64` to `i32` and `i32` to `f32` lose information and ask the host.
 - **X4. Defaults and zero values.** An added field takes its declared default (a folded constant of the state
   schema); without one, the type's **zero value**: `0`, `0.0`, `false`, `""`, `null` for a nullable type, `None`, the
   empty constant of a collection, a struct of its fields' defaults or zero values. Types without one (a sum type other

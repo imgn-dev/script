@@ -2,8 +2,8 @@
 
 ### 14.1 Printing *(M0)*
 
-`print(value)` writes the text form of an `i32`, `f32`, `bool` or `string` value (6.10) to the VM's print sink, which
-the host provides, as one call of the sink. The text may itself contain line breaks (`print("a\nb")`). Java
+`print(value)` writes the text form of an `i32`, `i64`, `f32`, `bool` or `string` value (6.10) to the VM's print sink,
+which the host provides, as one call of the sink. The text may itself contain line breaks (`print("a\nb")`). Java
 references and `string?` values have no text form and cannot be printed (6.10). *(M4)* `print` also prints the vector
 types, and the structs and sum types that define `toString`.
 
@@ -12,6 +12,7 @@ types, and the structs and sum types that define `toString`.
 | Name                   | Value                                                                       |
 |------------------------|-----------------------------------------------------------------------------|
 | `i32.min`, `i32.max`   | −2147483648, 2147483647                                                     |
+| `i64.min`, `i64.max`   | −9223372036854775808, 9223372036854775807                                   |
 | `f32.nan`              | NaN                                                                         |
 | `f32.infinity`         | positive infinity (`-f32.infinity` is negative infinity)                   |
 | `f32.max`              | the largest finite value, `3.4028235E38`                                    |
@@ -20,7 +21,8 @@ types, and the structs and sum types that define `toString`.
 | `f32.epsilon`          | the difference between 1.0 and the next larger `f32`, 2⁻²³ (`1.1920929E-7`) |
 
 These are constants, not functions: `i32.max()` is a compile error. *(M4)* They are also patterns, negated or not (8.2):
-`i32.max` and `-f32.infinity` match those values. `i32.parse` and `f32.parse` read numbers from text (6.8).
+`i32.max` and `-f32.infinity` match those values. `i32.parse`, `i64.parse` and `f32.parse` read numbers from text
+(6.8).
 On an `f32` value, `x.isNaN()` returns whether `x` is NaN, and `x.isFinite()` whether it is neither infinite nor NaN.
 
 No operation exposes the sign or payload bits of a NaN: comparisons treat every NaN alike, `string(...)` gives `NaN`,
@@ -33,20 +35,29 @@ values: wrap one in a lambda (6.11). Every function returns the same bits on eve
 
 | Function                        | Types                          | Definition and guaranteed precision                                    |
 |---------------------------------|--------------------------------|------------------------------------------------------------------------|
-| `abs(x)`                        | `i32`, `f32`                   | `i32`: `abs(i32.min)` is `i32.min` (wraps); `f32`: clears the sign bit. Exact |
-| `min(a, b)`, `max(a, b)`        | `i32`, `f32`                   | `f32`: NaN if either is NaN; `-0.0 < 0.0`. Exact                        |
-| `clamp(x, low, high)`           | `i32`, `f32`                   | `max(low, min(x, high))`, so `low` wins if `low > high`. Exact          |
-| `sign(x)`                       | `i32`, `f32`                   | −1, 0, 1 (`f32`: keeps the sign of zero, NaN gives NaN). Exact          |
+| `abs(x)`                        | `i32`, `i64`, `f32`            | `i32`: `abs(i32.min)` is `i32.min` (wraps); `i64`: `abs(i64.min)` traps with `integer overflow`; `f32`: clears the sign bit. Exact |
+| `min(a, b)`, `max(a, b)`        | `i32`, `i64`, `f32`            | `f32`: NaN if either is NaN; `-0.0 < 0.0`. Exact                        |
+| `clamp(x, low, high)`           | `i32`, `i64`, `f32`            | `max(low, min(x, high))`, so `low` wins if `low > high`. Exact          |
+| `sign(x)`                       | `i32`, `i64`, `f32`            | −1, 0, 1 (`f32`: keeps the sign of zero, NaN gives NaN). Exact          |
 | `floor`, `ceil`, `trunc`        | `f32`                          | exact                                                                   |
 | `round(x)`                      | `f32`                          | to the nearest integer, halves away from zero, `-0.3` gives `-0.0`. Exact |
 | `sqrt(x)`                       | `f32`                          | correctly rounded                                                       |
 | `pow`, `exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `hypot(x, y)` | `f32` | faithfully rounded: less than 1 ulp from the exact result whenever that result is finite in `f32`; a result beyond `f32.max` gives infinity (`math.exp(89.0)`) |
 | `lerp(a, b, t)`                 | `f32`                          | exactly `a + (b - a) * t` in `f32` arithmetic (three roundings); `lerp(a, b, 1.0)` need not equal `b` |
+| `pow(base, exponent)`           | `i64`, `i32`                   | the exact power `base^exponent`, an `i64`; `pow(x, 0)` is 1. Traps with `invalid argument` if `exponent` is negative, `integer overflow` if the power does not fit |
+| `mulDiv(a, b, c)`               | `i64`                          | `a * b / c` from the exact 128-bit product, truncated toward zero        |
+| `mulDivRound(a, b, c)`          | `i64`                          | the same, rounded to the nearest integer, halves toward positive infinity: `mulDivRound(5i64, 1i64, 2i64)` is 3, `mulDivRound(-5i64, 1i64, 2i64)` is -2 |
+| `mulDivCeil(a, b, c)`           | `i64`                          | the same, rounded toward positive infinity                              |
 | `pi`, `tau`                     | `f32` constants                | the `f32` nearest to π and 2π                                           |
 
-The form of a function defined on both types is chosen by the argument types; mixing `i32` and `f32` arguments is a
-compile error (no implicit conversion). The basis is `StrictMath` (fdlibm, whose results the Java specification fixes
-bit for bit) evaluated in double precision and rounded once to `f32`.
+The form of a function defined on several types is chosen by the argument types; mixing `i32`, `i64` and `f32` arguments
+is a compile error (no implicit conversion), except for the `i32` exponent of `pow` on `i64`. The basis of the `f32`
+functions is `StrictMath` (fdlibm, whose results the Java specification fixes bit for bit) evaluated in double precision
+and rounded once to `f32`.
+
+The `i64` functions are exact integer arithmetic. The `mulDiv` functions trap with `integer division by zero` if `c` is
+0, and with `integer overflow` if the rounded quotient does not fit in an `i64`; the product itself never overflows, so
+they compute a ratio of large amounts without losing precision: `math.mulDiv(price, quantity, 100i64)`.
 
 ### 14.4 Vectors and quaternions *(M4)*
 

@@ -15,6 +15,7 @@ final class LiteralEmitter {
         switch (literal) {
             case BoundExpression.IntegerLiteral integer -> emitInteger(context, integer);
             case BoundExpression.FloatLiteral floatingPoint -> emitFloat(context, floatingPoint);
+            case BoundExpression.LongLiteral integer -> context.code().loadConstant(integer.value());
             case BoundExpression.BooleanLiteral bool -> emitBoolean(context, bool);
             case BoundExpression.StringLiteral string -> emitString(context, string);
             case BoundExpression.NullLiteral _ -> context.code().aconst_null();

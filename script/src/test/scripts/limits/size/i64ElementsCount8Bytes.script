@@ -1,0 +1,20 @@
+// An `i64` element adds 8 bytes to the VM size, twice an `i32`'s: the list's cell (8 bytes) and the list (a header
+// of 64 + 24 bytes, and 8 per element) make 1000 bytes with 113 elements: the call that reaches the maximum exactly
+// runs, and the next list, even a temporary one, traps.
+// module: store
+// setup: limits maxVmSize=1000
+var items: List<i64> = [];
+export fn grow(n: i32) -> i32 {
+    for i in 0..n {
+        items.add(i64(i));
+    }
+    return items.length;
+}
+// module: first
+import store;
+print(store.grow(100)); // expect: 100
+// module: second
+import store;
+print(store.grow(13)); // expect: 113
+// module: third
+print([1].length); // expect trap: vm size exceeded (limit 1000 bytes)

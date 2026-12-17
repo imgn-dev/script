@@ -1,0 +1,17 @@
+// Inspection writes an `i64` as its decimal digits, alone, in a field, a payload and a collection.
+struct Account { id: i64, balance: i64 }
+var big = -5000000000i64;
+var account = Account { id: i64.max, balance: i64.min };
+var maybe: Option<i64> = Some(7i64);
+var amounts: List<i64> = [1i64, 4000000000i64];
+var byId: Map<i64, bool> = [9000000000i64: true];
+// inspect: big
+// inspect: account
+// inspect: maybe
+// inspect: amounts
+// inspect: byId
+// expect: big: i64 = -5000000000
+// expect: account: Account = Account { id: 9223372036854775807, balance: -9223372036854775808 }
+// expect: maybe: Option<i64> = Some(7)
+// expect: amounts: List<i64> = [1, 4000000000]
+// expect: byId: Map<i64, bool> = [9000000000: true]

@@ -1,0 +1,19 @@
+// `math.abs`, `min`, `max`, `clamp`, `sign` and `pow` have `i64` forms, exact or trapping.
+{
+    let big = -5000000000i64;
+    print(math.abs(big)); // expect: 5000000000
+    print(math.abs(i64.max)); // expect: 9223372036854775807
+    print(math.min(big, 3i64)); // expect: -5000000000
+    print(math.max(big, 3i64)); // expect: 3
+    print(math.clamp(big, -10i64, 10i64)); // expect: -10
+    print(math.clamp(7i64, 10i64, -10i64)); // expect: 10
+    print(math.sign(big)); // expect: -1
+    print(math.sign(0i64)); // expect: 0
+    print(math.sign(i64.max)); // expect: 1
+    print(math.pow(2i64, 62)); // expect: 4611686018427387904
+    print(math.pow(-2i64, 63)); // expect: -9223372036854775808
+    print(math.pow(10i64, 18)); // expect: 1000000000000000000
+    print(math.pow(0i64, 0)); // expect: 1
+    print(math.pow(-1i64, 2147483647)); // expect: -1
+    print(math.pow(1i64, 2147483647)); // expect: 1
+}

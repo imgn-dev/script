@@ -177,6 +177,7 @@ final class MatchEmitter {
                 case DecisionTree.TagSwitch tagSwitch -> emitTagSwitch(tagSwitch);
                 case DecisionTree.IntSwitch intSwitch -> emitIntSwitch(intSwitch);
                 case DecisionTree.IntRangeTest rangeTest -> emitRangeTest(rangeTest);
+                case DecisionTree.LongRangeTest rangeTest -> emitLongRangeTest(rangeTest);
                 case DecisionTree.BoolTest boolTest -> emitBoolTest(boolTest);
                 case DecisionTree.NullTest nullTest -> emitNullTest(nullTest);
                 case DecisionTree.TypeTest typeTest -> emitTypeTest(typeTest);
@@ -361,6 +362,32 @@ final class MatchEmitter {
                 code.loadConstant(high);
                 // Stack: value, high.
                 code.if_icmpgt(outside);
+            }
+            branch(rangeTest.inside(), outside, rangeTest.outside());
+        }
+
+        /// A test that the `i64` lies in a range, a literal being a range of one value: `lcmp` against each bound that
+        /// is not the type's extreme, or against the one bound of `i64.min..=i64.max`.
+        private void emitLongRangeTest(DecisionTree.LongRangeTest rangeTest) {
+            var code = context.code();
+            var value = valueAt(rangeTest.occurrence());
+            var outside = code.newLabel();
+            var low = rangeTest.low();
+            var high = rangeTest.high();
+            var lowIsCompared = low != Long.MIN_VALUE;
+            if (lowIsCompared) {
+                load(value);
+                code.loadConstant(low);
+                // Stack: value, low -> their order.
+                code.lcmp();
+                code.iflt(outside);
+            }
+            if (high != Long.MAX_VALUE || !lowIsCompared) {
+                load(value);
+                code.loadConstant(high);
+                // Stack: value, high -> their order.
+                code.lcmp();
+                code.ifgt(outside);
             }
             branch(rangeTest.inside(), outside, rangeTest.outside());
         }

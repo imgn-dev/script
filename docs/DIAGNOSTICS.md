@@ -47,8 +47,9 @@ value above `10FFFF`, or missing its braces.
 ### E0007
 
 `malformed number literal '1.'`: a number with a stray point (`1.`), an exponent without digits (`1e`, `1e+`), a
-prefix without digits (`0x`), misplaced underscores (`1__0`, `1_`, `0x_FF`), an upper-case prefix (`0X1F`), or letters
-glued to it (`1abc`, `0b102`).
+prefix without digits (`0x`), misplaced underscores (`1__0`, `1_`, `0x_FF`), an upper-case prefix (`0X1F`), letters
+glued to it (`1abc`, `0b102`), or the suffix `i64` after anything but the digits of a decimal integer (`0x10i64`,
+`1.5i64`).
 
 ### E0008
 
@@ -70,6 +71,15 @@ interpolation, where it is reported at the initialiser and the constant gets no 
 
 `unterminated string interpolation; close it with '}' on the same line`: a line ends inside a `${...}` of a string.
 A string, its interpolations included, lies on one line; the rest of the line is skipped.
+
+### E0012
+
+`integer literal '9223372036854775808i64' is out of range for 'i64'`: an `i64` literal above `i64.max`. Its magnitude
+9223372036854775808 is valid only right after a `-`, where it denotes `i64.min`.
+
+```
+let big = 9223372036854775808i64;
+```
 
 ## Syntax errors
 
@@ -561,18 +571,18 @@ and `'events.tick.raise' is a method, not a value` (`subscribe` too).
 
 ### E0232
 
-`cannot convert 'bool' to 'i32'`: `i32(...)` and `f32(...)` convert between numbers, and `string(...)` converts an
-`i32`, `f32` or `bool` to its text form, a struct with a `toString` method to the text it returns, and a collection
-whose element types have a text form to its text form (`[1, 2]`, `["a": 1]`, see E0205); converting a
-value to its own type does nothing. No other conversion exists: parsing a number from text arrives with `Option`.
+`cannot convert 'bool' to 'i32'`: `i32(...)`, `i64(...)` and `f32(...)` convert between numbers, and `string(...)`
+converts an `i32`, `i64`, `f32` or `bool` to its text form, a struct with a `toString` method to the text it returns,
+and a collection whose element types have a text form to its text form (`[1, 2]`, `["a": 1]`, see E0205); converting
+a value to its own type does nothing. No other conversion exists: parsing a number from text arrives with `Option`.
 An interpolated part is converted the same way, so `"${name}"` with a `name` of type `string?` reports
 `cannot convert 'string?' to 'string'` at the part.
 
 ### E0233
 
-`division by zero in a constant expression`: a `const` initialiser divides an `i32` by zero, which has no value; at
-run time, the same division would trap. The right operand of `false && ...` or `true || ...` is not evaluated, so it
-may divide by zero.
+`division by zero in a constant expression`: a `const` initialiser divides an `i32` or an `i64` by zero, which has no
+value; at run time, the same division would trap. The right operand of `false && ...` or `true || ...` is not
+evaluated, so it may divide by zero.
 
 ### E0234
 
@@ -1161,9 +1171,9 @@ var spin = { while true {} };
 
 ### E0283
 
-`'List<i32>' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of
-those`: a map finds a key by its value, so a key type is one whose values compare by their contents: `i32`, `f32`,
-`bool`, `string`, `string?`, and structs, sum types, `Option`s and `Result`s whose fields are all such types. The
+`'List<i32>' cannot be a map key: keys are i32, i64, f32, bool, string, string?, and structs and sum types made only
+of those`: a map finds a key by its value, so a key type is one whose values compare by their contents: `i32`, `i64`,
+`f32`, `bool`, `string`, `string?`, and structs, sum types, `Option`s and `Result`s whose fields are all such types. The
 built-in vectors and `quat` are structs of `f32` and can be keys. A collection, a Java class type, an opaque value, a
 function type, a `Subscription` or `()` is not one. The error is reported at the key type of `Map<K, V>`, and at the
 first key of a map literal whose key type is inferred or expected: a map literal stored into a variable declared
@@ -1338,13 +1348,13 @@ Callbacks.refuseLong(twice);
 
 ### E0293
 
-`'List<vec3>' cannot be sorted: 'sort' needs elements of type i32, f32 or string; use 'sortBy'`: `sort` and
-`sortDescending` order elements of type `i32` (by value), `f32` (`-0.0` before `0.0`, every NaN after positive
+`'List<vec3>' cannot be sorted: 'sort' needs elements of type i32, i64, f32 or string; use 'sortBy'`: `sort` and
+`sortDescending` order elements of type `i32` or `i64` (by value), `f32` (`-0.0` before `0.0`, every NaN after positive
 infinity) or `string` (by UTF-16 code units) only; `string?` has no order. Other elements are sorted by a key:
 `points.sortBy(fn(p) => p.x)`.
 
-The key of `sortBy` and `sortByDescending` has one of those types too: `a sort key must be of type i32, f32 or string,
-found 'vec3'`, reported at the key function. Its result type comes from its body, not from an expected type.
+The key of `sortBy` and `sortByDescending` has one of those types too: `a sort key must be of type i32, i64, f32 or
+string, found 'vec3'`, reported at the key function. Its result type comes from its body, not from an expected type.
 
 ```
 var points = [vec3(1.0, 2.0, 3.0)];
@@ -1363,6 +1373,39 @@ that takes a function (`scores.removeWhere(fn(s) => s < 5)`, which inlines it), 
 ```
 let f = fn(x: i32) => x + 1;
 let g = f;
+```
+
+### E0295
+
+`operator '+' cannot be applied to 'i64' and 'i32'; convert one operand, as in 'i64(...)'`: an `i64` meets an `i32` or
+an `f32` in a binary operator or a compound assignment. `i64` never mixes with the other numbers implicitly; the
+message names the conversion that makes the operands agree: `i64(...)` for an `i32`, `f32(...)` when one is an `f32`.
+Converting an `i64` down with `i32(...)` works too, and traps when the value does not fit.
+
+```
+let total = 5000000000i64;
+let more = total + 1;
+```
+
+### E0296
+
+`operator '<<' does not apply to 'i64'; bitwise operators and shifts take 'i32'`: `&`, `|`, `^`, `~`, `<<`, `>>`,
+`>>>` and their compound assignments apply to `i32` only. An `i64` is a number for arithmetic, not a set of bits.
+
+```
+let mask = 6i64 & 3i64;
+```
+
+### E0297
+
+`this constant expression traps with 'integer overflow'`: a `const` initialiser, or a constant pattern such as
+`-i64.min`, computes a value the run time would trap on: an `i64` operation whose exact result does not fit
+(`integer overflow`), or a conversion to an integer type that cannot hold the value (`conversion out of range`:
+`i32(5000000000i64)`, `i64(f32.nan)`). A constant has no run time at which to trap, so it has no value. A division
+by zero is E0233.
+
+```
+const NEXT = i64.max + 1i64;
 ```
 
 ## Errors about modules, the global scope and events

@@ -71,18 +71,16 @@ public final class SandboxAudit {
 
     /// Instructions the compiler never emits that would read or change host state, or allocate what it never
     /// allocates: locking an object (a host's lock included), reading an array's length, reading or writing an
-    /// element of an array of a kind no column has (`long`, `double`, `char`, `short`), and arrays of primitives or
-    /// of several dimensions. The element loads and stores of columns and of `String` arrays are checked by
+    /// element of an array of a kind no column has (`double`, `char`, `short`), and arrays of primitives or of
+    /// several dimensions. The element loads and stores of columns and of `String` arrays are checked by
     /// [ArrayProvenance] instead.
     private static final Set<Opcode> FORBIDDEN_OPCODES = EnumSet.of(
             Opcode.MONITORENTER,
             Opcode.MONITOREXIT,
             Opcode.ARRAYLENGTH,
-            Opcode.LALOAD,
             Opcode.DALOAD,
             Opcode.CALOAD,
             Opcode.SALOAD,
-            Opcode.LASTORE,
             Opcode.DASTORE,
             Opcode.CASTORE,
             Opcode.SASTORE,

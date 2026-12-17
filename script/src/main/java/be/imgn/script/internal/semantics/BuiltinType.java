@@ -1,9 +1,11 @@
 package be.imgn.script.internal.semantics;
 
-/// The built-in types of milestone 0 (`docs/language/04-types.md` 4.1), plus the unit type of expressions that
-/// produce no value and the error type used for recovery.
+/// The built-in scalar types (`docs/language/04-types.md` 4.1), plus the unit type of expressions that produce no
+/// value and the error type used for recovery.
 public enum BuiltinType implements Type {
     I32("i32"),
+    /// A 64-bit two's complement integer, a JVM `long`.
+    I64("i64"),
     F32("f32"),
     BOOL("bool"),
     STRING("string"),

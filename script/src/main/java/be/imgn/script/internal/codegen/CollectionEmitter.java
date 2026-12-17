@@ -224,6 +224,7 @@ final class CollectionEmitter {
             case BOOL -> CompilerRuntime.COLUMN_STORAGE_BOOL_COLUMN;
             case INT -> CompilerRuntime.COLUMN_STORAGE_INT_COLUMN;
             case FLOAT -> CompilerRuntime.COLUMN_STORAGE_FLOAT_COLUMN;
+            case LONG -> CompilerRuntime.COLUMN_STORAGE_LONG_COLUMN;
             case REFERENCE -> CompilerRuntime.COLUMN_STORAGE_REFERENCE_COLUMN;
         };
     }

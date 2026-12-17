@@ -434,8 +434,8 @@ class CheckerTest {
                 "fn f() { } let g = f; print(g == g);" + " ~ operator '==' cannot be applied to 'fn()' and 'fn()'",
                 "fn f() { } let g = f; print(\"${g}\"); ~ cannot convert 'fn()' to 'string'",
                 "fn g(m: Map<fn(), i32>) { }"
-                        + " ~ 'fn()' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum"
-                        + " types made only of those",
+                        + " ~ 'fn()' cannot be a map key: keys are i32, i64, f32, bool, string, string?, and structs"
+                        + " and sum types made only of those",
                 "let g: fn()? = null; ~ only Java class types and 'string' can be nullable",
                 "fn f(x: i32) -> i32 { return x; } let g = f; g(true);"
                         + " ~ expected a value of type 'i32', found 'bool'",
@@ -2022,12 +2022,13 @@ class CheckerTest {
             quoteCharacter = '"',
             value = {
                 "points.sort(); | E0293 | 'List<vec3>' cannot be sorted: 'sort' needs elements of type"
-                        + " i32, f32 or string; use 'sortBy'",
+                        + " i32, i64, f32 or string; use 'sortBy'",
                 "maybe.sortDescending(); | E0293 | 'List<string?>' cannot be sorted: 'sortDescending' needs"
-                        + " elements of type i32, f32 or string; use 'sortBy'",
-                "points.sortBy(fn(p) => p); | E0293 | a sort key must be of type i32, f32 or string, found 'vec3'",
-                "xs.sortByDescending(fn(x) => x > 0); | E0293 | a sort key must be of type i32, f32 or string, found"
-                        + " 'bool'",
+                        + " elements of type i32, i64, f32 or string; use 'sortBy'",
+                "points.sortBy(fn(p) => p); | E0293 | a sort key must be of type i32, i64, f32 or string, found"
+                        + " 'vec3'",
+                "xs.sortByDescending(fn(x) => x > 0); | E0293 | a sort key must be of type i32, i64, f32 or string,"
+                        + " found 'bool'",
                 "xs.sortBy(1);                     | E0210 | expected a value of type 'fn(i32) -> K', found 'i32'",
                 "fixed.removeWhere(fn(x: i32) => x > 0); | E0230 | 'Array<i32>' has no member 'removeWhere'",
                 "scores.any(fn(x: i32) => true);   | E0230 | 'Map<string, i32>' has no member 'any'",

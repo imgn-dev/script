@@ -96,6 +96,17 @@ public sealed interface DecisionTree {
         }
     }
 
+    /// Tests whether the `i64` at `occurrence` lies from `low` to `high`, both included: a literal is a range of one
+    /// value.
+    record LongRangeTest(Occurrence occurrence, long low, long high, DecisionTree inside, DecisionTree outside)
+            implements Test {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(inside, outside);
+        }
+    }
+
     /// Tests the `bool` at `occurrence`.
     record BoolTest(Occurrence occurrence, DecisionTree whenTrue, DecisionTree whenFalse) implements Test {
 

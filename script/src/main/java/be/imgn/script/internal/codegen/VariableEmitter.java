@@ -40,6 +40,8 @@ final class VariableEmitter {
     private static final Map<Type, CellClass> CELL_CLASSES = Map.of(
             BuiltinType.I32,
             new CellClass(CompilerRuntime.I32_CELL, CompilerRuntime.I32_CELL_GET, CompilerRuntime.I32_CELL_SET),
+            BuiltinType.I64,
+            new CellClass(CompilerRuntime.I64_CELL, CompilerRuntime.I64_CELL_GET, CompilerRuntime.I64_CELL_SET),
             BuiltinType.F32,
             new CellClass(CompilerRuntime.F32_CELL, CompilerRuntime.F32_CELL_GET, CompilerRuntime.F32_CELL_SET),
             BuiltinType.BOOL,
@@ -136,9 +138,13 @@ final class VariableEmitter {
                 // Stack: value.
                 context.code()
                         .invokestatic(context.moduleClass(), initializerName(variable), initializerType(variable));
-                // Stack: value, cell -> cell, value. A scalar takes one slot.
+                // Stack: value, cell -> cell, value. An `i64` takes two slots, any other scalar one.
                 RuntimeReferences.loadCell(context, moduleVariableRequest(variable), variable.name(), cell.type());
-                context.code().swap();
+                if (JvmTypes.typeKindOf(variable.type()).slotSize() == 2) {
+                    context.code().dup_x2().pop();
+                } else {
+                    context.code().swap();
+                }
             }
             case BoundStatement.ModuleVariableAssignment assignment -> {
                 // Stack: cell.

@@ -266,6 +266,7 @@ class ConstantFolderTest {
         var print = (BoundExpression.Print) statement.expression();
         return switch ((BoundExpression.Literal) print.argument()) {
             case BoundExpression.IntegerLiteral literal -> literal.value();
+            case BoundExpression.LongLiteral literal -> literal.value();
             case BoundExpression.FloatLiteral literal -> literal.value();
             case BoundExpression.BooleanLiteral literal -> literal.value();
             case BoundExpression.StringLiteral literal -> literal.value();

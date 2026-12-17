@@ -10,7 +10,7 @@ public sealed interface SavedType {
     /// Returns the kind of the type: one of [SaveFormat]'s `TYPE_` constants.
     int kind();
 
-    /// `i32`, `f32`, `bool`, `string`, `string?`, `Subscription`, `()` or `Coroutine`: a kind alone.
+    /// `i32`, `i64`, `f32`, `bool`, `string`, `string?`, `Subscription`, `()` or `Coroutine`: a kind alone.
     ///
     /// @param kind the kind
     record Simple(int kind) implements SavedType {
@@ -29,12 +29,15 @@ public sealed interface SavedType {
 
         private static final Simple COROUTINE = new Simple(SaveFormat.TYPE_COROUTINE);
 
+        private static final Simple I64 = new Simple(SaveFormat.TYPE_I64);
+
         /// Returns the one instance of the simple type of kind `kind`.
         static Simple of(int kind) {
             return switch (kind) {
                 case SaveFormat.TYPE_SUBSCRIPTION -> SUBSCRIPTION;
                 case SaveFormat.TYPE_UNIT -> UNIT;
                 case SaveFormat.TYPE_COROUTINE -> COROUTINE;
+                case SaveFormat.TYPE_I64 -> I64;
                 default -> BY_KIND[kind];
             };
         }

@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
+import be.imgn.script.internal.runtime.support.I64Cell;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import java.util.List;
@@ -37,6 +38,7 @@ final class RestoredCells {
             case I32Cell i32 -> i32.set(intOf(scalar));
             case BoolCell bool -> bool.set(intOf(scalar) != 0);
             case F32Cell f32 -> f32.set((Float) Objects.requireNonNull(scalar, "an f32 scalar"));
+            case I64Cell i64 -> i64.set((Long) Objects.requireNonNull(scalar, "an i64 scalar"));
             case StringCell string -> string.set((String) Objects.requireNonNull(scalar, "a string scalar"));
             case ReferenceCell reference -> reference.set(scalar);
             default ->

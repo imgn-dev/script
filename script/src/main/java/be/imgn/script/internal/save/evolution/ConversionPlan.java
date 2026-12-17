@@ -39,6 +39,7 @@ sealed interface ConversionPlan {
     /// What a leaf holds.
     enum LeafKind {
         INT,
+        LONG,
         FLOAT,
         BOOL,
         STRING,

@@ -72,6 +72,7 @@ final class VariableInitializers {
             scalars[index] = switch (kind) {
                 case INT -> registers.getInt(register);
                 case FLOAT -> registers.getFloat(register);
+                case LONG -> registers.getLong(register);
                 case REFERENCE -> registers.takeReference(register);
             };
         }

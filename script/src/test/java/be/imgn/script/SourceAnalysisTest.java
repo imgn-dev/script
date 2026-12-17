@@ -320,7 +320,7 @@ class SourceAnalysisTest {
         assertThat(completions)
                 .extracting(SymbolInfo::name)
                 .startsWith("step", "by")
-                .contains("LIMIT", "grow", "other", "limit", "twice", "world", "print", "math", "i32")
+                .contains("LIMIT", "grow", "other", "limit", "twice", "world", "print", "math", "i32", "i64")
                 .doesNotContain("hidden");
         assertThat(completions.getFirst().reference())
                 .isEqualTo(new SourceLocation("complete.script", 4, 12, text.indexOf("st;"), text.indexOf("st;") + 2));
@@ -328,6 +328,33 @@ class SourceAnalysisTest {
         assertThat(fresh).extracting(SymbolInfo::name).contains("by", "LIMIT").doesNotContain("step");
         assertThat(fresh.getFirst().reference().startOffset())
                 .isEqualTo(fresh.getFirst().reference().endOffset());
+    }
+
+    /// `i64` is a built-in type: its name, its literals, its constants and the values computed from them have it.
+    @Test
+    void i64IsABuiltInTypeOfItsLiteralsAndValues() {
+        var text = """
+                const BIG = 5000000000i64;
+                fn twice(n: i64) -> i64 { return n * 2i64; }
+                let doubled = twice(BIG);
+                let top = i64.max;
+                print(doubled);
+                """;
+        var analysis = analyze("long.script", text);
+
+        assertThat(analysis.diagnostics()).isEmpty();
+        assertThat(symbolAt(analysis, text, "i64)", 0))
+                .extracting(SymbolInfo::kind, SymbolInfo::name, SymbolInfo::type)
+                .containsExactly(SymbolInfo.Kind.BUILTIN, "i64", "i64");
+        assertThat(symbolAt(analysis, text, "BIG)", 0))
+                .extracting(SymbolInfo::type)
+                .isEqualTo("i64");
+        assertThat(symbolAt(analysis, text, "doubled)", 0))
+                .extracting(SymbolInfo::type)
+                .isEqualTo("i64");
+        assertThat(symbolAt(analysis, text, "max;", 0))
+                .extracting(SymbolInfo::name, SymbolInfo::type)
+                .containsExactly("i64.max", "i64");
     }
 
     /// Coroutines (milestone 10 design 8): `coroutine`, `start` and `wait` are keywords, `next` and `until`

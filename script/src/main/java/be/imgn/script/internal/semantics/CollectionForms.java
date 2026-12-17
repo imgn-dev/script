@@ -109,6 +109,7 @@ public final class CollectionForms {
         return switch (type) {
             case BuiltinType builtin ->
                 builtin == BuiltinType.I32
+                        || builtin == BuiltinType.I64
                         || builtin == BuiltinType.F32
                         || builtin == BuiltinType.BOOL
                         || builtin == BuiltinType.STRING;

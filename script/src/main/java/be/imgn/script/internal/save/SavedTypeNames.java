@@ -71,6 +71,7 @@ public final class SavedTypeNames {
     private static String simpleName(int kind) {
         return switch (kind) {
             case SaveFormat.TYPE_I32 -> "i32";
+            case SaveFormat.TYPE_I64 -> "i64";
             case SaveFormat.TYPE_F32 -> "f32";
             case SaveFormat.TYPE_BOOL -> "bool";
             case SaveFormat.TYPE_STRING -> "string";

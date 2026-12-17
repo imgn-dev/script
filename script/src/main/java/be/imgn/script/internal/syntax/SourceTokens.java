@@ -39,7 +39,7 @@ public final class SourceTokens {
     static SourceToken.Kind kindOf(TokenKind kind) {
         return switch (kind) {
             case IDENTIFIER -> SourceToken.Kind.IDENTIFIER;
-            case INTEGER_LITERAL, FLOAT_LITERAL -> SourceToken.Kind.NUMBER;
+            case INTEGER_LITERAL, I64_LITERAL, FLOAT_LITERAL -> SourceToken.Kind.NUMBER;
             case STRING_LITERAL, STRING_START, STRING_MIDDLE, STRING_END -> SourceToken.Kind.STRING;
             case UNDERSCORE -> SourceToken.Kind.KEYWORD;
             case LEFT_PARENTHESIS,

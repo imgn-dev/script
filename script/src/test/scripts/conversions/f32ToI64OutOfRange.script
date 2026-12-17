@@ -1,0 +1,7 @@
+// `i64(x)` traps for an `f32` of `2^63` or more: `-2^63` is `i64.min`, but `2^63` is past `i64.max`.
+{
+    let low = -9.223372E18;
+    let high = 9.223372E18;
+    print(i64(low)); // expect: -9223372036854775808
+    print(i64(high)); // expect trap: conversion out of range
+}

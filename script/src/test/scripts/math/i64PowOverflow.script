@@ -1,0 +1,6 @@
+// `math.pow` on `i64` traps when the power does not fit.
+{
+    let two = 2i64;
+    print(math.pow(two, 62)); // expect: 4611686018427387904
+    print(math.pow(two, 63)); // expect trap: integer overflow
+}

@@ -47,7 +47,7 @@ class SyntaxTreesTest {
                 while counter < 10 { counter = counter + 1; if counter == 5 { break; } continue; }
                 for index, var value in items { print(value); }
                 for i in 0..10 { print(i); }
-                { print(1.5); }
+                { print(1.5); print(7i64); }
                 let block = { 1 };
                 let chosen = if true { 1 } else { 2 };
                 let matched = match counter {

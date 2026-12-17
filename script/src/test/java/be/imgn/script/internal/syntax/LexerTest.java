@@ -91,6 +91,32 @@ class LexerTest {
         assertThat(diagnostics).isEmpty();
     }
 
+    /// An `i64` literal carries its magnitude, 2^63 as [Long#MIN_VALUE], which only a `-` before it makes valid.
+    @ParameterizedTest
+    @CsvSource({
+        "0i64, 0",
+        "5_000_000_000i64, 5000000000",
+        "007i64, 7",
+        "9223372036854775807i64, 9223372036854775807",
+        "9223372036854775808i64, -9223372036854775808"
+    })
+    void i64LiteralsAreDecoded(String text, long expectedValue) {
+        var tokens = tokenize(text);
+
+        assertThat(tokens).extracting(Token::kind).containsExactly(TokenKind.I64_LITERAL, TokenKind.END_OF_FILE);
+        assertThat(tokens.getFirst().integerValue()).isEqualTo(expectedValue);
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"9223372036854775809i64", "99999999999999999999i64", "0x1i64", "1.0i64", "1i64x", "1_i64"})
+    void malformedOrOutOfRangeI64LiteralsAreOneBadTokenWithOneDiagnostic(String text) {
+        var tokens = tokenize(text);
+
+        assertThat(tokens).extracting(Token::kind).containsExactly(TokenKind.BAD_TOKEN, TokenKind.END_OF_FILE);
+        assertThat(diagnostics).hasSize(1);
+    }
+
     @ParameterizedTest
     @CsvSource({
         "1.5, 1.5",

@@ -81,8 +81,8 @@ fn visibility(weather: Weather) -> i32 {
 ```
 
 A guarded arm does not count towards coverage, since its guard may be false. An `i32` is covered by ranges that reach
-from `i32.min` to `i32.max`, a `bool` by `true` and `false`; an `f32` or a `string` needs a `_` or a name in the end.
-An arm that can never be chosen, because the arms before it take all its values, gets warning W0004,
+from `i32.min` to `i32.max`, a `bool` by `true` and `false`; an `i64`, an `f32` or a `string` needs a `_` or a name in
+the end. An arm that can never be chosen, because the arms before it take all its values, gets warning W0004,
 `unreachable pattern`.
 
 ## if let

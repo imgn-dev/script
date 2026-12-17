@@ -145,6 +145,12 @@ final class ComparisonEmitter {
         comparisons.put(BoundBinaryOperator.I32_NOT_EQUAL, new BranchingComparison(null, Opcode.IF_ICMPNE));
         comparisons.put(BoundBinaryOperator.BOOL_EQUAL, new BranchingComparison(null, Opcode.IF_ICMPEQ));
         comparisons.put(BoundBinaryOperator.BOOL_NOT_EQUAL, new BranchingComparison(null, Opcode.IF_ICMPNE));
+        comparisons.put(BoundBinaryOperator.I64_LESS, new BranchingComparison(Opcode.LCMP, Opcode.IFLT));
+        comparisons.put(BoundBinaryOperator.I64_LESS_OR_EQUAL, new BranchingComparison(Opcode.LCMP, Opcode.IFLE));
+        comparisons.put(BoundBinaryOperator.I64_GREATER, new BranchingComparison(Opcode.LCMP, Opcode.IFGT));
+        comparisons.put(BoundBinaryOperator.I64_GREATER_OR_EQUAL, new BranchingComparison(Opcode.LCMP, Opcode.IFGE));
+        comparisons.put(BoundBinaryOperator.I64_EQUAL, new BranchingComparison(Opcode.LCMP, Opcode.IFEQ));
+        comparisons.put(BoundBinaryOperator.I64_NOT_EQUAL, new BranchingComparison(Opcode.LCMP, Opcode.IFNE));
         comparisons.put(BoundBinaryOperator.F32_LESS, new BranchingComparison(Opcode.FCMPG, Opcode.IFLT));
         comparisons.put(BoundBinaryOperator.F32_LESS_OR_EQUAL, new BranchingComparison(Opcode.FCMPG, Opcode.IFLE));
         comparisons.put(BoundBinaryOperator.F32_GREATER, new BranchingComparison(Opcode.FCMPL, Opcode.IFGT));
@@ -156,7 +162,8 @@ final class ComparisonEmitter {
 
     /// How to emit a comparison that ends in a conditional branch.
     ///
-    /// @param floatCompareOpcode `fcmpl` or `fcmpg` for `f32` operands, `null` for `i32` and `bool`
+    /// @param floatCompareOpcode `fcmpl` or `fcmpg` for `f32` operands, `lcmp` for `i64` ones, `null` for `i32` and
+    ///     `bool`
     /// @param branchOpcode the branch taken when the comparison holds
     private record BranchingComparison(@Nullable Opcode floatCompareOpcode, Opcode branchOpcode) {}
 

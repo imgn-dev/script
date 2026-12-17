@@ -41,18 +41,25 @@ Bitwise operators bind tighter than comparisons, unlike C, so `flags & mask == 0
 `i32.min`). `/` truncates toward zero; `%` has the sign of the dividend. Division or remainder by zero **traps**
 with `integer division by zero`.
 
+**`i64`:** 64-bit two's complement. Unlike `i32`, `i64` arithmetic never wraps: when the exact result of `+`, `-`,
+`*`, unary `-` or `/` does not fit in 64 bits, the operation **traps** with `integer overflow`. That covers
+`i64.max + 1i64`, `-i64.min` and `i64.min / -1i64`; `i64.min % -1i64` is `0`, which fits. `/` truncates toward zero
+and `%` has the sign of the dividend, as for `i32`, and division or remainder by zero traps with `integer division by
+zero`. The result is the same on every machine. An `i64` never mixes with another number: `total + 1` with an `i64`
+`total` is a compile error (E0295) that names the conversion to write, here `total + i64(1)` or `total + 1i64`.
+
 **`f32`:** IEEE 754 binary32 with round-to-nearest-even, no fused multiply-add, and no extended precision, so every
 operation is bit-identical on every machine. Division by zero gives an infinity or NaN and does not trap. `%` is the
 truncating remainder (the sign of the dividend, like C `fmodf`).
 
-The bitwise operators `& | ^ ~` and the shifts `<< >> >>>` take `i32` *(M1)*. Shift counts are masked to their low 5
-bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
+The bitwise operators `& | ^ ~` and the shifts `<< >> >>>` take `i32` *(M1)*, and not `i64` (E0296). Shift counts are
+masked to their low 5 bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
 
 ### 6.3 Comparison and equality *(M0, string ordering M1, collections M5)*
 
 `== != < <= > >=` compare two operands of the same type and return `bool`.
 
-- `i32`: numeric order.
+- `i32`, `i64`: numeric order.
 - `f32`: IEEE 754 comparison. NaN is unordered: every comparison with NaN is `false`, except `!=`, which is `true`;
   so `x == x` is `false` when `x` is NaN. `-0.0 == 0.0` is `true`.
 - `bool`: only `==` and `!=`.
@@ -201,12 +208,18 @@ Conversions are written as calls of the target type:
 
 | Expression    | Meaning                                                                         |
 |---------------|---------------------------------------------------------------------------------|
-| `f32(i)`      | nearest `f32` to the `i32` value (round half to even)                           |
+| `f32(i)`      | nearest `f32` to the `i32` or `i64` value (round half to even)                  |
 | `i32(f)`      | truncates toward zero; NaN gives 0; out-of-range values saturate to `i32.min`/`i32.max` |
+| `i64(i)`      | the `i32` value, exactly                                                        |
+| `i32(l)`      | the `i64` value when it fits in `i32`; otherwise **traps** with `conversion out of range` |
+| `i64(f)`      | truncates the `f32` toward zero; NaN, an infinity or a value out of the range of `i64` **traps** with `conversion out of range` |
 | `string(x)`   | the text form of `x`, for every value that has one (6.10)                       |
 
-These are the Java conversions `(float)`, `(int)` and the canonical text forms, so they are the same on every
-machine. `math.round`, `math.floor` and `math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
+These are the Java conversions `(float)`, `(int)`, `(long)` and the canonical text forms, with the traps added for
+`i64`, so they are the same on every machine. Converting from `f32` saturates to `i32` but traps for `i64`: a value too
+large for an `i64` is almost always a mistake, and saturating would hide it in a 64-bit counter. A conversion whose
+operand is a constant is folded: when it would trap, it is a compile error (E0297). `math.round`, `math.floor` and
+`math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
 
 Converting a value to its own type is allowed and does nothing. Every other conversion (`i32(true)`, `f32("1.5")`) is a
 compile error. *(M4)* A number is read from text with a parse function, which gives `None` when the text is not a
@@ -215,9 +228,10 @@ number of the required form:
 | Expression     | Result        | Meaning                                                                          |
 |----------------|---------------|----------------------------------------------------------------------------------|
 | `i32.parse(s)` | `Option<i32>` | `s` is an optional `-` and ASCII digits, nothing else (no `+`, no spaces), within the range of `i32`; leading zeros are allowed |
+| `i64.parse(s)` | `Option<i64>` | the same grammar as `i32.parse`, within the range of `i64` |
 | `f32.parse(s)` | `Option<f32>` | `s` is an optional `-`, ASCII digits, optionally `.` and digits, optionally `e` or `E`, an optional sign and digits; or exactly `NaN`, `Infinity` or `-Infinity`. The value is the nearest `f32` (round half to even): too large a value gives an infinity, too small a value zero |
 
-Both accept only ASCII digits, so their results do not depend on the machine's Unicode version. `f32.parse` reads
+They accept only ASCII digits, so their results do not depend on the machine's Unicode version. `f32.parse` reads
 every text form of 6.10, so `f32.parse(string(x))` gives `x` back, bit for bit apart from the payload of a NaN.
 
 ```
@@ -229,18 +243,18 @@ if let Some(count) = i32.parse(input) {
 ### 6.9 String interpolation *(M1)*
 
 `"hp: ${hp}/${maxHp}"` evaluates each embedded expression, converts it with the rules of `string(...)`, and
-concatenates. Only the values that have a text form (6.10) can be interpolated: `i32`, `f32`, `bool` and `string`, and
-*(M4)* the vector types and the structs and sum types that define `toString`, and *(M5)* the collections whose element
-types have a text form. An expression without a value is a compile error, and so is an empty `${}`. A Java object and a
-`string?` have no text form (6.10): test a `string?` with `if let` first (8.4). An embedded expression may be any
-expression, strings and interpolations included, so `"${ if ok { "yes" } else { "no" } }"` is valid. The whole literal
-lies on one line (3.3).
+concatenates. Only the values that have a text form (6.10) can be interpolated: `i32`, `i64`, `f32`, `bool` and
+`string`, and *(M4)* the vector types and the structs and sum types that define `toString`, and *(M5)* the collections
+whose element types have a text form. An expression without a value is a compile error, and so is an empty `${}`. A Java
+object and a `string?` have no text form (6.10): test a `string?` with `if let` first (8.4). An embedded expression may
+be any expression, strings and interpolations included, so `"${ if ok { "yes" } else { "no" } }"` is valid. The whole
+literal lies on one line (3.3).
 
 ### 6.10 Text form of values *(M0; structs M4, collections M5)*
 
 `print` and `string(...)` use one canonical text form:
 
-- `i32`: decimal, with a leading `-` for negative values.
+- `i32`, `i64`: decimal, with a leading `-` for negative values. An `i64` has no suffix in its text form: `5000000000`.
 - `f32`: the shortest decimal that rounds to the value, as Java's `Float.toString` (JDK 19 and later) defines it:
   `1.0`, `0.1`, `1.0E10`, `-0.0`, `NaN`, `Infinity`, `-Infinity`.
 - `bool`: `true` or `false`.

@@ -115,6 +115,7 @@ final class MapIndexer implements KeyEquality {
             case byte[] tags -> tags[entry] & TAG_MASK;
             case boolean[] bools -> bools[entry] ? 1 : 0;
             case int[] ints -> ints[entry];
+            case long[] longs -> Long.hashCode(longs[entry]);
             case float[] floats -> Floats.keyBits(floats[entry]);
             case Object[] references -> Strings.hashNullable((@Nullable String) references[entry]);
             default -> throw new IllegalStateException("not a column: " + column);
@@ -136,6 +137,7 @@ final class MapIndexer implements KeyEquality {
             case byte[] tags -> (tags[first] & TAG_MASK) == (tags[second] & TAG_MASK);
             case boolean[] bools -> bools[first] == bools[second];
             case int[] ints -> ints[first] == ints[second];
+            case long[] longs -> longs[first] == longs[second];
             case float[] floats -> Floats.identical(floats[first], floats[second]);
             case Object[] references ->
                 equalStrings((@Nullable String) references[first], (@Nullable String) references[second], budget);

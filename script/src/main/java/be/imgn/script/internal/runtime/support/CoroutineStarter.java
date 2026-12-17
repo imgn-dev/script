@@ -25,14 +25,16 @@ public final class CoroutineStarter {
     }
 
     /// Creates a coroutine of the function whose resume slot is `resumeSlot`, whose result has `resultInts`,
-    /// `resultFloats` and `resultReferences` scalars of each kind, which the start method then fills with its
-    /// parameters and passes to [#start(CoroutineFrame)].
+    /// `resultFloats`, `resultLongs` and `resultReferences` scalars of each kind, which the start method then fills
+    /// with its parameters and passes to [#start(CoroutineFrame)].
     ///
     /// @throws IllegalStateException if a reload's journal is open
     /// @throws be.imgn.script.ScriptTrap `too many coroutines`, `allocation budget exceeded` or `vm size
     ///     exceeded`, before anything changed
-    public CoroutineFrame create(FunctionSlot resumeSlot, int resultInts, int resultFloats, int resultReferences) {
-        return scheduler.create(resumeSlot, moduleIndex, resultInts, resultFloats, resultReferences, owning);
+    public CoroutineFrame create(
+            FunctionSlot resumeSlot, int resultInts, int resultFloats, int resultLongs, int resultReferences) {
+        return scheduler.create(
+                resumeSlot, moduleIndex, resultInts, resultFloats, resultLongs, resultReferences, owning);
     }
 
     /// Runs `frame` until its first suspension or its end, and returns its handle: what `start` yields.

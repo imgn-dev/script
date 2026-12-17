@@ -2,6 +2,7 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.layout.ScalarKind;
+import be.imgn.script.internal.runtime.support.LongArithmetic;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -13,8 +14,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// Folds constant expressions of the bound tree to their values (design 3.2), with exactly the run-time
-/// semantics: wrapping `i32` arithmetic, IEEE `f32` arithmetic in Java `float`, and short-circuit `&&` and
-/// `||`, whose right operand is checked for constness but not evaluated when the left one decides.
+/// semantics: wrapping `i32` arithmetic, `i64` arithmetic that fails where it would trap, IEEE `f32` arithmetic in
+/// Java `float`, and short-circuit `&&` and `||`, whose right operand is checked for constness but not evaluated
+/// when the left one decides.
 ///
 /// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and
 /// operators; from milestone 4 (design 1.8), also of constructions of structs whose values are constant
@@ -30,7 +32,7 @@ final class ConstantFolder {
 
     /// The scalar types a constant can have, and so a field read used as a value on its own.
     private static final Set<Type> SCALAR_CONSTANT_TYPES =
-            Set.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
+            Set.of(BuiltinType.I32, BuiltinType.I64, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
 
     private final FoldingBudget budget = new FoldingBudget();
 
@@ -86,6 +88,7 @@ final class ConstantFolder {
     static BoundExpression.Literal literalOf(Object value, SourceSpan span) {
         return switch (value) {
             case Integer integer -> new BoundExpression.IntegerLiteral(integer, span);
+            case Long integer -> new BoundExpression.LongLiteral(integer, span);
             case Float floatingPoint -> new BoundExpression.FloatLiteral(floatingPoint, span);
             case Boolean bool -> new BoundExpression.BooleanLiteral(bool, span);
             case String string -> new BoundExpression.StringLiteral(string, span);
@@ -96,19 +99,29 @@ final class ConstantFolder {
     private Object evaluate(BoundExpression expression) {
         operations++;
         return switch (expression) {
-            case BoundExpression.IntegerLiteral literal -> literal.value();
-            case BoundExpression.FloatLiteral literal -> literal.value();
-            case BoundExpression.BooleanLiteral literal -> literal.value();
-            case BoundExpression.StringLiteral literal -> literal.value();
+            case BoundExpression.Literal literal -> literalValue(literal);
             case BoundExpression.Unary unary -> evaluateUnary(unary);
             case BoundExpression.Binary binary -> evaluateBinary(binary);
             case BoundExpression.Conversion conversion -> evaluateConversion(conversion);
             case BoundExpression.Interpolation interpolation -> evaluateInterpolation(interpolation);
             case BoundExpression.Compound compound -> evaluateCompound(compound);
-            case BoundExpression.EmptyCollection _, BoundExpression.FunctionConstant _ -> expression;
+            case BoundExpression.EmptyCollection _ -> expression;
             case BoundExpression.ListLiteral _, BoundExpression.MapLiteral _, BoundExpression.FilledCollection _ ->
                 throw new FoldingFailure(Reason.COLLECTION_LITERAL, expression.span(), 0);
             default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
+        };
+    }
+
+    /// Returns the value of `literal`: its scalar, or the function constant itself; `null` is never constant.
+    private static Object literalValue(BoundExpression.Literal literal) {
+        return switch (literal) {
+            case BoundExpression.IntegerLiteral integer -> integer.value();
+            case BoundExpression.LongLiteral integer -> integer.value();
+            case BoundExpression.FloatLiteral floatingPoint -> floatingPoint.value();
+            case BoundExpression.BooleanLiteral bool -> bool.value();
+            case BoundExpression.StringLiteral string -> string.value();
+            case BoundExpression.FunctionConstant constant -> constant;
+            case BoundExpression.NullLiteral _ -> throw new FoldingFailure(Reason.NOT_CONSTANT, literal.span(), 0);
         };
     }
 
@@ -223,8 +236,8 @@ final class ConstantFolder {
     }
 
     /// Folds a variant of a sum type (design 1.8): its tag, then the values in written order, each placed at its
-    /// field's slots, and the neutral value of their kind (`0`, `0.0f` or `null`) in the slots the variant does not
-    /// use (design 7.1), charged to the budget one unit per scalar of the sum type.
+    /// field's slots, and the neutral value of their kind (`0`, `0.0f`, `0L` or `null`) in the slots the variant
+    /// does not use (design 7.1), charged to the budget one unit per scalar of the sum type.
     private BoundExpression.CompoundConstant evaluateVariant(BoundExpression.VariantConstruction construction) {
         var type = construction.type();
         var scalars = new ArrayList<@Nullable Object>();
@@ -248,6 +261,7 @@ final class ConstantFolder {
         return switch (kind) {
             case INT -> 0;
             case FLOAT -> 0.0f;
+            case LONG -> 0L;
             case REFERENCE -> null;
         };
     }
@@ -282,7 +296,7 @@ final class ConstantFolder {
         return value;
     }
 
-    /// Returns whether a constant can have the scalar type `type`: `i32`, `f32`, `bool`, `string`, or a
+    /// Returns whether a constant can have the scalar type `type`: `i32`, `i64`, `f32`, `bool`, `string`, or a
     /// function type (milestone 6 design 1.2 rule 5), whose value is a named function of the module.
     private static boolean isScalarConstantType(Type type) {
         return SCALAR_CONSTANT_TYPES.contains(type) || type instanceof FunctionType;
@@ -326,19 +340,28 @@ final class ConstantFolder {
         var operand = evaluate(unary.operand());
         return switch (unary.operator()) {
             case I32_NEGATE -> -(int) operand;
+            case I64_NEGATE -> {
+                var value = (long) operand;
+                if (value == Long.MIN_VALUE) {
+                    throw new FoldingFailure(Reason.INTEGER_OVERFLOW, unary.span(), 0);
+                }
+                yield -value;
+            }
             case F32_NEGATE -> -(float) operand;
             case BOOL_NOT -> !(boolean) operand;
             case I32_BIT_NOT -> ~(int) operand;
         };
     }
 
-    /// Converts with the run-time semantics: `i2f` and `f2i` are Java's casts, and `string(...)` is the text form,
+    /// Converts with the run-time semantics: `i2f`, `f2i`, `i2l`, `l2f` are Java's casts, the conversions of an
+    /// `i64` to `i32` and of an `f32` to `i64` fail where they would trap, and `string(...)` is the text form,
     /// charged to the budget like any string the folder builds.
     private Object evaluateConversion(BoundExpression.Conversion conversion) {
         var operand = evaluate(conversion.operand());
         return switch (conversion.target()) {
-            case I32 -> operand instanceof Float value ? (int) (float) value : operand;
-            case F32 -> operand instanceof Integer value ? (float) (int) value : operand;
+            case I32 -> toI32(conversion, operand);
+            case I64 -> toI64(conversion, operand);
+            case F32 -> toF32(operand);
             case STRING -> textForm(conversion, operand);
             default -> throw new IllegalStateException("not a conversion target: " + conversion.target());
         };
@@ -372,9 +395,36 @@ final class ConstantFolder {
     }
 
     /// Returns the text form of a value, as `string(...)` and interpolation give it at run time.
+    private static Object toI32(BoundExpression.Conversion conversion, Object operand) {
+        return switch (operand) {
+            case Float value -> (int) (float) value;
+            case Long value when LongArithmetic.fitsI32(value) -> (int) (long) value;
+            case Long _ -> throw new FoldingFailure(Reason.CONVERSION_OUT_OF_RANGE, conversion.span(), 0);
+            default -> operand;
+        };
+    }
+
+    private static Object toI64(BoundExpression.Conversion conversion, Object operand) {
+        return switch (operand) {
+            case Integer value -> (long) value;
+            case Float value when LongArithmetic.fitsI64(value) -> (long) (float) value;
+            case Float _ -> throw new FoldingFailure(Reason.CONVERSION_OUT_OF_RANGE, conversion.span(), 0);
+            default -> operand;
+        };
+    }
+
+    private static Object toF32(Object operand) {
+        return switch (operand) {
+            case Integer value -> (float) value;
+            case Long value -> (float) value;
+            default -> operand;
+        };
+    }
+
     private static String textOf(Object value) {
         return switch (value) {
             case Integer integer -> TextForms.of(integer);
+            case Long integer -> TextForms.of(integer);
             case Float floatingPoint -> TextForms.of(floatingPoint);
             case Boolean bool -> TextForms.of(bool);
             default -> (String) value;
@@ -402,10 +452,21 @@ final class ConstantFolder {
                 floatArithmetic(operator, (float) left, (float) right);
             case I32_LESS, I32_LESS_OR_EQUAL, I32_GREATER, I32_GREATER_OR_EQUAL, I32_EQUAL, I32_NOT_EQUAL ->
                 integerComparison(operator, (int) left, (int) right);
+            case I64_ADD,
+                    I64_SUBTRACT,
+                    I64_MULTIPLY,
+                    I64_DIVIDE,
+                    I64_REMAINDER,
+                    I64_LESS,
+                    I64_LESS_OR_EQUAL,
+                    I64_GREATER,
+                    I64_GREATER_OR_EQUAL,
+                    I64_EQUAL,
+                    I64_NOT_EQUAL -> longOperation(binary, (long) left, (long) right);
             case F32_LESS, F32_LESS_OR_EQUAL, F32_GREATER, F32_GREATER_OR_EQUAL, F32_EQUAL, F32_NOT_EQUAL ->
                 floatComparison(operator, (float) left, (float) right);
-            case BOOL_EQUAL -> (boolean) left == (boolean) right;
-            case BOOL_NOT_EQUAL -> (boolean) left != (boolean) right;
+            case BOOL_EQUAL, BOOL_NOT_EQUAL ->
+                ((boolean) left == (boolean) right) == (operator == BoundBinaryOperator.BOOL_EQUAL);
             case STRING_EQUAL, STRING_NOT_EQUAL -> stringEquality(binary, (String) left, (String) right);
             case STRING_LESS, STRING_LESS_OR_EQUAL, STRING_GREATER, STRING_GREATER_OR_EQUAL ->
                 stringOrdering(binary, (String) left, (String) right);
@@ -449,6 +510,45 @@ final class ConstantFolder {
         };
     }
 
+    /// Folds an `i64` arithmetic operator or comparison.
+    private static Object longOperation(BoundExpression.Binary binary, long left, long right) {
+        return switch (binary.operator()) {
+            case I64_ADD, I64_SUBTRACT, I64_MULTIPLY, I64_DIVIDE, I64_REMAINDER -> longArithmetic(binary, left, right);
+            default -> longComparison(binary.operator(), left, right);
+        };
+    }
+
+    /// Folds an `i64` operator, failing where the run time traps: on a zero divisor, and on an exact result that does
+    /// not fit, decided as [LongArithmetic] decides it.
+    private static long longArithmetic(BoundExpression.Binary binary, long left, long right) {
+        var operator = binary.operator();
+        var dividing = operator == BoundBinaryOperator.I64_DIVIDE || operator == BoundBinaryOperator.I64_REMAINDER;
+        if (dividing && right == 0) {
+            throw new FoldingFailure(Reason.DIVISION_BY_ZERO, binary.operatorSpan(), 0);
+        }
+        if (longOverflows(operator, left, right)) {
+            throw new FoldingFailure(Reason.INTEGER_OVERFLOW, binary.span(), 0);
+        }
+        return switch (operator) {
+            case I64_ADD -> left + right;
+            case I64_SUBTRACT -> left - right;
+            case I64_MULTIPLY -> left * right;
+            case I64_DIVIDE -> left / right;
+            default -> left % right;
+        };
+    }
+
+    /// Returns whether the exact result of the `i64` `operator` on `left` and `right` does not fit in an `i64`.
+    private static boolean longOverflows(BoundBinaryOperator operator, long left, long right) {
+        return switch (operator) {
+            case I64_ADD -> LongArithmetic.additionOverflows(left, right, left + right);
+            case I64_SUBTRACT -> LongArithmetic.subtractionOverflows(left, right, left - right);
+            case I64_MULTIPLY -> LongArithmetic.multiplicationOverflows(Math.multiplyHigh(left, right), left * right);
+            case I64_DIVIDE -> left == Long.MIN_VALUE && right == -1;
+            default -> false;
+        };
+    }
+
     /// The JVM's shifts use only the low five bits of the count, as Java's do.
     private static int integerBitwise(BoundBinaryOperator operator, int left, int right) {
         return switch (operator) {
@@ -478,6 +578,17 @@ final class ConstantFolder {
             case I32_GREATER -> left > right;
             case I32_GREATER_OR_EQUAL -> left >= right;
             case I32_EQUAL -> left == right;
+            default -> left != right;
+        };
+    }
+
+    private static boolean longComparison(BoundBinaryOperator operator, long left, long right) {
+        return switch (operator) {
+            case I64_LESS -> left < right;
+            case I64_LESS_OR_EQUAL -> left <= right;
+            case I64_GREATER -> left > right;
+            case I64_GREATER_OR_EQUAL -> left >= right;
+            case I64_EQUAL -> left == right;
             default -> left != right;
         };
     }
@@ -540,8 +651,12 @@ final class ConstantFolder {
         NOT_CONSTANT,
         /// It holds a collection literal with elements, or `filled`, which allocate (milestone 5 design 1.2).
         COLLECTION_LITERAL,
-        /// It divides an `i32` by zero.
+        /// It divides an `i32` or an `i64` by zero.
         DIVISION_BY_ZERO,
+        /// Its `i64` arithmetic overflows, which traps at run time.
+        INTEGER_OVERFLOW,
+        /// It converts a value to an integer type that cannot hold it, which traps at run time.
+        CONVERSION_OUT_OF_RANGE,
         /// It builds a string too long for a class-file constant.
         TOO_LONG,
         /// Its string work exceeds the folding budget.
@@ -551,7 +666,7 @@ final class ConstantFolder {
     /// The result of folding an expression.
     sealed interface Result permits Value, Failure {}
 
-    /// A folded value: an `Integer`, `Float`, `Boolean` or `String`, a [BoundExpression.CompoundConstant], or a
+    /// A folded value: an `Integer`, `Long`, `Float`, `Boolean` or `String`, a [BoundExpression.CompoundConstant], or a
     /// [BoundExpression.EmptyCollection].
     record Value(Object value) implements Result {}
 

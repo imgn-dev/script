@@ -7,7 +7,7 @@ import be.imgn.script.internal.java.DeclaredClass;
 /// arguments, or is a wildcard.
 ///
 /// Constructors are compared with `equals`: two patterns with equal constructors match the same values at the head,
-/// except for [Interval]s and [Cell]s, which [#covers(Constructor)] compares by inclusion.
+/// except for [Interval]s, [LongInterval]s and [Cell]s, which [#covers(Constructor)] compares by inclusion.
 sealed interface Constructor {
 
     /// Returns whether every value this constructor, as the head of a pattern, matches at the head of a value built
@@ -33,6 +33,16 @@ sealed interface Constructor {
         @Override
         public boolean covers(Constructor other) {
             return other instanceof Interval(var otherLow, var otherHigh) && low <= otherLow && otherHigh <= high;
+        }
+    }
+
+    /// The `i64` values from `low` to `high`, both included: a literal or a range. A column of them is tested one
+    /// pattern at a time, as an `f32` column is, and is never complete without a wildcard.
+    record LongInterval(long low, long high) implements Constructor {
+
+        @Override
+        public boolean covers(Constructor other) {
+            return other instanceof LongInterval(var otherLow, var otherHigh) && low <= otherLow && otherHigh <= high;
         }
     }
 

@@ -188,6 +188,7 @@ final class JavaEmitter {
         ConstantDesc neutral = switch (kind) {
             case INT -> 0;
             case FLOAT -> 0.0f;
+            case LONG -> 0L;
             case REFERENCE -> null;
         };
         context.code().loadConstant(neutral);

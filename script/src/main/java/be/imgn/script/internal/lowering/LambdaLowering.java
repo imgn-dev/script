@@ -420,12 +420,14 @@ final class LambdaLowering {
     private static CaptureShape shapeOf(List<CaptureScalar> scalars) {
         var intNames = new ArrayList<String>();
         var floatNames = new ArrayList<String>();
+        var longNames = new ArrayList<String>();
         var referenceNames = new ArrayList<String>();
         var counted = new ArrayList<Integer>();
         for (var scalar : scalars) {
             var names = switch (scalar.kind()) {
                 case INT -> intNames;
                 case FLOAT -> floatNames;
+                case LONG -> longNames;
                 case REFERENCE -> referenceNames;
             };
             if (scalar.counted()) {
@@ -433,13 +435,14 @@ final class LambdaLowering {
             }
             names.add(scalar.local().name());
         }
-        return new CaptureShape(intNames, floatNames, referenceNames, counted);
+        return new CaptureShape(intNames, floatNames, longNames, referenceNames, counted);
     }
 
     private static RuntimeMember initializerOf(ScalarKind kind) {
         return switch (kind) {
             case INT -> CompilerRuntime.FUNCTION_VALUE_INIT_INT;
             case FLOAT -> CompilerRuntime.FUNCTION_VALUE_INIT_FLOAT;
+            case LONG -> CompilerRuntime.FUNCTION_VALUE_INIT_LONG;
             case REFERENCE -> CompilerRuntime.FUNCTION_VALUE_INIT_REFERENCE;
         };
     }

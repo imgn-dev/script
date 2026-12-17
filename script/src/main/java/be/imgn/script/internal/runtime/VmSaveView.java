@@ -63,7 +63,7 @@ final class VmSaveView implements VmStateView {
         return states;
     }
 
-    /// Returns whether the values of `type` are script values a save holds (design 3.1): `i32`, `f32`, `bool`,
+    /// Returns whether the values of `type` are script values a save holds (design 3.1): `i32`, `i64`, `f32`, `bool`,
     /// `string`, `string?`, or a struct whose fields, at any depth, are of such types or `Option`s of such
     /// structs; not a Java type, nor a struct with a field of one.
     static boolean isScriptValueType(Type type) {
@@ -71,7 +71,7 @@ final class VmSaveView implements VmStateView {
         pending.push(type);
         while (!pending.isEmpty()) {
             switch (pending.pop()) {
-                case BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING -> {
+                case BuiltinType.I32, BuiltinType.I64, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING -> {
                     // A script value.
                 }
                 case NullableType(var base) when base == BuiltinType.STRING -> {

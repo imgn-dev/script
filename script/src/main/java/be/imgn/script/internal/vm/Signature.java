@@ -135,6 +135,7 @@ public sealed interface Signature {
         private static Class<?> jvmClassOf(Type type) {
             return switch (type) {
                 case BuiltinType.I32 -> int.class;
+                case BuiltinType.I64 -> long.class;
                 case BuiltinType.F32 -> float.class;
                 case BuiltinType.BOOL -> boolean.class;
                 case BuiltinType.STRING -> String.class;

@@ -14,6 +14,8 @@ public enum ColumnKind {
     INT(ColumnShape.INT_CODE, TypeKind.INT),
     /// A `float` scalar, as a `float[]`.
     FLOAT(ColumnShape.FLOAT_CODE, TypeKind.FLOAT),
+    /// A `long` scalar, as a `long[]`.
+    LONG(ColumnShape.LONG_CODE, TypeKind.LONG),
     /// A reference scalar, as an `Object[]`.
     REFERENCE(ColumnShape.REFERENCE_CODE, TypeKind.REFERENCE);
 

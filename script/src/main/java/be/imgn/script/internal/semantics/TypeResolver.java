@@ -26,27 +26,18 @@ import org.jspecify.annotations.Nullable;
 final class TypeResolver {
 
     /// The built-in types, scalars and structs (milestone 4 design 6.1), by name.
-    private static final Map<String, Type> BUILTIN_TYPES_BY_NAME = Map.of(
-            "i32",
-            BuiltinType.I32,
-            "f32",
-            BuiltinType.F32,
-            "bool",
-            BuiltinType.BOOL,
-            "string",
-            BuiltinType.STRING,
-            "vec2",
-            BuiltinStructs.VEC2.type(),
-            "vec3",
-            BuiltinStructs.VEC3.type(),
-            "vec4",
-            BuiltinStructs.VEC4.type(),
-            "quat",
-            BuiltinStructs.QUAT.type(),
-            SubscriptionType.NAME,
-            SubscriptionType.SUBSCRIPTION,
-            CoroutineType.NAME,
-            CoroutineType.COROUTINE);
+    private static final Map<String, Type> BUILTIN_TYPES_BY_NAME = Map.ofEntries(
+            Map.entry("i32", BuiltinType.I32),
+            Map.entry("i64", BuiltinType.I64),
+            Map.entry("f32", BuiltinType.F32),
+            Map.entry("bool", BuiltinType.BOOL),
+            Map.entry("string", BuiltinType.STRING),
+            Map.entry("vec2", BuiltinStructs.VEC2.type()),
+            Map.entry("vec3", BuiltinStructs.VEC3.type()),
+            Map.entry("vec4", BuiltinStructs.VEC4.type()),
+            Map.entry("quat", BuiltinStructs.QUAT.type()),
+            Map.entry(SubscriptionType.NAME, SubscriptionType.SUBSCRIPTION),
+            Map.entry(CoroutineType.NAME, CoroutineType.COROUTINE));
 
     /// The name of `Option<T>`.
     private static final String OPTION = "Option";

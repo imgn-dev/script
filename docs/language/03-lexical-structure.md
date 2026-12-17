@@ -28,9 +28,9 @@ A keyword is never a name, so a Java member named like one (`start`, `wait`, `ma
 from a script: `hero.wait()` is a syntax error. A host exposes such a member under another name, through a method of
 its own.
 
-The built-in type names `i32`, `f32`, `bool`, `string`, `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`,
-`List`, `Map`, `Subscription` and `Coroutine`, the built-in function `print`, the namespaces `math`, `random` and
-`events`, and the variants `Some`, `None`, `Ok` and `Err` are not keywords but **predeclared names**: no function,
+The built-in type names `i32`, `i64`, `f32`, `bool`, `string`, `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`,
+`Array`, `List`, `Map`, `Subscription` and `Coroutine`, the built-in function `print`, the namespaces `math`, `random`
+and `events`, and the variants `Some`, `None`, `Ok` and `Err` are not keywords but **predeclared names**: no function,
 constant, variable, parameter, pattern binding, type or variant may be declared with one of them. *(M5)* `Array`, `List`
 and `Map` name the collection types (9). *(M6)* `Subscription` names the handle of a subscription and `events` the
 namespace of events (12). *(M10)* `Coroutine` names the handle of a coroutine (13.4).
@@ -42,6 +42,7 @@ after `wait`, followed by `;` (`wait next;`, 13.3). A local named `next` is wait
 
 ```
 integer-literal = decimal-digits | "0x" , hex-digits | "0b" , binary-digits ;
+i64-literal     = decimal-digits , "i64" ;
 float-literal   = decimal-digits , "." , decimal-digits , [ exponent ]
                 | decimal-digits , exponent ;
 exponent        = ( "e" | "E" ) , [ "+" | "-" ] , decimal-digits ;
@@ -56,6 +57,12 @@ string-literal  = '"' , { string-character | escape | interpolation } , '"' ;
   Underscores separate digits: they may not start or end a digit group or follow each other (`1__0`, `1_`, `0x_FF` are
   malformed). Leading zeros are allowed and do not mean octal (`007` is `7`). The prefixes are lower case (`0X1F` is
   malformed).
+- An **`i64` literal** is a decimal integer literal followed directly by the suffix `i64`, and has type `i64`:
+  `5_000_000_000i64`, `0i64`. Its value must be at most `9223372036854775807` (`i64.max`), except that
+  `-9223372036854775808i64` is accepted as the negation of a literal (`i64.min`); a literal out of range is a compile
+  error (E0012). The suffix follows decimal digits only: `0x10i64` and `1.5i64` are malformed, and so is a suffix
+  followed by more letters or digits (`5i64x`). Without the suffix, an integer literal is an `i32` wherever it stands:
+  `let big: i64 = 5;` is a type error, written `5i64` or `i64(5)`.
 - A number immediately followed by a letter, a digit of another base or `_` is malformed (`1abc`, `0b102`, `1e`,
   `1e+`). A `.` after digits starts a fraction only when a digit follows; `1..5` is an integer followed by `..`, and
   `1.` alone is malformed.
@@ -65,7 +72,8 @@ string-literal  = '"' , { string-character | escape | interpolation } , '"' ;
   conversion: the literal denotes the nearest `f32`.
 - **Negative literals.** A prefix `-` whose operand is directly an integer literal (not parenthesised; whitespace
   between them is allowed) forms one negative literal, so `-2147483648` and `- 2147483648` are `i32.min`, while
-  `-(2147483648)` and `x - 2147483648` are errors (the literal alone is out of range).
+  `-(2147483648)` and `x - 2147483648` are errors (the literal alone is out of range). The same holds for an `i64`
+  literal: `-9223372036854775808i64` is `i64.min`.
 - A **string literal** is delimited by double quotes and may not contain a raw line break; an unterminated string
   ends at the end of its line. A `\u{X}` escape is invalid when it has no digits or more than 6, names a surrogate
   (`\u{D800}`) or a value above `10FFFF`, or lacks its closing brace. Escapes: `\n`, `\r`, `\t`,

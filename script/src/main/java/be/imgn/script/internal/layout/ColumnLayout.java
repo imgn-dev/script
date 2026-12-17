@@ -125,6 +125,7 @@ public record ColumnLayout(List<Column> columns, int keyColumns, String logicalL
         return switch (scalar.kind()) {
             case INT -> new ColumnContent(ColumnKind.INT, null);
             case FLOAT -> new ColumnContent(ColumnKind.FLOAT, null);
+            case LONG -> new ColumnContent(ColumnKind.LONG, null);
             case REFERENCE -> new ColumnContent(ColumnKind.REFERENCE, CountedClass.holding(scalar.jvmClass()));
         };
     }

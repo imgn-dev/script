@@ -1,0 +1,9 @@
+// The values of an `i64` are never all listed: a `match` on one needs a wildcard or a name, even when its ranges
+// cover the whole range.
+fn describe(n: i64) -> string {
+    return match n { // expect error E0269: this 'match' does not cover every value: missing case '_'
+        i64.min..=0i64 => "none",
+        1i64..=i64.max => "some",
+    };
+}
+print(describe(2i64));

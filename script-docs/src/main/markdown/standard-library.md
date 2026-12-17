@@ -19,19 +19,31 @@ print(i32.max); // expect: 2147483647
 print(f32.parse("0.75") == Some(0.75)); // expect: true
 ```
 
-`math` has `abs`, `min`, `max`, `clamp` and `sign` for `i32` and `f32`, and for `f32` `floor`, `ceil`, `trunc`,
+`math` has `abs`, `min`, `max`, `clamp` and `sign` for `i32`, `i64` and `f32`, and for `f32` `floor`, `ceil`, `trunc`,
 `round`, `sqrt`, `pow`, `exp`, `log`, `lerp`, the trigonometric functions (`sin`, `cos`, `tan`, `asin`, `acos`,
 `atan`, `atan2`), `hypot`, and the constants `pi` and `tau`. `math.round`, `floor` and `ceil` return an `f32`:
-`i32(...)` turns the result into an integer. Angles are in radians. Arguments are all `i32` or all `f32`, never mixed:
+`i32(...)` turns the result into an integer. Angles are in radians. Arguments are all of one type, never mixed:
 
 ```script invalid
 let level = 3;
 let scale = math.max(level, 1.5); // expect error E0238: no form of 'math.max' accepts ('i32', 'f32')
 ```
 
-`i32.min`, `i32.max`, `f32.infinity`, `f32.nan`, `f32.epsilon` and the other limits are constants, and
-`x.isNaN()` and `x.isFinite()` test an `f32`. `i32.parse(text)` and `f32.parse(text)` read a number from text, and
-return `None` when it is not one.
+For `i64`, `math.pow(base, exponent)` takes an `i32` exponent, and `math.mulDiv(a, b, c)` computes `a * b / c` from
+the exact 128-bit product, so a price times a large quantity never overflows on the way; it truncates, `mulDivRound`
+rounds to the nearest (halves up) and `mulDivCeil` rounds up. All of them trap when the result does not fit:
+
+```script
+let unitPrice = 1_999i64;
+print(math.mulDiv(unitPrice, 3_000_000_000i64, 1_000i64)); // expect: 5997000000
+print(math.mulDivRound(5i64, 1i64, 2i64)); // expect: 3
+print(math.mulDivCeil(7i64, 1i64, 2i64)); // expect: 4
+print(math.pow(10i64, 12)); // expect: 1000000000000
+```
+
+`i32.min`, `i32.max`, `i64.min`, `i64.max`, `f32.infinity`, `f32.nan`, `f32.epsilon` and the other limits are
+constants, and `x.isNaN()` and `x.isFinite()` test an `f32`. `i32.parse(text)`, `i64.parse(text)` and `f32.parse(text)`
+read a number from text, and return `None` when it is not one.
 
 ## Vectors and rotations
 

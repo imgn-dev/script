@@ -28,7 +28,7 @@ class CoroutineInspectionTest {
         var slot = quests.links().coroutineSlot(FunctionIdentity.coroutine("quests", "walk"), CaptureLayout.none());
         var starter = new CoroutineStarter(runtime.scheduler(), ModuleIndex.NONE, false);
 
-        starter.start(starter.create(slot, 0, 0, 0));
+        starter.start(starter.create(slot, 0, 0, 0, 0));
 
         var coroutines = vm.inspect().coroutines();
         assertThat(coroutines)

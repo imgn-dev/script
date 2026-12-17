@@ -150,6 +150,7 @@ final class CoroutineEmitter {
         var result = context.descriptors().layouts().layoutOf(function.symbol().returnType());
         code.loadConstant(result.kindCount(ScalarKind.INT));
         code.loadConstant(result.kindCount(ScalarKind.FLOAT));
+        code.loadConstant(result.kindCount(ScalarKind.LONG));
         code.loadConstant(result.kindCount(ScalarKind.REFERENCE));
         RuntimeReferences.invokeVirtual(code, CompilerRuntime.COROUTINE_STARTER_CREATE);
         code.astore(frameSlot);
@@ -370,6 +371,7 @@ final class CoroutineEmitter {
             expressions.emit(value);
             var member = switch (kind) {
                 case FLOAT -> CompilerRuntime.COROUTINE_FRAME_FINISH_FLOAT;
+                case LONG -> CompilerRuntime.COROUTINE_FRAME_FINISH_LONG;
                 case REFERENCE -> CompilerRuntime.COROUTINE_FRAME_FINISH_REFERENCE;
                 default -> CompilerRuntime.COROUTINE_FRAME_FINISH_INT;
             };
@@ -390,6 +392,7 @@ final class CoroutineEmitter {
             var take = switch (first.kind()) {
                 case INT -> CompilerRuntime.COROUTINE_FRAME_TAKE_RESULT_INT;
                 case FLOAT -> CompilerRuntime.COROUTINE_FRAME_TAKE_RESULT_FLOAT;
+                case LONG -> CompilerRuntime.COROUTINE_FRAME_TAKE_RESULT_LONG;
                 case REFERENCE -> CompilerRuntime.COROUTINE_FRAME_TAKE_RESULT_REFERENCE;
             };
             RuntimeReferences.invokeVirtual(code, take);
@@ -468,20 +471,22 @@ final class CoroutineEmitter {
         }
     }
 
-    /// The slots of a coroutine's frame variables in the frame's `int`, `float` and reference arrays (design 4.2), as
-    /// [CoroutineFrameLayout#shape()] numbers them.
+    /// The slots of a coroutine's frame variables in the frame's `int`, `float`, `long` and reference arrays (design
+    /// 4.2), as [CoroutineFrameLayout#shape()] numbers them.
     private record FrameSlots(Map<LocalVariable, Integer> slots) {
 
         static FrameSlots of(CoroutineFrameLayout frame) {
             var slots = new IdentityHashMap<LocalVariable, Integer>();
             var ints = 0;
             var floats = 0;
+            var longs = 0;
             var references = 0;
             for (var variable : frame.variables()) {
                 for (var scalar : variable.scalars()) {
                     var slot = switch (JvmTypes.typeKindOf(scalar.type())) {
                         case INT, BOOLEAN -> ints++;
                         case FLOAT -> floats++;
+                        case LONG -> longs++;
                         default -> references++;
                     };
                     slots.put(scalar, slot);
@@ -549,6 +554,7 @@ final class CoroutineEmitter {
             return switch (kind) {
                 case INT, BOOLEAN -> CompilerRuntime.COROUTINE_FRAME_STORE_INT;
                 case FLOAT -> CompilerRuntime.COROUTINE_FRAME_STORE_FLOAT;
+                case LONG -> CompilerRuntime.COROUTINE_FRAME_STORE_LONG;
                 default -> CompilerRuntime.COROUTINE_FRAME_STORE_REFERENCE;
             };
         }
@@ -557,6 +563,7 @@ final class CoroutineEmitter {
             return switch (kind) {
                 case INT, BOOLEAN -> CompilerRuntime.COROUTINE_FRAME_INT_SLOT;
                 case FLOAT -> CompilerRuntime.COROUTINE_FRAME_FLOAT_SLOT;
+                case LONG -> CompilerRuntime.COROUTINE_FRAME_LONG_SLOT;
                 default -> CompilerRuntime.COROUTINE_FRAME_REFERENCE_SLOT;
             };
         }

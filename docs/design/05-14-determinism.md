@@ -11,10 +11,16 @@
   JVM. `VectorMathTest` pins them against bits computed outside the project from the definitions, on inputs chosen so
   that another association of a sum, or a fused multiply-add, gives other bits. Text forms of vectors join the `f32`
   forms of their components (`vec3(1.0, 2.0, 3.0)`).
-- *(M4)* `i32.parse` and `f32.parse` accept an ASCII grammar checked by the runtime library (`Numbers`); `f32.parse`
-  then uses `Float.parseFloat`, which is correctly rounded, so a text gives the same `f32` everywhere. A `match` on
-  `string` literals switches on `String.hashCode`, which is specified.
-- Text forms use `Integer.toString` and `Float.toString`, both specified exactly.
+- `i64` arithmetic, conversions and `math` functions are integer operations on Java `long`, which the JVM specifies
+  exactly; whether one traps is decided from the exact result (`Math.multiplyHigh` for `*`, the full 128-bit product
+  of `Math.unsignedMultiplyHigh` for `mulDiv`, `mulDivRound` and `mulDivCeil`), never from a platform's overflow flag.
+  `i64(x)` of an `f32` compares with `2^63` as an exact `f32` before converting, and `f32(x)` of an `i64` is Java's
+  `(float)`, round half to even. The compiler folds constants with the same methods, so a folded result is the run
+  time's.
+- *(M4)* `i32.parse`, `f32.parse` and `i64.parse` accept an ASCII grammar checked by the runtime library (`Numbers`);
+  `f32.parse` then uses `Float.parseFloat`, which is correctly rounded, so a text gives the same `f32` everywhere. A
+  `match` on `string` literals switches on `String.hashCode`, which is specified.
+- Text forms use `Integer.toString`, `Long.toString` and `Float.toString`, all specified exactly.
 - String operations work on UTF-16 code units only (ordering is `String.compareTo`). There is no case mapping: the
   JDK's case mappings follow the Unicode version of the running Java release, which changes between releases
   ([language 6.5](../language/06-expressions.md)).

@@ -5,7 +5,8 @@ package be.imgn.script;
 ///
 /// @since 0.1.0
 public enum TrapKind {
-    /// An `i32` division or remainder by zero.
+    /// An `i32` or `i64` division or remainder by zero, or a `math.mulDiv`, `math.mulDivRound` or `math.mulDivCeil`
+    /// by zero.
     ///
     /// @since 0.1.0
     INTEGER_DIVISION_BY_ZERO("integer division by zero"),
@@ -57,14 +58,15 @@ public enum TrapKind {
     /// `bound <= 0`, the `i32` form of `random.range(min, max)` with `min > max`, or its `f32` form unless
     /// `min <= max` and `max - min` is finite (so never with a NaN). The host's [VmRandom] throws an
     /// [IllegalArgumentException] instead. Also `Array.filled(n, v)` or `List.filled(n, v)` with a negative length
-    /// `n`.
+    /// `n`, and `math.pow` on an `i64` with a negative exponent.
     ///
     /// @since 0.1.0
     INVALID_ARGUMENT("invalid argument"),
 
-    /// A checked conversion between `i32` and a Java primitive that is not a script type was given a value that
-    /// does not fit: `i32.fromLong` of a `long` outside the range of `i32`, or `i32.toShort`, `i32.toByte` or
-    /// `i32.toChar` of an `i32` outside the range of a Java `short`, `byte` or `char`.
+    /// A checked conversion was given a value that does not fit: `i32(x)` of an `i64` outside the range of `i32`,
+    /// `i64(x)` of an `f32` that is NaN, infinite or outside the range of `i64`, `i32.fromLong` of a `long`
+    /// outside the range of `i32`, or `i32.toShort`, `i32.toByte` or `i32.toChar` of an `i32` outside the range of
+    /// a Java `short`, `byte` or `char`.
     ///
     /// @since 0.1.0
     CONVERSION_OUT_OF_RANGE("conversion out of range"),
@@ -176,7 +178,14 @@ public enum TrapKind {
     /// ends frees one. Its [ScriptTrap#limit()] is the limit: `too many coroutines (limit 65536)`.
     ///
     /// @since 0.1.0
-    TOO_MANY_COROUTINES("too many coroutines");
+    TOO_MANY_COROUTINES("too many coroutines"),
+
+    /// An `i64` operation whose exact result does not fit in 64 bits: `+`, `-`, `*`, unary `-`, `i64.min / -1`,
+    /// `math.abs(i64.min)`, `math.pow`, or a `math.mulDiv`, `math.mulDivRound` or `math.mulDivCeil` whose quotient
+    /// does not fit. The `i32` operations wrap instead, and never raise it.
+    ///
+    /// @since 0.1.0
+    INTEGER_OVERFLOW("integer overflow");
 
     private final String description;
 

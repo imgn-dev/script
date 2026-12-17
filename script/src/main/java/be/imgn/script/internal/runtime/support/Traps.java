@@ -14,6 +14,10 @@ final class Traps {
         return ApiAccess.factory().newScriptTrap(TrapKind.INTEGER_DIVISION_BY_ZERO);
     }
 
+    static ScriptTrap integerOverflow() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.INTEGER_OVERFLOW);
+    }
+
     static ScriptTrap indexOutOfBounds() {
         return ApiAccess.factory().newScriptTrap(TrapKind.INDEX_OUT_OF_BOUNDS);
     }

@@ -4,12 +4,12 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 
 | Trap                                    | Cause                                                          | Milestone |
 |-----------------------------------------|----------------------------------------------------------------|-----------|
-| `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
+| `integer division by zero`              | `i32` or `i64` `/` or `%` by zero, and `math.mulDiv`, `math.mulDivRound` or `math.mulDivCeil` with a zero divisor (14.3) | M0, after M10 |
 | `index out of bounds`                   | `substring` outside the string (M1); an array or list index outside `0..length`, `insert` outside `0..=length`, `removeAt` or `swapRemove` outside `0..length` (M5, 9.3) | M1, M5    |
 | `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9); an exception other than a trap thrown by the host's event trap listener during a raise from a script (M6, 12.5) | M2, M3, M4, M6 |
 | `java returned null`                    | `null` returned by a host function for a `string` (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a `null` record, or a `null` component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1) | M2, M3, M4 |
-| `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2); a coroutine waiting for its own handle (M10, 13.4) | M2, M5, M10 |
-| `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5) | M3 |
+| `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2); a coroutine waiting for its own handle (M10, 13.4); `math.pow` on an `i64` with a negative exponent (14.3) | M2, M5, M10, after M10 |
+| `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5); `i32(x)` of an `i64` outside the range of `i32`, and `i64(x)` of an `f32` that is NaN, infinite or outside the range of `i64` (6.8) | M3, after M10 |
 | `key not found`                         | `map[key]` read, or updated with `op=` or through a field, for an absent key (9.3) | M5 |
 | `collection modified during iteration`  | a change of the length of a collection a `for var` loop pins, or its replacement (9.6), or of a collection `removeWhere` or `sortBy` is calling its function for (M6, 9.3) | M5, M6 |
 | `collection is borrowed`                | a change to a lent collection, or a `for var` loop over it (9.6) | M5 |
@@ -23,6 +23,7 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 | `module disabled`                       | a call of a function, method or operator of a module the host disabled (`vm.disableModule`, M8, below), from the host, another module, a snippet, a function value or a Java callback, or a `start` of one of its coroutine functions (M10, 13.5); it names the disabled module | M8 |
 | `too many subscriptions`               | in a metered engine, a `subscribe` by a module that owns as many active subscriptions as its VM's `maxSubscriptions` allows (12.3); the message gives the limit (`too many subscriptions (limit 65536)`) | M8 |
 | `too many coroutines`                  | in a metered engine, a `start` by a module that started as many live coroutines as its VM's `maxCoroutines` allows, whatever module declares the coroutine function (13.2); the message gives the limit (`too many coroutines (limit 65536)`) | M10 |
+| `integer overflow`                      | an `i64` `+`, `-`, `*`, unary `-` or `/` whose exact result does not fit in 64 bits (6.2), `math.abs(i64.min)`, and an `i64` `math.pow` or `math.mulDiv` family result that does not fit (14.3); `i32` arithmetic wraps instead | after M10 |
 
 The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
 the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function

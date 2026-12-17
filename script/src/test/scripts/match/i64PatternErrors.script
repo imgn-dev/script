@@ -1,0 +1,19 @@
+// An `i64` pattern is an `i64` literal or constant: an `i32` one does not match an `i64`, nor an `i64` one an
+// `i32`; a range does not mix them; `-i64.min` does not fit, as in an expression; an arm after one that covers it
+// is unreachable.
+fn describe(n: i64) -> string {
+    return match n {
+        5 => "five", // expect error E0210: expected a value of type 'i32', found 'i64'
+        1i64..9 => "mixed", // expect error E0202: operator '..' cannot be applied to 'i64' and 'i32'
+        -i64.min => "overflow", // expect error E0297: this constant expression traps with 'integer overflow'
+        1i64..=9i64 => "small",
+        3i64 => "three", // expect warning W0004: unreachable pattern
+        _ => "other",
+    };
+}
+fn narrow(n: i32) -> string {
+    return match n {
+        5i64 => "five", // expect error E0210: expected a value of type 'i64', found 'i32'
+        _ => "other",
+    };
+}

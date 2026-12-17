@@ -36,6 +36,9 @@ public interface ValueVisitor {
     /// Reports an `i32`.
     void visitInt(int value);
 
+    /// Reports an `i64`.
+    void visitLong(long value);
+
     /// Reports an `f32`.
     void visitFloat(float value);
 

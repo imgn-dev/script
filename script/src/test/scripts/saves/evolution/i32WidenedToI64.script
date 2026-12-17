@@ -1,0 +1,34 @@
+// An `i32` saved where the current code has an `i64` widens without a mismatch: a module variable, a struct field
+// and the payload of an option or a variant. Inside a collection it is a type change like any other.
+// module: stats
+export struct Score { points: i32, rank: i32 }
+export enum Bonus { Flat(i32), Nothing }
+export var level = -2147483648;
+export var best = Score { points: 2147483647, rank: 3 };
+export var next: Option<i32> = Some(-7);
+export var bonus = Bonus.Flat(9);
+export var history = [1, 2];
+export global fn report() -> string {
+    let nextText = match next { Some(value) => "${value}", None => "none" };
+    let bonusText = match bonus { Bonus.Flat(value) => "${value}", Bonus.Nothing => "nothing" };
+    return "${level} ${best.points} ${best.rank} ${nextText} ${bonusText} ${history}";
+}
+// snippet: string
+report() // expect: -2147483648 2147483647 3 -7 9 [1, 2]
+// setup: migration reset variable stats.history
+// restore: stats
+// expect: migration: module 'stats': variable 'history' was of type 'List<i32>' and is now of type 'List<i64>'
+export struct Score { points: i64, rank: i32 }
+export enum Bonus { Flat(i64), Nothing }
+export var level = 0i64;
+export var best = Score { points: 0i64, rank: 0 };
+export var next: Option<i64> = None;
+export var bonus = Bonus.Nothing;
+export var history = [5i64];
+export global fn report() -> string {
+    let nextText = match next { Some(value) => "${value - 1i64}", None => "none" };
+    let bonusText = match bonus { Bonus.Flat(value) => "${value * 1000000000i64}", Bonus.Nothing => "nothing" };
+    return "${level - 1i64} ${best.points * 4i64} ${best.rank} ${nextText} ${bonusText} ${history}";
+}
+// snippet: string
+report() // expect: -2147483649 8589934588 3 -8 9000000000 [5]

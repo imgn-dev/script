@@ -57,6 +57,7 @@ record Witness(@Nullable Constructor constructor, Type type, List<Witness> argum
             case Constructor.NonNull _ -> nonNullPattern();
             case Constructor.EnumConstant(var name) -> enumClassName() + "." + name;
             case Constructor.FloatValue _,
+                    Constructor.LongInterval _,
                     Constructor.FloatInterval _,
                     Constructor.StringValue _,
                     Constructor.StringInterval _ -> "_";

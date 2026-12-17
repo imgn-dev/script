@@ -39,6 +39,9 @@ public final class TextForms {
     /// The length of the longest text of an `i32`, `-2147483648`.
     private static final int LONGEST_INT_TEXT = 11;
 
+    /// The length of the longest text of an `i64`, `-9223372036854775808`.
+    private static final int LONGEST_LONG_TEXT = 20;
+
     /// The length of the longest text of an `f32`, such as `-1.17549435E-38`.
     private static final int LONGEST_FLOAT_TEXT = 15;
 
@@ -46,6 +49,11 @@ public final class TextForms {
 
     public static String of(int value) {
         return Integer.toString(value);
+    }
+
+    /// Returns the text of an `i64`: decimal, with a leading `-` for a negative value.
+    public static String of(long value) {
+        return Long.toString(value);
     }
 
     /// Returns the shortest decimal that rounds to `value`, as [Float#toString(float)] specifies it.
@@ -201,6 +209,14 @@ public final class TextForms {
     public static String ofMetered(int value, Meter meter) {
         meter.allocate(Meter.stringAllocation(LONGEST_INT_TEXT));
         var text = Integer.toString(value);
+        meter.checkStringLength(text.length());
+        return text;
+    }
+
+    /// The metered entry point of [#of(long)], as [#ofMetered(int, Meter)] is that of [#of(int)].
+    public static String ofMetered(long value, Meter meter) {
+        meter.allocate(Meter.stringAllocation(LONGEST_LONG_TEXT));
+        var text = Long.toString(value);
         meter.checkStringLength(text.length());
         return text;
     }

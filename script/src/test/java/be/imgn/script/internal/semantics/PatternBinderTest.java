@@ -326,15 +326,24 @@ class PatternBinderTest {
     private static String describeValue(BoundPattern.Value value) {
         return switch (value) {
             case BoundPattern.IntLiteral literal -> "i32 " + literal.value();
+            case BoundPattern.LongLiteral literal -> "i64 " + literal.value();
             case BoundPattern.FloatLiteral literal -> "f32 " + literal.value();
             case BoundPattern.BoolLiteral literal -> "bool " + literal.value();
             case BoundPattern.StringLiteral literal -> "string " + literal.value();
+            case BoundPattern.Null _ -> "null";
+            default -> describeRange(value);
+        };
+    }
+
+    private static String describeRange(BoundPattern.Value value) {
+        return switch (value) {
             case BoundPattern.IntRange range -> "i32 " + range.low() + "..=" + range.high();
+            case BoundPattern.LongRange range -> "i64 " + range.low() + "..=" + range.high();
             case BoundPattern.FloatRange range ->
                 "f32 " + range.low() + (range.inclusive() ? "..=" : "..") + range.high();
             case BoundPattern.StringRange range ->
                 "string " + range.low() + (range.inclusive() ? "..=" : "..") + range.high();
-            case BoundPattern.Null _ -> "null";
+            default -> throw new IllegalArgumentException("not a range: " + value);
         };
     }
 

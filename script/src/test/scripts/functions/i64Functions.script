@@ -1,0 +1,32 @@
+// `i64` values are parameters, results, function values, lambda parameters and captures, unboxed.
+fn add(a: i64, b: i64) -> i64 {
+    return a + b;
+}
+fn factorial(n: i64) -> i64 {
+    return if n <= 1i64 { 1i64 } else { n * factorial(n - 1i64) };
+}
+struct Pair { low: i64, high: i64 }
+fn split(n: i64) -> Pair {
+    return Pair { low: n % 4294967296i64, high: n / 4294967296i64 };
+}
+fn apply(f: fn(i64, i64) -> i64, a: i64, b: i64) -> i64 {
+    return f(a, b);
+}
+fn adder(step: i64) -> fn(i64) -> i64 {
+    return fn(x) => x + step;
+}
+{
+    print(add(5000000000i64, 1i64)); // expect: 5000000001
+    print(factorial(20i64)); // expect: 2432902008176640000
+    let pair = split(i64.max);
+    print("${pair.low} ${pair.high}"); // expect: 4294967295 2147483647
+    print(apply(add, 1i64, 2i64)); // expect: 3
+    print(apply(fn(a, b) => a * b, 3000000000i64, 3i64)); // expect: 9000000000
+    let big = adder(10000000000i64);
+    print(big(1i64)); // expect: 10000000001
+    let step = 4000000000i64;
+    let twice = fn() -> i64 => step * 2i64;
+    print(twice()); // expect: 8000000000
+    let functions: List<fn(i64) -> i64> = [adder(1i64), adder(-1i64)];
+    print(functions[1](i64.min + 1i64)); // expect: -9223372036854775808
+}

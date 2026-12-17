@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.TrapKind;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -99,6 +100,11 @@ final class ConstantBinder {
             case COLLECTION_LITERAL ->
                 context.report(DiagnosticCode.NOT_CONSTANT, valueSpan, description, name, COLLECTION_LITERAL_SUFFIX);
             case DIVISION_BY_ZERO -> context.report(DiagnosticCode.CONSTANT_DIVISION_BY_ZERO, failure.span());
+            case INTEGER_OVERFLOW ->
+                context.report(DiagnosticCode.CONSTANT_TRAPS, failure.span(), TrapKind.INTEGER_OVERFLOW.description());
+            case CONVERSION_OUT_OF_RANGE ->
+                context.report(
+                        DiagnosticCode.CONSTANT_TRAPS, failure.span(), TrapKind.CONVERSION_OUT_OF_RANGE.description());
             case TOO_LONG ->
                 context.report(
                         DiagnosticCode.STRING_TOO_LONG,

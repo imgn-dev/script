@@ -159,16 +159,13 @@ final class ScalarPairs {
     /// Returns the `==` of a scalar of type `type`, as `docs/language/06-expressions.md` 6.3 defines it: IEEE for
     /// `f32`, content for `string`, identity for Java references.
     private static BoundBinaryOperator equalityOf(Type type) {
-        if (type == BuiltinType.I32) {
-            return BoundBinaryOperator.I32_EQUAL;
-        }
-        if (type == BuiltinType.BOOL) {
-            return BoundBinaryOperator.BOOL_EQUAL;
-        }
-        if (type == BuiltinType.F32) {
-            return BoundBinaryOperator.F32_EQUAL;
-        }
-        return stringOrReferenceEqualityOf(type);
+        return switch (type) {
+            case BuiltinType.I32 -> BoundBinaryOperator.I32_EQUAL;
+            case BuiltinType.I64 -> BoundBinaryOperator.I64_EQUAL;
+            case BuiltinType.BOOL -> BoundBinaryOperator.BOOL_EQUAL;
+            case BuiltinType.F32 -> BoundBinaryOperator.F32_EQUAL;
+            default -> stringOrReferenceEqualityOf(type);
+        };
     }
 
     private static BoundBinaryOperator stringOrReferenceEqualityOf(Type type) {

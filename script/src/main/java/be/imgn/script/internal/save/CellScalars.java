@@ -3,6 +3,7 @@ package be.imgn.script.internal.save;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
+import be.imgn.script.internal.runtime.support.I64Cell;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import java.util.List;
@@ -43,6 +44,14 @@ public final class CellScalars implements ScalarSource {
             return cell.get();
         }
         throw notOfKind(slot, "a float");
+    }
+
+    @Override
+    public long longAt(int slot, int entry) {
+        if (cells.get(slot) instanceof I64Cell cell) {
+            return cell.get();
+        }
+        throw notOfKind(slot, "a long");
     }
 
     @Override

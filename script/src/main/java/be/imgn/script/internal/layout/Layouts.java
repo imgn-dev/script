@@ -43,9 +43,9 @@ import java.util.Map;
 /// fields' layouts in declaration order, nested structs flattened, each scalar's path prefixed with its field's
 /// name. A sum type, an `Option` (`Some(T) | None`) and a `Result` (`Ok(T) | Err(E)`) have an `int` tag, then
 /// the union of their variants' layouts ([BuiltinVariants]) over per-kind pools: the `int` pool, the `float`
-/// pool, then one pool per reference class, in the order the classes first appear in the variants. The *n*-th
-/// scalar of a kind (or class) of a variant takes slot *n* of that pool, and a pool has as many slots as the
-/// variant that uses most.
+/// pool, the `long` pool, then one pool per reference class, in the order the classes first appear in the
+/// variants. The *n*-th scalar of a kind (or class) of a variant takes slot *n* of that pool, and a pool has as many
+/// slots as the variant that uses most.
 ///
 /// The types must be valid: a type that contains itself would recurse forever, which the checker rules out
 /// first. The recursion is as deep as types nest, which the checker bounds.
@@ -54,6 +54,7 @@ public final class Layouts {
     private static final String TAG_PATH = "tag";
     private static final String INT_SLOT_PREFIX = "int";
     private static final String FLOAT_SLOT_PREFIX = "float";
+    private static final String LONG_SLOT_PREFIX = "long";
     private static final String REFERENCE_SLOT_PREFIX = "ref";
     private static final String PATH_SEPARATOR = "$";
 
@@ -127,10 +128,7 @@ public final class Layouts {
     /// Returns the only scalar of the scalar type `type`, with an empty path.
     private static Scalar scalarOf(Type type) {
         return switch (type) {
-            case BuiltinType.I32 -> new Scalar("", ScalarKind.INT, ConstantDescs.CD_int, type);
-            case BuiltinType.BOOL -> new Scalar("", ScalarKind.INT, ConstantDescs.CD_boolean, type);
-            case BuiltinType.F32 -> new Scalar("", ScalarKind.FLOAT, ConstantDescs.CD_float, type);
-            case BuiltinType.STRING -> new Scalar("", ScalarKind.REFERENCE, ConstantDescs.CD_String, type);
+            case BuiltinType builtin -> builtinScalarOf(builtin);
             case JavaClassType(var declaredClass) ->
                 new Scalar("", ScalarKind.REFERENCE, describe(declaredClass.javaClass()), type);
             case OpaqueType(var opaqueClass) -> new Scalar("", ScalarKind.REFERENCE, describe(opaqueClass), type);
@@ -140,6 +138,18 @@ public final class Layouts {
             case SubscriptionType _, CoroutineType _ -> new Scalar("", ScalarKind.REFERENCE, handleClassOf(type), type);
             case NullableType(var base) ->
                 new Scalar("", ScalarKind.REFERENCE, scalarOf(base).jvmClass(), type);
+            default -> throw new IllegalArgumentException("no layout for the type " + type.displayName());
+        };
+    }
+
+    /// Returns the only scalar of the built-in scalar type `type`, with an empty path.
+    private static Scalar builtinScalarOf(BuiltinType type) {
+        return switch (type) {
+            case I32 -> new Scalar("", ScalarKind.INT, ConstantDescs.CD_int, type);
+            case I64 -> new Scalar("", ScalarKind.LONG, ConstantDescs.CD_long, type);
+            case BOOL -> new Scalar("", ScalarKind.INT, ConstantDescs.CD_boolean, type);
+            case F32 -> new Scalar("", ScalarKind.FLOAT, ConstantDescs.CD_float, type);
+            case STRING -> new Scalar("", ScalarKind.REFERENCE, ConstantDescs.CD_String, type);
             default -> throw new IllegalArgumentException("no layout for the type " + type.displayName());
         };
     }
@@ -223,8 +233,9 @@ public final class Layouts {
     ///
     /// @param intSlots the size of the `int` pool
     /// @param floatSlots the size of the `float` pool
+    /// @param longSlots the size of the `long` pool
     /// @param referencePools the reference pools, in the order their classes first appear in the variants
-    private record Pools(int intSlots, int floatSlots, List<ReferencePool> referencePools) {
+    private record Pools(int intSlots, int floatSlots, int longSlots, List<ReferencePool> referencePools) {
 
         /// The index of the first `int` pool slot, after the tag.
         private static final int FIRST_INT_SLOT = 1;
@@ -237,12 +248,14 @@ public final class Layouts {
         static Pools of(List<List<Scalar>> variantScalars) {
             var intSlots = 0;
             var floatSlots = 0;
+            var longSlots = 0;
             // Insertion order: the order in which the reference classes first appear.
             var referencePoolSizes = new LinkedHashMap<ClassDesc, Integer>();
             var referenceSlotTypes = new HashMap<ClassDesc, Type>();
             for (var scalars : variantScalars) {
                 intSlots = Math.max(intSlots, count(scalars, ScalarKind.INT));
                 floatSlots = Math.max(floatSlots, count(scalars, ScalarKind.FLOAT));
+                longSlots = Math.max(longSlots, count(scalars, ScalarKind.LONG));
                 var variantReferenceCounts = new HashMap<ClassDesc, Integer>();
                 for (var scalar : scalars) {
                     if (scalar.kind() == ScalarKind.REFERENCE) {
@@ -259,7 +272,7 @@ public final class Layouts {
                 var slotType = requireNonNull(referenceSlotTypes.get(jvmClass));
                 referencePools.add(new ReferencePool(jvmClass, slotType, entry.getValue()));
             }
-            return new Pools(intSlots, floatSlots, referencePools);
+            return new Pools(intSlots, floatSlots, longSlots, referencePools);
         }
 
         private static int count(List<Scalar> scalars, ScalarKind kind) {
@@ -283,6 +296,10 @@ public final class Layouts {
                 var path = FLOAT_SLOT_PREFIX + slot;
                 scalars.add(new Scalar(path, ScalarKind.FLOAT, ConstantDescs.CD_float, BuiltinType.F32));
             }
+            for (var slot = 0; slot < longSlots; slot++) {
+                var path = LONG_SLOT_PREFIX + slot;
+                scalars.add(new Scalar(path, ScalarKind.LONG, ConstantDescs.CD_long, BuiltinType.I64));
+            }
             var referenceSlot = 0;
             for (var pool : referencePools) {
                 for (var slot = 0; slot < pool.size(); slot++) {
@@ -299,7 +316,8 @@ public final class Layouts {
             var nextIntSlot = FIRST_INT_SLOT;
             var nextFloatSlot = FIRST_INT_SLOT + intSlots;
             var nextReferenceSlots = new HashMap<ClassDesc, Integer>();
-            var poolStart = nextFloatSlot + floatSlots;
+            var nextLongSlot = nextFloatSlot + floatSlots;
+            var poolStart = nextLongSlot + longSlots;
             for (var pool : referencePools) {
                 nextReferenceSlots.put(pool.jvmClass(), poolStart);
                 poolStart += pool.size();
@@ -309,6 +327,7 @@ public final class Layouts {
                 var slot = switch (scalar.kind()) {
                     case INT -> nextIntSlot++;
                     case FLOAT -> nextFloatSlot++;
+                    case LONG -> nextLongSlot++;
                     case REFERENCE -> takeSlot(nextReferenceSlots, scalar.jvmClass());
                 };
                 slots.add(slot);

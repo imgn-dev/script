@@ -5,23 +5,16 @@ the owner's request of 2026-12-17.
 
 ## A. `i64` (must)
 
-1. `i64`: 64-bit two's complement, a Java `long`, unboxed everywhere.
-2. Literals: decimal with `_` separators, and a way to write an `i64` literal.
-3. Operators `+ - * / %`, unary `-`, comparisons, `==`, compound assignments; division and remainder by zero trap.
-4. Text form: `print`, interpolation, `toString`, and parsing from a string to an `Option` or `Result`.
-5. Explicit conversions: `i32` to `i64` exact; `i64` to `i32` trapping with `conversion out of range`; `i64` to `f32`
-   rounding; `f32` to `i64` truncating, trapping on NaN, infinity and out of range.
-6. Overflow of `+ - *` (and negation) traps, identically on every machine.
-7. `math` for `i64`: `abs`, `min`, `max`, `clamp`, `sign`; `mulDiv(a, b, c)` with a 128-bit intermediate, trapping
-   when `c` is 0 or the result does not fit, truncating toward zero; `mulDivRound` (half up) and `mulDivCeil`;
-   `pow(base, exponent)` for a non-negative `i32` exponent, trapping on overflow.
-8. Usable in: constants (`const`, `defineConstant` on the engine and the VM), `let`, `var`, module and global
-   variables (`GlobalVariable.getLong` and `setLong`); struct and enum fields, `Option` and `Result` payloads, `Array`,
-   `List` and `Map` elements, map keys; host function parameters and results, exported function signatures
-   (`vm.function`, `vm.call`), event parameters, snippet results; host arrays with `long[]` columns; records mapped as
-   structs with `long` components; declared classes' `long` fields and methods as `i64`; saves, restores and reloads,
-   with a migration from an `i32` variable to `i64`; `ScriptType.I64`.
-9. No allocation for `i64` arithmetic, locals, fields and calls across the host boundary.
+Items 1 to 7 are done, and the language side of 8 and 9: `i64` works in constants, locals, module variables, every
+container, map keys, script functions, snippets, saves, restores and reloads, with a saved `i32` widening to `i64`.
+What is left is the host boundary.
+
+8. Usable from the host: constants (`defineConstant` on the engine and the VM with a `long`), global variables
+   (`GlobalVariable.getLong` and `setLong`), host function parameters and results, exported function signatures
+   (`vm.function`, `vm.call`), event parameters, snippet results (a `java.lang.Long` today); host arrays with
+   `long[]` columns; records mapped as structs with `long` components; declared classes' `long` fields and methods as
+   `i64`; a migration that converts a saved value to `i64`; `ScriptType.I64`.
+9. No allocation for `i64` calls across the host boundary.
 
 Not needed: `f64`, `i128`, unsigned types, bitwise operators on `i64`.
 

@@ -286,7 +286,7 @@ final class SaveSkeleton {
     }
 
     /// A column of a map's keys: the entries whose values it holds, and its values (a `byte[]` of tags, an
-    /// `int[]`, a `float[]`, a `boolean[]` or a `String[]`).
+    /// `int[]`, a `long[]`, a `float[]`, a `boolean[]` or a `String[]`).
     static final class KeyColumn {
 
         private final int[] entries;

@@ -139,6 +139,7 @@ final class ConversionPlans {
     private static ConversionPlan.LeafKind simpleKind(int kind) {
         return switch (kind) {
             case SaveFormat.TYPE_I32 -> ConversionPlan.LeafKind.INT;
+            case SaveFormat.TYPE_I64 -> ConversionPlan.LeafKind.LONG;
             case SaveFormat.TYPE_F32 -> ConversionPlan.LeafKind.FLOAT;
             case SaveFormat.TYPE_BOOL -> ConversionPlan.LeafKind.BOOL;
             case SaveFormat.TYPE_SUBSCRIPTION -> ConversionPlan.LeafKind.SUBSCRIPTION;

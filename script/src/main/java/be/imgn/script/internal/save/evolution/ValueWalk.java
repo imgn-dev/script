@@ -300,6 +300,7 @@ final class ValueWalk {
         switch (column.values()) {
             case byte[] tags -> text.append(tags[index] & TAG_MASK);
             case int[] ints -> text.append(ints[index]);
+            case long[] longs -> text.append(Long.toString(longs[index]));
             case float[] floats -> text.append(Float.toString(floats[index]));
             case boolean[] bools -> text.append(Boolean.toString(bools[index]));
             case String[] strings -> {

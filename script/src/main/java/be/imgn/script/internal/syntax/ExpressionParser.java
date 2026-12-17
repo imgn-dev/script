@@ -16,6 +16,7 @@ import be.imgn.script.internal.syntax.Expression.InterpolatedString;
 import be.imgn.script.internal.syntax.Expression.Lambda;
 import be.imgn.script.internal.syntax.Expression.LambdaParameter;
 import be.imgn.script.internal.syntax.Expression.ListLiteral;
+import be.imgn.script.internal.syntax.Expression.LongLiteral;
 import be.imgn.script.internal.syntax.Expression.MapEntry;
 import be.imgn.script.internal.syntax.Expression.MapLiteral;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
@@ -325,7 +326,8 @@ final class ExpressionParser {
     /// tighter than prefix ones.
     private boolean isNegativeIntegerLiteral() {
         return tokens.at(TokenKind.MINUS)
-                && tokens.peek(1).kind() == TokenKind.INTEGER_LITERAL
+                && (tokens.peek(1).kind() == TokenKind.INTEGER_LITERAL
+                        || tokens.peek(1).kind() == TokenKind.I64_LITERAL)
                 && tokens.peek(2).kind() != TokenKind.LEFT_PARENTHESIS;
     }
 
@@ -333,6 +335,10 @@ final class ExpressionParser {
     private Expression parseNegativeIntegerLiteral() {
         var minus = tokens.advance();
         var literal = tokens.advance();
+        if (literal.kind() == TokenKind.I64_LITERAL) {
+            // The magnitude 9223372036854775808 is carried as Long.MIN_VALUE, which negation leaves as it is.
+            return new LongLiteral(-literal.integerValue(), minus.span().to(literal.span()));
+        }
         // Hexadecimal and binary literals carry their 32-bit value; negation wraps, as i32 arithmetic does.
         var negatedValue = (int) -literal.integerValue();
         return new IntegerLiteral(negatedValue, minus.span().to(literal.span()));
@@ -531,6 +537,7 @@ final class ExpressionParser {
         var token = tokens.current();
         return switch (token.kind()) {
             case INTEGER_LITERAL -> parseIntegerLiteral();
+            case I64_LITERAL -> parseLongLiteral();
             case FLOAT_LITERAL -> new FloatLiteral(tokens.advance().floatValue(), token.span());
             case STRING_LITERAL -> new StringLiteral(tokens.advance().stringValue(), token.span());
             case STRING_START -> parseInterpolatedString();
@@ -687,6 +694,15 @@ final class ExpressionParser {
             return new ErrorExpression(token.span());
         }
         return new IntegerLiteral((int) token.integerValue(), token.span());
+    }
+
+    private Expression parseLongLiteral() {
+        var token = tokens.advance();
+        if (token.integerValue() == Long.MIN_VALUE) {
+            tokens.report(DiagnosticCode.I64_LITERAL_OUT_OF_RANGE, token.span(), token.text());
+            return new ErrorExpression(token.span());
+        }
+        return new LongLiteral(token.integerValue(), token.span());
     }
 
     private Expression parseParenthesized() {

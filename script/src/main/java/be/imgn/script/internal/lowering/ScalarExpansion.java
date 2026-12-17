@@ -880,6 +880,7 @@ final class ScalarExpansion {
             layoutScalars[index] = switch (scalars.get(index).kind()) {
                 case INT -> new BoundExpression.IntegerLiteral(0, span);
                 case FLOAT -> new BoundExpression.FloatLiteral(0.0f, span);
+                case LONG -> new BoundExpression.LongLiteral(0L, span);
                 case REFERENCE -> new BoundExpression.NullLiteral(span);
             };
         }

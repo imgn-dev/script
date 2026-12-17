@@ -1,0 +1,23 @@
+// `Option<i64>` and `Result<i64, E>` carry an `i64` payload, unboxed.
+fn half(n: i64) -> Option<i64> {
+    return if n % 2i64 == 0i64 { Some(n / 2i64) } else { None };
+}
+fn checked(n: i64) -> Result<i64, string> {
+    return if n >= 0i64 { Ok(n) } else { Err("negative ${n}") };
+}
+{
+    print(half(10000000000i64) == Some(5000000000i64)); // expect: true
+    print(half(3i64) == None); // expect: true
+    if let Some(value) = half(i64.min) {
+        print(value); // expect: -4611686018427387904
+    }
+    let outcomes = [checked(i64.max), checked(-5000000000i64)];
+    for outcome in outcomes {
+        print(match outcome { Ok(value) => "ok ${value}", Err(message) => message });
+    }
+    // expect: ok 9223372036854775807
+    // expect: negative -5000000000
+    var maybe: Option<i64> = None;
+    maybe = Some(7i64);
+    print(maybe == Some(7i64)); // expect: true
+}

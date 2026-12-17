@@ -1,0 +1,7 @@
+// A compound assignment traps as its operator does.
+var counter = i64.max - 2i64;
+fn bump() {
+    counter += 2i64;
+    counter += 1i64; // expect trap: integer overflow
+}
+bump();

@@ -27,6 +27,11 @@ final class ReferenceScalars implements ScalarSource {
     }
 
     @Override
+    public long longAt(int slot, int entry) {
+        throw notAScalar();
+    }
+
+    @Override
     public @Nullable Object referenceAt(int slot, int entry) {
         return reference;
     }

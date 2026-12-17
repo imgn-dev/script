@@ -26,8 +26,8 @@ import org.jspecify.annotations.Nullable;
 /// part: the statement that holds it has an error, so it is dropped and the pattern is never bound.
 final class PatternParser {
 
-    /// The types whose numeric constants are patterns (`i32.max`, `f32.nan`).
-    private static final Set<String> NUMERIC_TYPE_NAMES = Set.of("i32", "f32");
+    /// The types whose numeric constants are patterns (`i32.max`, `i64.min`, `f32.nan`).
+    private static final Set<String> NUMERIC_TYPE_NAMES = Set.of("i32", "i64", "f32");
 
     /// The length in tokens of a numeric constant: the type's name, `.` and the constant's name.
     private static final int NUMERIC_CONSTANT_LENGTH = 3;
@@ -90,7 +90,7 @@ final class PatternParser {
             case UNDERSCORE -> new WildcardPattern(tokens.advance().span());
             case NULL_KEYWORD -> new NullPattern(tokens.advance().span());
             case IDENTIFIER -> parseNamed();
-            case INTEGER_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE_KEYWORD, FALSE_KEYWORD, MINUS ->
+            case INTEGER_LITERAL, I64_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE_KEYWORD, FALSE_KEYWORD, MINUS ->
                 parseRangeFrom(parseLiteral());
             case STRING_START -> reportInterpolatedString();
             default -> reportExpectedPattern();
@@ -274,7 +274,8 @@ final class PatternParser {
             return parseNumericConstant(tokens.current(), false);
         }
         return switch (tokens.currentKind()) {
-            case INTEGER_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE_KEYWORD, FALSE_KEYWORD, MINUS -> parseLiteral();
+            case INTEGER_LITERAL, I64_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE_KEYWORD, FALSE_KEYWORD, MINUS ->
+                parseLiteral();
             case STRING_START -> reportInterpolatedString();
             default -> reportExpectedPattern();
         };
@@ -287,22 +288,27 @@ final class PatternParser {
         return switch (token.kind()) {
             case MINUS -> parseNegated();
             case INTEGER_LITERAL -> parseIntegerLiteral();
+            case I64_LITERAL -> parseLongLiteral();
             case FLOAT_LITERAL -> new LiteralPattern(tokens.advance().floatValue(), token.span());
             case STRING_LITERAL -> new LiteralPattern(tokens.advance().stringValue(), token.span());
             default -> new LiteralPattern(tokens.advance().kind() == TokenKind.TRUE_KEYWORD, token.span());
         };
     }
 
-    /// Parses `-` followed by an integer, a float or a numeric constant: `-1`, `-2147483648`, `-0.0`,
+    /// Parses `-` followed by an integer, a float or a numeric constant: `-1`, `-2147483648`, `-0.0`, `-5i64`,
     /// `-f32.infinity`.
     private Pattern parseNegated() {
         var minus = tokens.advance();
         if (atNumericConstant()) {
             return parseNumericConstant(minus, true);
         }
-        if (tokens.at(TokenKind.FLOAT_LITERAL)) {
+        if (tokens.at(TokenKind.FLOAT_LITERAL) || tokens.at(TokenKind.I64_LITERAL)) {
             var literal = tokens.advance();
-            return new LiteralPattern(-literal.floatValue(), minus.span().to(literal.span()));
+            // The magnitude 9223372036854775808 is carried as Long.MIN_VALUE, which negation leaves as it is.
+            Object negatedValue = literal.kind() == TokenKind.FLOAT_LITERAL
+                    ? (Object) (-literal.floatValue())
+                    : (Object) (-literal.integerValue());
+            return new LiteralPattern(negatedValue, minus.span().to(literal.span()));
         }
         var literal = tokens.expect(TokenKind.INTEGER_LITERAL);
         if (literal.kind() != TokenKind.INTEGER_LITERAL) {
@@ -320,6 +326,15 @@ final class PatternParser {
             return new WildcardPattern(token.span());
         }
         return new LiteralPattern((int) token.integerValue(), token.span());
+    }
+
+    private Pattern parseLongLiteral() {
+        var token = tokens.advance();
+        if (token.integerValue() == Long.MIN_VALUE) {
+            tokens.report(DiagnosticCode.I64_LITERAL_OUT_OF_RANGE, token.span(), token.text());
+            return new WildcardPattern(token.span());
+        }
+        return new LiteralPattern(token.integerValue(), token.span());
     }
 
     /// Reports a string literal with interpolations, which is not a pattern (E0111), on the whole string, and skips

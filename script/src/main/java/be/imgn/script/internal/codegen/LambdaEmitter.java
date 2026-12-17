@@ -52,6 +52,7 @@ final class LambdaEmitter {
         return switch (kind) {
             case INT -> CompilerRuntime.FUNCTION_VALUE_INT_CAPTURE;
             case FLOAT -> CompilerRuntime.FUNCTION_VALUE_FLOAT_CAPTURE;
+            case LONG -> CompilerRuntime.FUNCTION_VALUE_LONG_CAPTURE;
             case REFERENCE -> CompilerRuntime.FUNCTION_VALUE_REFERENCE_CAPTURE;
         };
     }

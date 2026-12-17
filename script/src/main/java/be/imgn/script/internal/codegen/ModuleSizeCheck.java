@@ -138,10 +138,12 @@ public final class ModuleSizeCheck {
             CompilerRuntime.COLUMN_STORAGE_BOOL_COLUMN,
             CompilerRuntime.COLUMN_STORAGE_INT_COLUMN,
             CompilerRuntime.COLUMN_STORAGE_FLOAT_COLUMN,
+            CompilerRuntime.COLUMN_STORAGE_LONG_COLUMN,
             CompilerRuntime.COLUMN_STORAGE_REFERENCE_COLUMN,
             CompilerRuntime.MAP_STORAGE_LENGTH,
             CompilerRuntime.TEXT_FORM_OF_I32,
             CompilerRuntime.TEXT_FORM_OF_F32,
+            CompilerRuntime.TEXT_FORM_OF_I64,
             CompilerRuntime.TEXT_FORM_OF_BOOL,
             CompilerRuntime.TEXT_FORMS_QUOTED,
             CompilerRuntime.TEXT_FORMS_LIST,
@@ -158,6 +160,7 @@ public final class ModuleSizeCheck {
             CompilerRuntime.MAP_STORAGE_BOOL_COLUMN,
             CompilerRuntime.MAP_STORAGE_INT_COLUMN,
             CompilerRuntime.MAP_STORAGE_FLOAT_COLUMN,
+            CompilerRuntime.MAP_STORAGE_LONG_COLUMN,
             CompilerRuntime.MAP_STORAGE_REFERENCE_COLUMN,
             CompilerRuntime.FLOATS_KEY_BITS,
             CompilerRuntime.FLOATS_IDENTICAL,
@@ -557,6 +560,7 @@ public final class ModuleSizeCheck {
         switch (expression) {
             case BoundExpression.IntegerLiteral literal -> constants.add(literal.value());
             case BoundExpression.FloatLiteral literal -> constants.add(literal.value());
+            case BoundExpression.LongLiteral literal -> constants.add(literal.value());
             case BoundExpression.StringLiteral literal -> constants.add(literal.value());
             default -> {
                 // Booleans use no constant-pool entry, and other nodes are not constants.
@@ -841,6 +845,10 @@ public final class ModuleSizeCheck {
                             .model(enumTest.enumClass())
                             .field(enumTest.constant())
                             .orElseThrow());
+                case DecisionTree.LongRangeTest rangeTest -> {
+                    constants.add(rangeTest.low());
+                    constants.add(rangeTest.high());
+                }
                 case DecisionTree.FloatTest floatTest -> collectFloatCheck(floatTest.check());
                 case DecisionTree.StringSwitch stringSwitch -> {
                     constants.addAll(stringSwitch.cases().keySet());
@@ -933,8 +941,11 @@ public final class ModuleSizeCheck {
         long entries() {
             var stringCount =
                     constants.stream().filter(String.class::isInstance).count();
-            var otherCount = constants.size() - stringCount;
+            var longCount = constants.stream().filter(Long.class::isInstance).count();
+            var otherCount = constants.size() - stringCount - longCount;
+            // A `long` constant takes two entries of the pool (JVMS 4.4.5).
             return ENTRIES_PER_STRING * stringCount
+                    + 2 * longCount
                     + otherCount
                     + (long) ENTRIES_PER_FUNCTION * initializerMethodCount
                     + (long) ENTRIES_PER_FUNCTION * helpers.count()

@@ -66,6 +66,7 @@ public final class StorageScalars implements ScalarSource {
             case BOOL -> list.boolColumn(number);
             case INT -> list.intColumn(number);
             case FLOAT -> list.floatColumn(number);
+            case LONG -> list.longColumn(number);
             case REFERENCE -> list.referenceColumn(number);
         };
     }
@@ -77,6 +78,7 @@ public final class StorageScalars implements ScalarSource {
             case BOOL -> map.boolColumn(number);
             case INT -> map.intColumn(number);
             case FLOAT -> map.floatColumn(number);
+            case LONG -> map.longColumn(number);
             case REFERENCE -> map.referenceColumn(number);
         };
     }
@@ -106,6 +108,14 @@ public final class StorageScalars implements ScalarSource {
             return floats[entry];
         }
         throw notOfKind(slot, "a float");
+    }
+
+    @Override
+    public long longAt(int slot, int entry) {
+        if (columns[slot] instanceof long[] longs) {
+            return longs[entry];
+        }
+        throw notOfKind(slot, "a long");
     }
 
     @Override

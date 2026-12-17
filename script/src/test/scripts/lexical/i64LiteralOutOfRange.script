@@ -1,0 +1,4 @@
+// An `i64` literal past `i64.max` is out of range; its magnitude 9223372036854775808 only follows a `-`.
+print(9223372036854775809i64); // expect error E0012: integer literal '9223372036854775809i64' is out of range for 'i64'
+print(99999999999999999999i64); // expect error E0012: integer literal '99999999999999999999i64' is out of range for 'i64'
+print(9223372036854775808i64); // expect error E0012: integer literal '9223372036854775808i64' is out of range for 'i64'

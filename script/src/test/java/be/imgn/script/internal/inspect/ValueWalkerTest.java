@@ -118,6 +118,11 @@ class ValueWalkerTest {
         }
 
         @Override
+        public void visitLong(long value) {
+            events.add("long " + value);
+        }
+
+        @Override
         public void visitFloat(float value) {
             events.add("float " + value);
         }

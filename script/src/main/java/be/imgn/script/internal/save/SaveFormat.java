@@ -93,6 +93,9 @@ public final class SaveFormat {
     /// `Coroutine`, a handle: a value of it is the index of an entry of `COROUTINES` (version 2).
     public static final int TYPE_COROUTINE = 17;
 
+    /// The type `i64`: a value of it is 8 bytes, in the byte order of an `i32`'s 4 (version 2).
+    public static final int TYPE_I64 = 18;
+
     /// A variant without fields.
     public static final int VARIANT_UNIT = 0;
 

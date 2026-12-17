@@ -67,7 +67,8 @@ final class FunctionConstants {
         for (var index = 0; index < counted.length; index++) {
             counted[index] = shape.countedReferences().get(index);
         }
-        return new CaptureLayout(shape.intNames(), shape.floatNames(), shape.referenceNames(), counted);
+        return new CaptureLayout(
+                shape.intNames(), shape.floatNames(), shape.longNames(), shape.referenceNames(), counted);
     }
 
     /// Records `loader`, which defines the unit's classes, in `links`, then links the slot of each function

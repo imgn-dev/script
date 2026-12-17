@@ -1,0 +1,7 @@
+// `math.mulDiv` traps when the quotient does not fit in an `i64`, though the product never overflows:
+// `i64.min / -1` included.
+{
+    let max = i64.max;
+    print(math.mulDiv(max, max, max)); // expect: 9223372036854775807
+    print(math.mulDiv(i64.min, 1i64, -1i64)); // expect trap: integer overflow
+}

@@ -1,0 +1,26 @@
+// `math.mulDiv(a, b, c)` is `a * b / c` from the exact 128-bit product, truncated toward zero;
+// `math.mulDivRound` rounds to the nearest, a half toward positive infinity; `math.mulDivCeil` rounds toward
+// positive infinity.
+{
+    let max = i64.max;
+    print(math.mulDiv(max, max, max)); // expect: 9223372036854775807
+    print(math.mulDiv(i64.min, i64.min, i64.min)); // expect: -9223372036854775808
+    print(math.mulDiv(max, 3i64, 4i64)); // expect: 6917529027641081855
+    print(math.mulDiv(i64.min, -1i64, 2i64)); // expect: 4611686018427387904
+    print(math.mulDiv(7i64, 1i64, 2i64)); // expect: 3
+    print(math.mulDiv(-7i64, 1i64, 2i64)); // expect: -3
+    print(math.mulDiv(7i64, -1i64, -2i64)); // expect: 3
+    print(math.mulDiv(0i64, max, -1i64)); // expect: 0
+    print(math.mulDivRound(5i64, 1i64, 2i64)); // expect: 3
+    print(math.mulDivRound(-5i64, 1i64, 2i64)); // expect: -2
+    print(math.mulDivRound(7i64, 1i64, 3i64)); // expect: 2
+    print(math.mulDivRound(8i64, 1i64, 3i64)); // expect: 3
+    print(math.mulDivRound(-8i64, 1i64, 3i64)); // expect: -3
+    print(math.mulDivRound(5i64, 1i64, -2i64)); // expect: -2
+    print(math.mulDivCeil(7i64, 1i64, 2i64)); // expect: 4
+    print(math.mulDivCeil(-7i64, 1i64, 2i64)); // expect: -3
+    print(math.mulDivCeil(6i64, 1i64, 2i64)); // expect: 3
+    print(math.mulDivCeil(max, max, max)); // expect: 9223372036854775807
+    print(math.mulDivCeil(max, 2i64, 3i64)); // expect: 6148914691236517205
+    print(math.mulDivRound(1000000007i64, 998244353i64, 1000000000000i64)); // expect: 998244
+}

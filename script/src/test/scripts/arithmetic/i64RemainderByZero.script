@@ -1,0 +1,5 @@
+// An `i64` remainder by zero traps.
+{
+    let zero = 0i64;
+    print(10i64 % zero); // expect trap: integer division by zero
+}

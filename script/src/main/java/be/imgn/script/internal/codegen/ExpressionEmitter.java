@@ -346,14 +346,38 @@ final class ExpressionEmitter {
         }
     }
 
-    /// Emits `i32(x)`, `f32(x)` and `string(x)`; a conversion to the operand's own type was lowered away.
+    /// Emits `i32(x)`, `i64(x)`, `f32(x)` and `string(x)`; a conversion to the operand's own type was lowered away.
+    /// The conversions of an `i64` to `i32` and of an `f32` to `i64` call helpers that trap out of range, on the
+    /// conversion's line.
     private void emitConversion(BoundExpression.Conversion conversion) {
         var operand = conversion.operand();
         emit(operand);
         var code = context.code();
+        var fromLong = operand.type() == BuiltinType.I64;
         switch (conversion.target()) {
-            case F32 -> code.i2f();
-            case I32 -> code.f2i();
+            case F32 -> {
+                if (fromLong) {
+                    code.l2f();
+                } else {
+                    code.i2f();
+                }
+            }
+            case I32 -> {
+                if (fromLong) {
+                    context.markLine(conversion.span());
+                    RuntimeReferences.invokeStatic(code, CompilerRuntime.LONG_TO_I32);
+                } else {
+                    code.f2i();
+                }
+            }
+            case I64 -> {
+                if (operand.type() == BuiltinType.F32) {
+                    context.markLine(conversion.span());
+                    RuntimeReferences.invokeStatic(code, CompilerRuntime.LONG_FROM_F32);
+                } else {
+                    code.i2l();
+                }
+            }
             case STRING -> RuntimeReferences.invokeStatic(code, textFormOf(operand.type()));
             default -> throw new IllegalArgumentException("not a conversion target: " + conversion.target());
         }
@@ -362,6 +386,9 @@ final class ExpressionEmitter {
     private static CompilerRuntime.RuntimeMember textFormOf(Type type) {
         if (type == BuiltinType.I32) {
             return CompilerRuntime.TEXT_FORM_OF_I32;
+        }
+        if (type == BuiltinType.I64) {
+            return CompilerRuntime.TEXT_FORM_OF_I64;
         }
         return type == BuiltinType.F32 ? CompilerRuntime.TEXT_FORM_OF_F32 : CompilerRuntime.TEXT_FORM_OF_BOOL;
     }

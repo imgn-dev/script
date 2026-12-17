@@ -186,6 +186,7 @@ final class SequenceReader {
     private void readSimpleLeaves(int kind, int typeIndex, int count, SequenceListener listener) {
         switch (kind) {
             case SaveFormat.TYPE_I32 -> listener.intColumn(readInts(count));
+            case SaveFormat.TYPE_I64 -> listener.longColumn(readLongs(count));
             case SaveFormat.TYPE_F32 -> listener.floatColumn(readFloats(count));
             case SaveFormat.TYPE_BOOL -> listener.boolColumn(readBools(count));
             case SaveFormat.TYPE_SUBSCRIPTION ->
@@ -201,6 +202,15 @@ final class SequenceReader {
         var values = new int[count];
         for (var index = 0; index < count; index++) {
             values[index] = input.readInt();
+        }
+        return values;
+    }
+
+    private long[] readLongs(int count) {
+        input.requireBytes(count, Long.BYTES, "i64 values", input.position());
+        var values = new long[count];
+        for (var index = 0; index < count; index++) {
+            values[index] = input.readLong();
         }
         return values;
     }

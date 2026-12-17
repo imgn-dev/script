@@ -12,11 +12,20 @@ import java.util.Map;
 /// concatenation.
 ///
 /// Most operators map to one JVM instruction, whose semantics are the language's: `iadd` wraps, `fdiv` follows
-/// IEEE 754. `i32` division and remainder call runtime helpers that trap on a zero divisor; string concatenation calls
-/// the runtime helper that is the allocation point for strings.
+/// IEEE 754. `i32` division and remainder call runtime helpers that trap on a zero divisor, and every `i64` operator
+/// calls a [be.imgn.script.internal.runtime.support.LongArithmetic] helper that traps on overflow too; string
+/// concatenation calls the runtime helper that is the allocation point for strings.
 final class ArithmeticEmitter {
 
     private static final Map<BoundBinaryOperator, Opcode> SINGLE_INSTRUCTION_OPERATORS = singleInstructionOperators();
+
+    /// The `i64` operators, each a call of the helper that traps where the exact result does not fit.
+    private static final Map<BoundBinaryOperator, CompilerRuntime.RuntimeMember> LONG_OPERATORS = Map.of(
+            BoundBinaryOperator.I64_ADD, CompilerRuntime.LONG_ADD,
+            BoundBinaryOperator.I64_SUBTRACT, CompilerRuntime.LONG_SUBTRACT,
+            BoundBinaryOperator.I64_MULTIPLY, CompilerRuntime.LONG_MULTIPLY,
+            BoundBinaryOperator.I64_DIVIDE, CompilerRuntime.LONG_DIVIDE,
+            BoundBinaryOperator.I64_REMAINDER, CompilerRuntime.LONG_REMAINDER);
 
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
@@ -30,6 +39,7 @@ final class ArithmeticEmitter {
         return SINGLE_INSTRUCTION_OPERATORS.containsKey(operator)
                 || operator == BoundBinaryOperator.I32_DIVIDE
                 || operator == BoundBinaryOperator.I32_REMAINDER
+                || LONG_OPERATORS.containsKey(operator)
                 || operator == BoundBinaryOperator.STRING_CONCATENATE;
     }
 
@@ -40,6 +50,11 @@ final class ArithmeticEmitter {
         var opcode = SINGLE_INSTRUCTION_OPERATORS.get(binary.operator());
         if (opcode != null) {
             context.code().with(OperatorInstruction.of(opcode));
+            return;
+        }
+        var longHelper = LONG_OPERATORS.get(binary.operator());
+        if (longHelper != null) {
+            emitTrappingHelper(binary, longHelper);
             return;
         }
         switch (binary.operator()) {
@@ -56,6 +71,10 @@ final class ArithmeticEmitter {
         switch (unary.operator()) {
             case I32_NEGATE -> context.code().ineg();
             case F32_NEGATE -> context.code().fneg();
+            case I64_NEGATE -> {
+                context.markLine(unary.operatorSpan());
+                RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.LONG_NEGATE);
+            }
             case I32_BIT_NOT -> context.code().iconst_m1().ixor();
             default -> throw new IllegalArgumentException("not an arithmetic operator: " + unary.operator());
         }

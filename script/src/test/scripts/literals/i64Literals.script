@@ -1,0 +1,15 @@
+// An integer literal with the suffix `i64` is an `i64`: decimal digits, with underscores and leading zeros, up to
+// `i64.max`; with a `-` before it, down to `i64.min`.
+{
+    let zero = 0i64;
+    let big = 5_000_000_000i64;
+    let padded = 007i64;
+    print(zero); // expect: 0
+    print(big); // expect: 5000000000
+    print(padded); // expect: 7
+    print(9223372036854775807i64); // expect: 9223372036854775807
+    print(-9223372036854775808i64); // expect: -9223372036854775808
+    print(9223372036854775807i64 == i64.max); // expect: true
+    print(-9223372036854775808i64 == i64.min); // expect: true
+    print(- 9223372036854775808i64 == i64.min); // expect: true
+}

@@ -891,7 +891,7 @@ final class StandardTestHost {
         return switch (result) {
             case null -> "null";
             case Float value -> TextForms.of(value);
-            case Integer _, Boolean _, String _ -> result.toString();
+            case Integer _, Long _, Boolean _, String _ -> result.toString();
             case Record record -> recordTextForm(record);
             default ->
                 throw new TestScriptException("a snippet section cannot print a Java object: it produced a "

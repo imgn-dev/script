@@ -1,0 +1,5 @@
+// Only numbers convert to `i64`.
+{
+    let flag = i64(true); // expect error E0232: cannot convert 'bool' to 'i64'
+    let text = i64("12"); // expect error E0232: cannot convert 'string' to 'i64'
+}

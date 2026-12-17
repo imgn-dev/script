@@ -191,6 +191,7 @@ public final class InterfaceFingerprints {
         return switch (value) {
             case null -> "null";
             case Integer integer -> integer.toString();
+            case Long integer -> "i64(" + integer + ")";
             case Float number -> "f32(0x" + Integer.toHexString(Float.floatToRawIntBits(number)) + ")";
             case Boolean bool -> bool.toString();
             case String string -> "string(" + string.length() + ":" + string + ")";
@@ -202,6 +203,7 @@ public final class InterfaceFingerprints {
     private static String expressionText(BoundExpression expression) {
         return switch (expression) {
             case BoundExpression.IntegerLiteral literal -> valueText(literal.value());
+            case BoundExpression.LongLiteral literal -> valueText(literal.value());
             case BoundExpression.FloatLiteral literal -> valueText(literal.value());
             case BoundExpression.BooleanLiteral literal -> valueText(literal.value());
             case BoundExpression.StringLiteral literal -> valueText(literal.value());

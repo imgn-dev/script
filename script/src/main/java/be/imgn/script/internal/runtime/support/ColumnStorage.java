@@ -40,14 +40,15 @@ public final class ColumnStorage extends Storage {
     private boolean @Nullable [] marks;
 
     /// The keys of `sortBy` of the kind its last pass wrote (design 4.2), made as [#marks] is: the `i32` keys,
-    /// the `f32` keys, or the `string` keys, which [#sortByKeys(boolean)] clears once it is done.
+    /// the `f32` keys, the `i64` keys, or the `string` keys, which [#sortByKeys(boolean)] clears once it is done.
     private int @Nullable [] intKeys;
 
     private float @Nullable [] floatKeys;
+    private long @Nullable [] longKeys;
 
     private @Nullable Object @Nullable [] stringKeys;
 
-    /// Which keys `sortBy`'s last pass wrote: [#intKeys], [#floatKeys] or [#stringKeys].
+    /// Which keys `sortBy`'s last pass wrote: [#intKeys], [#floatKeys], [#longKeys] or [#stringKeys].
     private @Nullable Object writtenKeys;
 
     private ColumnStorage(ColumnShape shape, Columns columns, int length, int capacity, int holders) {
@@ -152,6 +153,10 @@ public final class ColumnStorage extends Storage {
 
     public float[] floatColumn(int column) {
         return columns.floating(column);
+    }
+
+    public long[] longColumn(int column) {
+        return columns.longInteger(column);
     }
 
     @Override
@@ -454,6 +459,7 @@ public final class ColumnStorage extends Storage {
         marks = null;
         intKeys = null;
         floatKeys = null;
+        longKeys = null;
         stringKeys = null;
         writtenKeys = null;
     }
@@ -623,6 +629,18 @@ public final class ColumnStorage extends Storage {
         writtenKeys = keys;
     }
 
+    /// Writes the `i64` key of element `index`, as [#setIntKey(int, int)] does.
+    public void setLongKey(int index, long key) {
+        var keys = longKeys;
+        if (keys == null || keys.length < length) {
+            RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+            keys = new long[scratchLength()];
+            longKeys = keys;
+        }
+        keys[index] = key;
+        writtenKeys = keys;
+    }
+
     /// Writes the `string` key of element `index`, as [#setIntKey(int, int)] does.
     public void setReferenceKey(int index, Object key) {
         var keys = stringKeys;
@@ -651,7 +669,7 @@ public final class ColumnStorage extends Storage {
         }
     }
 
-    /// Sorts the elements, of type `i32`, `f32` or `string`, by their value, ascending or, when `descending`,
+    /// Sorts the elements, of type `i32`, `i64`, `f32` or `string`, by their value, ascending or, when `descending`,
     /// descending (milestone 6 design 4.2): `sort()` and `sortDescending()`. The same stable merge sort as
     /// [#sortByKeys(boolean)], whose keys are the element column itself, except that `i32` elements are sorted in
     /// place ([#sortIntsInPlace(int[], boolean)]). Traps, before any change, if the storage is pinned or lent.
@@ -698,7 +716,7 @@ public final class ColumnStorage extends Storage {
         }
     }
 
-    /// Returns the one column of an element of type `i32`, `f32` or `string`.
+    /// Returns the one column of an element of type `i32`, `i64`, `f32` or `string`.
     private Object elementColumn() {
         var shape = shape();
         if (shape.intColumns() > 0) {
@@ -706,6 +724,9 @@ public final class ColumnStorage extends Storage {
         }
         if (shape.floatColumns() > 0) {
             return columns.floating(0);
+        }
+        if (shape.longColumns() > 0) {
+            return columns.longInteger(0);
         }
         return columns.reference(0);
     }

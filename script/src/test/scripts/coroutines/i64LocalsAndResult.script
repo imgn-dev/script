@@ -1,0 +1,23 @@
+// A coroutine keeps its `i64` parameters and locals across a suspension, and `wait f(args)` takes its `i64` result.
+coroutine fn grow(initial: i64) -> i64 {
+    var value = initial;
+    wait next;
+    value *= 3i64;
+    wait next;
+    return value + 1i64;
+}
+
+coroutine fn main() {
+    let base = 5000000000i64;
+    let grown = wait grow(base);
+    print(grown);                  // expect: 15000000001
+    print(base);                   // expect: 5000000000
+    var limit = i64.max;
+    wait next;
+    limit -= grown;
+    print(limit);                  // expect: 9223372021854775806
+}
+
+start main();
+// advance: 0.016 x4
+// expect coroutines: 0

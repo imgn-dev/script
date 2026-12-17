@@ -44,9 +44,9 @@ reported at the call. The default, 4,096 units, keeps a 1 MB stack safe by the r
 `ResourceLimits` documents; `CallDepthStackTest` measures every path in child JVMs and checks each is charged at least
 1.25 times its stack. The `StackOverflowError` fallback stays for unmetered engines and for stacks smaller than the
 limit assumes. **The VM size** (milestone 8 design 7) is the bytes of the VM's live script data in a fixed model: a
-storage `64 + 24 × columns`, plus a row per element (1 per `bool` or tag, 4 per `i32` or `f32`, 8 per reference, 21
-more per map entry), a string `48 + 2n` per reference to it, a function value with captures `96 + 8 × captures` plus
-its string captures, a cell its width. The meter keeps it, and every increase is checked against
+storage `64 + 24 × columns`, plus a row per element (1 per `bool` or tag, 4 per `i32` or `f32`, 8 per `i64` or
+reference, 21 more per map entry), a string `48 + 2n` per reference to it, a function value with captures `96 + 8 ×
+captures` plus its string captures, a cell its width. The meter keeps it, and every increase is checked against
 `ResourceLimits.maxVmSize` before the change (`vm size exceeded`). The meter reaches the runtime through the
 `ColumnShape` and `FunctionSlot` of each installation (`null` unmetered): creation, copy, `fill`, `clear` and the
 release walk test it; the operations generated code calls that charge or count (`create`, `appendSlot`, `insertSlot`,

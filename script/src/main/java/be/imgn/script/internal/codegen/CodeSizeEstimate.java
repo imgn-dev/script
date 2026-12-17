@@ -101,8 +101,8 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     private static final int SMALL_INT_MAXIMUM = 5;
 
     /// An arithmetic or bitwise operator, a prefix operator or a conversion: one or two instructions, or the call of
-    /// a runtime helper (an `i32` division or remainder, a concatenation, a conversion to `string`), at most three
-    /// bytes.
+    /// a runtime helper (an `i32` division or remainder, an `i64` operation that traps, a concatenation, a
+    /// conversion to `string`), at most three bytes.
     private static final int OPERATOR_BYTES = 3;
 
     /// A comparison besides its operands: at most an `fcmpl` or a call of `String.compareTo` (three bytes), the
@@ -221,6 +221,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// The bytes of each bound an `i32` range test compares at: a load (four bytes with `wide`), the bound (three)
     /// and an `if_icmplt` or `if_icmpgt` (three).
     private static final int RANGE_BOUND_BYTES = 10;
+
+    /// The bytes of each bound an `i64` range test compares at: a load (four bytes with `wide`), the bound (three),
+    /// an `lcmp` (one) and an `iflt` or `ifgt` (three).
+    private static final int LONG_RANGE_BOUND_BYTES = 11;
 
     /// The bytes of a `string` range test: at each bound, a load (four bytes with `wide`), the bound (three with
     /// `ldc_w`), the `compareTo` call (three) and a jump (three): 26 bytes.
@@ -495,6 +499,7 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             case DecisionTree.TagSwitch tagSwitch -> tagSwitchBytes(tagSwitch);
             case DecisionTree.IntSwitch intSwitch -> intSwitchBytes(intSwitch);
             case DecisionTree.IntRangeTest rangeTest -> RANGE_BOUND_BYTES * comparedBounds(rangeTest);
+            case DecisionTree.LongRangeTest rangeTest -> LONG_RANGE_BOUND_BYTES * comparedBounds(rangeTest);
             case DecisionTree.StringSwitch stringSwitch ->
                 STRING_SWITCH_BYTES + STRING_CASE_BYTES * stringSwitch.cases().size();
             case DecisionTree.StringRangeTest _ -> STRING_RANGE_TEST_BYTES;
@@ -541,6 +546,12 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     private static int comparedBounds(DecisionTree.IntRangeTest rangeTest) {
         var lowIsCompared = rangeTest.low() != Integer.MIN_VALUE;
         var highIsCompared = rangeTest.high() != Integer.MAX_VALUE || !lowIsCompared;
+        return (lowIsCompared ? 1 : 0) + (highIsCompared ? 1 : 0);
+    }
+
+    private static int comparedBounds(DecisionTree.LongRangeTest rangeTest) {
+        var lowIsCompared = rangeTest.low() != Long.MIN_VALUE;
+        var highIsCompared = rangeTest.high() != Long.MAX_VALUE || !lowIsCompared;
         return (lowIsCompared ? 1 : 0) + (highIsCompared ? 1 : 0);
     }
 
@@ -1130,7 +1141,7 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             var conversion = switch (read.column().kind()) {
                 case TAG -> TAG_MASK_BYTES;
                 case REFERENCE -> CHECKCAST_BYTES;
-                case BOOL, INT, FLOAT -> 0;
+                case BOOL, INT, FLOAT, LONG -> 0;
             };
             return columnBytes(read.column(), hoisted.getOrDefault(read, false)) + check + ONE_BYTE + conversion;
         }
@@ -1153,6 +1164,7 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             return switch (literal) {
                 case BoundExpression.IntegerLiteral integer -> constantBytes(integer.value());
                 case BoundExpression.FloatLiteral floatingPoint -> constantBytes(floatingPoint.value());
+                case BoundExpression.LongLiteral integer -> constantBytes(integer.value());
                 case BoundExpression.BooleanLiteral _, BoundExpression.NullLiteral _ -> SMALL_CONSTANT_BYTES;
                 case BoundExpression.StringLiteral _ -> CONSTANT_BYTES;
                 case BoundExpression.FunctionConstant _ -> LINKAGE_READ_BYTES;
@@ -1162,6 +1174,12 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         /// Returns the bytes `CodeBuilder.loadConstant` emits for `value`.
         private static int constantBytes(int value) {
             return value >= SMALL_INT_MINIMUM && value <= SMALL_INT_MAXIMUM ? SMALL_CONSTANT_BYTES : CONSTANT_BYTES;
+        }
+
+        /// Returns the bytes `CodeBuilder.loadConstant` emits for `value`: `lconst_<n>` for zero and one, an `ldc2_w`
+        /// otherwise.
+        private static int constantBytes(long value) {
+            return value == 0L || value == 1L ? SMALL_CONSTANT_BYTES : CONSTANT_BYTES;
         }
 
         /// Returns the bytes `CodeBuilder.loadConstant` emits for `value`: `fconst_<n>` for positive zero, one

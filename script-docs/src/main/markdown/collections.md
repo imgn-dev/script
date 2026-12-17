@@ -128,8 +128,9 @@ if let Some(i) = units.indexWhere(fn(u) => u.name == "Scout") {
 }
 ```
 
-`sort()` and `sortDescending()` sort `i32`, `f32` and `string` elements; `sortBy` and `sortByDescending` sort anything
-by such a key. Sorts are stable, so a two-key order is two sorts, the second key first. There are no comparators.
+`sort()` and `sortDescending()` sort `i32`, `i64`, `f32` and `string` elements; `sortBy` and `sortByDescending` sort
+anything by such a key. Sorts are stable, so a two-key order is two sorts, the second key first. There are no
+comparators.
 
 The members that take a function are `removeWhere`, the four sorts, `find`, `indexWhere` and `any`, and that is all:
 there is no `map`, `filter`, `reduce` or stream pipeline. A loop that builds a new list does their work. A lambda

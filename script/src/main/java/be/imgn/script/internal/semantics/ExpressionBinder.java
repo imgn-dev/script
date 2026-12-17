@@ -38,11 +38,11 @@ final class ExpressionBinder {
     private static final String IF_PARTS = "branches";
 
     private static final Set<Type> PRINTABLE_TYPES =
-            Set.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
+            Set.of(BuiltinType.I32, BuiltinType.I64, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
 
     /// The types whose name converts a value when called (design 6.2).
-    private static final Map<String, BuiltinType> CONVERSION_TARGETS =
-            Map.of("i32", BuiltinType.I32, "f32", BuiltinType.F32, "string", BuiltinType.STRING);
+    private static final Map<String, BuiltinType> CONVERSION_TARGETS = Map.of(
+            "i32", BuiltinType.I32, "i64", BuiltinType.I64, "f32", BuiltinType.F32, "string", BuiltinType.STRING);
 
     private final BindingContext context;
     private final StatementBinder statements;
@@ -284,6 +284,7 @@ final class ExpressionBinder {
         return switch (literal) {
             case Expression.IntegerLiteral integer ->
                 new BoundExpression.IntegerLiteral(integer.value(), integer.span());
+            case Expression.LongLiteral integer -> new BoundExpression.LongLiteral(integer.value(), integer.span());
             case Expression.FloatLiteral floatingPoint ->
                 new BoundExpression.FloatLiteral(floatingPoint.value(), floatingPoint.span());
             case Expression.BooleanLiteral bool -> new BoundExpression.BooleanLiteral(bool.value(), bool.span());
@@ -597,15 +598,28 @@ final class ExpressionBinder {
         }
         var resolution = OperatorTable.resolveUnary(unary.operator(), operand.type());
         if (resolution == null) {
-            context.report(
-                    DiagnosticCode.UNARY_OPERATOR_TYPE_MISMATCH,
-                    unary.span(),
-                    unary.operator().text(),
-                    operand.type().displayName());
+            reportUnaryMismatch(unary, operand.type());
             return new BoundExpression.ErrorExpression(unary.span());
         }
         return new BoundExpression.Unary(
                 resolution.operator(), operand, resolution.resultType(), unary.operatorSpan(), unary.span());
+    }
+
+    /// Reports that the operator of `unary` does not apply to an operand of type `type`: E0296 for `~` on an `i64`,
+    /// E0203 otherwise.
+    private void reportUnaryMismatch(Expression.UnaryExpression unary, Type type) {
+        if (unary.operator() == UnaryOperator.BIT_NOT && type == BuiltinType.I64) {
+            context.report(
+                    DiagnosticCode.BITWISE_ON_I64,
+                    unary.span(),
+                    unary.operator().text());
+        } else {
+            context.report(
+                    DiagnosticCode.UNARY_OPERATOR_TYPE_MISMATCH,
+                    unary.span(),
+                    unary.operator().text(),
+                    type.displayName());
+        }
     }
 
     /// Binds a binary operation. The operands have no expected type, except those of `==` and `!=`: each is expected
@@ -661,12 +675,7 @@ final class ExpressionBinder {
             var negated = binary.operator() == BinaryOperator.NOT_EQUAL;
             return new BoundExpression.CompoundEquality(left, right, negated, binary.span());
         }
-        context.report(
-                DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
-                binary.span(),
-                binary.operator().text(),
-                left.type().displayName(),
-                rightType.displayName());
+        OperatorTable.reportMismatch(context, binary.span(), binary.operator().text(), left.type(), rightType);
         return new BoundExpression.ErrorExpression(binary.span());
     }
 
@@ -782,8 +791,8 @@ final class ExpressionBinder {
         };
     }
 
-    /// Binds `i32(x)`, `f32(x)` or `string(x)`: between `i32` and `f32`, from `i32`, `f32` or `bool` to `string`, or
-    /// from a type to itself.
+    /// Binds `i32(x)`, `i64(x)`, `f32(x)` or `string(x)`: between two of `i32`, `i64` and `f32`, from one of them or
+    /// `bool` to `string`, or from a type to itself.
     private BoundExpression bindConversion(BuiltinType target, Expression.CallExpression call) {
         var arguments = new ArrayList<BoundExpression>();
         for (var argument : call.arguments()) {
@@ -801,14 +810,17 @@ final class ExpressionBinder {
         var source = operand.type();
         var convertible = source == target
                 || (target == BuiltinType.STRING && PRINTABLE_TYPES.contains(source))
-                || (source == BuiltinType.I32 && target == BuiltinType.F32)
-                || (source == BuiltinType.F32 && target == BuiltinType.I32);
+                || (isNumeric(source) && isNumeric(target));
         if (!convertible) {
             context.report(DiagnosticCode.INVALID_CONVERSION, call.span(), source.displayName(), target.displayName());
         }
         return convertible
                 ? new BoundExpression.Conversion(target, operand, call.span())
                 : new BoundExpression.ErrorExpression(call.span());
+    }
+
+    private static boolean isNumeric(Type type) {
+        return type == BuiltinType.I32 || type == BuiltinType.I64 || type == BuiltinType.F32;
     }
 
     /// Returns what `string(...)` converts: a struct's text form, the result of its `toString` (milestone 4 design

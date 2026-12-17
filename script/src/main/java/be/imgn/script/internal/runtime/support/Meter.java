@@ -70,6 +70,9 @@ public class Meter {
     /// The bytes of an `f32` in a row or a cell.
     public static final int FLOAT_BYTES = 4;
 
+    /// The bytes of an `i64` in a row or a cell.
+    public static final int LONG_BYTES = 8;
+
     /// The bytes of a reference in a row or a cell; a string it holds counts besides ([#stringBytes(Object)]).
     public static final int REFERENCE_BYTES = 8;
 
@@ -132,7 +135,7 @@ public class Meter {
 
     /// The bytes of a live coroutine besides its frame slots (milestone 10 design 7.2): the frame and the headers
     /// of its arrays of slots, which a `start` charges to the allocation budget and adds to the VM's size, and its
-    /// end takes back; each slot adds [#INT_BYTES], [#FLOAT_BYTES] or [#REFERENCE_BYTES].
+    /// end takes back; each slot adds [#INT_BYTES], [#FLOAT_BYTES], [#LONG_BYTES] or [#REFERENCE_BYTES].
     public static final int FRAME_BYTES = 96;
 
     /// The depth, in units of 128 bytes of interpreted stack, that an event dispatch adds: the dispatcher's frames
@@ -603,6 +606,9 @@ public class Meter {
     public static int cellWidth(Object cell) {
         if (cell instanceof StringCell || cell instanceof ReferenceCell) {
             return REFERENCE_BYTES;
+        }
+        if (cell instanceof I64Cell) {
+            return LONG_BYTES;
         }
         return cell instanceof BoolCell ? BOOL_BYTES : INT_BYTES;
     }

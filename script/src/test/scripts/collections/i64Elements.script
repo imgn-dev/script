@@ -1,0 +1,43 @@
+// `i64` values are elements of arrays and lists, keys and values of maps, sorted and compared as integers, and
+// printed in their text forms.
+{
+    var list: List<i64> = [3000000000i64, -1i64, i64.max];
+    list.add(i64.min);
+    list.insert(1, 42i64);
+    print(list); // expect: [3000000000, 42, -1, 9223372036854775807, -9223372036854775808]
+    print(list.length); // expect: 5
+    print(list[3] == i64.max); // expect: true
+    list[2] = list[2] * 2i64;
+    print(list.removeAt(0)); // expect: 3000000000
+    list.sort();
+    print(list); // expect: [-9223372036854775808, -2, 42, 9223372036854775807]
+    list.sortDescending();
+    print(list); // expect: [9223372036854775807, 42, -2, -9223372036854775808]
+    list.sortBy(fn(x) => -(x / 2i64));
+    print(list); // expect: [9223372036854775807, 42, -2, -9223372036854775808]
+    print(list.indexWhere(fn(x) => x < 0i64) == Some(2)); // expect: true
+    list.removeWhere(fn(x) => x > 100i64);
+    print(list); // expect: [42, -2, -9223372036854775808]
+    print(list == [42i64, -2i64, i64.min]); // expect: true
+    let fixed = [1i64, 2i64].toArray();
+    print(fixed); // expect: [1, 2]
+    let filled = List.filled(3, 5000000000i64);
+    print(filled); // expect: [5000000000, 5000000000, 5000000000]
+    var scores: Map<i64, string> = [5000000000i64: "big", -1i64: "minus"];
+    scores[i64.min] = "min";
+    print(scores[5000000000i64]); // expect: big
+    print(scores.contains(i64.min)); // expect: true
+    print(scores.contains(4294967296i64 + 705032704i64)); // expect: true
+    print(scores.contains(705032704i64)); // expect: false
+    print(scores.length); // expect: 3
+    scores.remove(-1i64);
+    print(scores); // expect: [5000000000: "big", -9223372036854775808: "min"]
+    var totals: Map<string, i64> = ["a": 1i64];
+    totals["a"] = totals["a"] - 1i64 + i64.max;
+    print(totals); // expect: ["a": 9223372036854775807]
+    for key, value in scores {
+        print("${key} ${value}");
+    }
+    // expect: 5000000000 big
+    // expect: -9223372036854775808 min
+}

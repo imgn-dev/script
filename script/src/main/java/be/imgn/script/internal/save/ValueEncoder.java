@@ -60,7 +60,8 @@ final class ValueEncoder implements SequenceSink {
     @Override
     public void leaf(Type type, ScalarSource source, int slot, int[] entries, LeafPath path) {
         switch (type) {
-            case BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL -> writeScalars(type, source, slot, entries);
+            case BuiltinType.I32, BuiltinType.I64, BuiltinType.F32, BuiltinType.BOOL ->
+                writeScalars(type, source, slot, entries);
             case BuiltinType.STRING -> writeStrings(source, slot, entries, path, false);
             case NullableType(var base)
             when base == BuiltinType.STRING -> writeStrings(source, slot, entries, path, true);
@@ -77,6 +78,8 @@ final class ValueEncoder implements SequenceSink {
         for (var entry : entries) {
             if (type == BuiltinType.I32) {
                 output.writeInt(source.intAt(slot, entry));
+            } else if (type == BuiltinType.I64) {
+                output.writeLong(source.longAt(slot, entry));
             } else if (type == BuiltinType.F32) {
                 output.writeFloat(source.floatAt(slot, entry));
             } else {

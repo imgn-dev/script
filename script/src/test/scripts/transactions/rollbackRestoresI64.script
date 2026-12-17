@@ -1,0 +1,22 @@
+// setup: transactional
+// A transaction whose call traps rolls back the `i64` values it changed, a variable, a field and a list element:
+// the runner checks that the VM then saves the bytes it saved before the transaction.
+// expect: 5000000001 5000000001 [9223372036854775807]
+struct Holder { amount: i64 }
+var total = 5000000000i64;
+var holder = Holder { amount: 5000000000i64 };
+var amounts: List<i64> = [i64.max - 1i64];
+export global fn change(step: i64) {
+    total += step;
+    holder.amount += step;
+    amounts[0] = amounts[0] + step; // expect trap: integer overflow
+}
+export global fn describe() -> string {
+    return "${total} ${holder.amount} ${amounts}";
+}
+// snippet: void
+change(1i64);
+// snippet: string
+describe()
+// snippet: void
+change(1i64);

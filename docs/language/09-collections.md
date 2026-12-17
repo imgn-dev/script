@@ -16,17 +16,17 @@ hand-written Java over `float[]` would.
 Each takes exactly its type arguments: `'List' takes one type argument, found 0`, `'Map' takes two type arguments,
 found 1` (E0277).
 
-**Element types.** `T` and `V` may be any type a local can hold: `i32`, `f32`, `bool`, `string`, `string?`, declared
-Java classes and their nullable forms, opaque types (inferred only, since they cannot be written), structs, sum types,
-`Option`, `Result`, the vector types, `quat` and collections. Not `()`: `List<()>` is a compile error, while
+**Element types.** `T` and `V` may be any type a local can hold: `i32`, `i64`, `f32`, `bool`, `string`, `string?`,
+declared Java classes and their nullable forms, opaque types (inferred only, since they cannot be written), structs, sum
+types, `Option`, `Result`, the vector types, `quat` and collections. Not `()`: `List<()>` is a compile error, while
 `List<Option<()>>` is valid.
 
-**Key types.** `K` is `i32`, `f32`, `bool`, `string`, `string?`, or a struct, sum type, `Option` or `Result` whose
-fields are, at any depth, of those types (`vec3` and `Option<i32>` included). Anything else is a compile error:
-`'List<i32>' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of
+**Key types.** `K` is `i32`, `i64`, `f32`, `bool`, `string`, `string?`, or a struct, sum type, `Option` or `Result`
+whose fields are, at any depth, of those types (`vec3` and `Option<i32>` included). Anything else is a compile error:
+`'List<i32>' cannot be a map key: keys are i32, i64, f32, bool, string, string?, and structs and sum types made only of
 those`. Keys compare by the identity rule of 6.3: every NaN is one key, `0.0` and `-0.0` are two, and `null` is one
-`string?` key. A Java object has no key that does not depend on its identity, and a collection key could change
-through another holder, so neither is a key.
+`string?` key. A Java object has no key that does not depend on its identity, and a collection key could change through
+another holder, so neither is a key.
 
 **Invariance.** Type arguments are invariant (4.2): a `List<Hero>` is not a `List<Entity>`, and a `List<i32>` is not
 an `Array<i32>`. Literals take their element type from the type expected where they stand (9.2), so
@@ -135,9 +135,9 @@ variable or field that can be assigned`), since the change would be lost at once
 | Member                    | Result        | Meaning                                                               |
 |---------------------------|---------------|-----------------------------------------------------------------------|
 | `list.removeWhere(f)`     | `i32`         | removes the elements for which `f` is true; returns how many          |
-| `c.sort()`                | —             | sorts elements of type `i32`, `f32` or `string` in ascending order    |
+| `c.sort()`                | —             | sorts elements of type `i32`, `i64`, `f32` or `string` in ascending order |
 | `c.sortDescending()`      | —             | the same, in descending order                                         |
-| `c.sortBy(key)`           | —             | sorts by `key: fn(T) -> K`, `K` one of `i32`, `f32` and `string`      |
+| `c.sortBy(key)`           | —             | sorts by `key: fn(T) -> K`, `K` one of `i32`, `i64`, `f32` and `string` |
 | `c.sortByDescending(key)` | —             | the same, in descending order                                         |
 | `c.indexWhere(f)`         | `Option<i32>` | the index of the first element for which `f` is true                  |
 | `c.find(f)`               | `Option<T>`   | the first element for which `f` is true                               |
@@ -148,12 +148,12 @@ lambda without parameter types takes them from the element type: `enemies.remove
 `units.sortBy(fn(u) => u.distance)`. A lambda written as the argument is compiled into the member's loop, where it
 allocates nothing (6.11).
 
-- **Orders.** `i32` by value; `f32` by the identity rule's total order (6.3): `-0.0` before `0.0`, every NaN after
-  positive infinity; `string` by code unit, as `<` orders strings. Every sort is **stable**: elements with equal keys,
-  or equal elements, keep their order, so a two-key order is two sorts, the second key first. Sorting any other
+- **Orders.** `i32` and `i64` by value; `f32` by the identity rule's total order (6.3): `-0.0` before `0.0`, every NaN
+  after positive infinity; `string` by code unit, as `<` orders strings. Every sort is **stable**: elements with equal
+  keys, or equal elements, keep their order, so a two-key order is two sorts, the second key first. Sorting any other
   element type, or by a key of another type, is a compile error (`'List<vec3>' cannot be sorted: 'sort' needs elements
-  of type i32, f32 or string; use 'sortBy'`, `a sort key must be of type i32, f32 or string, found 'vec3'`); `string?`
-  is not ordered. There are no comparators: a key function never runs while elements move.
+  of type i32, i64, f32 or string; use 'sortBy'`, `a sort key must be of type i32, i64, f32 or string, found 'vec3'`);
+  `string?` is not ordered. There are no comparators: a key function never runs while elements move.
 - **Keys first.** `sortBy` calls `key` once per element, in index order, before any element moves, then sorts. The
   collection and its path are pinned while `key` runs, as for `removeWhere` below, and a key function that writes
   elements changes the elements, not their keys. `sort()` and `sortDescending()` run no script code.

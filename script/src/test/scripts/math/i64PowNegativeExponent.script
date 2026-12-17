@@ -1,0 +1,5 @@
+// `math.pow` on `i64` takes an exponent of 0 or more: a negative one has no integer power and traps.
+{
+    let exponent = -1;
+    print(math.pow(2i64, exponent)); // expect trap: invalid argument
+}

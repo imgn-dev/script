@@ -1,0 +1,5 @@
+// `i64(x)` traps for NaN, which has no integer value.
+{
+    let nan = f32.nan;
+    print(i64(nan)); // expect trap: conversion out of range
+}

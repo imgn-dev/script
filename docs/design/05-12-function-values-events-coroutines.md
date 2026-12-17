@@ -1,20 +1,20 @@
 ### 5.12 Function values, events, coroutines *(M6, M7, M8, M10)*
 
-**Function values are VM data, not generated objects** *(M6)*. A function value is an instance of the runtime
-library's final class `FunctionValue`: its **function slot** (`FunctionSlot`, VM-owned, one per function identity per
-installation of its module), its counted header and state (4.3), and its captures in an `int[]` (for `i32`, `bool`,
-tags and `int` pool slots), a `float[]` and an `Object[]` (strings, Java references, collections, function values,
-subscriptions, reference pool slots), each allocated only when non-empty. The slot holds the function's identity, the
-layout of its values' captures (the kind and position of each, and which are counted) and its **target**, a
-`MethodHandle` of exactly the type `(FunctionValue, P...)R`, scalarised (4.1). A lambda's target is its method in its
-module class (`update$lambda$2`), whose prologue copies each capture into a local through the capture accessors, so the
-body is ordinary code and the `LocalVariableTable` names the captures as the source does; a named function's is its
-method with the `FunctionValue` parameter dropped, or, for an exported function, the dynamic invoker of its script call
-site (5.5); a published path's is the dynamic invoker of the path's call site (5.8). A call loads the slot's target from
-the value, then `invokeExact`s it with the value and the scalarised arguments, so primitives are never boxed. No class
-is generated per lambda and no `LambdaMetafactory` is used: a function value refers to generated code only through its
-slot's target, which the VM owns, so a reload retargets slots and old units unload (5.13.10). The JVM type of a
-function type, in descriptors, cells, registers and columns, is `FunctionValue`.
+**Function values are VM data, not generated objects** *(M6)*. A function value is an instance of the runtime library's
+final class `FunctionValue`: its **function slot** (`FunctionSlot`, VM-owned, one per function identity per installation
+of its module), its counted header and state (4.3), and its captures in an `int[]` (for `i32`, `bool`, tags and `int`
+pool slots), a `float[]`, a `long[]` (for `i64` and `long` pool slots) and an `Object[]` (strings, Java references,
+collections, function values, subscriptions, reference pool slots), each allocated only when non-empty. The slot holds
+the function's identity, the layout of its values' captures (the kind and position of each, and which are counted) and
+its **target**, a `MethodHandle` of exactly the type `(FunctionValue, P...)R`, scalarised (4.1). A lambda's target is
+its method in its module class (`update$lambda$2`), whose prologue copies each capture into a local through the capture
+accessors, so the body is ordinary code and the `LocalVariableTable` names the captures as the source does; a named
+function's is its method with the `FunctionValue` parameter dropped, or, for an exported function, the dynamic invoker
+of its script call site (5.5); a published path's is the dynamic invoker of the path's call site (5.8). A call loads the
+slot's target from the value, then `invokeExact`s it with the value and the scalarised arguments, so primitives are
+never boxed. No class is generated per lambda and no `LambdaMetafactory` is used: a function value refers to generated
+code only through its slot's target, which the VM owns, so a reload retargets slots and old units unload (5.13.10). The
+JVM type of a function type, in descriptors, cells, registers and columns, is `FunctionValue`.
 
 **Creation and allocation** *(M6)*. The brief asks that function values that never leave the scope that created them
 not allocate ([language 6.11](../language/06-expressions.md)):
@@ -182,7 +182,7 @@ console line), is how the scheduler knows which module started it (7.2). The **r
 `f$$resume(CoroutineFrame)int`, private, is the state machine: a `tableswitch` on the frame's state jumps to the
 body after the parameters are reloaded (state 0), or to the reload block of a suspension, which reloads the frame
 variables live there into their locals, restarts the chunk counters of the loops around it, and jumps back to the
-code after the suspension. A `wait` spills the live frame variables into the frame (`int`, `float` and reference
+code after the suspension. A `wait` spills the live frame variables into the frame (`int`, `float`, `long` and reference
 slots, by type kind), records what it waits for (`suspendNext`, `suspendFor`) and returns `SUSPENDED`; the end of
 the body and each `return` return `FINISHED`. The reload blocks follow the body inside the range of its cleanup
 handler, so each local keeps one slot and one `LocalVariableTable` entry, and a debugger sees the coroutine's locals

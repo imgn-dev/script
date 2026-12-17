@@ -78,6 +78,7 @@ public final class Scheduler {
     private final int[] noInts = new int[0];
 
     private final float[] noFloats = new float[0];
+    private final long[] noLongs = new long[0];
     private final @Nullable Object[] noReferences = new Object[0];
 
     /// The VM's dispatch records and disabled modules (milestone 8 design ED2, ED3).
@@ -205,6 +206,11 @@ public final class Scheduler {
         return noFloats;
     }
 
+    /// Returns the empty `long` slots of ended coroutines.
+    long[] noLongs() {
+        return noLongs;
+    }
+
     /// Returns the empty reference slots of ended coroutines.
     @Nullable
     Object[] noReferences() {
@@ -279,10 +285,10 @@ public final class Scheduler {
     }
 
     /// Creates a coroutine of the function whose resume slot is `resumeSlot`, started by the module of index
-    /// `startingModule`, whose result has `resultInts`, `resultFloats` and `resultReferences` scalars of each kind,
-    /// not started yet: the start method writes its parameters, then [#start(CoroutineFrame)] runs it. A coroutine
-    /// that `keepsResult`, one a `wait f(args)` starts, keeps its result when it finishes, until its waiter takes
-    /// it.
+    /// `startingModule`, whose result has `resultInts`, `resultFloats`, `resultLongs` and `resultReferences`
+    /// scalars of each kind, not started yet: the start method writes its parameters, then
+    /// [#start(CoroutineFrame)] runs it. A coroutine that `keepsResult`, one a `wait f(args)` starts, keeps its
+    /// result when it finishes, until its waiter takes it.
     ///
     /// @throws ScriptTrap `too many coroutines`, if the module started as many live coroutines as the cap allows;
     ///     in a metered VM, `allocation budget exceeded` or `vm size exceeded`, before anything changed
@@ -291,10 +297,12 @@ public final class Scheduler {
             int startingModule,
             int resultInts,
             int resultFloats,
+            int resultLongs,
             int resultReferences,
             boolean keepsResult) {
         counts.checkCap(startingModule);
-        var bytes = CoroutineFrame.bytesOf(resumeSlot.layout(), resultInts, resultFloats, resultReferences);
+        var bytes =
+                CoroutineFrame.bytesOf(resumeSlot.layout(), resultInts, resultFloats, resultLongs, resultReferences);
         var vmMeter = meter;
         if (vmMeter != null) {
             vmMeter.allocate(bytes);
@@ -302,8 +310,8 @@ public final class Scheduler {
         }
         recordListChange();
         counts.activated(startingModule);
-        var frame = new CoroutineFrame(
-                this, resumeSlot, startingModule, resultInts, resultFloats, resultReferences, keepsResult);
+        var frame = new CoroutineFrame(this, resumeSlot, startingModule, keepsResult)
+                .withResult(resultInts, resultFloats, resultLongs, resultReferences);
         var open = journal;
         if (open != null) {
             open.created(frame);
@@ -1032,18 +1040,20 @@ public final class Scheduler {
     }
 
     /// Returns a coroutine of the function whose resume slot is `resumeSlot`, started by the module of index
-    /// `startingModule`, whose result has `resultInts`, `resultFloats` and `resultReferences` scalars of each kind,
-    /// and which keeps its result if `keepsResult`, as a restore rebuilds it (design 6.4): neither counted, listed
-    /// nor charged, and not started; the restore sets its state, then [#restore] takes it if it is suspended.
+    /// `startingModule`, whose result has `resultInts`, `resultFloats`, `resultLongs` and `resultReferences`
+    /// scalars of each kind, and which keeps its result if `keepsResult`, as a restore rebuilds it (design 6.4):
+    /// neither counted, listed nor charged, and not started; the restore sets its state, then [#restore] takes it
+    /// if it is suspended.
     public CoroutineFrame restoredCoroutine(
             FunctionSlot resumeSlot,
             int startingModule,
             int resultInts,
             int resultFloats,
+            int resultLongs,
             int resultReferences,
             boolean keepsResult) {
-        return new CoroutineFrame(
-                this, resumeSlot, startingModule, resultInts, resultFloats, resultReferences, keepsResult);
+        return new CoroutineFrame(this, resumeSlot, startingModule, keepsResult)
+                .withResult(resultInts, resultFloats, resultLongs, resultReferences);
     }
 
     /// Returns whether `handle` is one [#endedCoroutine] made: a coroutine without its function, which a save

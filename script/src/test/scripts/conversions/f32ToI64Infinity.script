@@ -1,0 +1,5 @@
+// `i64(x)` traps for an infinity.
+{
+    let infinity = -f32.infinity;
+    print(i64(infinity)); // expect trap: conversion out of range
+}

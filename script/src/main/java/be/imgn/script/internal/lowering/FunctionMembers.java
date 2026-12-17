@@ -251,6 +251,9 @@ final class FunctionMembers {
         if (keyType == BuiltinType.I32) {
             return CompilerRuntime.COLUMN_STORAGE_SET_INT_KEY;
         }
+        if (keyType == BuiltinType.I64) {
+            return CompilerRuntime.COLUMN_STORAGE_SET_LONG_KEY;
+        }
         return keyType == BuiltinType.F32
                 ? CompilerRuntime.COLUMN_STORAGE_SET_FLOAT_KEY
                 : CompilerRuntime.COLUMN_STORAGE_SET_REFERENCE_KEY;

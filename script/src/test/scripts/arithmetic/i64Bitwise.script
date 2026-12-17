@@ -1,0 +1,12 @@
+// The bitwise operators and the shifts take `i32` only.
+var bits = 6i64;
+let and = bits & 3i64; // expect error E0296: operator '&' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+let or = bits | 3i64; // expect error E0296: operator '|' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+let xor = bits ^ 3i64; // expect error E0296: operator '^' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+let left = bits << 2; // expect error E0296: operator '<<' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+let right = bits >> 2; // expect error E0296: operator '>>' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+let unsigned = bits >>> 2; // expect error E0296: operator '>>>' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+let not = ~bits; // expect error E0296: operator '~' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+fn mask() {
+    bits &= 1i64; // expect error E0296: operator '&=' does not apply to 'i64'; bitwise operators and shifts take 'i32'
+}

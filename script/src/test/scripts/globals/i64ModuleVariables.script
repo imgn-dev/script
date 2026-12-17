@@ -1,0 +1,15 @@
+// A module variable or constant of type `i64` holds its value between calls, and other modules read it.
+// module: bank
+export const LIMIT = 9000000000000000000i64;
+export var total = 0i64;
+export var history: List<i64> = [];
+export fn deposit(amount: i64) {
+    total += amount;
+    history.add(total);
+}
+// module: client
+import bank;
+bank.deposit(5000000000i64);
+bank.deposit(bank.LIMIT);
+print(bank.total); // expect: 9000000005000000000
+print(bank.history); // expect: [5000000000, 9000000005000000000]

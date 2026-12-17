@@ -1,0 +1,15 @@
+// A reload keeps the `i64` values of a module's variables, and its new code computes with them.
+// module: bank
+export var total = 5000000000i64;
+export var history: List<i64> = [total];
+export global fn show() -> string {
+    return "${total} ${history}";
+}
+// reload: bank
+export var total = 0i64;
+export var history: List<i64> = [];
+export global fn show() -> string {
+    return "${total * 2i64} ${history.length}";
+}
+// snippet: string
+show() // expect: 10000000000 1

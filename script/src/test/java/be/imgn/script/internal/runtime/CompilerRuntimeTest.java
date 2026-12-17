@@ -112,7 +112,15 @@ class CompilerRuntimeTest {
                 .toList();
 
         assertThat(registerMembers)
-                .containsExactlyInAnyOrder("setInt", "getInt", "setFloat", "getFloat", "setReference", "takeReference");
+                .containsExactlyInAnyOrder(
+                        "setInt",
+                        "getInt",
+                        "setFloat",
+                        "getFloat",
+                        "setLong",
+                        "getLong",
+                        "setReference",
+                        "takeReference");
         assertThat(CompilerRuntime.operandClasses()).contains(ReturnRegisters.class);
     }
 
@@ -131,6 +139,7 @@ class CompilerRuntimeTest {
                         "boolColumn",
                         "intColumn",
                         "floatColumn",
+                        "longColumn",
                         "referenceColumn",
                         "checkIndex",
                         "checkInsertIndex",
@@ -150,6 +159,7 @@ class CompilerRuntimeTest {
                         "removeMarked",
                         "setIntKey",
                         "setFloatKey",
+                        "setLongKey",
                         "setReferenceKey",
                         "sortByKeys",
                         "sortElements",
@@ -165,6 +175,7 @@ class CompilerRuntimeTest {
                         "boolColumn",
                         "intColumn",
                         "floatColumn",
+                        "longColumn",
                         "referenceColumn",
                         "removedColumn",
                         "hashColumn",
@@ -219,9 +230,11 @@ class CompilerRuntimeTest {
                         "target",
                         "intCapture",
                         "floatCapture",
+                        "longCapture",
                         "referenceCapture",
                         "initInt",
                         "initFloat",
+                        "initLong",
                         "initReference",
                         "retain",
                         "release");

@@ -1,0 +1,20 @@
+// `i64(x)` widens an `i32` exactly and truncates an `f32` toward zero; `i32(x)` narrows an `i64` that fits;
+// `f32(x)` rounds an `i64` to the nearest `f32`.
+{
+    let small = -2147483648;
+    let big = 9007199254740993i64;
+    print(i64(small)); // expect: -2147483648
+    print(i64(2147483647)); // expect: 2147483647
+    print(i64(2.9)); // expect: 2
+    print(i64(-2.9)); // expect: -2
+    print(i64(-0.0)); // expect: 0
+    print(i64(1.0e18)); // expect: 999999984306749440
+    print(i64(-9.223372E18)); // expect: -9223372036854775808
+    print(i64(big)); // expect: 9007199254740993
+    print(i32(2147483647i64)); // expect: 2147483647
+    print(i32(-2147483648i64)); // expect: -2147483648
+    print(f32(big)); // expect: 9.007199E15
+    print(f32(i64.max)); // expect: 9.223372E18
+    print(f32(i64.min)); // expect: -9.223372E18
+    print(f32(16777217i64)); // expect: 1.6777216E7
+}

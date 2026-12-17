@@ -8,4 +8,4 @@ fn check(a: Subscription, b: Subscription) {
     let cancel = b.cancel; // expect error E0207: 'cancel' is a function and must be called; to use it as a value, wrap it in a lambda
     b.cancel(1); // expect error E0204: 'cancel' expects 0 arguments but got 1
 }
-fn keyed(byHandle: Map<Subscription, i32>) {} // expect error E0283: 'Subscription' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of those
+fn keyed(byHandle: Map<Subscription, i32>) {} // expect error E0283: 'Subscription' cannot be a map key: keys are i32, i64, f32, bool, string, string?, and structs and sum types made only of those

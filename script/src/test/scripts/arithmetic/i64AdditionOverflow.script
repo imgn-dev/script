@@ -1,0 +1,6 @@
+// `i64` addition traps when the sum does not fit, where `i32` addition wraps.
+print(add(i64.max - 1i64, 1i64)); // expect: 9223372036854775807
+print(add(i64.max, 1i64));
+fn add(a: i64, b: i64) -> i64 {
+    return a + b; // expect trap: integer overflow
+}

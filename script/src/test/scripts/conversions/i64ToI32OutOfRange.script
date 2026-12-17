@@ -1,0 +1,7 @@
+// `i32(x)` traps for an `i64` outside the range of `i32`, where `i32(f32)` saturates.
+{
+    let fits = -2147483648i64;
+    let above = 2147483648i64;
+    print(i32(fits)); // expect: -2147483648
+    print(i32(above)); // expect trap: conversion out of range
+}

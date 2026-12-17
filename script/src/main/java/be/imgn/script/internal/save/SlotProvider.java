@@ -78,13 +78,14 @@ public interface SlotProvider {
     int moduleIndex(String name);
 
     /// Returns a coroutine of the function whose resume slot is `slot`, started by the module of index
-    /// `startingModule`, with a result of `resultInts`, `resultFloats` and `resultReferences` scalars, which keeps
-    /// its result if `keepsResult`: not started, the restore setting its state.
+    /// `startingModule`, with a result of `resultInts`, `resultFloats`, `resultLongs` and `resultReferences`
+    /// scalars, which keeps its result if `keepsResult`: not started, the restore setting its state.
     CoroutineFrame restoredCoroutine(
             FunctionSlot slot,
             int startingModule,
             int resultInts,
             int resultFloats,
+            int resultLongs,
             int resultReferences,
             boolean keepsResult);
 

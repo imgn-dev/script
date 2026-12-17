@@ -1,12 +1,13 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.TrapKind;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.Pattern;
 import be.imgn.script.internal.syntax.SourceSpan;
 import org.jspecify.annotations.Nullable;
 
 /// Binds the patterns that compare the matched value with constants (milestone 4 design 4.2, "Literals and ranges"):
-/// literals, the numeric constants of `i32` and `f32`, ranges and `null`.
+/// literals, the numeric constants of `i32`, `i64` and `f32`, ranges and `null`.
 ///
 /// A literal or a range has the type of its constants, which the matched value must have; a string pattern also
 /// matches a `string?`. A pattern with an error is reported once and binds as [BoundPattern.Invalid].
@@ -46,8 +47,8 @@ final class ValuePatternBinder {
     }
 
     /// Binds a range against a value of type `expected`. Its bounds must have one type that has an order (`i32`,
-    /// `f32` or `string`: E0202 otherwise, as for the comparison operators), the type of the matched value, and it
-    /// must contain a value (E0272).
+    /// `i64`, `f32` or `string`: E0202 otherwise, as for the comparison operators), the type of the matched value,
+    /// and it must contain a value (E0272).
     private BoundPattern bindRange(Pattern.RangePattern range, Type expected) {
         var low = constantValue(range.low());
         // Once a bound has an error, the other is not looked at: a pattern gets one diagnostic.
@@ -94,7 +95,8 @@ final class ValuePatternBinder {
         return new BoundPattern.Invalid(pattern.span());
     }
 
-    /// Returns the value of a literal or a numeric constant: an [Integer], a [Float], a [Boolean] or a [String]. A
+    /// Returns the value of a literal or a numeric constant: an [Integer], a [Long], a [Float], a [Boolean] or a
+    /// [String]. A
     /// numeric constant that does not exist is reported (E0230); for it, and for a pattern left by a syntax error,
     /// which is already reported, returns `null`.
     private @Nullable Object constantValue(Pattern pattern) {
@@ -115,11 +117,18 @@ final class ValuePatternBinder {
         if (!constant.negated()) {
             return value;
         }
-        if (value instanceof Integer integer) {
+        return switch (value) {
             // Negation wraps, as in expressions: `-i32.min` is `i32.min`.
-            return -integer;
-        }
-        return -(Float) value;
+            case Integer integer -> -integer;
+            case Long integer
+            when integer == Long.MIN_VALUE -> {
+                // As in expressions, where the negation traps.
+                context.report(DiagnosticCode.CONSTANT_TRAPS, constant.span(), TrapKind.INTEGER_OVERFLOW.description());
+                yield null;
+            }
+            case Long integer -> -integer;
+            default -> -(Float) value;
+        };
     }
 
     /// Returns the range from `low` to `high`, constants of one type with an order, or `null` if it contains no
@@ -128,6 +137,7 @@ final class ValuePatternBinder {
     private static @Nullable BoundPattern rangeOf(Object low, Object high, boolean inclusive, SourceSpan span) {
         return switch (low) {
             case Integer lowInt -> intRangeOf(lowInt, (Integer) high, inclusive, span);
+            case Long lowLong -> longRangeOf(lowLong, (Long) high, inclusive, span);
             case Float lowFloat -> floatRangeOf(lowFloat, (Float) high, inclusive, span);
             default -> stringRangeOf((String) low, (String) high, inclusive, span);
         };
@@ -137,6 +147,14 @@ final class ValuePatternBinder {
         // In `long`, so that `i32.min` as an excluded high bound gives an empty range rather than wrapping.
         var highIncluded = inclusive ? (long) high : (long) high - 1;
         return low > highIncluded ? null : new BoundPattern.IntRange(low, (int) highIncluded, span);
+    }
+
+    private static @Nullable BoundPattern longRangeOf(long low, long high, boolean inclusive, SourceSpan span) {
+        if (!inclusive && high == Long.MIN_VALUE) {
+            return null;
+        }
+        var highIncluded = inclusive ? high : high - 1;
+        return low > highIncluded ? null : new BoundPattern.LongRange(low, highIncluded, span);
     }
 
     private static @Nullable BoundPattern floatRangeOf(float low, float high, boolean inclusive, SourceSpan span) {
@@ -153,6 +171,7 @@ final class ValuePatternBinder {
     private static BoundPattern literalOf(Object value, SourceSpan span) {
         return switch (value) {
             case Integer integer -> new BoundPattern.IntLiteral(integer, span);
+            case Long integer -> new BoundPattern.LongLiteral(integer, span);
             case Float floatingPoint -> new BoundPattern.FloatLiteral(floatingPoint, span);
             case Boolean bool -> new BoundPattern.BoolLiteral(bool, span);
             default -> new BoundPattern.StringLiteral((String) value, span);
@@ -162,6 +181,7 @@ final class ValuePatternBinder {
     private static Type typeOf(Object value) {
         return switch (value) {
             case Integer _ -> BuiltinType.I32;
+            case Long _ -> BuiltinType.I64;
             case Float _ -> BuiltinType.F32;
             case Boolean _ -> BuiltinType.BOOL;
             default -> BuiltinType.STRING;

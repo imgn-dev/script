@@ -6,7 +6,8 @@ import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
 /// A function value (milestone 6 design 2.1): its [FunctionSlot], whose target a call invokes, and its
-/// captures, an `int[]`, a `float[]` and an `Object[]`, each allocated only when its kind has a capture. Values
+/// captures, an `int[]`, a `float[]`, a `long[]` and an `Object[]`, each allocated only when its kind has a capture.
+/// Values
 /// are immutable (design F2): generated code writes the captures of a new value with the `init` methods before
 /// anything else sees it, and reads them in the lambda's body with the capture accessors.
 ///
@@ -50,6 +51,7 @@ public final class FunctionValue extends Counted {
     private FunctionSlot slot;
     private int @Nullable [] ints;
     private float @Nullable [] floats;
+    private long @Nullable [] longs;
     private @Nullable Object @Nullable [] references;
 
     /// The index of the arena object, while it is scoped.
@@ -64,6 +66,7 @@ public final class FunctionValue extends Counted {
         var layout = slot.layout();
         this.ints = layout.intCount() == 0 ? null : new int[layout.intCount()];
         this.floats = layout.floatCount() == 0 ? null : new float[layout.floatCount()];
+        this.longs = layout.longCount() == 0 ? null : new long[layout.longCount()];
         this.references = layout.referenceCount() == 0 ? null : new Object[layout.referenceCount()];
     }
 
@@ -82,6 +85,10 @@ public final class FunctionValue extends Counted {
         return floatArray()[capture];
     }
 
+    public long longCapture(int capture) {
+        return longArray()[capture];
+    }
+
     /// Returns the reference capture `capture`, which generated code casts to its class. A counted one is
     /// borrowed from the value (design F6).
     public @Nullable Object referenceCapture(int capture) {
@@ -95,6 +102,10 @@ public final class FunctionValue extends Counted {
 
     public void initFloat(int capture, float value) {
         floatArray()[capture] = value;
+    }
+
+    public void initLong(int capture, long value) {
+        longArray()[capture] = value;
     }
 
     /// Writes the reference capture `capture` of a value being created: a counted one is moved in, owned (F4),
@@ -120,7 +131,7 @@ public final class FunctionValue extends Counted {
     /// Returns the bytes of a value of capture layout `layout` besides what its references count (milestone 8
     /// design VS1).
     static long valueBytes(CaptureLayout layout) {
-        var captures = layout.intCount() + layout.floatCount() + layout.referenceCount();
+        var captures = layout.intCount() + layout.floatCount() + layout.longCount() + layout.referenceCount();
         return Meter.FUNCTION_VALUE_BYTES + (long) Meter.CAPTURE_BYTES * captures;
     }
 
@@ -324,6 +335,7 @@ public final class FunctionValue extends Counted {
         var copy = new FunctionValue(slot, slot.holdersOfNewValue());
         copyCaptures(ints, copy.ints, layout.intCount());
         copyCaptures(floats, copy.floats, layout.floatCount());
+        copyCaptures(longs, copy.longs, layout.longCount());
         copyCaptures(references, copy.references, layout.referenceCount());
         copy.captureVersions = captureVersions;
         return copy;
@@ -408,6 +420,7 @@ public final class FunctionValue extends Counted {
         var copy = new FunctionValue(slot, IMMORTAL_HOLDERS);
         copyCaptures(ints, copy.ints, layout.intCount());
         copyCaptures(floats, copy.floats, layout.floatCount());
+        copyCaptures(longs, copy.longs, layout.longCount());
         copyCaptures(references, copy.references, layout.referenceCount());
         copy.captureVersions = captureVersions;
         copy.markFrozen();
@@ -455,6 +468,10 @@ public final class FunctionValue extends Counted {
             RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
             floats = new float[layout.floatCount()];
         }
+        if (layout.longCount() > lengthOf(longs)) {
+            RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+            longs = new long[layout.longCount()];
+        }
         var referenceCount = layout.referenceCount();
         var current = references;
         if (referenceCount > (current == null ? 0 : current.length)) {
@@ -465,6 +482,9 @@ public final class FunctionValue extends Counted {
 
     private static int lengthOf(@Nullable Object array) {
         if (array instanceof int[] values) {
+            return values.length;
+        }
+        if (array instanceof long[] values) {
             return values.length;
         }
         return array instanceof float[] values ? values.length : 0;
@@ -499,6 +519,7 @@ public final class FunctionValue extends Counted {
         slot = slot.poisoned(poppedAt);
         ints = null;
         floats = null;
+        longs = null;
         references = null;
         captureVersions = null;
         setHolders(POPPED_HOLDERS);
@@ -581,6 +602,14 @@ public final class FunctionValue extends Counted {
 
     private float[] floatArray() {
         var captures = floats;
+        if (captures == null) {
+            throw missingCaptures();
+        }
+        return captures;
+    }
+
+    private long[] longArray() {
+        var captures = longs;
         if (captures == null) {
             throw missingCaptures();
         }

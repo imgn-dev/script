@@ -20,6 +20,7 @@ public enum DiagnosticCode {
     FLOAT_LITERAL_OUT_OF_RANGE("E0009", "float literal '%s' is out of range"),
     STRING_TOO_LONG("E0010", "string is too long for a constant: %d bytes, the limit is %d"),
     UNTERMINATED_INTERPOLATION("E0011", "unterminated string interpolation; close it with '}' on the same line"),
+    I64_LITERAL_OUT_OF_RANGE("E0012", "integer literal '%s' is out of range for 'i64'"),
 
     // Syntax errors: E01xx.
     EXPECTED_EXPRESSION("E0101", "expected an expression, found %s"),
@@ -128,8 +129,8 @@ public enum DiagnosticCode {
             "E0282", "the type of '%s' cannot be inferred: its initialiser never completes; write the variable's type"),
     INVALID_MAP_KEY(
             "E0283",
-            "'%s' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only"
-                    + " of those"),
+            "'%s' cannot be a map key: keys are i32, i64, f32, bool, string, string?, and structs and sum types"
+                    + " made only of those"),
     CHANGE_NEEDS_PLACE("E0284", "%s, so it needs a variable or field that can be assigned"),
     CHANGED_DURING_FOR_VAR("E0285", "cannot %s '%s' while a 'for var' loop iterates it"),
     HOST_ARRAY_ASSIGNED("E0286", "'%s' is a host array: its elements can be changed, but not the array itself"),
@@ -147,6 +148,10 @@ public enum DiagnosticCode {
     LAMBDA_IN_SNIPPET(
             "E0294",
             "a lambda written in a snippet must be called or passed to a collection member where it is written"),
+    NUMERIC_TYPES_MIXED(
+            "E0295", "operator '%s' cannot be applied to '%s' and '%s'; convert one operand, as in '%s(...)'"),
+    BITWISE_ON_I64("E0296", "operator '%s' does not apply to 'i64'; bitwise operators and shifts take 'i32'"),
+    CONSTANT_TRAPS("E0297", "this constant expression traps with '%s'"),
 
     // Errors about modules, the global scope and events: E03xx.
     MODULE_NOT_INSTALLED("E0301", "no module named '%s' is installed"),

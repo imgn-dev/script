@@ -51,6 +51,7 @@ final class RegisterEmitter {
         return switch (kind) {
             case INT -> CompilerRuntime.RETURN_REGISTERS_GET_INT;
             case FLOAT -> CompilerRuntime.RETURN_REGISTERS_GET_FLOAT;
+            case LONG -> CompilerRuntime.RETURN_REGISTERS_GET_LONG;
             case REFERENCE -> CompilerRuntime.RETURN_REGISTERS_TAKE_REFERENCE;
         };
     }
@@ -59,6 +60,7 @@ final class RegisterEmitter {
         return switch (kind) {
             case INT -> CompilerRuntime.RETURN_REGISTERS_SET_INT;
             case FLOAT -> CompilerRuntime.RETURN_REGISTERS_SET_FLOAT;
+            case LONG -> CompilerRuntime.RETURN_REGISTERS_SET_LONG;
             case REFERENCE -> CompilerRuntime.RETURN_REGISTERS_SET_REFERENCE;
         };
     }

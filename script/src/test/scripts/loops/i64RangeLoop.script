@@ -1,0 +1,5 @@
+// A range loop counts with `i32`: its bounds cannot be `i64`.
+// expect error E0210 at 3:10: expected a value of type 'i32', found 'i64'
+for i in 0i64..3i64 { // expect error E0210: expected a value of type 'i32', found 'i64'
+    print(i);
+}

@@ -5,6 +5,7 @@
 | Type                          | Values                                         | Milestone |
 |-------------------------------|------------------------------------------------|-----------|
 | `i32`                         | 32-bit two's complement integers               | M0        |
+| `i64`                         | 64-bit two's complement integers               | after M10 |
 | `f32`                         | IEEE 754 binary32 numbers                      | M0        |
 | `bool`                        | `true`, `false`                                | M0        |
 | `string`                      | immutable sequences of UTF-16 code units       | M0        |
@@ -24,7 +25,7 @@
 
 *(M3)* A declared Java class is a type under its script name (`Monster`, 10.1). `T?` is the **nullable** form of a
 Java class type or of `string`: its values are those of `T` and `null`. Only Java values can be null, so `i32?`,
-`f32?` and `bool?` are compile errors. A script obtains a `null` from Java, or writes the literal `null` where a
+`i64?`, `f32?` and `bool?` are compile errors. A script obtains a `null` from Java, or writes the literal `null` where a
 nullable type is expected; a value of a type without `?` is never null. An **opaque** value is a value of a Java type
 the engine does not declare (10.2): it has a type, shown in diagnostics as `<opaque com.example.Handle>`, but that type
 cannot be written. The Java primitives `long`, `double`, `short`, `byte` and `char` are not script types (10.5).
@@ -127,6 +128,6 @@ value's type must be **assignable** to that type: equal to it, or
   value's Java class (10.2);
 - *(M4)* `never` to every type (6.6).
 
-So the built-in types still need exactly their own type: an `i32` is never an `f32`, and a `string?` is not a
-`string`. A variable without a written type takes its initialiser's exact type; `let target = null;` is a compile
+So the built-in types still need exactly their own type: an `i32` is never an `i64` or an `f32`, and a `string?` is
+not a `string`. A variable without a written type takes its initialiser's exact type; `let target = null;` is a compile
 error, since the type of `null` cannot be inferred (write `let target: Monster? = null;`).

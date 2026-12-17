@@ -174,6 +174,7 @@ final class CoroutineFrames {
     CoroutineFrameLayout layout() {
         var intNames = new ArrayList<String>();
         var floatNames = new ArrayList<String>();
+        var longNames = new ArrayList<String>();
         var referenceNames = new ArrayList<String>();
         var counted = new ArrayList<Integer>();
         for (var variable : variables) {
@@ -184,6 +185,7 @@ final class CoroutineFrames {
                 switch (scalar.kind()) {
                     case INT -> intNames.add(name);
                     case FLOAT -> floatNames.add(name);
+                    case LONG -> longNames.add(name);
                     default -> {
                         if (scalar.type() instanceof CountedType) {
                             counted.add(referenceNames.size());
@@ -193,7 +195,7 @@ final class CoroutineFrames {
                 }
             }
         }
-        var shape = new CaptureShape(intNames, floatNames, referenceNames, counted);
+        var shape = new CaptureShape(intNames, floatNames, longNames, referenceNames, counted);
         return new CoroutineFrameLayout(variables, states, shape, 0);
     }
 

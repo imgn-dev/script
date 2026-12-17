@@ -63,9 +63,9 @@ single-pattern   = "_" | identifier | "null" | literal-pattern | range-pattern
                  | identifier , ( identifier | "_" ) ;             (a type pattern)
 field-patterns   = ".." | field-pattern , [ "," , [ field-patterns ] ] ;
 field-pattern    = identifier , [ ":" , pattern ] ;
-literal-pattern  = [ "-" ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+literal-pattern  = [ "-" ] , ( integer-literal | i64-literal | float-literal | numeric-constant ) | bool-literal
                  | string-literal ;
-numeric-constant = ( "i32" | "f32" ) , "." , identifier ;
+numeric-constant = ( "i32" | "i64" | "f32" ) , "." , identifier ;
 range-pattern    = literal-pattern , ( ".." | "..=" ) , literal-pattern ;
 ```
 
@@ -77,10 +77,11 @@ its value's type is a type error (`expected a value of type 'i32', found 'string
 | `_`                                       | any                                  | anything, binds nothing (but see `null` below) |
 | `name`                                    | any                                  | as `_`, and binds the value to `name`       |
 | `42`, `-1`, `i32.max`                     | `i32`                                | that value                                  |
+| `5i64`, `-1i64`, `i64.max`               | `i64`                                | that value                                  |
 | `1.5`, `-0.0`, `f32.nan`, `-f32.infinity` | `f32`                                | that value, by the identity rule (below)    |
 | `true`, `false`                           | `bool`                               | that value                                  |
 | `"north"`                                 | `string`, `string?`                  | a string of that content                    |
-| `1..10`, `1..=10`, `0.0..1.0`, `"a"..="m"` | `i32`, `f32`, `string`, `string?`   | `a <= x < b`, or `a <= x <= b` for `..=`, with the comparisons of 6.3 |
+| `1..10`, `1..=10`, `0.0..1.0`, `"a"..="m"` | `i32`, `i64`, `f32`, `string`, `string?` | `a <= x < b`, or `a <= x <= b` for `..=`, with the comparisons of 6.3 |
 | `null`                                    | `T?`                                 | `null`                                      |
 | `Hero hero`, `Hero _`                     | a Java class, `T?` of one, an opaque type | a non-null instance of the declared class `Hero`, bound as a `Hero` |
 | `string s`, `string _`                    | `string?`                            | a non-null string, bound as a `string`      |
@@ -107,13 +108,14 @@ Patterns nest: `Some(Hit { damage: 1..=10, .. })`.
   positional fields gives one pattern per field. A struct, the vector types included, has only the named form:
   `vec2(0.0, y)` as a pattern is a compile error (`'vec2' is a struct; write 'vec2 { ... }'`), although `vec2(0.0,
   1.0)` builds one. Patterns of the struct form and the variant forms accept a trailing comma.
-- **Literals.** The literals of 3.3 (`-2147483648` included) and the numeric constants `i32.min`, `i32.max`,
-  `f32.nan`, `f32.infinity`, `f32.max`, `f32.min`, `f32.minPositive` and `f32.epsilon` (14.2), negated or not, are
-  patterns. A string literal pattern cannot contain `${...}`. Other named constants, of the script or of the host, are
-  not patterns.
-- **Ranges.** Both bounds have the same type, `i32`, `f32` or `string` (otherwise `operator '..' cannot be applied
-  to 'i32' and 'f32'`), and the range must contain a value: `5..5`, `5..=4`, `"b".."a"` and a range with a NaN bound
-  are compile errors (`this range matches no value`).
+- **Literals.** The literals of 3.3 (`-2147483648` included) and the numeric constants `i32.min`, `i32.max`, `i64.min`,
+  `i64.max`, `f32.nan`, `f32.infinity`, `f32.max`, `f32.min`, `f32.minPositive` and `f32.epsilon` (14.2), negated or
+  not, are patterns. A string literal pattern cannot contain `${...}`. Other named constants, of the script or of the
+  host, are not patterns. A negated pattern whose value does not exist is a compile error: `-i64.min` would overflow
+  (E0297).
+- **Ranges.** Both bounds have the same type, `i32`, `i64`, `f32` or `string` (otherwise `operator '..' cannot be
+  applied to 'i32' and 'f32'`), and the range must contain a value: `5..5`, `5..=4`, `"b".."a"` and a range with a NaN
+  bound are compile errors (`this range matches no value`).
 - **Type patterns** name a declared Java class or interface, or `string` on a `string?`; the type is written without
   `?` and without type arguments. They never match `null`. A type pattern whose class can have no instance in common
   with the matched type is a compile error (`a value of type 'Entity' is never a 'Villain'`): both are classes and
@@ -205,10 +207,12 @@ What covers every value of a type:
 | `i32`                                  | literals and ranges that together cover `i32.min..=i32.max`             |
 | a declared Java enum                   | every constant, when all are visible (the host may hide some, 10.1) and written as names (a constant named with a keyword or a `$` cannot be) |
 | a declared Java class or interface     | the type patterns of the classes below, or one of the type itself or a supertype |
-| an opaque type, `f32`, `string`        | only `_` or a name: no list of literals or ranges covers them           |
+| an opaque type, `i64`, `f32`, `string` | only `_` or a name: no list of literals or ranges covers them           |
 | *(M5)* `Array`, `List`, `Map`          | only `_` or a name, the only patterns of a collection                   |
 
-So `f32.infinity` and `-f32.infinity` are patterns, but a `match` on an `f32` still needs a wildcard or a name.
+So `f32.infinity` and `-f32.infinity` are patterns, but a `match` on an `f32` still needs a wildcard or a name. The
+same holds for `i64`: its literals and ranges are tested, but its `2^64` values are not checked for coverage, so
+`i64.min..=i64.max` alone does not make a `match` exhaustive.
 
 **Java classes.** On a declared class or interface `D`, the values are split into **cases**, one per class of this
 set: `D` itself, every subtype of `D` that a type pattern of the column names, and, repeatedly, the permitted

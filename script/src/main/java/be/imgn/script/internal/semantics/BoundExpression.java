@@ -79,6 +79,14 @@ public sealed interface BoundExpression {
         }
     }
 
+    record LongLiteral(long value, SourceSpan span) implements Literal {
+
+        @Override
+        public Type type() {
+            return BuiltinType.I64;
+        }
+    }
+
     record FloatLiteral(float value, SourceSpan span) implements Literal {
 
         @Override

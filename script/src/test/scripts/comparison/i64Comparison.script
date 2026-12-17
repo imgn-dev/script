@@ -1,0 +1,15 @@
+// `i64` values compare as integers, across the whole range.
+{
+    let low = i64.min;
+    let high = i64.max;
+    let big = 5000000000i64;
+    print(low < high); // expect: true
+    print(high > low); // expect: true
+    print(low <= low); // expect: true
+    print(high >= big); // expect: true
+    print(big < 4999999999i64); // expect: false
+    print(big == 5000000000i64); // expect: true
+    print(big != 5000000000i64); // expect: false
+    print(-big > low); // expect: true
+    print(0i64 == -0i64); // expect: true
+}

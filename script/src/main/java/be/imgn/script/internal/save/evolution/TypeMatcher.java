@@ -90,8 +90,8 @@ final class TypeMatcher {
     enum Fit {
         /// The same type, by name: the values convert by the type's plan.
         SAME,
-        /// A widening without a hook (X3): `string` to `string?`, a Java type to its nullable form or a declared
-        /// supertype.
+        /// A widening without a hook (X3): `string` to `string?`, `i32` to `i64`, a Java type to its nullable form or
+        /// a declared supertype.
         WIDENED,
         /// Another type: the holder's type changed.
         OTHER
@@ -445,6 +445,7 @@ final class TypeMatcher {
     private static Type simpleTypeOf(int kind) {
         return switch (kind) {
             case SaveFormat.TYPE_I32 -> BuiltinType.I32;
+            case SaveFormat.TYPE_I64 -> BuiltinType.I64;
             case SaveFormat.TYPE_F32 -> BuiltinType.F32;
             case SaveFormat.TYPE_BOOL -> BuiltinType.BOOL;
             case SaveFormat.TYPE_STRING -> BuiltinType.STRING;
@@ -470,6 +471,7 @@ final class TypeMatcher {
     private static Fit simpleFit(int kind, Type current) {
         var same = switch (kind) {
             case SaveFormat.TYPE_I32 -> current == BuiltinType.I32;
+            case SaveFormat.TYPE_I64 -> current == BuiltinType.I64;
             case SaveFormat.TYPE_F32 -> current == BuiltinType.F32;
             case SaveFormat.TYPE_BOOL -> current == BuiltinType.BOOL;
             case SaveFormat.TYPE_STRING -> current == BuiltinType.STRING;
@@ -481,7 +483,17 @@ final class TypeMatcher {
         if (same) {
             return Fit.SAME;
         }
-        return kind == SaveFormat.TYPE_STRING && isNullableString(current) ? Fit.WIDENED : Fit.OTHER;
+        return widens(kind, current) ? Fit.WIDENED : Fit.OTHER;
+    }
+
+    /// Returns whether a value of the simple saved type `kind` widens to the different type `current`: a `string` to
+    /// `string?`, an `i32` to `i64`.
+    private static boolean widens(int kind, Type current) {
+        return switch (kind) {
+            case SaveFormat.TYPE_STRING -> isNullableString(current);
+            case SaveFormat.TYPE_I32 -> current == BuiltinType.I64;
+            default -> false;
+        };
     }
 
     private static boolean isNullableString(Type type) {

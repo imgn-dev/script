@@ -17,17 +17,25 @@ final class Columns {
     private final boolean[][] bools;
     private final int[][] ints;
     private final float[][] floats;
+    private final long[][] longs;
     private final @Nullable Object[][] references;
 
-    private Columns(byte[][] tags, boolean[][] bools, int[][] ints, float[][] floats, @Nullable Object[][] references) {
+    private Columns(
+            byte[][] tags,
+            boolean[][] bools,
+            int[][] ints,
+            float[][] floats,
+            long[][] longs,
+            @Nullable Object[][] references) {
         this.tags = tags;
         this.bools = bools;
         this.ints = ints;
         this.floats = floats;
+        this.longs = longs;
         this.references = references;
     }
 
-    /// Allocates the columns of `shape` with `capacity` entries, all neutral (`0`, `0.0f`, `false`, `null`).
+    /// Allocates the columns of `shape` with `capacity` entries, all neutral (`0`, `0.0f`, `0L`, `false`, `null`).
     static Columns allocate(ColumnShape shape, int capacity) {
         RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
         var tags = new byte[shape.tagColumns()][];
@@ -46,11 +54,15 @@ final class Columns {
         for (var column = 0; column < floats.length; column++) {
             floats[column] = new float[capacity];
         }
+        var longs = new long[shape.longColumns()][];
+        for (var column = 0; column < longs.length; column++) {
+            longs[column] = new long[capacity];
+        }
         var references = new Object[shape.referenceColumns()][];
         for (var column = 0; column < references.length; column++) {
             references[column] = new Object[capacity];
         }
-        return new Columns(tags, bools, ints, floats, references);
+        return new Columns(tags, bools, ints, floats, longs, references);
     }
 
     /// Returns columns made of `arrays`, a host array's arrays in layout order, each of the array class of its
@@ -60,20 +72,23 @@ final class Columns {
         var bools = new boolean[shape.boolColumns()][];
         var ints = new int[shape.intColumns()][];
         var floats = new float[shape.floatColumns()][];
+        var longs = new long[shape.longColumns()][];
         var boolCount = 0;
         var intCount = 0;
         var floatCount = 0;
+        var longCount = 0;
         for (var position = 0; position < arrays.length; position++) {
             switch (shape.columnCode(position)) {
                 case ColumnShape.BOOL_CODE -> bools[boolCount++] = (boolean[]) arrays[position];
                 case ColumnShape.INT_CODE -> ints[intCount++] = (int[]) arrays[position];
                 case ColumnShape.FLOAT_CODE -> floats[floatCount++] = (float[]) arrays[position];
+                case ColumnShape.LONG_CODE -> longs[longCount++] = (long[]) arrays[position];
                 default ->
                     throw new IllegalArgumentException("a host array has no column of the code "
                             .concat(String.valueOf(shape.columnCode(position))));
             }
         }
-        return new Columns(new byte[0][], bools, ints, floats, new Object[0][]);
+        return new Columns(new byte[0][], bools, ints, floats, longs, new Object[0][]);
     }
 
     byte[] tag(int column) {
@@ -92,6 +107,10 @@ final class Columns {
         return floats[column];
     }
 
+    long[] longInteger(int column) {
+        return longs[column];
+    }
+
     @Nullable
     Object[] reference(int column) {
         return references[column];
@@ -104,6 +123,7 @@ final class Columns {
         copyEach(bools, target.bools, count);
         copyEach(ints, target.ints, count);
         copyEach(floats, target.floats, count);
+        copyEach(longs, target.longs, count);
         copyEach(references, target.references, count);
     }
 
@@ -122,6 +142,7 @@ final class Columns {
         shiftEach(bools, start + 1, start, moved);
         shiftEach(ints, start + 1, start, moved);
         shiftEach(floats, start + 1, start, moved);
+        shiftEach(longs, start + 1, start, moved);
         shiftEach(references, start + 1, start, moved);
         neutralise(end - 1);
     }
@@ -140,6 +161,9 @@ final class Columns {
         }
         for (var column = 0; column < floats.length; column++) {
             target.floats[column][to] = floats[column][from];
+        }
+        for (var column = 0; column < longs.length; column++) {
+            target.longs[column][to] = longs[column][from];
         }
         for (var column = 0; column < references.length; column++) {
             target.references[column][to] = references[column][from];
@@ -160,6 +184,9 @@ final class Columns {
             column[to] = column[from];
         }
         for (var column : floats) {
+            column[to] = column[from];
+        }
+        for (var column : longs) {
             column[to] = column[from];
         }
         for (var column : references) {
@@ -184,6 +211,10 @@ final class Columns {
             column[from] = 0;
         }
         for (var column : floats) {
+            column[to] = column[from];
+            column[from] = 0;
+        }
+        for (var column : longs) {
             column[to] = column[from];
             column[from] = 0;
         }
@@ -213,6 +244,9 @@ final class Columns {
             kept = compactUnmarked(column, removed, first, length);
         }
         for (var column : floats) {
+            kept = compactUnmarked(column, removed, first, length);
+        }
+        for (var column : longs) {
             kept = compactUnmarked(column, removed, first, length);
         }
         for (var column : references) {
@@ -263,6 +297,16 @@ final class Columns {
         return kept;
     }
 
+    private static int compactUnmarked(long[] column, boolean[] removed, int first, int length) {
+        var kept = first;
+        for (var entry = first; entry < length; entry++) {
+            if (!removed[entry]) {
+                column[kept++] = column[entry];
+            }
+        }
+        return kept;
+    }
+
     /// Exchanges each entry of `column` from `first` to `length - 1` that `removed` does not mark with the first
     /// marked one before it, so that the kept entries end in order before the removed ones, and returns how many
     /// entries it keeps.
@@ -293,6 +337,9 @@ final class Columns {
         }
         for (var column : floats) {
             permuteFloats(column, order, length);
+        }
+        for (var column : longs) {
+            permuteLongs(column, order, length);
         }
         for (var column : references) {
             permuteReferences(column, order, length);
@@ -379,6 +426,26 @@ final class Columns {
         restore(order, length);
     }
 
+    private static void permuteLongs(long[] column, int[] order, int length) {
+        for (var start = 0; start < length; start++) {
+            if (order[start] < 0) {
+                continue;
+            }
+            var held = column[start];
+            var current = start;
+            var next = order[current];
+            while (next != start) {
+                column[current] = column[next];
+                order[current] = ~next;
+                current = next;
+                next = order[current];
+            }
+            column[current] = held;
+            order[current] = ~next;
+        }
+        restore(order, length);
+    }
+
     private static void permuteReferences(@Nullable Object[] column, int[] order, int length) {
         for (var start = 0; start < length; start++) {
             if (order[start] < 0) {
@@ -436,6 +503,11 @@ final class Columns {
             System.arraycopy(column, index, column, index + 1, moved);
             column[index] = inserted;
         }
+        for (var column : longs) {
+            var inserted = column[end];
+            System.arraycopy(column, index, column, index + 1, moved);
+            column[index] = inserted;
+        }
         for (var column : references) {
             var inserted = column[end];
             System.arraycopy(column, index, column, index + 1, moved);
@@ -455,6 +527,9 @@ final class Columns {
             Arrays.fill(column, 1, end, column[0]);
         }
         for (var column : floats) {
+            Arrays.fill(column, 1, end, column[0]);
+        }
+        for (var column : longs) {
             Arrays.fill(column, 1, end, column[0]);
         }
         for (var column : references) {
@@ -477,6 +552,9 @@ final class Columns {
         for (var column : floats) {
             column[entry] = 0;
         }
+        for (var column : longs) {
+            column[entry] = 0;
+        }
         for (var column : references) {
             column[entry] = null;
         }
@@ -494,6 +572,9 @@ final class Columns {
             Arrays.fill(column, start, end, 0);
         }
         for (var column : floats) {
+            Arrays.fill(column, start, end, 0);
+        }
+        for (var column : longs) {
             Arrays.fill(column, start, end, 0);
         }
         neutraliseReferences(start, end);

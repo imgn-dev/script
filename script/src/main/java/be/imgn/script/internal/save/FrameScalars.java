@@ -136,6 +136,12 @@ final class FrameScalars implements ScalarSource {
     }
 
     @Override
+    public long longAt(int slot, int entry) {
+        requireKind(slot, ScalarKind.LONG);
+        return result ? frame.resultLong(indices[slot]) : frame.longSlot(indices[slot]);
+    }
+
+    @Override
     public @Nullable Object referenceAt(int slot, int entry) {
         requireKind(slot, ScalarKind.REFERENCE);
         return result ? frame.resultReference(indices[slot]) : frame.heldReference(indices[slot]);

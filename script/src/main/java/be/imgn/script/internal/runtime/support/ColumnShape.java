@@ -10,7 +10,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// It is built from a **shape descriptor** (design 8.4), the string the compiler writes into a linkage request:
 /// the column codes in layout order, a `/`, the logical layout, a `/`, and the element type's display name.
-/// Each column code names one column: [#TAG_CODE], [#BOOL_CODE], [#INT_CODE], [#FLOAT_CODE], [#REFERENCE_CODE],
+/// Each column code names one column: [#TAG_CODE], [#BOOL_CODE], [#INT_CODE], [#FLOAT_CODE], [#LONG_CODE],
+/// [#REFERENCE_CODE],
 /// or [#COLUMN_STORAGE_CODE], [#MAP_STORAGE_CODE] and [#FUNCTION_VALUE_CODE] for a **counted** reference column
 /// whose values are array or list storages, map storages, or function values (milestone 6 design 2.4). The
 /// codes of a map's shape are its key's codes, a [#KEY_SEPARATOR], then its value's: the entries of a map hold
@@ -43,6 +44,9 @@ public final class ColumnShape {
 
     /// The code of a `float` scalar's column, a `float[]`.
     public static final char FLOAT_CODE = 'F';
+
+    /// The code of a `long` scalar's column, a `long[]`.
+    public static final char LONG_CODE = 'J';
 
     /// The code of a reference column, an `Object[]`, whose values are not counted objects.
     public static final char REFERENCE_CODE = 'R';
@@ -77,6 +81,7 @@ public final class ColumnShape {
     private final int boolColumns;
     private final int intColumns;
     private final int floatColumns;
+    private final int longColumns;
     private final int referenceColumns;
 
     /// The numbers, among the reference columns, of the counted ones, in increasing order.
@@ -132,11 +137,12 @@ public final class ColumnShape {
         this.boolColumns = countCodes(codes, BOOL_CODE);
         this.intColumns = countCodes(codes, INT_CODE);
         this.floatColumns = countCodes(codes, FLOAT_CODE);
+        this.longColumns = countCodes(codes, LONG_CODE);
         var counted = countCodes(codes, COLUMN_STORAGE_CODE)
                 + countCodes(codes, MAP_STORAGE_CODE)
                 + countCodes(codes, FUNCTION_VALUE_CODE);
         this.referenceColumns = countCodes(codes, REFERENCE_CODE) + counted;
-        var known = tagColumns + boolColumns + intColumns + floatColumns + referenceColumns;
+        var known = tagColumns + boolColumns + intColumns + floatColumns + longColumns + referenceColumns;
         if (known != codes.length()) {
             throw new IllegalArgumentException("a shape descriptor with an unknown column code: ".concat(descriptor));
         }
@@ -147,6 +153,7 @@ public final class ColumnShape {
                 + (boolColumns * Meter.BOOL_BYTES)
                 + (intColumns * Meter.INT_BYTES)
                 + (floatColumns * Meter.FLOAT_BYTES)
+                + (longColumns * Meter.LONG_BYTES)
                 + (referenceColumns * Meter.REFERENCE_BYTES);
         this.rowBytes = keyEnd < 0 ? row : row + Meter.MAP_ENTRY_BYTES;
         this.emptyColumns = meter == null ? null : Columns.allocate(this, 0);
@@ -229,6 +236,10 @@ public final class ColumnShape {
 
     public int floatColumns() {
         return floatColumns;
+    }
+
+    public int longColumns() {
+        return longColumns;
     }
 
     /// Returns the number of reference columns, the counted ones included.

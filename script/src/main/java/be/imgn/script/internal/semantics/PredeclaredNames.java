@@ -10,6 +10,7 @@ public final class PredeclaredNames {
 
     private static final Map<String, PredeclaredName> NAMES = Map.ofEntries(
             predeclared("i32", NameKind.TYPE),
+            predeclared("i64", NameKind.TYPE),
             predeclared("f32", NameKind.TYPE),
             predeclared("bool", NameKind.TYPE),
             predeclared("string", NameKind.TYPE),

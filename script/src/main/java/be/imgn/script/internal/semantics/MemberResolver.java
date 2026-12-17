@@ -530,7 +530,7 @@ final class MemberResolver {
     private BoundExpression bindPredeclaredMember(PredeclaredName receiver, Expression.MemberAccess access) {
         var constant = BuiltinTable.constant(receiver.name(), access.name());
         if (constant != null) {
-            var type = constant instanceof Integer ? BuiltinType.I32 : BuiltinType.F32;
+            var type = BuiltinTable.constantType(constant);
             context.recordBuiltin(access.nameSpan(), qualifiedName(access), type.displayName());
             return ConstantFolder.literalOf(constant, access.span());
         }

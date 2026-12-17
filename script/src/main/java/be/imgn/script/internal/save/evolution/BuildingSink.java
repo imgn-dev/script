@@ -37,7 +37,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
 
     private static final Set<Answer.Kind> REPLACE = Set.of(Answer.Kind.REPLACE);
     private static final Set<Answer.Kind> DROP = Set.of(Answer.Kind.DROP);
-    private static final ScalarTarget NO_TARGET = new ScalarTarget.Box(new boolean[0], new Object[0]);
+    private static final ScalarTarget NO_TARGET = new ScalarTarget.Box(new boolean[0], new boolean[0], new Object[0]);
     private static final int TAG_MASK = 0xFF;
 
     private final Context context;
@@ -310,6 +310,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         var value = slot.newValue();
         var ints = 0;
         var floats = 0;
+        var longs = 0;
         var references = 0;
         for (var capture = 0; capture < lambda.captures().size(); capture++) {
             var box = captureBoxes[capture];
@@ -320,6 +321,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
                 switch (scalars.get(scalar).kind()) {
                     case INT -> value.initInt(ints++, intOf(values[scalar]));
                     case FLOAT -> value.initFloat(floats++, values[scalar] instanceof Float real ? real : 0.0f);
+                    case LONG -> value.initLong(longs++, values[scalar] instanceof Long integer ? integer : 0L);
                     default -> value.initReference(references++, values[scalar]);
                 }
             }
@@ -583,6 +585,21 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
             switch (build.plan()) {
                 case ConversionPlan.Leaf _ ->
                     build.target().writeInt(frame.entries()[index], build.slots()[0], values[index]);
+                case ConversionPlan.Converted converted -> convert(frame, index, converted, values[index]);
+                default -> {
+                    return;
+                }
+            }
+        }
+    }
+
+    @Override
+    void onLongs(Frame<Build> frame, long[] values) {
+        var build = Objects.requireNonNull(frame.state());
+        for (var index = 0; index < values.length; index++) {
+            switch (build.plan()) {
+                case ConversionPlan.Leaf _ ->
+                    build.target().writeLong(frame.entries()[index], build.slots()[0], values[index]);
                 case ConversionPlan.Converted converted -> convert(frame, index, converted, values[index]);
                 default -> {
                     return;

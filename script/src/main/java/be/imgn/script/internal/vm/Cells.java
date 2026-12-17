@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
+import be.imgn.script.internal.runtime.support.I64Cell;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -36,6 +37,7 @@ public final class Cells {
     public static Object newCell(Type type) {
         return switch (type) {
             case BuiltinType.I32 -> new I32Cell();
+            case BuiltinType.I64 -> new I64Cell();
             case BuiltinType.F32 -> new F32Cell();
             case BuiltinType.BOOL -> new BoolCell();
             case BuiltinType.STRING -> new StringCell();
@@ -52,6 +54,7 @@ public final class Cells {
     public static @Nullable Object get(Object cell) {
         return switch (cell) {
             case I32Cell i32 -> i32.get();
+            case I64Cell i64 -> i64.get();
             case F32Cell f32 -> f32.get();
             case BoolCell bool -> bool.get();
             case StringCell string -> string.get();
@@ -65,6 +68,7 @@ public final class Cells {
     public static void set(Object cell, @Nullable Object value) {
         switch (cell) {
             case I32Cell i32 -> i32.set((Integer) requireNonNull(value));
+            case I64Cell i64 -> i64.set((Long) requireNonNull(value));
             case F32Cell f32 -> f32.set((Float) requireNonNull(value));
             case BoolCell bool -> bool.set((Boolean) requireNonNull(value));
             case StringCell string -> string.set((String) requireNonNull(value));

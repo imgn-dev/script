@@ -15,11 +15,13 @@ import org.jspecify.annotations.Nullable;
 public final class ReturnRegisters {
 
     private final int[] ints;
+    private final long[] longs;
     private final float[] floats;
     private final @Nullable Object[] references;
 
     public ReturnRegisters() {
         ints = new int[Limits.REGISTER_COUNT];
+        longs = new long[Limits.REGISTER_COUNT];
         floats = new float[Limits.REGISTER_COUNT];
         references = new Object[Limits.REGISTER_COUNT];
     }
@@ -30,6 +32,14 @@ public final class ReturnRegisters {
 
     public int getInt(int register) {
         return ints[register];
+    }
+
+    public void setLong(int register, long value) {
+        longs[register] = value;
+    }
+
+    public long getLong(int register) {
+        return longs[register];
     }
 
     public void setFloat(int register, float value) {

@@ -5,8 +5,8 @@ import org.jspecify.annotations.Nullable;
 
 /// The frame of a coroutine function (milestone 10 design 4.2), as lowering lays it out: its frame variables, the
 /// parameters first, then the variables live at a `wait`, each in the order it is first met; its states, one per
-/// `wait` in source order; the layout of the variables' scalars in the frame's `int`, `float` and reference arrays,
-/// which the VM builds the resume slot's `CaptureLayout` from; and its body fingerprint (design 6.2).
+/// `wait` in source order; the layout of the variables' scalars in the frame's `int`, `float`, `long` and reference
+/// arrays, which the VM builds the resume slot's `CaptureLayout` from; and its body fingerprint (design 6.2).
 ///
 /// @param variables the frame variables
 /// @param states the states 1 to n, in order: state `k` is `states.get(k - 1)`

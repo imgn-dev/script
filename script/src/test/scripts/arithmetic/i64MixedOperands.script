@@ -1,0 +1,13 @@
+// `i64` never mixes with `i32` or `f32` in an operator: the error names the conversion that makes them agree.
+var big = 1i64;
+let small = 2;
+let ratio = 0.5;
+let sum = big + small; // expect error E0295: operator '+' cannot be applied to 'i64' and 'i32'; convert one operand, as in 'i64(...)'
+let product = small * big; // expect error E0295: operator '*' cannot be applied to 'i32' and 'i64'; convert one operand, as in 'i64(...)'
+let scaled = big * ratio; // expect error E0295: operator '*' cannot be applied to 'i64' and 'f32'; convert one operand, as in 'f32(...)'
+let less = big < small; // expect error E0295: operator '<' cannot be applied to 'i64' and 'i32'; convert one operand, as in 'i64(...)'
+let same = big == small; // expect error E0295: operator '==' cannot be applied to 'i64' and 'i32'; convert one operand, as in 'i64(...)'
+fn grow() {
+    big += 1; // expect error E0295: operator '+=' cannot be applied to 'i64' and 'i32'; convert one operand, as in 'i64(...)'
+}
+let fine = big + i64(small);

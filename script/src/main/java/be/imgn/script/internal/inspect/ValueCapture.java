@@ -135,6 +135,11 @@ public final class ValueCapture implements ValueVisitor {
     }
 
     @Override
+    public void visitLong(long value) {
+        putBits(value);
+    }
+
+    @Override
     public void visitFloat(float value) {
         // The canonical NaN, so that every NaN is the same value, while -0.0 keeps its own bits.
         putBits(Float.floatToIntBits(value));

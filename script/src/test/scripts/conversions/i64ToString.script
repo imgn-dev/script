@@ -1,0 +1,9 @@
+// An `i64` prints, converts to a string and interpolates as its decimal digits, with a `-` when negative.
+{
+    let big = -5000000000i64;
+    print(big); // expect: -5000000000
+    print(string(big)); // expect: -5000000000
+    print("value: ${big}"); // expect: value: -5000000000
+    print("${i64.min}..${i64.max}"); // expect: -9223372036854775808..9223372036854775807
+    print(string(0i64).length); // expect: 1
+}

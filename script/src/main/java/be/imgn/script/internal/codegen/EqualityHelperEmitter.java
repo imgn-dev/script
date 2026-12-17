@@ -256,6 +256,10 @@ final class EqualityHelperEmitter {
                 // `fcmpl` gives -1 for NaN, so NaN differs from everything; `-0.0` and `0.0` give 0.
                 code.fcmpl();
                 code.ifne(differs);
+            } else if (scalarType == BuiltinType.I64) {
+                loadBoth(position);
+                code.lcmp();
+                code.ifne(differs);
             } else if (NullableType.nonNullBase(scalarType) == BuiltinType.STRING) {
                 left.columns().loadReference(code, position, left.entry(), ConstantDescs.CD_String);
                 right.columns().loadReference(code, position, right.entry(), ConstantDescs.CD_String);

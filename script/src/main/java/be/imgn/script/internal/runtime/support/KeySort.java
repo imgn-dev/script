@@ -5,8 +5,9 @@ package be.imgn.script.internal.runtime.support;
 /// It is written here rather than taken from `Arrays.sort`, so that every JDK gives the same order, and it is
 /// bottom-up, so that it never recurses, whatever the length.
 ///
-/// The keys are an `int[]` ordered by value, a `float[]` ordered by [Float#compare(float, float)] (`-0.0` before
-/// `0.0`, every NaN after positive infinity), or an `Object[]` of strings ordered by [String#compareTo(String)].
+/// The keys are an `int[]` or a `long[]` ordered by value, a `float[]` ordered by [Float#compare(float, float)]
+/// (`-0.0` before `0.0`, every NaN after positive infinity), or an `Object[]` of strings ordered by
+/// [String#compareTo(String)].
 final class KeySort {
 
     private KeySort() {}
@@ -66,6 +67,9 @@ final class KeySort {
     private static int compare(Object keys, int first, int second) {
         if (keys instanceof int[] ints) {
             return Integer.compare(ints[first], ints[second]);
+        }
+        if (keys instanceof long[] longs) {
+            return Long.compare(longs[first], longs[second]);
         }
         if (keys instanceof float[] floats) {
             return Float.compare(floats[first], floats[second]);

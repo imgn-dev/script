@@ -41,6 +41,9 @@ final class MapLookupEmitter {
     /// The shift that divides the probes of a metered lookup by the 16 a step covers (milestone 8 design EB1).
     private static final int PROBE_STEP_SHIFT = 4;
 
+    /// The shift that folds the high half of a `long` key scalar onto its low half, as [Long#hashCode(long)] does.
+    private static final int LONG_HALF_BITS = 32;
+
     /// The mask that reads a tag column's byte without its sign.
     private static final int TAG_MASK = 0xFF;
 
@@ -148,7 +151,8 @@ final class MapLookupEmitter {
 
     /// Returns whether the key has a `string` scalar. Only then does a probe compare the entry's hash before the key
     /// scalars: that one load saves a call of `Strings.equalsNullable` for an entry of another key; for a key of
-    /// `int`s, tags, `bool`s and `f32`s, it costs more than it saves, and equal scalars give equal hashes anyway.
+    /// `int`s, tags, `bool`s, `f32`s and `i64`s, it costs more than it saves, and equal scalars give equal hashes
+    /// anyway.
     private static boolean comparesTexts(Key key) {
         for (var column : key.columns().columns()) {
             if (column.kind() == ColumnKind.REFERENCE) {
@@ -209,6 +213,12 @@ final class MapLookupEmitter {
             var kind = columns.get(position).kind();
             if (kind == ColumnKind.FLOAT) {
                 RuntimeReferences.invokeStatic(code, CompilerRuntime.FLOATS_KEY_BITS);
+            } else if (kind == ColumnKind.LONG) {
+                code.dup2();
+                code.loadConstant(LONG_HALF_BITS);
+                code.lushr();
+                code.lxor();
+                code.l2i();
             } else if (kind == ColumnKind.REFERENCE) {
                 RuntimeReferences.invokeStatic(code, CompilerRuntime.STRINGS_HASH_NULLABLE);
             }
@@ -238,6 +248,11 @@ final class MapLookupEmitter {
                 loadScalar(code, key, position);
                 RuntimeReferences.invokeStatic(code, CompilerRuntime.FLOATS_IDENTICAL);
                 code.ifeq(differs);
+            }
+            case LONG -> {
+                loadScalar(code, key, position);
+                code.lcmp();
+                code.ifne(differs);
             }
             case REFERENCE -> {
                 code.checkcast(ConstantDescs.CD_String);

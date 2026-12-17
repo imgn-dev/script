@@ -150,6 +150,11 @@ abstract class SequenceFrames<S> implements SequenceListener {
     }
 
     @Override
+    public final void longColumn(long[] values) {
+        onLongs(top(), values);
+    }
+
+    @Override
     public final void floatColumn(float[] values) {
         onFloats(top(), values);
     }
@@ -197,6 +202,8 @@ abstract class SequenceFrames<S> implements SequenceListener {
     void onVariant(Frame<S> frame, int variant) {}
 
     void onInts(Frame<S> frame, int[] values) {}
+
+    void onLongs(Frame<S> frame, long[] values) {}
 
     void onFloats(Frame<S> frame, float[] values) {}
 

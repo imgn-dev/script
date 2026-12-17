@@ -38,6 +38,12 @@ final class SequenceTee implements SequenceListener {
     }
 
     @Override
+    public void longColumn(long[] values) {
+        first.longColumn(values);
+        second.longColumn(values);
+    }
+
+    @Override
     public void floatColumn(float[] values) {
         first.floatColumn(values);
         second.floatColumn(values);

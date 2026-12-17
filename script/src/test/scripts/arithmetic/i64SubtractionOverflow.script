@@ -1,0 +1,6 @@
+// `i64` subtraction traps when the difference does not fit.
+{
+    let low = i64.min;
+    print(low - 0i64); // expect: -9223372036854775808
+    print(low - 1i64); // expect trap: integer overflow
+}

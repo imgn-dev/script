@@ -1,0 +1,13 @@
+// A snippet computes with `i64` values, and reads and changes a module's `i64` variable.
+// module: ledger
+var balance = 5000000000i64;
+fn credit(amount: i64) {
+    balance += amount;
+}
+// snippet in ledger: void
+credit(1i64);
+print(balance); // expect: 5000000001
+// snippet in ledger: any
+balance * 2i64 // expect: 10000000002
+// snippet: any
+i64.max - 1i64 // expect: 9223372036854775806

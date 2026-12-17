@@ -344,19 +344,33 @@ final class SaveSchema {
 
     private void writeType(SaveOutput output, Type type) {
         switch (type) {
-            case BuiltinType.I32 -> output.writeByte(SaveFormat.TYPE_I32);
-            case BuiltinType.F32 -> output.writeByte(SaveFormat.TYPE_F32);
-            case BuiltinType.BOOL -> output.writeByte(SaveFormat.TYPE_BOOL);
-            case BuiltinType.STRING -> output.writeByte(SaveFormat.TYPE_STRING);
+            case BuiltinType.I32,
+                    BuiltinType.I64,
+                    BuiltinType.F32,
+                    BuiltinType.BOOL,
+                    BuiltinType.STRING,
+                    BuiltinType.UNIT -> output.writeByte(simpleTypeCode((BuiltinType) type));
             case JavaClassType _, OpaqueType _, NullableType _ -> writeReferenceType(output, type);
             case StructType struct -> writeStruct(output, struct);
             case SumType sum -> writeSum(output, sum);
             case SubscriptionType _ -> output.writeByte(SaveFormat.TYPE_SUBSCRIPTION);
             case CoroutineType _ -> output.writeByte(SaveFormat.TYPE_COROUTINE);
-            case BuiltinType.UNIT -> output.writeByte(SaveFormat.TYPE_UNIT);
             case FunctionType function -> writeFunctionType(output, function);
             default -> writeGenericType(output, type);
         }
+    }
+
+    /// Returns the code of the simple type `type`: `i32`, `i64`, `f32`, `bool`, `string` or `()`.
+    private static int simpleTypeCode(BuiltinType type) {
+        return switch (type) {
+            case I32 -> SaveFormat.TYPE_I32;
+            case I64 -> SaveFormat.TYPE_I64;
+            case F32 -> SaveFormat.TYPE_F32;
+            case BOOL -> SaveFormat.TYPE_BOOL;
+            case STRING -> SaveFormat.TYPE_STRING;
+            case UNIT -> SaveFormat.TYPE_UNIT;
+            default -> throw noEntryFor(type);
+        };
     }
 
     /// Writes `string?`, a declared Java class or an opaque one, nullable or not.

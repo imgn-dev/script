@@ -173,16 +173,13 @@ final class ResultLocals {
     /// Returns the value a result local of type `type` holds until a branch assigns it: `0`, `0.0`, `false` or
     /// `null`.
     static BoundExpression neutralValueOf(Type type, SourceSpan span) {
-        if (type == BuiltinType.I32) {
-            return new BoundExpression.IntegerLiteral(0, span);
-        }
-        if (type == BuiltinType.F32) {
-            return new BoundExpression.FloatLiteral(0.0f, span);
-        }
-        if (type == BuiltinType.BOOL) {
-            return new BoundExpression.BooleanLiteral(false, span);
-        }
-        return new BoundExpression.NullLiteral(span);
+        return switch (type) {
+            case BuiltinType.I32 -> new BoundExpression.IntegerLiteral(0, span);
+            case BuiltinType.F32 -> new BoundExpression.FloatLiteral(0.0f, span);
+            case BuiltinType.I64 -> new BoundExpression.LongLiteral(0L, span);
+            case BuiltinType.BOOL -> new BoundExpression.BooleanLiteral(false, span);
+            default -> new BoundExpression.NullLiteral(span);
+        };
     }
 
     private static boolean anyCompletes(List<BoundIfArm> arms) {

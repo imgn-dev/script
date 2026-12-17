@@ -44,15 +44,17 @@ final class RegisterDiscipline {
 
     /// The support methods that write registers, by owner, name and descriptor, with the registers each writes:
     /// `VectorMath`'s, which write a vector's components after the first in the `float` registers from 0, and
-    /// `Numbers`', which write the value of an `Option<i32>` or `Option<f32>` in `int` or `float` register 0, as
-    /// their metered entry points do (milestone 8 design 4.3).
+    /// `Numbers`', which write the value of an `Option<i32>`, `Option<i64>` or `Option<f32>` in `int`, `long` or
+    /// `float` register 0, as their metered entry points do (milestone 8 design 4.3).
     private static final Map<Callee, Set<Register>> SUPPORT_CALLEES = Map.of(
             Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_2), floatRegisters(1),
             Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_3), floatRegisters(2),
             Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_4), floatRegisters(3),
             Callee.of(CompilerRuntime.NUMBERS_PARSE_I32), Set.of(new Register("int", 0)),
+            Callee.of(CompilerRuntime.NUMBERS_PARSE_I64), Set.of(new Register("long", 0)),
             Callee.of(CompilerRuntime.NUMBERS_PARSE_F32), floatRegisters(1),
             Callee.of(CompilerRuntime.meteredTwin(CompilerRuntime.NUMBERS_PARSE_I32)), Set.of(new Register("int", 0)),
+            Callee.of(CompilerRuntime.meteredTwin(CompilerRuntime.NUMBERS_PARSE_I64)), Set.of(new Register("long", 0)),
             Callee.of(CompilerRuntime.meteredTwin(CompilerRuntime.NUMBERS_PARSE_F32)), floatRegisters(1));
 
     private static final Map<String, Accessor> ACCESSORS = accessors();
@@ -171,6 +173,8 @@ final class RegisterDiscipline {
         addAccessor(accessors, CompilerRuntime.RETURN_REGISTERS_GET_INT, "int", false);
         addAccessor(accessors, CompilerRuntime.RETURN_REGISTERS_SET_FLOAT, "float", true);
         addAccessor(accessors, CompilerRuntime.RETURN_REGISTERS_GET_FLOAT, "float", false);
+        addAccessor(accessors, CompilerRuntime.RETURN_REGISTERS_SET_LONG, "long", true);
+        addAccessor(accessors, CompilerRuntime.RETURN_REGISTERS_GET_LONG, "long", false);
         addAccessor(accessors, CompilerRuntime.RETURN_REGISTERS_SET_REFERENCE, "reference", true);
         addAccessor(accessors, CompilerRuntime.RETURN_REGISTERS_TAKE_REFERENCE, "reference", false);
         return Map.copyOf(accessors);

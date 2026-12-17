@@ -32,6 +32,9 @@ public sealed interface BoundPattern {
     /// An `i32` literal or numeric constant: matches an equal value.
     record IntLiteral(int value, SourceSpan span) implements Value {}
 
+    /// An `i64` literal or numeric constant: matches an equal value.
+    record LongLiteral(long value, SourceSpan span) implements Value {}
+
     /// An `f32` literal or numeric constant: matches an identical value (design 4.7: NaN matches every NaN, `0.0`
     /// does not match `-0.0`).
     record FloatLiteral(float value, SourceSpan span) implements Value {}
@@ -45,6 +48,10 @@ public sealed interface BoundPattern {
     /// A range of `i32` values, from `low` to `high`, both included: `a..b` is normalised to `a..=b - 1`. It
     /// contains at least one value.
     record IntRange(int low, int high, SourceSpan span) implements Value {}
+
+    /// A range of `i64` values, from `low` to `high`, both included, normalised as [IntRange] is. It contains at
+    /// least one value.
+    record LongRange(long low, long high, SourceSpan span) implements Value {}
 
     /// A range of `f32` values, with IEEE comparisons: no range contains NaN, and `0.0..1.0` contains `-0.0`. It
     /// contains at least one value, and neither bound is NaN.

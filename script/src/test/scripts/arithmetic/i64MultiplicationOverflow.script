@@ -1,0 +1,6 @@
+// `i64` multiplication traps when the exact product does not fit, even when its low 64 bits look right.
+{
+    let half = 4294967296i64;
+    print(half * 2147483647i64); // expect: 9223372032559808512
+    print(half * half); // expect trap: integer overflow
+}

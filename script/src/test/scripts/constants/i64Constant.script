@@ -1,0 +1,23 @@
+// An `i64` constant folds with the run-time semantics, and may stand where a literal does.
+const MILLION: i64 = 1000000i64;
+const TRILLION = MILLION * MILLION;
+const NEGATIVE = -TRILLION / 7i64;
+const REST = TRILLION % -7i64;
+const NARROW = i32(TRILLION / MILLION);
+const WIDE = i64(i32.max) + 1i64;
+const FROM_FLOAT = i64(-2.75);
+const AS_FLOAT = f32(i64.max);
+const LIMIT = i64.min % -1i64;
+const TEXT = "t=${TRILLION}";
+const LARGER = TRILLION > MILLION;
+print(TRILLION); // expect: 1000000000000
+print(NEGATIVE); // expect: -142857142857
+print(REST); // expect: 1
+print(NARROW); // expect: 1000000
+print(WIDE); // expect: 2147483648
+print(FROM_FLOAT); // expect: -2
+print(AS_FLOAT); // expect: 9.223372E18
+print(LIMIT); // expect: 0
+print(TEXT); // expect: t=1000000000000
+print(LARGER); // expect: true
+print(string(i64.min)); // expect: -9223372036854775808

@@ -1,0 +1,7 @@
+// The suffix `i64` follows the digits of a decimal integer only, and ends the literal.
+print(0x10i64); // expect error E0007: malformed number literal '0x10i64'
+print(0b1i64); // expect error E0007: malformed number literal '0b1i64'
+print(1.5i64); // expect error E0007: malformed number literal '1.5i64'
+print(1e3i64); // expect error E0007: malformed number literal '1e3i64'
+print(5i64x); // expect error E0007: malformed number literal '5i64x'
+print(5i6); // expect error E0007: malformed number literal '5i6'

@@ -46,6 +46,21 @@ print(arrows / 4); // expect: 7
 print(arrows / archers); // expect trap: integer division by zero
 ```
 
+When 32 bits are too few, for money in cents, scores or tick counts, `i64` is a 64-bit integer, written with the
+suffix `i64`. It never mixes with `i32` either, and its arithmetic traps on overflow instead of wrapping:
+
+```script trap
+let gold = 3_000_000_000i64;
+let earned = 120;
+print(gold * 2i64); // expect: 6000000000
+print(gold + i64(earned)); // expect: 3000000120
+print(i32(gold / 1000i64)); // expect: 3000000
+var top = i64.max;
+print(top + 1i64); // expect trap: integer overflow
+```
+
+`i32(...)` of an `i64` that does not fit is a trap too (`conversion out of range`), so no amount is ever cut short.
+
 Float literals need a digit on each side of the point: `1.0`, never `1.` or `.5`. There is no truthiness: a
 condition is a `bool`, so `if count { ... }` does not compile; write `if count > 0`.
 

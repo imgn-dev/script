@@ -365,7 +365,7 @@ final class Completions {
     private List<SymbolInfo> predeclaredMembersOf(String name, SourceSpan reference) {
         var members = new ArrayList<SymbolInfo>();
         for (var constant : BuiltinTable.constantNamesOf(name)) {
-            var type = BuiltinTable.constant(name, constant) instanceof Integer ? BuiltinType.I32 : BuiltinType.F32;
+            var type = BuiltinTable.constantType(BuiltinTable.constant(name, constant));
             members.add(symbols.builtinInfo(name + "." + constant, type.displayName(), reference));
         }
         for (var function : BuiltinTable.namespaceFunctionNamesOf(name)) {

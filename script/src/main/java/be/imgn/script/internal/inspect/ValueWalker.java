@@ -89,6 +89,7 @@ public final class ValueWalker {
     private void visit(Type type, ScalarSource source, int[] slots, int entry, int depth, ValueVisitor visitor) {
         switch (type) {
             case BuiltinType.I32 -> visitor.visitInt(source.intAt(slots[0], entry));
+            case BuiltinType.I64 -> visitor.visitLong(source.longAt(slots[0], entry));
             case BuiltinType.F32 -> visitor.visitFloat(source.floatAt(slots[0], entry));
             case BuiltinType.BOOL -> visitor.visitBool(source.boolAt(slots[0], entry));
             case BuiltinType.UNIT -> visitor.visitUnit();

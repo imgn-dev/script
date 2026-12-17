@@ -114,7 +114,8 @@ final class SchemaReader {
                     SaveFormat.TYPE_NULLABLE_STRING,
                     SaveFormat.TYPE_SUBSCRIPTION,
                     SaveFormat.TYPE_UNIT -> SavedType.Simple.of(kind);
-            case SaveFormat.TYPE_COROUTINE -> {
+            case SaveFormat.TYPE_COROUTINE, SaveFormat.TYPE_I64 -> {
+                // Neither existed in version 1.
                 if (version == SaveFormat.VERSION_1) {
                     throw input.failure(offset, "unknown type kind " + kind);
                 }

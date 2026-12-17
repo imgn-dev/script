@@ -22,16 +22,16 @@ public sealed interface Pattern {
     /// `_`, which matches a value and binds nothing.
     record WildcardPattern(SourceSpan span) implements Pattern {}
 
-    /// A literal: `42`, `-1`, `-2147483648`, `1.5`, `-0.0`, `true` or `"north"` (never with interpolations).
+    /// A literal: `42`, `-1`, `-2147483648`, `5i64`, `1.5`, `-0.0`, `true` or `"north"` (never with interpolations).
     ///
-    /// @param value the literal's value, negated when written after `-`: an [Integer], a [Float], a [Boolean] or a
-    ///     [String]
+    /// @param value the literal's value, negated when written after `-`: an [Integer], a [Long] for an `i64`, a
+    ///     [Float], a [Boolean] or a [String]
     record LiteralPattern(Object value, SourceSpan span) implements ValuePattern {}
 
-    /// A numeric constant of `i32` or `f32` (milestone 4 design 4.2): `i32.max`, `f32.nan`, `-f32.infinity`. The
-    /// parser accepts any member name; the binder checks it.
+    /// A numeric constant of `i32`, `i64` or `f32` (milestone 4 design 4.2): `i32.max`, `f32.nan`, `-f32.infinity`.
+    /// The parser accepts any member name; the binder checks it.
     ///
-    /// @param typeName `i32` or `f32`
+    /// @param typeName `i32`, `i64` or `f32`
     /// @param constantName the member after the `.`
     /// @param negated whether `-` is written before the type's name
     record NumericConstantPattern(String typeName, String constantName, boolean negated, SourceSpan span)

@@ -85,7 +85,7 @@ final class RestoredCoroutines {
         var slot = provider.coroutineSlot(current.identity(), current.frameLayout());
         var type = current.type();
         if (!type.hasResult()) {
-            return provider.restoredCoroutine(slot, startingModule, 0, 0, 0, keepsResult);
+            return provider.restoredCoroutine(slot, startingModule, 0, 0, 0, 0, keepsResult);
         }
         var layout = layouts.layoutOf(type.resultType());
         return provider.restoredCoroutine(
@@ -93,6 +93,7 @@ final class RestoredCoroutines {
                 startingModule,
                 layout.kindCount(ScalarKind.INT),
                 layout.kindCount(ScalarKind.FLOAT),
+                layout.kindCount(ScalarKind.LONG),
                 layout.kindCount(ScalarKind.REFERENCE),
                 keepsResult);
     }
@@ -112,6 +113,7 @@ final class RestoredCoroutines {
             switch (scalar.kind()) {
                 case INT -> frame.storeInt(slot, intOf(value));
                 case FLOAT -> frame.storeFloat(slot, (Float) Objects.requireNonNull(value));
+                case LONG -> frame.storeLong(slot, (Long) Objects.requireNonNull(value));
                 default -> frame.storeReference(slot, value);
             }
         }
@@ -130,6 +132,7 @@ final class RestoredCoroutines {
             switch (scalar.kind()) {
                 case INT -> frame.storeResultInt(slot, intOf(value));
                 case FLOAT -> frame.storeResultFloat(slot, (Float) Objects.requireNonNull(value));
+                case LONG -> frame.storeResultLong(slot, (Long) Objects.requireNonNull(value));
                 default -> frame.storeResultReference(slot, value);
             }
         }

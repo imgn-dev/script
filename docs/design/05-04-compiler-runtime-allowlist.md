@@ -89,8 +89,9 @@ descriptor:
 | `ColumnStorage.checkUnpinned()V`, `markForRemoval(IZ)V`, `removeMarked()I`, `setIntKey(II)V`, `setFloatKey(IF)V`, `setReferenceKey(ILObject;)V`, `sortByKeys(Z)V`, `sortElements(Z)V` | `removeWhere`, `sortBy`, `sort()` and `sortDescending()` (4.3): the check of a resolved list before any script code runs, `removeWhere`'s marks, written set or cleared for every index so that no mark of an abandoned pass survives, and its compaction, `sortBy`'s keys, and the sorts | M6 |
 | `JavaAdapter.toJava(FunctionValue)Object`       | a function value passed to Java as a host functional interface, on the interface's converter, a linkage entry (5.12); the `checkcast` that follows names a declared class | M6 |
 | `EventSubscriber.subscribe(FunctionValue)Subscription`, `Subscription.cancel()V` | `events.e.subscribe(f)` on the subscriber of the event for the unit's installation, a linkage entry, and `s.cancel()` (5.12) | M6 |
-| `CoroutineStarter.create(FunctionSlot, I, I, I)CoroutineFrame`, `start(CoroutineFrame)CoroutineHandle`; `CoroutineFrame.state()I`, `intSlot`, `floatSlot`, `referenceSlot`, `storeInt`, `storeFloat`, `storeReference`, `suspendNext(I)I`, `suspendFor(IF)I`, `join(I, CoroutineHandle, Z)Z`, `finishInt(I)V`, `finishFloat(F)V`, `finishReference(Object)V`, `takeResultInt()I`, `takeResultFloat()F`, `takeResultReference()Object`, `endJoin()V`; `CoroutineHandle.done()Z`, `cancel()V` | `start f(args)` and `wait f(args)` through the starter, or the owning starter, of the module whose code runs it, a linkage entry, and the start method's creation with the counts of the result's scalars, parameter stores and first run; the resume method's state switch, reloads, spills, suspensions and joins; a `return`'s result and its take after a `wait f(args)`; a handle's `c.done` and `c.cancel()` (5.12) | M10 |
+| `CoroutineStarter.create(FunctionSlot, I, I, I, I)CoroutineFrame`, `start(CoroutineFrame)CoroutineHandle`; `CoroutineFrame.state()I`, `intSlot`, `floatSlot`, `referenceSlot`, `storeInt`, `storeFloat`, `storeReference`, `suspendNext(I)I`, `suspendFor(IF)I`, `join(I, CoroutineHandle, Z)Z`, `finishInt(I)V`, `finishFloat(F)V`, `finishReference(Object)V`, `takeResultInt()I`, `takeResultFloat()F`, `takeResultReference()Object`, `endJoin()V`; `CoroutineHandle.done()Z`, `cancel()V` | `start f(args)` and `wait f(args)` through the starter, or the owning starter, of the module whose code runs it, a linkage entry, and the start method's creation with the counts of the result's scalars, parameter stores and first run; the resume method's state switch, reloads, spills, suspensions and joins; a `return`'s result and its take after a `wait f(args)`; a handle's `c.done` and `c.cancel()` (5.12) | M10 |
 | `EventRegistry.snapshot()`, `size`, `activeValue`, `enter`, `trapped`, `leave`, `finish` (`CompilerRuntime.eventBridgeMembers()`) | the dispatch of the event bridge unit (5.12), **which only that unit may call**: a module's class that references one is rejected | M6 |
+| `LongArithmetic.add`, `subtract`, `multiply`, `negate`, `divide`, `remainder` (each `(JJ)J` or `(J)J`), `toI32(J)I`, `fromF32(F)J`; `I64Cell.get()J`, `set(J)V`; `TextForms.of(J)String`; `Numbers.parseI64(ReturnRegisters, String)I`; `ReturnRegisters.setLong(IJ)V`, `getLong(I)J`; `ColumnStorage.longColumn(I)[J`, `setLongKey(IJ)V`; `MapStorage.longColumn(I)[J`; `FunctionValue.longCapture(I)J`, `initLong(IJ)V`; `CoroutineFrame.longSlot(I)J`, `storeLong(IJ)V`, `finishLong(J)V`, `takeResultLong()J`; the `i64` forms of the `math` functions | `i64` ([language 6.2](../language/06-expressions.md)): its trapping arithmetic and conversions, and the `long` counterpart of each member that holds or moves an `int` scalar (cells, text form, parsing, registers, columns, sort keys, captures, coroutine slots and results); `create` takes the count of the result's `long` scalars | after M10 |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
 
 In milestone 0 the list holds exactly what M0's code uses: the types `Object`, `String`, `MethodHandles$Lookup` and
@@ -111,19 +112,20 @@ Milestone 6 adds the operand types `MethodHandle` (for `invokeExact` only), `Fun
 `JavaAdapter`, `EventRegistry`, `EventSubscriber` and `Subscription`, the bridge-only `ScriptTrap`, and the members of
 the M6 rows above; the `Linkage.callSite` bootstrap also links the calls of another module's functions, through
 `invokedynamic`s named `$script$<module>$<method>` (5.5), and `Counted`, the abstract sealed base of `Storage` and
-`FunctionValue`, is not listed. Milestone 10 adds the operand types `CoroutineStarter`,
-`CoroutineFrame` (a coroutine's run state, which resume methods work on) and `CoroutineHandle` (the `Coroutine`
-handle), and the members of the M10 row above. `CoroutineHandle` came after the milestone, when the handle became a
-separate object that drops the run state at the end (milestone 10 plan, "After the milestone", note 4): it was added
-as an operand type; `done()Z` and `cancel()V` moved to it from `CoroutineFrame`; `start` returns it instead of the
-frame, and `join` takes it instead of a frame; a cross-module start links the start method `f$start` through
-the same call sites. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter
-unit holds one static method (5.12). `Storage`, the sealed base of the two storage classes, is not listed: generated
-code names only the final classes, as owners and in descriptors. Nor are the runtime classes behind them (`Columns`,
-`RuntimeHooks`, `VmCounts`). The column arrays are admitted by the row "arrays of any of these, and of primitives". The
-other rows are added by the milestones that need them. Every addition to the list is a reviewed change to
-`CompilerRuntime` and to this table. Scripts can never obtain a `Class`, `Lookup` or `MethodHandle`, and can never name
-any class of this list unless the host also declared it.
+`FunctionValue`, is not listed. Milestone 10 adds the operand types `CoroutineStarter`, `CoroutineFrame` (a coroutine's
+run state, which resume methods work on) and `CoroutineHandle` (the `Coroutine` handle), and the members of the M10 row
+above. `CoroutineHandle` came after the milestone, when the handle became a separate object that drops the run state at
+the end (milestone 10 plan, "After the milestone", note 4): it was added as an operand type; `done()Z` and `cancel()V`
+moved to it from `CoroutineFrame`; `start` returns it instead of the frame, and `join` takes it instead of a frame; a
+cross-module start links the start method `f$start` through the same call sites. The `i64` type, after the milestones,
+adds the support classes `LongArithmetic` and `I64Cell` and the members of its row, and admits `laload` and `lastore` on
+columns. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter unit holds one static
+method (5.12). `Storage`, the sealed base of the two storage classes, is not listed: generated code names only the final
+classes, as owners and in descriptors. Nor are the runtime classes behind them (`Columns`, `RuntimeHooks`, `VmCounts`).
+The column arrays are admitted by the row "arrays of any of these, and of primitives". The other rows are added by the
+milestones that need them. Every addition to the list is a reviewed change to `CompilerRuntime` and to this table.
+Scripts can never obtain a `Class`, `Lookup` or `MethodHandle`, and can never name any class of this list unless the
+host also declared it.
 
 **Enforcement test:** the script test runner audits every class it compiles (`SandboxAudit.violations(classBytes,
 JavaClasses)`, against the engine the class was compiled for), walking its constant pool, bootstrap methods, own
@@ -154,24 +156,24 @@ and that could reach state outside the class: `monitorenter` and `monitorexit` (
 of a host object), `arraylength`, `newarray`, `multianewarray`, `anewarray` of another type than `String` (the
 interpolation and text-form arrays), and the loads and stores of `char`, `short`, `long` and `double` arrays.
 
-*(M5)* **Array provenance.** Collection code indexes arrays, so the audit admits array instructions only on arrays
-whose origin it can prove (`ArrayProvenance`), rather than relying on what the compiler emits. For each method it runs
-a forward dataflow analysis over the control flow, flow sensitive for both the operand stack and the locals, on the
-finite lattice {**column**, **read-only column**, **text array**, **other**}: a column accessor of `ColumnStorage` or
+*(M5)* **Array provenance.** Collection code indexes arrays, so the audit admits array instructions only on arrays whose
+origin it can prove (`ArrayProvenance`), rather than relying on what the compiler emits. For each method it runs a
+forward dataflow analysis over the control flow, flow sensitive for both the operand stack and the locals, on the finite
+lattice {**column**, **read-only column**, **text array**, **other**}: a column accessor of `ColumnStorage` or
 `MapStorage` gives a column, `removedColumn`, `hashColumn` and `indexColumn` a read-only column, an `anewarray` of
-`String` in the same method a text array, and everything else (parameters, call results, fields, linkage constants,
-an array read from another array) other. A store into a local sets the local's value at that point; a load pushes it;
-at a join, equal values stay and different ones become other. The lattice is finite and the transfer functions
-monotone, so the analysis terminates, and it needs no assumption about how the emitter reuses slots. Then `iaload`,
-`faload`, `baload` (of `byte[]` and `boolean[]`) and `aaload` need a column or a read-only column, `iastore`, `fastore`
-and `bastore` a column, and `aastore` a column or a text array; every other array instruction, and every one on an
-array of other provenance (an opaque Java array a declared method returned, which no script can index, E0288, or a
-parameter), is a violation. So is every array instruction in code the analysis cannot follow (a stack that underflows
-or whose heights differ at a join, a local outside the method's, a path off the end of the code, `jsr`, `ret`) or that
-no path reaches; code without array instructions is left to the verifier. The emitter keeps a fetched column in a
-hidden local for as long as it uses it, so the analysis accepts all it emits. A column passed to a call is not an array
-instruction; the callee sees a parameter, which it cannot index. The cleanup handlers (3.5) catch
-`java/lang/Exception` and rethrow, so the rule on catch types covers them.
+`String` in the same method a text array, and everything else (parameters, call results, fields, linkage constants, an
+array read from another array) other. A store into a local sets the local's value at that point; a load pushes it; at a
+join, equal values stay and different ones become other. The lattice is finite and the transfer functions monotone, so
+the analysis terminates, and it needs no assumption about how the emitter reuses slots. Then `iaload`, `laload`,
+`faload`, `baload` (of `byte[]` and `boolean[]`) and `aaload` need a column or a read-only column, `iastore`, `lastore`,
+`fastore` and `bastore` a column, and `aastore` a column or a text array; every other array instruction, and every one
+on an array of other provenance (an opaque Java array a declared method returned, which no script can index, E0288, or a
+parameter), is a violation. So is every array instruction in code the analysis cannot follow (a stack that underflows or
+whose heights differ at a join, a local outside the method's, a path off the end of the code, `jsr`, `ret`) or that no
+path reaches; code without array instructions is left to the verifier. The emitter keeps a fetched column in a hidden
+local for as long as it uses it, so the analysis accepts all it emits. A column passed to a call is not an array
+instruction; the callee sees a parameter, which it cannot index. The cleanup handlers (3.5) catch `java/lang/Exception`
+and rethrow, so the rule on catch types covers them.
 
 
 The audit checks each handler's catch type, and what the handler does only for a `StackOverflowError`: a hand-built

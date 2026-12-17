@@ -11,7 +11,7 @@ Because a game asks things of its scripts that Java does not offer:
 - **State that is saved and reloaded whole.** Every variable of every module, every subscription and every coroutine
   in the middle of its `wait` is saved in one call, and a reload swaps the code under live state
   ([saving](saving.md), [reloading](reloading.md)).
-- **Determinism.** Two numeric types, `i32` and `f32`, with arithmetic and math functions defined to the bit, a
+- **Determinism.** Three numeric types, `i32`, `i64` and `f32`, with arithmetic and math functions defined to the bit, a
   specified random generator, and no visible hash order: the same inputs give the same game on every machine.
 - **Speed.** Static types let scripts compile to bytecode on primitives, without boxing; structs are scalars, and
   lists of structs store each field in an array, so a frame's scripts make no garbage

@@ -32,10 +32,12 @@ import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.I32Cell;
+import be.imgn.script.internal.runtime.support.I64Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaAdapter;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
+import be.imgn.script.internal.runtime.support.LongArithmetic;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.ModuleIndex;
 import be.imgn.script.internal.runtime.support.Numbers;
@@ -106,21 +108,27 @@ final class RuntimeWarmUp {
 
     /// The children the warm-up's Java joiner joins: one for each kind of a result's first scalar, and one without
     /// a result.
-    private static final int JOINED_CHILDREN = 4;
+    private static final int JOINED_CHILDREN = 5;
+
+    /// The warm-up's Java child that finishes with a `long`.
+    private static final int LONG_RESULT_CHILD = 3;
 
     /// The seconds the warm-up's Java coroutine waits.
     private static final float HALF_SECOND = 0.5f;
 
     /// Texts for `Numbers` to parse, each parser's every path among them: an integer, `i32.min` and `i32.max`, out
-    /// of range and far out of range; decimals with a fraction, an exponent and both, one that overflows `f32` and
-    /// one that underflows it, a subnormal, `f32.max`, a halfway case and a text past it by more digits than
-    /// `Float.parseFloat` reads in its fast path; the special values; and texts that are not numbers, cut short at
-    /// each step of the grammar.
+    /// of range, `i64.min` and `i64.max`, out of range and far out of range; decimals with a fraction, an exponent
+    /// and both, one that overflows `f32` and one that underflows it, a subnormal, `f32.max`, a halfway case and a
+    /// text past it by more digits than `Float.parseFloat` reads in its fast path; the special values; and texts
+    /// that are not numbers, cut short at each step of the grammar.
     private static final List<String> NUMBER_TEXTS = List.of(
             "0",
             "-2147483648",
             "2147483647",
             "2147483648",
+            "-9223372036854775808",
+            "9223372036854775807",
+            "9223372036854775808",
             "99999999999999999999",
             "1.5",
             "-25e-1",
@@ -927,11 +935,11 @@ final class RuntimeWarmUp {
 
     /// The shape descriptor of the storages of [#warmUpStorages(List)]: a column of every kind, the last one holding
     /// storages of [#ELEMENT_DESCRIPTOR].
-    private static final String STORAGE_DESCRIPTOR = "TZIFRC/{}/Warm";
+    private static final String STORAGE_DESCRIPTOR = "TZIJFRC/{}/Warm";
 
     /// The shape descriptor of the maps of [#warmUpMaps(ColumnShape, List)]: an `i32` key, and a value with a column
     /// of every kind, then one holding lists of `i32` and one holding such maps.
-    private static final String MAP_DESCRIPTOR = "I:TZIFRCM/{}/Warm";
+    private static final String MAP_DESCRIPTOR = "I:TZIJFRCM/{}/Warm";
 
     /// The shape descriptor of a list of `i32`.
     private static final String ELEMENT_DESCRIPTOR = "I//i32";
@@ -946,8 +954,9 @@ final class RuntimeWarmUp {
     /// several merge passes and permutation cycles.
     private static final int WARM_SORT_LENGTH = 5;
 
-    /// The shape descriptors of lists of `i32`, `f32` and `string`, the elements `sort` sorts.
-    private static final List<String> SORTED_ELEMENT_DESCRIPTORS = List.of(ELEMENT_DESCRIPTOR, "F//f32", "R//string");
+    /// The shape descriptors of lists of `i32`, `i64`, `f32` and `string`, the elements `sort` sorts.
+    private static final List<String> SORTED_ELEMENT_DESCRIPTORS =
+            List.of(ELEMENT_DESCRIPTOR, "J//i64", "F//f32", "R//string");
 
     /// More linkage constants than the JDK resolves through one bootstrap method handle before it customizes the
     /// handle, spinning a `LambdaForm` class (`java.lang.invoke.MethodHandle.CUSTOMIZE_THRESHOLD`, 127 by default),
@@ -1192,12 +1201,13 @@ final class RuntimeWarmUp {
             runtime.advance(1);
         }
         var target = lookUp("resumeWarm", MethodType.methodType(int.class, FunctionValue.class, CoroutineFrame.class));
-        var layout = new CaptureLayout(List.of("n"), List.of("x"), List.of("s"));
+        var layout = new CaptureLayout(List.of("n"), List.of("x"), List.of("l"), List.of("s"));
         var slot = new FunctionSlot(FunctionIdentity.coroutine(MODULE_NAME, "warm"), layout, target);
         var starter = new CoroutineStarter(runtime.scheduler(), ModuleIndex.NONE, false);
-        var frame = starter.create(slot, 0, 0, 0);
+        var frame = starter.create(slot, 0, 0, 0, 0);
         frame.storeInt(0, 1);
         frame.storeFloat(0, HALF_SECOND);
+        frame.storeLong(0, 1);
         frame.storeReference(0, MODULE_NAME);
         var handle = starter.start(frame);
         results.add(handle.done());
@@ -1224,13 +1234,13 @@ final class RuntimeWarmUp {
                 lookUp("resumeWarmJoiner", MethodType.methodType(int.class, FunctionValue.class, CoroutineFrame.class));
         var joinerSlot = new FunctionSlot(
                 FunctionIdentity.coroutine(MODULE_NAME, "joiner"),
-                new CaptureLayout(List.of(), List.of("sum"), List.of("a", "b", "c", "d")),
+                new CaptureLayout(List.of(), List.of("sum"), List.of("a", "b", "c", "d", "e")),
                 joinerTarget);
         var starter = new CoroutineStarter(runtime.scheduler(), ModuleIndex.NONE, false);
-        var joiner = starter.create(joinerSlot, 0, 0, 0);
+        var joiner = starter.create(joinerSlot, 0, 0, 0, 0);
         for (var kind = 0; kind < JOINED_CHILDREN; kind++) {
             var scalars = kind < JOINED_CHILDREN - 1 ? 1 : 0;
-            var child = owningStarter.create(childSlot, scalars, scalars, scalars);
+            var child = owningStarter.create(childSlot, scalars, scalars, scalars, scalars);
             child.storeInt(0, kind);
             joiner.storeReference(kind, owningStarter.start(child));
         }
@@ -1474,7 +1484,7 @@ final class RuntimeWarmUp {
         return switch (frame.state()) {
             case 0 -> frame.suspendNext(1);
             case 1 ->
-                frame.intSlot(0) + frame.floatSlot(0) > 0 && frame.referenceSlot(0) != null
+                frame.intSlot(0) + frame.floatSlot(0) + frame.longSlot(0) > 0 && frame.referenceSlot(0) != null
                         ? frame.suspendFor(2, HALF_SECOND)
                         : CoroutineFrame.FINISHED;
             default -> CoroutineFrame.FINISHED;
@@ -1482,12 +1492,13 @@ final class RuntimeWarmUp {
     }
 
     /// The resume method of the warm-up's Java children: finishes at once, with a result whose first scalar is of
-    /// the kind its frame variable selects, an `int`, a `float` or a reference, or without one.
+    /// the kind its frame variable selects, an `int`, a `float`, a reference or a `long`, or without one.
     static int resumeWarmChild(@Nullable FunctionValue value, CoroutineFrame frame) {
         switch (frame.intSlot(0)) {
             case 0 -> frame.finishInt(1);
             case 1 -> frame.finishFloat(HALF_SECOND);
             case 2 -> frame.finishReference(MODULE_NAME);
+            case LONG_RESULT_CHILD -> frame.finishLong(1);
             default -> {
                 // The last child has no result: the join after it only ends.
             }
@@ -1508,6 +1519,7 @@ final class RuntimeWarmUp {
                 case 0 -> sum += frame.takeResultInt();
                 case 1 -> sum += frame.takeResultFloat();
                 case 2 -> sum += frame.takeResultReference() == null ? 0 : 1;
+                case LONG_RESULT_CHILD -> sum += frame.takeResultLong();
                 default -> frame.endJoin();
             }
         }
@@ -1523,6 +1535,9 @@ final class RuntimeWarmUp {
         var f32Cell = new F32Cell();
         f32Cell.set(1f / 2);
         results.add(f32Cell.get());
+        var i64Cell = new I64Cell();
+        i64Cell.set(1);
+        results.add(i64Cell.get());
         var boolCell = new BoolCell();
         boolCell.set(true);
         results.add(boolCell.get());
@@ -1555,6 +1570,7 @@ final class RuntimeWarmUp {
         storage.tagColumn(0)[storage.checkIndex(0)] = 1;
         storage.boolColumn(0)[0] = true;
         storage.intColumn(0)[0] = 1;
+        storage.longColumn(0)[0] = 1;
         storage.floatColumn(0)[0] = 1;
         storage.referenceColumn(0)[0] = "a";
         results.add(storage.isShared());
@@ -1600,6 +1616,7 @@ final class RuntimeWarmUp {
         for (var pass = 0; pass < 2; pass++) {
             for (var index = 0; index < WARM_SORT_LENGTH; index++) {
                 storage.setIntKey(index, storage.intColumn(0)[index]);
+                storage.setLongKey(index, -index);
                 storage.setFloatKey(index, index);
                 storage.setReferenceKey(index, String.valueOf(index));
             }
@@ -1827,7 +1844,8 @@ final class RuntimeWarmUp {
     private static void warmUpFunctionValues(ColumnShape elementShape, List<Object> results) {
         var target = lookUp("capturedSum", MethodType.methodType(int.class, FunctionValue.class, int.class));
         var plain = new FunctionSlot(FunctionIdentity.function(MODULE_NAME, "plain"), CaptureLayout.none(), target);
-        var layout = new CaptureLayout(List.of("i"), List.of("x"), List.of("text", "list", "inner"), 1, 2);
+        var layout =
+                new CaptureLayout(List.of("i"), List.of("x"), List.of("l"), List.of("text", "list", "inner"), 1, 2);
         var enclosing = FunctionIdentity.function(MODULE_NAME, "enclosing");
         var slot = new FunctionSlot(FunctionIdentity.lambda(enclosing, 0, 0), layout, target);
         var constant = plain.immortalValue();
@@ -1838,7 +1856,7 @@ final class RuntimeWarmUp {
         var inner = warmFunctionValue(slot, elementShape, null);
         var value = warmFunctionValue(slot, elementShape, inner);
         results.add(value.target());
-        results.add(value.intCapture(0) + value.floatCapture(0));
+        results.add(value.intCapture(0) + value.floatCapture(0) + value.longCapture(0));
         results.add(value.referenceCapture(0));
         results.add(FunctionValue.retain(value) == value);
         FunctionValue.release(value);
@@ -1879,6 +1897,7 @@ final class RuntimeWarmUp {
         var value = slot.newValue();
         value.initInt(0, 1);
         value.initFloat(0, 1);
+        value.initLong(0, 1);
         value.initReference(0, "a");
         value.initReference(1, ColumnStorage.create(elementShape, 0));
         value.initReference(2, inner);
@@ -2006,6 +2025,7 @@ final class RuntimeWarmUp {
         map.tagColumn(0)[entry] = 1;
         map.boolColumn(0)[entry] = true;
         map.intColumn(1)[entry] = key;
+        map.longColumn(0)[entry] = key;
         map.floatColumn(0)[entry] = 1;
         map.referenceColumn(0)[entry] = "a";
         map.referenceColumn(1)[entry] = ColumnStorage.retain(ColumnStorage.createEmpty(elementShape));
@@ -2123,6 +2143,8 @@ final class RuntimeWarmUp {
         results.add(registers.getInt(0));
         registers.setFloat(0, 1f / 2);
         results.add(registers.getFloat(0));
+        registers.setLong(0, 1L);
+        results.add(registers.getLong(0));
         registers.setReference(0, "a");
         results.add(String.valueOf(registers.takeReference(0)));
         registers.setReference(0, "a");
@@ -2144,6 +2166,7 @@ final class RuntimeWarmUp {
     private static void warmUpNumbers(List<Object> results, ReturnRegisters registers) {
         for (var text : NUMBER_TEXTS) {
             results.add(Numbers.parseI32(registers, text));
+            results.add(Numbers.parseI64(registers, text));
             results.add(Numbers.parseF32(registers, text));
         }
     }
@@ -2206,6 +2229,43 @@ final class RuntimeWarmUp {
         results.add(Floats.identical(Float.NaN, Float.NaN));
     }
 
+    /// Calls each `i64` operation that generated code calls, with operands that fit and with operands that trap.
+    private static void warmUpLongMath(List<Object> results, long l) {
+        results.add(LongArithmetic.add(l, l));
+        results.add(LongArithmetic.subtract(l, l));
+        results.add(LongArithmetic.multiply(l, l));
+        results.add(LongArithmetic.negate(l));
+        results.add(LongArithmetic.divide(l, 1));
+        results.add(LongArithmetic.remainder(l, 1));
+        results.add(LongArithmetic.toI32(l));
+        results.add(LongArithmetic.fromF32(1f / 2));
+        addOrTrapKind(results, () -> LongArithmetic.add(Long.MAX_VALUE, l));
+        addOrTrapKind(results, () -> LongArithmetic.subtract(Long.MIN_VALUE, l));
+        addOrTrapKind(results, () -> LongArithmetic.multiply(Long.MAX_VALUE, l + 1));
+        addOrTrapKind(results, () -> LongArithmetic.negate(Long.MIN_VALUE));
+        addOrTrapKind(results, () -> LongArithmetic.divide(Long.MIN_VALUE, -1));
+        addOrTrapKind(results, () -> LongArithmetic.divide(l, 0));
+        addOrTrapKind(results, () -> LongArithmetic.remainder(l, 0));
+        results.add(LongArithmetic.remainder(Long.MIN_VALUE, -1));
+        addOrTrapKind(results, () -> LongArithmetic.toI32(Long.MAX_VALUE));
+        addOrTrapKind(results, () -> LongArithmetic.fromF32(Float.NaN));
+        results.add(DeterministicMath.abs(l));
+        addOrTrapKind(results, () -> DeterministicMath.abs(Long.MIN_VALUE));
+        results.add(DeterministicMath.min(l, l));
+        results.add(DeterministicMath.max(l, l));
+        results.add(DeterministicMath.clamp(l, l, l));
+        results.add(DeterministicMath.sign(l));
+        results.add(DeterministicMath.pow(l, 2));
+        addOrTrapKind(results, () -> DeterministicMath.pow(l, -1));
+        addOrTrapKind(results, () -> DeterministicMath.pow(Long.MAX_VALUE, 2));
+        results.add(DeterministicMath.mulDiv(Long.MAX_VALUE, l, -l));
+        results.add(DeterministicMath.mulDivRound(l, l, 2));
+        results.add(DeterministicMath.mulDivRound(-l, l, 2));
+        results.add(DeterministicMath.mulDivCeil(l, l, 2));
+        addOrTrapKind(results, () -> DeterministicMath.mulDiv(l, l, 0));
+        addOrTrapKind(results, () -> DeterministicMath.mulDiv(Long.MAX_VALUE, Long.MAX_VALUE, 1));
+    }
+
     private static void warmUpMath(List<Object> results, int i, float x) {
         results.add(DeterministicMath.abs(i));
         results.add(DeterministicMath.abs(x));
@@ -2244,6 +2304,7 @@ final class RuntimeWarmUp {
     static void run() {
         var results = new ArrayList<Object>();
         results.add(TextForms.of(1));
+        results.add(TextForms.of(1L));
         results.add(TextForms.of(1f / 2));
         results.add(TextForms.of(true));
         results.add(TextForms.quoted(null));
@@ -2264,6 +2325,7 @@ final class RuntimeWarmUp {
         results.add(IntegerArithmetic.remainder(2, 1));
         warmUpFloats(results);
         warmUpMath(results, results.size(), 1f / results.size());
+        warmUpLongMath(results, results.size());
         new VmServices(_ -> {}).print("");
         warmUpCells(results);
         warmUpRegisters(results);

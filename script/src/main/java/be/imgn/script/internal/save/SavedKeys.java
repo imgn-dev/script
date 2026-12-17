@@ -157,6 +157,25 @@ final class SavedKeys implements SequenceListener, KeyEquality {
         }
     }
 
+    /// Keeps an `i64` column as two `int` columns, its low halves and its high halves: two keys are equal when both
+    /// halves are.
+    @Override
+    public void longColumn(long[] values) {
+        var selection = selections[depth - 1];
+        if (selection != null) {
+            var lows = new int[values.length];
+            var highs = new int[values.length];
+            for (var index = 0; index < values.length; index++) {
+                lows[index] = (int) values[index];
+                highs[index] = (int) (values[index] >>> Integer.SIZE);
+                mix(selection, index, lows[index]);
+                mix(selection, index, highs[index]);
+            }
+            columns.add(new Column(selection, lows));
+            columns.add(new Column(selection, highs));
+        }
+    }
+
     @Override
     public void floatColumn(float[] values) {
         var selection = selections[depth - 1];

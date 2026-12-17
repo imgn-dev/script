@@ -158,6 +158,11 @@ public final class InspectionText implements ValueVisitor {
     }
 
     @Override
+    public void visitLong(long value) {
+        write(TextForms.of(value));
+    }
+
+    @Override
     public void visitFloat(float value) {
         write(TextForms.of(value));
     }
@@ -386,6 +391,14 @@ public final class InspectionText implements ValueVisitor {
                 return value;
             }
             throw notOfKind(slot, "a float");
+        }
+
+        @Override
+        public long longAt(int slot, int entry) {
+            if (scalars.get(slot) instanceof Long value) {
+                return value;
+            }
+            throw notOfKind(slot, "a long");
         }
 
         @Override

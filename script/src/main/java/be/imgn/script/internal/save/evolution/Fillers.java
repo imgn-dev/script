@@ -50,6 +50,7 @@ final class Fillers {
     Object @Nullable [] zero(Type type) {
         return switch (type) {
             case BuiltinType.I32 -> new Object[] {0};
+            case BuiltinType.I64 -> new Object[] {0L};
             case BuiltinType.F32 -> new Object[] {0.0f};
             case BuiltinType.BOOL -> new Object[] {false};
             case BuiltinType.STRING -> new Object[] {""};
@@ -72,11 +73,12 @@ final class Fillers {
         return values;
     }
 
-    /// Returns the neutral value of a scalar of `kind`: 0, 0.0 or `null`.
+    /// Returns the neutral value of a scalar of `kind`: 0, 0.0, 0L or `null`.
     static @Nullable Object neutral(ScalarKind kind) {
         return switch (kind) {
             case INT -> 0;
             case FLOAT -> 0.0f;
+            case LONG -> 0L;
             case REFERENCE -> null;
         };
     }
@@ -166,11 +168,12 @@ final class Fillers {
     }
 
     /// Returns the scalars of `value`, a scalar host value (X9), as a value of `type`, or `null` if it is not one:
-    /// an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for `bool`, a `String` for `string`, an instance
-    /// of a Java type's class, or `null` for a nullable type.
+    /// an `Integer` for `i32`, a `Long` for `i64`, a `Float` for `f32`, a `Boolean` for `bool`, a `String` for
+    /// `string`, an instance of a Java type's class, or `null` for a nullable type.
     static @Nullable Object @Nullable [] hostScalar(@Nullable Object value, Type type) {
         var fits = switch (type) {
             case BuiltinType.I32 -> value instanceof Integer;
+            case BuiltinType.I64 -> value instanceof Long;
             case BuiltinType.F32 -> value instanceof Float;
             case BuiltinType.BOOL -> value instanceof Boolean;
             case BuiltinType.STRING -> value instanceof String;
@@ -188,6 +191,7 @@ final class Fillers {
     /// Returns whether `type` is a scalar type, whose values are scalar host values (X9).
     static boolean isScalar(Type type) {
         return type == BuiltinType.I32
+                || type == BuiltinType.I64
                 || type == BuiltinType.F32
                 || type == BuiltinType.BOOL
                 || type == BuiltinType.STRING

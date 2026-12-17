@@ -164,6 +164,7 @@ final class FunctionTable {
     private CaptureShape captureLayoutOf(List<Capture> captures) {
         var intNames = new ArrayList<String>();
         var floatNames = new ArrayList<String>();
+        var longNames = new ArrayList<String>();
         var referenceNames = new ArrayList<String>();
         var counted = new ArrayList<Integer>();
         for (var capture : captures) {
@@ -173,17 +174,23 @@ final class FunctionTable {
                 if (scalar.type() instanceof CountedType) {
                     counted.add(referenceNames.size());
                 }
-                namesOf(scalar.kind(), intNames, floatNames, referenceNames).add(name);
+                namesOf(scalar.kind(), intNames, floatNames, longNames, referenceNames)
+                        .add(name);
             }
         }
-        return new CaptureShape(intNames, floatNames, referenceNames, counted);
+        return new CaptureShape(intNames, floatNames, longNames, referenceNames, counted);
     }
 
     private static List<String> namesOf(
-            ScalarKind kind, List<String> intNames, List<String> floatNames, List<String> referenceNames) {
+            ScalarKind kind,
+            List<String> intNames,
+            List<String> floatNames,
+            List<String> longNames,
+            List<String> referenceNames) {
         return switch (kind) {
             case INT -> intNames;
             case FLOAT -> floatNames;
+            case LONG -> longNames;
             case REFERENCE -> referenceNames;
         };
     }

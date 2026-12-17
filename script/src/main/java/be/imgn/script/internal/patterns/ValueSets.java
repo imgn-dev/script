@@ -3,15 +3,16 @@ package be.imgn.script.internal.patterns;
 import be.imgn.script.internal.patterns.Constructor.Cell;
 import be.imgn.script.internal.patterns.Constructor.FloatInterval;
 import be.imgn.script.internal.patterns.Constructor.FloatValue;
+import be.imgn.script.internal.patterns.Constructor.LongInterval;
 import be.imgn.script.internal.patterns.Constructor.StringInterval;
 import be.imgn.script.internal.patterns.Constructor.StringValue;
 import be.imgn.script.internal.semantics.TypeRelations;
 
 /// The relations between the patterns of a column that the decision tree tests one at a time, by binary tests
-/// (milestone 4 design 7.7): `f32` literals and ranges, string ranges, and type patterns, which overlap. A binary
-/// test of a pattern keeps, on its *yes* path, the rows whose pattern [#contains] the tested one (without their
-/// test), and drops those [#disjoint] from it; on its *no* path, it drops the rows whose pattern the tested one
-/// contains. Each relation is answered `true` only when it surely holds, so a row is never dropped wrongly.
+/// (milestone 4 design 7.7): `i64` and `f32` literals and ranges, string ranges, and type patterns, which
+/// overlap. A binary test of a pattern keeps, on its *yes* path, the rows whose pattern [#contains] the tested one
+/// (without their test), and drops those [#disjoint] from it; on its *no* path, it drops the rows whose pattern the
+/// tested one contains. Each relation is answered `true` only when it surely holds, so a row is never dropped wrongly.
 final class ValueSets {
 
     private ValueSets() {}
@@ -22,6 +23,7 @@ final class ValueSets {
             case Cell(var outerClass) ->
                 inner instanceof Cell(var innerClass)
                         && outerClass.javaClass().isAssignableFrom(innerClass.javaClass());
+            case LongInterval range -> range.covers(inner);
             case FloatInterval range -> floatRangeContains(range, inner);
             case StringInterval range -> stringRangeContains(range, inner);
             default -> outer.equals(inner);
@@ -34,6 +36,8 @@ final class ValueSets {
             case Cell(var firstClass) ->
                 second instanceof Cell(var secondClass)
                         && TypeRelations.provablyDisjoint(firstClass.javaClass(), secondClass.javaClass());
+            case LongInterval(var low, var high) ->
+                second instanceof LongInterval(var otherLow, var otherHigh) && (high < otherLow || otherHigh < low);
             case FloatValue literal -> floatDisjoint(literal, second);
             case FloatInterval range -> floatDisjoint(range, second);
             case StringValue literal -> stringDisjoint(literal, second);

@@ -1,0 +1,32 @@
+// `i64` literals, negative literals, constants and ranges, inclusive or not, are patterns of an `i64`.
+fn describe(n: i64) -> string {
+    return match n {
+        0i64 => "zero",
+        -1i64 => "minus one",
+        i64.max => "max",
+        -i64.max => "minus max",
+        i64.min => "min",
+        1i64..10i64 => "small",
+        10i64..=5000000000i64 => "large",
+        -9223372036854775807i64..=-2i64 => "negative",
+        _ => "huge",
+    };
+}
+print(describe(0i64)); // expect: zero
+print(describe(-1i64)); // expect: minus one
+print(describe(i64.max)); // expect: max
+print(describe(-i64.max)); // expect: minus max
+print(describe(i64.min)); // expect: min
+print(describe(1i64)); // expect: small
+print(describe(9i64)); // expect: small
+print(describe(10i64)); // expect: large
+print(describe(5000000000i64)); // expect: large
+print(describe(5000000001i64)); // expect: huge
+print(describe(-2i64)); // expect: negative
+print(describe(-9223372036854775806i64)); // expect: negative
+{
+    let big = 7i64;
+    if let 5i64..=9i64 = big {
+        print("in range"); // expect: in range
+    }
+}

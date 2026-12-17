@@ -1,0 +1,32 @@
+// Structs and sum types hold `i64` fields unboxed: constructed, read, compared, copied and printed like any field.
+struct Account { id: i64, balance: i64, open: bool }
+enum Event { Deposit(i64), Transfer { source: i64, target: i64, amount: i64 }, Close }
+struct Key { owner: i64, slot: i32 }
+fn apply(account: Account, event: Event) -> Account {
+    return match event {
+        Event.Deposit(amount) => Account { id: account.id, balance: account.balance + amount, open: account.open },
+        Event.Transfer { source, amount, .. } if source == account.id =>
+            Account { id: account.id, balance: account.balance - amount, open: account.open },
+        Event.Transfer { .. } => account,
+        Event.Close => Account { id: account.id, balance: 0i64, open: false },
+    };
+}
+{
+    var account = Account { id: 9000000000i64, balance: 0i64, open: true };
+    account = apply(account, Event.Deposit(5000000000i64));
+    account = apply(account, Event.Transfer { source: 9000000000i64, target: 1i64, amount: 1000000000i64 });
+    print(account.balance); // expect: 4000000000
+    var copy = account;
+    copy.balance += 1i64;
+    print(account.balance); // expect: 4000000000
+    print(copy == account); // expect: false
+    copy.balance -= 1i64;
+    print(copy == account); // expect: true
+    account = apply(account, Event.Close);
+    print("${account.id} ${account.balance} ${account.open}"); // expect: 9000000000 0 false
+    var owners: Map<Key, string> = [Key { owner: i64.max, slot: 1 }: "max"];
+    print(owners[Key { owner: i64.max, slot: 1 }]); // expect: max
+    print(owners.contains(Key { owner: i64.max, slot: 2 })); // expect: false
+    let log = [Event.Deposit(1i64), Event.Close, Event.Transfer { source: 1i64, target: 2i64, amount: i64.min }];
+    print(log[2] == Event.Transfer { source: 1i64, target: 2i64, amount: i64.min }); // expect: true
+}

@@ -136,6 +136,11 @@ final class RecordingSink implements SaveSink {
     }
 
     @Override
+    public void longColumn(long[] values) {
+        lines.add("    i64 " + Arrays.toString(values));
+    }
+
+    @Override
     public void floatColumn(float[] values) {
         lines.add("    f32 " + Arrays.toString(values));
     }

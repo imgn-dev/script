@@ -67,6 +67,7 @@ public final class CoroutineFrame {
 
     private static final int FIRST_FLOAT = 1;
     private static final int FIRST_REFERENCE = 2;
+    private static final int FIRST_LONG = 3;
 
     /// The waiters a list holds before its first purge of cancelled ones.
     private static final int FIRST_PURGE = 8;
@@ -82,13 +83,14 @@ public final class CoroutineFrame {
     /// The index of the module whose code started it (design 7.2), whose count of live coroutines it is in.
     private final int startingModule;
 
-    /// The bytes it adds to the VM's size while it lives.
-    private final long bytes;
+    /// The bytes it adds to the VM's size while it lives, set again once its result's scalars are known.
+    private long bytes;
 
     /// Its frame slots, by kind; once it ended, the empty arrays its scheduler shares.
     private int[] ints;
 
     private float[] floats;
+    private long[] longs;
     private @Nullable Object[] references;
 
     /// Its result, by kind, `null` for a kind its result has no scalar of (design 4.6), and for every kind once it
@@ -96,6 +98,7 @@ public final class CoroutineFrame {
     private int @Nullable [] resultInts;
 
     private float @Nullable [] resultFloats;
+    private long @Nullable [] resultLongs;
     private @Nullable Object @Nullable [] resultReferences;
 
     /// Whether it keeps its result when it finishes: a waiter's owned child, which `wait f(args)` started, until
@@ -149,27 +152,19 @@ public final class CoroutineFrame {
     /// journal records it at most once (design 7.4).
     private long journalMark;
 
-    CoroutineFrame(
-            Scheduler scheduler,
-            FunctionSlot resumeSlot,
-            int startingModule,
-            int resultIntCount,
-            int resultFloatCount,
-            int resultReferenceCount,
-            boolean keepsResult) {
+    /// Creates a coroutine without a result, which [#withResult(int, int, int, int)] then gives one.
+    CoroutineFrame(Scheduler scheduler, FunctionSlot resumeSlot, int startingModule, boolean keepsResult) {
         this.scheduler = scheduler;
         this.resumeSlot = resumeSlot;
         this.startingModule = startingModule;
         this.keepsResult = keepsResult;
         handle = new CoroutineHandle(resumeSlot, this);
         var layout = resumeSlot.layout();
-        bytes = bytesOf(layout, resultIntCount, resultFloatCount, resultReferenceCount);
+        bytes = bytesOf(layout, 0, 0, 0, 0);
         ints = new int[layout.intCount()];
         floats = new float[layout.floatCount()];
+        longs = new long[layout.longCount()];
         references = new Object[layout.referenceCount()];
-        resultInts = resultIntCount == 0 ? null : new int[resultIntCount];
-        resultFloats = resultFloatCount == 0 ? null : new float[resultFloatCount];
-        resultReferences = resultReferenceCount == 0 ? null : new Object[resultReferenceCount];
     }
 
     /// Creates the record a journal keeps of `source` (design 7.4): a coroutine of the same function whose state is
@@ -183,8 +178,20 @@ public final class CoroutineFrame {
         // Replaced by copies below: the record must not share an array the coroutine goes on changing.
         ints = source.ints;
         floats = source.floats;
+        longs = source.longs;
         references = source.references;
         copyStateOf(source);
+    }
+
+    /// Gives it, right after its creation, a result of `resultIntCount`, `resultFloatCount`, `resultLongCount` and
+    /// `resultReferenceCount` scalars of each kind, and returns it.
+    CoroutineFrame withResult(int resultIntCount, int resultFloatCount, int resultLongCount, int resultReferenceCount) {
+        bytes = bytesOf(resumeSlot.layout(), resultIntCount, resultFloatCount, resultLongCount, resultReferenceCount);
+        resultInts = resultIntCount == 0 ? null : new int[resultIntCount];
+        resultFloats = resultFloatCount == 0 ? null : new float[resultFloatCount];
+        resultLongs = resultLongCount == 0 ? null : new long[resultLongCount];
+        resultReferences = resultReferenceCount == 0 ? null : new Object[resultReferenceCount];
+        return this;
     }
 
     /// Returns the state its resume method goes on from.
@@ -200,6 +207,11 @@ public final class CoroutineFrame {
     /// Returns its `float` frame slot `slot`.
     public float floatSlot(int slot) {
         return floats[slot];
+    }
+
+    /// Returns its `long` frame slot `slot`.
+    public long longSlot(int slot) {
+        return longs[slot];
     }
 
     /// Returns its reference frame slot `slot`, and clears the slot: a running coroutine's references are in its
@@ -218,6 +230,11 @@ public final class CoroutineFrame {
     /// Stores `value` into its `float` frame slot `slot`.
     public void storeFloat(int slot, float value) {
         floats[slot] = value;
+    }
+
+    /// Stores `value` into its `long` frame slot `slot`.
+    public void storeLong(int slot, long value) {
+        longs[slot] = value;
     }
 
     /// Stores `value` into its reference frame slot `slot`.
@@ -287,25 +304,32 @@ public final class CoroutineFrame {
     /// Stores `first`, the first scalar of its result, an `int`, and the others from the VM's return registers,
     /// as a `return` of the value would return it (design 4.6).
     public void finishInt(int first) {
-        storeResult(first, 0, null, FIRST_INT);
+        storeResult(first, 0, 0, null, FIRST_INT);
     }
 
     /// Stores `first`, the first scalar of its result, a `float`, and the others from the VM's return registers.
     public void finishFloat(float first) {
-        storeResult(0, first, null, FIRST_FLOAT);
+        storeResult(0, first, 0, null, FIRST_FLOAT);
+    }
+
+    /// Stores `first`, the first scalar of its result, a `long`, and the others from the VM's return registers.
+    public void finishLong(long first) {
+        storeResult(0, 0, first, null, FIRST_LONG);
     }
 
     /// Stores `first`, the first scalar of its result, a reference, which it owns from now on, and the others from
     /// the VM's return registers.
     public void finishReference(@Nullable Object first) {
-        storeResult(0, 0, first, FIRST_REFERENCE);
+        storeResult(0, 0, 0, first, FIRST_REFERENCE);
     }
 
-    private void storeResult(int firstInt, float firstFloat, @Nullable Object firstReference, int first) {
+    private void storeResult(
+            int firstInt, float firstFloat, long firstLong, @Nullable Object firstReference, int first) {
         recordChange();
         var registers = scheduler.registers();
         storeInts(registers, first == FIRST_INT, firstInt);
         storeFloats(registers, first == FIRST_FLOAT, firstFloat);
+        storeLongs(registers, first == FIRST_LONG, firstLong);
         storeReferences(registers, first == FIRST_REFERENCE, firstReference);
     }
 
@@ -334,6 +358,21 @@ public final class CoroutineFrame {
         var offset = first ? 1 : 0;
         for (var index = offset; index < values.length; index++) {
             values[index] = registers.getFloat(index - offset);
+        }
+        if (first) {
+            values[0] = firstValue;
+        }
+    }
+
+    /// Stores the `long` scalars of its result, as [#storeInts] does the `int` ones.
+    private void storeLongs(ReturnRegisters registers, boolean first, long firstValue) {
+        var values = resultLongs;
+        if (values == null) {
+            return;
+        }
+        var offset = first ? 1 : 0;
+        for (var index = offset; index < values.length; index++) {
+            values[index] = registers.getLong(index - offset);
         }
         if (first) {
             values[0] = firstValue;
@@ -374,6 +413,17 @@ public final class CoroutineFrame {
         var values = child.resultFloats;
         var first = values == null ? 0 : values[0];
         child.writeResultRegisters(FIRST_FLOAT);
+        endJoin();
+        return first;
+    }
+
+    /// Takes the result of the child its `wait f(args)` joined, whose first scalar is a `long`, as
+    /// [#takeResultInt()] does.
+    public long takeResultLong() {
+        var child = requireOwnedChild();
+        var values = child.resultLongs;
+        var first = values == null ? 0 : values[0];
+        child.writeResultRegisters(FIRST_LONG);
         endJoin();
         return first;
     }
@@ -421,6 +471,7 @@ public final class CoroutineFrame {
                 registers.setFloat(index - offset, floatValues[index]);
             }
         }
+        writeLongRegisters(registers, first);
         var referenceValues = resultReferences;
         if (referenceValues != null) {
             var offset = first == FIRST_REFERENCE ? 1 : 0;
@@ -430,6 +481,17 @@ public final class CoroutineFrame {
             }
         }
         forgetResult();
+    }
+
+    /// Writes the `long` scalars of its result into `registers`, but the first if it is of the kind `first`.
+    private void writeLongRegisters(ReturnRegisters registers, int first) {
+        var longValues = resultLongs;
+        if (longValues != null) {
+            var offset = first == FIRST_LONG ? 1 : 0;
+            for (var index = offset; index < longValues.length; index++) {
+                registers.setLong(index - offset, longValues[index]);
+            }
+        }
     }
 
     /// Ends the join of its `wait f(args)` once it goes on: the result of the child it joined, if it was not taken,
@@ -479,9 +541,11 @@ public final class CoroutineFrame {
     long resultBytes() {
         var intValues = resultInts;
         var floatValues = resultFloats;
+        var longValues = resultLongs;
         var referenceValues = resultReferences;
         return (intValues == null ? 0L : (long) Meter.INT_BYTES * intValues.length)
                 + (floatValues == null ? 0L : (long) Meter.FLOAT_BYTES * floatValues.length)
+                + (longValues == null ? 0L : (long) Meter.LONG_BYTES * longValues.length)
                 + (referenceValues == null ? 0L : (long) Meter.REFERENCE_BYTES * referenceValues.length);
     }
 
@@ -489,6 +553,7 @@ public final class CoroutineFrame {
     private void dropResult() {
         resultInts = null;
         resultFloats = null;
+        resultLongs = null;
         resultReferences = null;
     }
 
@@ -496,6 +561,7 @@ public final class CoroutineFrame {
     private void dropSlots() {
         ints = scheduler.noInts();
         floats = scheduler.noFloats();
+        longs = scheduler.noLongs();
         references = scheduler.noReferences();
     }
 
@@ -551,13 +617,14 @@ public final class CoroutineFrame {
         return bytes;
     }
 
-    /// Returns the bytes a frame of `layout` whose result has `resultInts`, `resultFloats` and `resultReferences`
-    /// scalars of each kind adds to the VM's size, and charges the allocation budget for (design 7.2):
-    /// [Meter#FRAME_BYTES], its slots and its result's scalars.
-    static long bytesOf(CaptureLayout layout, int resultInts, int resultFloats, int resultReferences) {
+    /// Returns the bytes a frame of `layout` whose result has `resultInts`, `resultFloats`, `resultLongs` and
+    /// `resultReferences` scalars of each kind adds to the VM's size, and charges the allocation budget for
+    /// (design 7.2): [Meter#FRAME_BYTES], its slots and its result's scalars.
+    static long bytesOf(CaptureLayout layout, int resultInts, int resultFloats, int resultLongs, int resultReferences) {
         return Meter.FRAME_BYTES
                 + (long) Meter.INT_BYTES * (layout.intCount() + resultInts)
                 + (long) Meter.FLOAT_BYTES * (layout.floatCount() + resultFloats)
+                + (long) Meter.LONG_BYTES * (layout.longCount() + resultLongs)
                 + (long) Meter.REFERENCE_BYTES * (layout.referenceCount() + resultReferences);
     }
 
@@ -709,12 +776,12 @@ public final class CoroutineFrame {
 
     /// Returns the length of its slot arrays together: 0 once it ended; for the checks of tests.
     public int slotArraysLength() {
-        return ints.length + floats.length + references.length;
+        return ints.length + floats.length + longs.length + references.length;
     }
 
     /// Returns whether it has result arrays: for the checks of tests.
     public boolean hasResultArrays() {
-        return resultInts != null || resultFloats != null || resultReferences != null;
+        return resultInts != null || resultFloats != null || resultLongs != null || resultReferences != null;
     }
 
     /// Returns whether it holds a list of waiters, which an ended coroutine never does: for the checks of tests.
@@ -878,11 +945,14 @@ public final class CoroutineFrame {
     private void copyStateOf(CoroutineFrame source) {
         ints = copied(source.ints);
         floats = copied(source.floats);
+        longs = copied(source.longs);
         references = copied(source.references);
         var sourceInts = source.resultInts;
         resultInts = sourceInts == null ? null : sourceInts.clone();
         var sourceFloats = source.resultFloats;
         resultFloats = sourceFloats == null ? null : sourceFloats.clone();
+        var sourceLongs = source.resultLongs;
+        resultLongs = sourceLongs == null ? null : sourceLongs.clone();
         var sourceReferences = source.resultReferences;
         resultReferences = sourceReferences == null ? null : sourceReferences.clone();
         keepsResult = source.keepsResult;
@@ -908,6 +978,10 @@ public final class CoroutineFrame {
     }
 
     private static float[] copied(float[] values) {
+        return values.length == 0 ? values : values.clone();
+    }
+
+    private static long[] copied(long[] values) {
         return values.length == 0 ? values : values.clone();
     }
 
@@ -985,6 +1059,11 @@ public final class CoroutineFrame {
         return Objects.requireNonNull(resultFloats, "no float scalars")[index];
     }
 
+    /// Returns the `long` scalar `index` of its result.
+    public long resultLong(int index) {
+        return Objects.requireNonNull(resultLongs, "no long scalars")[index];
+    }
+
     /// Returns the reference scalar `index` of its result.
     public @Nullable Object resultReference(int index) {
         return Objects.requireNonNull(resultReferences, "no reference scalars")[index];
@@ -1041,6 +1120,11 @@ public final class CoroutineFrame {
         Objects.requireNonNull(resultFloats, "no float scalars")[index] = value;
     }
 
+    /// Stores `value` as the `long` scalar `index` of its result.
+    public void storeResultLong(int index, long value) {
+        Objects.requireNonNull(resultLongs, "no long scalars")[index] = value;
+    }
+
     /// Stores `value`, which it owns from now on, as the reference scalar `index` of its result.
     public void storeResultReference(int index, @Nullable Object value) {
         Objects.requireNonNull(resultReferences, "no reference scalars")[index] = value;
@@ -1085,6 +1169,9 @@ public final class CoroutineFrame {
         }
         text.append(", waiters ").append(waiterCount);
         text.append(", slots ").append(Arrays.toString(ints)).append(Arrays.toString(floats));
+        if (longs.length > 0) {
+            text.append(Arrays.toString(longs));
+        }
         for (var reference : references) {
             text.append(reference == null ? " -" : " +");
         }

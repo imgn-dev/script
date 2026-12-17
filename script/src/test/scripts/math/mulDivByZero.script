@@ -1,0 +1,5 @@
+// `math.mulDiv` and its rounding forms trap on a zero divisor.
+{
+    let zero = 0i64;
+    print(math.mulDivCeil(1i64, 2i64, zero)); // expect trap: integer division by zero
+}

@@ -20,6 +20,9 @@ public interface ScalarSource {
     /// Returns the `float` scalar `slot` of entry `entry`.
     float floatAt(int slot, int entry);
 
+    /// Returns the `long` scalar `slot` of entry `entry`: an `i64` or a `long` pool slot.
+    long longAt(int slot, int entry);
+
     /// Returns the reference scalar `slot` of entry `entry`: a string, a Java object, a storage, a function
     /// value or a subscription, or `null`.
     @Nullable

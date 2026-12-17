@@ -118,12 +118,8 @@ final class AssignmentBinder {
                 : OperatorTable.resolveBinary(binaryOperator, targetType, value.type());
         var resultFits = operator != null && operator.resultType().equals(targetType);
         if (!resultFits && !targetType.isError() && !value.type().isError()) {
-            context.report(
-                    DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
-                    assignment.operatorSpan(),
-                    assignment.operator().text(),
-                    targetType.displayName(),
-                    value.type().displayName());
+            OperatorTable.reportMismatch(
+                    context, assignment.operatorSpan(), assignment.operator().text(), targetType, value.type());
         }
         if (operator == null || !resultFits) {
             return target.store(new BoundExpression.ErrorExpression(value.span()), assignment.span());

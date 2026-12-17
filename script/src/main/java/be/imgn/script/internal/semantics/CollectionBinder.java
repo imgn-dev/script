@@ -412,7 +412,7 @@ final class CollectionBinder {
                     syntax.span(),
                     String.format(
                             Locale.ROOT,
-                            "a sort key must be of type i32, f32 or string, found '%s'",
+                            "a sort key must be of type i32, i64, f32 or string, found '%s'",
                             function.resultType().displayName()));
             return false;
         }
@@ -432,15 +432,18 @@ final class CollectionBinder {
                 access.nameSpan(),
                 String.format(
                         Locale.ROOT,
-                        "'%s' cannot be sorted: '%s' needs elements of type i32, f32 or string; use 'sortBy'",
+                        "'%s' cannot be sorted: '%s' needs elements of type i32, i64, f32 or string; use 'sortBy'",
                         type.displayName(),
                         member.memberName()));
         return false;
     }
 
-    /// Returns whether values of `type` have the order a sort uses: `i32`, `f32` or `string` (design 4.1).
+    /// Returns whether values of `type` have the order a sort uses: `i32`, `i64`, `f32` or `string` (design 4.1).
     private static boolean isOrdered(Type type) {
-        return type.equals(BuiltinType.I32) || type.equals(BuiltinType.F32) || type.equals(BuiltinType.STRING);
+        return type.equals(BuiltinType.I32)
+                || type.equals(BuiltinType.I64)
+                || type.equals(BuiltinType.F32)
+                || type.equals(BuiltinType.STRING);
     }
 
     /// Returns the `arguments` of a call of `member` checked against `parameterTypes`, or `null` if the member is

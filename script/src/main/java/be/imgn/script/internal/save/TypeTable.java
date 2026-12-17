@@ -22,8 +22,8 @@ final class TypeTable {
     private static final byte UNVISITED = -1;
     private static final byte IN_PROGRESS = -2;
 
-    /// The number of kinds a simple type may have: the kinds up to [SaveFormat#TYPE_COROUTINE].
-    private static final int SIMPLE_KINDS = SaveFormat.TYPE_COROUTINE + 1;
+    /// The number of kinds a simple type may have: the kinds up to [SaveFormat#TYPE_I64].
+    private static final int SIMPLE_KINDS = SaveFormat.TYPE_I64 + 1;
 
     private final List<SavedType> types;
     private final int[] offsets;

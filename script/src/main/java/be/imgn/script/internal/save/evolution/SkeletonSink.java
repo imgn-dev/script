@@ -277,6 +277,11 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
     }
 
     @Override
+    void onLongs(Frame<Object> frame, long[] values) {
+        keyColumn(frame, values);
+    }
+
+    @Override
     void onFloats(Frame<Object> frame, float[] values) {
         keyColumn(frame, values);
     }

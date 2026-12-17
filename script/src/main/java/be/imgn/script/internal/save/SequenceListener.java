@@ -12,10 +12,11 @@ import org.jspecify.annotations.Nullable;
 /// - a sum type's, an `Option`'s or a `Result`'s values are a [#tagColumn(byte[])], then, for each variant that
 ///   some value selects, in variant order, [#beginVariant(int, int)] and the sequences of that variant's fields
 ///   for the values that select it, in their order;
-/// - a leaf type's values are one column: `i32` [#intColumn(int[])], `f32` [#floatColumn(float[])], `bool`
-///   [#boolColumn(boolean[])], `string` and `string?` [#stringColumn(String[])], and the references of Java
-///   values (index + 1, 0 for `null`), collections (object index + 1, 0 for the type's empty constant), function
-///   values (`(n << 2) | f`, design 4.2) and subscriptions (object index) [#referenceColumn(int[])].
+/// - a leaf type's values are one column: `i32` [#intColumn(int[])], `i64` [#longColumn(long[])], `f32`
+///   [#floatColumn(float[])], `bool` [#boolColumn(boolean[])], `string` and `string?` [#stringColumn(String[])],
+///   and the references of Java values (index + 1, 0 for `null`), collections (object index + 1, 0 for the type's
+///   empty constant), function values (`(n << 2) | f`, design 4.2) and subscriptions (object index)
+///   [#referenceColumn(int[])].
 ///
 /// Each method ignores what it receives, so that an implementation overrides what it needs.
 public interface SequenceListener {
@@ -27,6 +28,8 @@ public interface SequenceListener {
     default void beginVariant(int variant, int selectedCount) {}
 
     default void intColumn(int[] values) {}
+
+    default void longColumn(long[] values) {}
 
     default void floatColumn(float[] values) {}
 

@@ -118,6 +118,7 @@ class RuntimeChargeAuditTest {
                 "TextForms.list([LString;)LString;",
                 "TextForms.map([LString;[LString;)LString;",
                 "Numbers.parseI32(LReturnRegisters;LString;)I",
+                "Numbers.parseI64(LReturnRegisters;LString;)I",
                 "Numbers.parseF32(LReturnRegisters;LString;)I")) {
             treatments.put(key, Treatment.charged(strings));
         }
@@ -130,6 +131,12 @@ class RuntimeChargeAuditTest {
         var random = "Lemire's method draws again with a probability below 1/2: two draws expected";
         treatments.put("DeterministicRandom.nextI32(I)I", Treatment.bounded(random));
         treatments.put("DeterministicRandom.rangeI32(II)I", Treatment.bounded(random));
+        treatments.put(
+                "DeterministicMath.pow(JI)J", Treatment.bounded("one step per bit of the `i32` exponent: at most 31"));
+        var mulDiv = "the 128-by-64 division of two 32-bit digits, each corrected at most twice";
+        for (var name : List.of("mulDiv(JJJ)J", "mulDivRound(JJJ)J", "mulDivCeil(JJJ)J")) {
+            treatments.put("DeterministicMath." + name, Treatment.bounded(mulDiv));
+        }
 
         var creation = "n × width / 16 before allocating";
         treatments.put("ColumnStorage.create(LColumnShape;I)LColumnStorage;", Treatment.charged(creation));
@@ -169,6 +176,7 @@ class RuntimeChargeAuditTest {
         treatments.put("ColumnStorage.markForRemoval(IZ)V", Treatment.bounded(marks));
         treatments.put("ColumnStorage.setIntKey(II)V", Treatment.bounded(marks));
         treatments.put("ColumnStorage.setFloatKey(IF)V", Treatment.bounded(marks));
+        treatments.put("ColumnStorage.setLongKey(IJ)V", Treatment.bounded(marks));
         treatments.put("ColumnStorage.setReferenceKey(ILObject;)V", Treatment.bounded(marks));
         treatments.put(
                 "ColumnStorage.removeMarked()I", Treatment.charged("the finishing pass, n × width / 16, before it"));
@@ -211,7 +219,7 @@ class RuntimeChargeAuditTest {
                 Treatment.bounded("the live values of the entries, set again as a dispatch that blocked a module ends:"
                         + " in an unmetered VM only, once per dispatch that reached a module's eighth trap"));
         treatments.put(
-                "CoroutineStarter.create(LFunctionSlot;III)LCoroutineFrame;",
+                "CoroutineStarter.create(LFunctionSlot;IIII)LCoroutineFrame;",
                 Treatment.bounded("the frame variables of the coroutine's function and the scalars of its result, as"
                         + " many as its source declares, and its handle"));
         treatments.put(
@@ -219,10 +227,11 @@ class RuntimeChargeAuditTest {
                 Treatment.bounded("amortised growth of the joined coroutine's waiters, purged of ended ones as they"
                         + " grow, and of the scheduler's list of waiters a tick sorts, charged by the tick (5.12)"));
         var resultScalars = "the scalars of the coroutine's result, as many as its source's result type has";
-        for (var name : List.of("finishInt(I)V", "finishFloat(F)V", "finishReference(LObject;)V")) {
+        for (var name : List.of("finishInt(I)V", "finishFloat(F)V", "finishLong(J)V", "finishReference(LObject;)V")) {
             treatments.put("CoroutineFrame." + name, Treatment.bounded(resultScalars));
         }
-        for (var name : List.of("takeResultInt()I", "takeResultFloat()F", "takeResultReference()LObject;")) {
+        for (var name : List.of(
+                "takeResultInt()I", "takeResultFloat()F", "takeResultLong()J", "takeResultReference()LObject;")) {
             treatments.put("CoroutineFrame." + name, Treatment.bounded(resultScalars));
         }
         treatments.put("CoroutineFrame.endJoin()V", Treatment.bounded(resultScalars));

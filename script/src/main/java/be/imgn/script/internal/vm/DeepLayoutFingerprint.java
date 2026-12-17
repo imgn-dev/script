@@ -100,8 +100,14 @@ public final class DeepLayoutFingerprint {
                 .append("]\n")
                 .append("float [")
                 .append(String.join(", ", captureLayout.floatNames()))
-                .append("]\n")
-                .append("reference [")
+                .append("]\n");
+        if (!captureLayout.longNames().isEmpty()) {
+            // Only when there is one, so that the text of a layout without `long` captures stays what it was.
+            text.append("long [")
+                    .append(String.join(", ", captureLayout.longNames()))
+                    .append("]\n");
+        }
+        text.append("reference [")
                 .append(String.join(", ", captureLayout.referenceNames()))
                 .append("]\n")
                 .append("counted ")

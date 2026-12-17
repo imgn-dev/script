@@ -6,6 +6,8 @@ import org.jspecify.annotations.Nullable;
 /// `module` too, which no construct uses (`docs/language/03-lexical-structure.md` 3.2).
 public enum TokenKind {
     INTEGER_LITERAL(TokenCategory.LITERAL, null, "integer literal"),
+    /// An integer literal with the suffix `i64`.
+    I64_LITERAL(TokenCategory.LITERAL, null, "integer literal"),
     FLOAT_LITERAL(TokenCategory.LITERAL, null, "float literal"),
     STRING_LITERAL(TokenCategory.LITERAL, null, "string literal"),
     /// The text of an interpolated string before its first `${`.
@@ -139,7 +141,7 @@ public enum TokenKind {
         }
         return switch (this) {
             case IDENTIFIER -> "an identifier";
-            case INTEGER_LITERAL, FLOAT_LITERAL -> "a number";
+            case INTEGER_LITERAL, I64_LITERAL, FLOAT_LITERAL -> "a number";
             case STRING_LITERAL -> "a string";
             case END_OF_FILE -> "the end of the file";
             default -> describe();

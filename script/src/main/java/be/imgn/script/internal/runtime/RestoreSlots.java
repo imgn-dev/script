@@ -132,10 +132,12 @@ public final class RestoreSlots implements SlotProvider {
             int startingModule,
             int resultInts,
             int resultFloats,
+            int resultLongs,
             int resultReferences,
             boolean keepsResult) {
         return runtime.scheduler()
-                .restoredCoroutine(slot, startingModule, resultInts, resultFloats, resultReferences, keepsResult);
+                .restoredCoroutine(
+                        slot, startingModule, resultInts, resultFloats, resultLongs, resultReferences, keepsResult);
     }
 
     @Override

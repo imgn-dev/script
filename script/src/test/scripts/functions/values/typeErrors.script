@@ -7,7 +7,7 @@ fn two() -> i32 {
     return 2;
 }
 fn f(maybe: fn()?) { } // expect error E0253: only Java class types and 'string' can be nullable
-fn g(byFunction: Map<fn() -> i32, i32>) { } // expect error E0283: 'fn() -> i32' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of those
+fn g(byFunction: Map<fn() -> i32, i32>) { } // expect error E0283: 'fn() -> i32' cannot be a map key: keys are i32, i64, f32, bool, string, string?, and structs and sum types made only of those
 {
     let a = one;
     let b = two;

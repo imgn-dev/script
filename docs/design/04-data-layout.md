@@ -12,20 +12,21 @@ name relative to the value, parts joined with `$`), a JVM kind (`ScalarKind`: `i
 class and a script type. `Layouts` computes them once per type, one instance per compilation (the lowering of a
 module or snippet and its `MethodDescriptors` each hold one):
 
-- `i32` is one `int`; `bool` one `int` whose JVM class is `boolean`, as a `bool` parameter is passed; `f32` one
-  `float`; `string` and `string?` one `String`; a Java class type `T` or `T?` one reference of `T`'s JVM class (the
-  boundary class of an opaque type, 5.15). `()` and `never` have no scalar: no value of `never` is ever made.
+- `i32` is one `int`; `i64` one `long`, which takes two JVM local slots; `bool` one `int` whose JVM class is `boolean`,
+  as a `bool` parameter is passed; `f32` one `float`; `string` and `string?` one `String`; a Java class type `T` or `T?`
+  one reference of `T`'s JVM class (the boundary class of an opaque type, 5.15). `()` and `never` have no scalar: no
+  value of `never` is ever made.
 - A struct is its fields' layouts concatenated in declaration order, nested structs flattened, each scalar's path
   prefixed with its field's name (`position$x`).
 - A sum type, an `Option` (`Some(T) | None`, tag 0 is `Some`) and a `Result` (`Ok(T) | Err(E)`, tag 0 is `Ok`) are an
   `int` **tag**, the variant's index in declaration order, then the **union** of their variants' layouts over per-kind
-  **pools**: the `int` pool, the `float` pool, then one pool per reference class, in the order the classes first
-  appear in the variants. The *n*-th scalar of a kind (or class) of a variant takes slot *n* of that pool, and a pool
-  has as many slots as the variant that uses most. Reference slots are shared only between scalars of the same JVM
-  class, so every slot is typed exactly: reads need no `checkcast` and stack map frames never merge two classes into
-  `Object`. Pool slots are named `int0`, `float0`, ... and `ref0`, ..., the reference slots numbered across all
-  reference pools in layout order; an `int` pool slot has the script type `i32`, a `float` one `f32`, and a reference
-  one the nullable form of the type that first used its class.
+  **pools**: the `int` pool, the `float` pool, the `long` pool, then one pool per reference class, in the order the
+  classes first appear in the variants. The *n*-th scalar of a kind (or class) of a variant takes slot *n* of that pool,
+  and a pool has as many slots as the variant that uses most. Reference slots are shared only between scalars of the
+  same JVM class, so every slot is typed exactly: reads need no `checkcast` and stack map frames never merge two classes
+  into `Object`. Pool slots are named `int0`, `float0`, `long0`, ... and `ref0`, ..., the reference slots numbered
+  across all reference pools in layout order; an `int` pool slot has the script type `i32`, a `float` one `f32`, a
+  `long` one `i64`, and a reference one the nullable form of the type that first used its class.
 
 ```
 enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss, Taunt(Monster) }
@@ -50,21 +51,22 @@ scope, so a debugger shows the scalars, and hidden locals have none. A compound 
 layout order: `fn move(p: vec2, speed: f32)` is `move(FFF)`, and the `MethodParameters` attribute names each slot as
 the table does. A function's parameters are limited to 255 slots by their scalars (E0234).
 
-**Returning a compound value: return registers.** The JVM has no multiple returns. A function returning a value of
-*n* > 1 scalars returns the **first scalar** as its JVM result (a sum type's tag) and writes the other *n* − 1 into
-the VM's **return registers** just before returning; the caller reads them right after the call. `ReturnRegisters`
-is a final class of the runtime support package, one instance per VM, reached through a linkage entry of its own
-(5.2), with three arrays of 126 entries (`int[]`, `float[]`, `Object[]`: at most 127 scalars, the first returned) and
-accessors the JIT inlines: `setInt(II)V`, `getInt(I)I`, `setFloat(IF)V`, `getFloat(I)F`, `setReference(ILObject;)V`
-and `takeReference(I)Object`, which also clears the entry, so that no host object stays reachable through it.
-Register *k* of a kind holds the *k*-th scalar of that kind after the first scalar; a reference read is followed by
-a `checkcast` to the slot's class. Generated code never touches the arrays: the index is a constant operand of an
-accessor call (`RegisterEmitter`). Script functions, methods, operators, the initialiser functions `$init$name` of
-compound module variables, the support methods that return compound values (`VectorMath.normalized2/3/4`,
-`Numbers.parseI32` and `parseF32`, which take the registers as their first argument) and M6's function values use
-them. Nothing on the Java side does: Java methods and host functions return records, which generated code takes apart
-itself, and the host reaches compound results only through generated bridges (5.16). So no adapter shared by several
-VMs, such as an engine host function's `ConstantCallSite`, ever touches a register.
+**Returning a compound value: return registers.** The JVM has no multiple returns. A function returning a value of *n* >
+1 scalars returns the **first scalar** as its JVM result (a sum type's tag) and writes the other *n* − 1 into the VM's
+**return registers** just before returning; the caller reads them right after the call. `ReturnRegisters` is a final
+class of the runtime support package, one instance per VM, reached through a linkage entry of its own (5.2), with four
+arrays of 126 entries (`int[]`, `float[]`, `long[]`, `Object[]`: at most 127 scalars, the first returned) and accessors
+the JIT inlines: `setInt(II)V`, `getInt(I)I`, `setFloat(IF)V`, `getFloat(I)F`, `setLong(IJ)V`, `getLong(I)J`,
+`setReference(ILObject;)V` and `takeReference(I)Object`, which also clears the entry, so that no host object stays
+reachable through it. Register *k* of a kind holds the *k*-th scalar of that kind after the first scalar; a reference
+read is followed by a `checkcast` to the slot's class. Generated code never touches the arrays: the index is a constant
+operand of an accessor call (`RegisterEmitter`). Script functions, methods, operators, the initialiser functions
+`$init$name` of compound module variables, the support methods that return compound values
+(`VectorMath.normalized2/3/4`, `Numbers.parseI32`, `parseI64` and `parseF32`, which take the registers as their first
+argument) and M6's function values use them. Nothing on the Java side does: Java methods and host functions return
+records, which generated code takes apart itself, and the host reaches compound results only through generated bridges
+(5.16). So no adapter shared by several VMs, such as an engine host function's `ConstantCallSite`, ever touches a
+register.
 
 ```
 fn mid(a: vec2, b: vec2) -> vec2 { return (a + b) * 0.5; }
@@ -136,6 +138,7 @@ flattened, a sum type as its tag and its pools. Each column has the kind its sca
 | a `bool` field                                                                                | `boolean[]` |
 | any other `int` scalar (`i32`, an `int` pool slot, even one holding a variant's `bool`)       | `int[]`     |
 | a `float` scalar                                                                              | `float[]`   |
+| a `long` scalar (`i64`, a `long` pool slot)                                                   | `long[]`    |
 | a reference scalar (a `string`, `string?`, Java class or opaque value, a collection, *(M6)* a function value or a `Subscription`) | `Object[]`  |
 
 A tag is at most 255 (256 variants, 4.1) and is stored as a `byte`; reading it masks the sign. A `bool` field takes
@@ -166,8 +169,8 @@ saves rely on, and no removed element keeps a host object reachable.
   without recursion; and the release, copy and recount work both classes share. Generated code names only the two
   final classes.
 - **`ColumnStorage`**: arrays, lists and host arrays. A length, a capacity, and the columns (`Columns`: one array per
-  kind of `int[]`, `float[]`, `boolean[]`, `byte[]` and `Object[]` columns, the column of kind *k* and number *n*, the
-  *n*-th of that kind in layout order, at index *n* of its kind's array).
+  kind of `int[]`, `float[]`, `long[]`, `boolean[]`, `byte[]` and `Object[]` columns, the column of kind *k* and number
+  *n*, the *n*-th of that kind in layout order, at index *n* of its kind's array).
 - **`MapStorage`**: maps (below): the same columns for its entries, the key's then the value's, plus its index.
 
 Every storage method generated code calls is small enough for the JIT to inline, except those that allocate and the
@@ -466,9 +469,9 @@ is inlined into the loop's body, with no frame of its own, and any other functio
 element. The searches (`indexWhere`, `find`, `any`) are loops without `var`: the collection is an operand, protected
 or lent when the function could change its source, and each element is borrowed. `removeWhere` and `sortBy` resolve
 the list's whole path as a `for var` does, check it (`checkUnpinned`, before any script code runs), and pin it for a
-first pass that writes, for every index, `removeWhere`'s **mark** (`markForRemoval`, set or cleared, so that no mark
-of an abandoned pass survives) or `sortBy`'s **key** (`setIntKey`, `setFloatKey`, `setReferenceKey`), each counted
-scalar of the element retained for its call; then the pins are undone and runtime code that runs no script code
+first pass that writes, for every index, `removeWhere`'s **mark** (`markForRemoval`, set or cleared, so that no mark of
+an abandoned pass survives) or `sortBy`'s **key** (`setIntKey`, `setFloatKey`, `setLongKey`, `setReferenceKey`), each
+counted scalar of the element retained for its call; then the pins are undone and runtime code that runs no script code
 finishes: `removeMarked` moves the kept elements down in order and releases the removed ones, and `sortByKeys` sorts.
 So a predicate never sees a half-compacted list, a key function that writes elements changes them but not their
 keys, and a trap in the function removes or moves nothing. The marks (a `boolean` per element, so that pass 1 writes
@@ -483,10 +486,10 @@ reverse it for the descending order: equal `i32`s cannot be told apart, so the r
 JDK. The JDK's sort may allocate a merge buffer for input made of a few long sorted runs, outside any budget; a
 metered sort charges the steps, work and scratch the merge sort would, so its budgets do not depend on the JDK. Every
 other sort is the same stable, bottom-up merge sort of a permutation (`KeySort`), written in the runtime rather than
-taken from `Arrays.sort` so that every JDK gives the same order, with `f32` keys in `Float.compare`'s order; each
-column is then permuted in place, and a `string` key array is cleared after. Its permutation and merge scratch arrays
-are kept by the storage's `ColumnShape`, which each VM resolves per installation: sound because a VM is
-single-threaded and a sort never re-enters another on the same shape. **Speed**, measured against plain Java
+taken from `Arrays.sort` so that every JDK gives the same order, with `f32` keys in `Float.compare`'s order and `i64`
+keys by value; each column is then permuted in place, and a `string` key array is cleared after. Its permutation and
+merge scratch arrays are kept by the storage's `ColumnShape`, which each VM resolves per installation: sound because a
+VM is single-threaded and a sort never re-enters another on the same shape. **Speed**, measured against plain Java
 (milestone 6 benchmarks): `sortBy` of structs is faster than `ArrayList.sort` of records (0.64), since it moves no
 objects; `removeWhere` with an inlined predicate, refill included, takes 1.83 times a hand-written compaction of Java
 columns (milestone 10 benchmarks, after the milestone; threshold 2.0 met, 1.25 of M6 missed), the gap in the

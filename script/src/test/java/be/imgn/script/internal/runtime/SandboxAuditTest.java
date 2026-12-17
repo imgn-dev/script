@@ -591,12 +591,14 @@ class SandboxAuditTest {
             var elementKind = TypeKind.from(accessor.type().returnType().componentType());
             assertAccepted(code -> {
                 loadColumn(code, accessor);
-                code.astore(0).aload(0).iconst_0().arrayLoad(elementKind).pop();
+                code.astore(0).aload(0).iconst_0().arrayLoad(elementKind);
+                popElement(code, elementKind);
                 code.aload(0).iconst_0();
                 pushZero(code, elementKind);
                 code.arrayStore(elementKind);
                 loadColumn(code, accessor);
-                code.dup().iconst_0().arrayLoad(elementKind).pop();
+                code.dup().iconst_0().arrayLoad(elementKind);
+                popElement(code, elementKind);
                 code.iconst_0();
                 pushZero(code, elementKind);
                 code.arrayStore(elementKind);
@@ -1537,8 +1539,17 @@ class SandboxAuditTest {
     private static void pushZero(CodeBuilder code, TypeKind elementKind) {
         switch (elementKind) {
             case FLOAT -> code.fconst_0();
+            case LONG -> code.lconst_0();
             case REFERENCE -> code.aconst_null();
             default -> code.iconst_0();
+        }
+    }
+
+    private static void popElement(CodeBuilder code, TypeKind elementKind) {
+        if (elementKind.slotSize() == 2) {
+            code.pop2();
+        } else {
+            code.pop();
         }
     }
 

@@ -1,0 +1,7 @@
+// `i64.min % -1` is 0: the remainder fits even though the quotient does not.
+{
+    let low = i64.min;
+    let minusOne = -1i64;
+    print(low % minusOne); // expect: 0
+    print(i64.max % minusOne); // expect: 0
+}

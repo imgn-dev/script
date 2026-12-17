@@ -1,0 +1,5 @@
+// `math.mulDiv` traps when the exact quotient needs more than 64 bits.
+{
+    let max = i64.max;
+    print(math.mulDiv(max, max, max - 1i64)); // expect trap: integer overflow
+}
