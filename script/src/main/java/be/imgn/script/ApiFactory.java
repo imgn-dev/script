@@ -54,6 +54,11 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
+    public void noteEntryPoint(ScriptTrap trap, ScriptFunction function) {
+        trap.noteEntryPoint(function);
+    }
+
+    @Override
     public void noteFaultModule(ScriptTrap trap, int index) {
         trap.noteFaultModule(index);
     }

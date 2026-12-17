@@ -111,7 +111,8 @@ once more for each: at most `1 + j` times, `j` the joins it completes in that ti
 
 A trap in a coroutine ends that coroutine only, and cancels its waiters. In a tick, it is handled as the trap of an
 event handler (12.5): counted as a fault of the module whose code trapped, the tick goes on with the others, and
-`advance` throws the first trap at the end of the tick, the others attached to it. When the coroutines a module started
+`advance` throws the first trap at the end of the tick, the others attached to it. *(after M10)* Each names the
+coroutine function as its `entryPoint()` (15), whatever function its code trapped in. When the coroutines a module started
 trap 8 times in one tick, that module's other coroutines wait for the next tick. A trap in the first run of a
 coroutine, inside `start`, reaches the caller as a call's trap does.
 

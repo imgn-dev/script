@@ -206,6 +206,12 @@ public enum DiagnosticCode {
         return code;
     }
 
+    /// Returns the title of the code, which `docs/DIAGNOSTICS.md` gives it after the code: the constant's name in
+    /// lower case, its words separated by spaces, such as `unknown name`.
+    public String title() {
+        return name().toLowerCase(Locale.ROOT).replace('_', ' ');
+    }
+
     /// Returns the severity: codes starting with `E` are errors, codes starting with `W` warnings.
     public Severity severity() {
         return code.startsWith("W") ? Severity.WARNING : Severity.ERROR;

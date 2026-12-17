@@ -148,7 +148,9 @@ stack ends, and that trap is an ordinary handler trap.
 *(M8)* Each trap a dispatch reports costs the current budget 8,192 steps and 2,048 bytes, once per VM, and counts
 toward its module's allowance of 8 per dispatch. A raise without a listener keeps the first trap and 63 later ones as
 suppressed exceptions, and counts the rest in the first trap's `omittedTraps()`; `subscriber()` names the module
-whose subscription or declared handler threw it. In a script raise, a handler that spends the call's budget leaves the
+whose subscription or declared handler threw it. *(after M10)* Each handler trap names the handler as its
+`entryPoint()` (15): the declared handler (`on entityHit`, one for all of a module's handlers of the event) or the
+function or lambda subscribed, whether the host or a script raised the event. In a script raise, a handler that spends the call's budget leaves the
 raise at once with its budget trap, the dispatch's earlier traps attached as suppressed exceptions, as any budget trap
 leaves a call. The listener's own calls into the VM run on a share of their own.
 

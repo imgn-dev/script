@@ -1,9 +1,11 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedTrapFunction;
 import be.imgn.script.testsuite.Expectation.ExpectedTrapOwner;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +28,7 @@ final class OutcomeComparison {
         compareBatches(script, outcome, mismatches);
         compareTrap(script.expectedTrap().orElse(null), outcome.trap(), mismatches);
         compareTrapOwner(script.expectedTrapOwner().orElse(null), outcome.trap(), mismatches);
+        compareTrapFunctions(script.expectedTrapFunctions(), outcome.trap(), mismatches);
         compareFaults(script.expectedFaults().orElse(null), outcome.faultCounts(), mismatches);
         compareCoroutines(script.expectedCoroutines().orElse(null), outcome.liveCoroutines(), mismatches);
         return mismatches;
@@ -104,6 +107,29 @@ final class OutcomeComparison {
             mismatches.add("expected trap owner at line " + expected.commentLine() + ": " + expected.owner()
                     + ", but the trap names " + owner);
         }
+    }
+
+    /// Compares the function at fault and the entry point a trap names (`function()`, `entryPoint()`) with those
+    /// the file expects.
+    private static void compareTrapFunctions(
+            List<ExpectedTrapFunction> expected, @Nullable ScriptTrap actual, List<String> mismatches) {
+        if (actual == null) {
+            return;
+        }
+        for (var function : expected) {
+            var named = (function.entryPoint() ? actual.entryPoint() : actual.function())
+                    .map(OutcomeComparison::describe)
+                    .orElse("none");
+            if (!named.equals(function.function())) {
+                mismatches.add("expected trap " + (function.entryPoint() ? "entry" : "function") + " at line "
+                        + function.commentLine() + ": " + function.function() + ", but the trap names " + named);
+            }
+        }
+    }
+
+    /// Describes `function` as a test file's comment names it: its kind in lower case, its module and its name.
+    private static String describe(ScriptFunction function) {
+        return function.kind().name().toLowerCase(Locale.ROOT) + " " + function.moduleName() + " " + function.name();
     }
 
     /// Compares the fault counts the file expects at its end with the modules' counts (milestone 8 design 16.1).

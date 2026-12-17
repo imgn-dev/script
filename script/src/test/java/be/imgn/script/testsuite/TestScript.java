@@ -166,6 +166,13 @@ record TestScript(
                 .findFirst();
     }
 
+    List<Expectation.ExpectedTrapFunction> expectedTrapFunctions() {
+        return expectations.stream()
+                .filter(Expectation.ExpectedTrapFunction.class::isInstance)
+                .map(Expectation.ExpectedTrapFunction.class::cast)
+                .toList();
+    }
+
     Optional<ExpectedTrapOwner> expectedTrapOwner() {
         return expectations.stream()
                 .filter(ExpectedTrapOwner.class::isInstance)

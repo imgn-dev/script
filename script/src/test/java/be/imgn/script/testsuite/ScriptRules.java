@@ -4,6 +4,7 @@ import be.imgn.script.Diagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedTrapFunction;
 import be.imgn.script.testsuite.Expectation.ExpectedTrapOwner;
 import java.util.HashSet;
 import java.util.List;
@@ -25,6 +26,7 @@ final class ScriptRules {
         }
         script.expectedTrap().ifPresent(trap -> validateTrap(script, trap));
         validateTrapOwner(script);
+        validateTrapFunctions(script);
         if (script.expectations().stream()
                         .filter(Expectation.ExpectedFaults.class::isInstance)
                         .count()
@@ -68,6 +70,21 @@ final class ScriptRules {
         if (!owners.isEmpty() && script.expectedTrap().isEmpty()) {
             throw new TestScriptException(
                     "line " + owners.getFirst().commentLine() + ": a trap owner needs an expected trap");
+        }
+    }
+
+    /// A file names the function and the entry point of its trap at most once each, and only when it expects a
+    /// trap.
+    private static void validateTrapFunctions(TestScript script) {
+        var functions = script.expectedTrapFunctions();
+        var entryPoints =
+                functions.stream().filter(ExpectedTrapFunction::entryPoint).count();
+        if (entryPoints > 1 || functions.size() - entryPoints > 1) {
+            throw new TestScriptException("a test can expect at most one trap function and one trap entry");
+        }
+        if (!functions.isEmpty() && script.expectedTrap().isEmpty()) {
+            throw new TestScriptException(
+                    "line " + functions.getFirst().commentLine() + ": a trap function needs an expected trap");
         }
     }
 

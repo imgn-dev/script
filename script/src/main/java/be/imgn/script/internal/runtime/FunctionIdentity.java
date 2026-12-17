@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.ScriptFunction;
 import java.util.ArrayList;
 import java.util.Collections;
 import org.jspecify.annotations.Nullable;
@@ -68,6 +69,22 @@ public record FunctionIdentity(
         }
         Collections.reverse(names);
         return String.join(".", names);
+    }
+
+    /// Returns the function as a trap names it ([be.imgn.script.ScriptTrap#entryPoint()]): its kind, its module
+    /// and [#displayText()]. A value taken through a global path is a function of the module `global`, named
+    /// after the path.
+    public ScriptFunction scriptFunction() {
+        var functionKind = switch (kind) {
+            case FUNCTION, GLOBAL_PATH ->
+                name.equals(ScriptStacks.INITIALIZER_FUNCTION_NAME)
+                        ? ScriptFunction.Kind.INITIALIZER
+                        : ScriptFunction.Kind.FUNCTION;
+            case HANDLER -> ScriptFunction.Kind.HANDLER;
+            case LAMBDA -> ScriptFunction.Kind.LAMBDA;
+            case COROUTINE -> ScriptFunction.Kind.COROUTINE;
+        };
+        return new ScriptFunction(functionKind, module, displayText());
     }
 
     /// The kinds of functions a value can denote.

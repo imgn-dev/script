@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.semantics.FunctionSymbol;
@@ -97,20 +98,65 @@ public final class ScriptStacks {
     /// the meter's entry check of a function, a counted limit or a stack overflow there, is reported at the call
     /// (milestone 8 design TR4): the frame of the function entering is left out when a script frame lies below it.
     public static List<ScriptStackFrame> scriptFrames(StackTraceElement[] stackTrace) {
-        var frames = new ArrayList<ScriptStackFrame>();
+        return List.copyOf(scriptElements(stackTrace).stream()
+                .map(ScriptStacks::toScriptFrame)
+                .toList());
+    }
+
+    /// Returns the script frames of `stackTrace`, as [#scriptFrames(StackTraceElement\[\])] does, with the
+    /// functions of its innermost and outermost frames.
+    public static ScriptTrace trace(StackTraceElement[] stackTrace) {
+        var elements = scriptElements(stackTrace);
+        var frames =
+                List.copyOf(elements.stream().map(ScriptStacks::toScriptFrame).toList());
+        return elements.isEmpty()
+                ? new ScriptTrace(frames, null, null)
+                : new ScriptTrace(frames, functionOf(elements.getFirst()), functionOf(elements.getLast()));
+    }
+
+    /// The elements of `stackTrace` that are script frames, innermost first.
+    private static List<StackTraceElement> scriptElements(StackTraceElement[] stackTrace) {
+        var elements = new ArrayList<StackTraceElement>();
         var entering = false;
         for (var index = 0; index < stackTrace.length; index++) {
             var element = stackTrace[index];
-            entering |= frames.isEmpty() && isMeterEntry(element);
+            entering |= elements.isEmpty() && isMeterEntry(element);
             var callsItsFunction = index > 0 && isBridgeCalling(element, stackTrace[index - 1]);
             if (isScriptFrame(element) && !callsItsFunction && !isHelperMethod(element.getMethodName())) {
-                frames.add(toScriptFrame(element));
+                elements.add(element);
             }
         }
-        if (entering && frames.size() > 1) {
-            frames.removeFirst();
+        if (entering && elements.size() > 1) {
+            elements.removeFirst();
         }
-        return List.copyOf(frames);
+        return elements;
+    }
+
+    /// Returns the function whose code the script frame `element` runs, named as the frame names it.
+    private static ScriptFunction functionOf(StackTraceElement element) {
+        var frame = toScriptFrame(element);
+        return new ScriptFunction(kindOf(element.getMethodName()), frame.moduleName(), frame.functionName());
+    }
+
+    /// Returns the kind of the function whose code the method `methodName` compiles.
+    static ScriptFunction.Kind kindOf(String methodName) {
+        if (lambdaInfixOf(methodName) >= 0) {
+            return ScriptFunction.Kind.LAMBDA;
+        }
+        if (isInitializerMethod(methodName)) {
+            return ScriptFunction.Kind.INITIALIZER;
+        }
+        if (methodName.equals(SNIPPET_METHOD_NAME)) {
+            return ScriptFunction.Kind.SNIPPET;
+        }
+        return methodName.startsWith(HANDLER_METHOD_PREFIX) ? ScriptFunction.Kind.HANDLER : namedKindOf(methodName);
+    }
+
+    /// Returns the kind of the named function or coroutine function whose code the method `methodName`, or the
+    /// host bridge `methodName`, compiles.
+    private static ScriptFunction.Kind namedKindOf(String methodName) {
+        var functionMethod = methodName.endsWith(HOST_BRIDGE_SUFFIX) ? functionOfBridge(methodName) : methodName;
+        return coroutineOf(functionMethod) != null ? ScriptFunction.Kind.COROUTINE : ScriptFunction.Kind.FUNCTION;
     }
 
     /// Returns whether `element` is the frame of the meter's check at a function's entry.
@@ -271,4 +317,15 @@ public final class ScriptStacks {
         return methodName.equals(INITIALIZER_METHOD_NAME)
                 || methodName.startsWith(INITIALIZER_METHOD_NAME + INITIALIZER_PART_INFIX);
     }
+
+    /// The script frames of a stack trace, innermost first, and the functions of the innermost and the outermost,
+    /// `null` without a frame.
+    ///
+    /// @param frames the script frames
+    /// @param innermost the function of the innermost frame
+    /// @param outermost the function of the outermost frame
+    public record ScriptTrace(
+            List<ScriptStackFrame> frames,
+            @Nullable ScriptFunction innermost,
+            @Nullable ScriptFunction outermost) {}
 }

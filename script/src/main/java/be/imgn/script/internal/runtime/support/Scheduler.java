@@ -532,6 +532,7 @@ public final class Scheduler {
         events.countFault(trap, ModuleIndex.NONE);
         var granting = dispatches.grantingTick();
         var access = ApiAccess.factory();
+        access.noteEntryPoint(trap, frame.resumeSlot().identity().scriptFunction());
         if (vmMeter != null && isBudgetTrap(trap) && vmMeter.exhausted()) {
             if (!granting) {
                 throw withEarlierTraps(trap, first, null);

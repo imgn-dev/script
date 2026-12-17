@@ -57,6 +57,30 @@ a problem of the script (5.19), gives its message alone. `ScriptTrap.location()`
 frame, line only, since the `LineNumberTable` records no column, and `render()` writes `source:line: message` followed
 by one line per script frame, as a diagnostic of the script reads. The trap's kind is `JAVA_EXCEPTION` in both cases.
 
+A column would need a table from bytecode offsets to columns, kept beside the class so that its bytes and its hot paths
+stay as they are; but a `StackTraceElement` carries no bytecode offset, and `StackWalker`, which has one, cannot walk
+the trace of a cause created elsewhere, which `java exception` and `call depth exceeded` take. So the column is not
+recorded, rather than recorded for some traps only.
+
+**The function at fault and the entry point (after M10).** A trap names two `ScriptFunction` records, each a kind
+(`FUNCTION`, `LAMBDA`, `HANDLER`, `COROUTINE`, `INITIALIZER`, `SNIPPET`), a module and the name a frame gives it.
+`function()` is the innermost script frame's, found with the frames when the trap is created: `ScriptStacks` reads the
+kind from the method's name (the lambda infix, the initialiser's and the snippet's methods, the `on$` prefix of a
+handler, a coroutine's `$$resume`). `entryPoint()` is the definition the VM ran for the host, noted on the trap by the
+innermost boundary it leaves, the first note winning: the catch of an event dispatch names the handler's slot's
+`FunctionIdentity` (a declared handler, or the function or lambda subscribed), the catch of a tick the coroutine's
+resume slot, and the handler that abandons a host entry (`HostEntryState.abandonEntry`) the function its `EntryPoint`
+carries: the exported function called, the module initialiser, the snippet or console line. A host raise and a tick
+carry none, their dispatch having named the handler or the coroutine, and a callback none: its trap falls back to the
+outermost script frame's function, the function value's own. That fallback serves any trap no boundary noted. The notes
+cost nothing on the path that does not trap: they are made in catch blocks and in the host entry's exception handler,
+and the generated classes are unchanged. Both functions are transient, absent after Java serialization, as the frames
+are. A trace the JVM cut at its depth (`MaxJavaStackTraceDepth`, 1024 frames by default) has lost its outer frames, so
+its fallback is the outermost frame kept; a host entry, a dispatch or a tick still names the right one.
+
+`TrapKind` is a stable list: a constant keeps its name and meaning, and is never removed while a script can cause it;
+later versions add constants. The diagnostic codes are the other stable list (`Diagnostic.codes()`, 3.6).
+
 **Runtime warm-up (M1, M2, M3).** A `StackOverflowError` thrown while the JVM runs a class's static initialiser
 marks that class as failed for the rest of the process. A hostile script could recurse to near the end of the
 stack and then make the first call that initialises a class (a trap class, or the JDK's float formatting behind

@@ -1,0 +1,11 @@
+// A trap names the innermost script function as the function at fault, and the function the host ran as the entry
+// point: here the snippet, which called the module's function.
+// module: combat
+fn split(total: i32, parts: i32) -> i32 {
+    return total / parts; // expect trap: integer division by zero
+}
+export fn share(parts: i32) -> i32 { return split(12, parts); }
+// snippet in combat: void
+print(share(0));
+// expect trap function: function combat split
+// expect trap entry: snippet <snippet> <snippet>

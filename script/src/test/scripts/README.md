@@ -94,6 +94,8 @@ or `advance:`.
 | `// expect trap: integer division by zero` | the program traps with this description, and the innermost script frame is on the comment's line |
 | `// expect install trap: ...`             | the installation of the comment's module section traps with this description, the innermost script frame on the comment's line; the file goes on (see below) |
 | `// expect trap owner: NAME`              | the expected trap's `budgetOwner()` is the module `NAME`, the module its call's budget was granted to (see below) |
+| `// expect trap function: KIND MODULE NAME` | the expected trap's `function()`, the innermost script function, has this kind, module and name (see below) |
+| `// expect trap entry: KIND MODULE NAME`  | the expected trap's `entryPoint()` has this kind, module and name (see below) |
 | `// module: name`                          | starts a new module section (see below)                                    |
 | `// setup: load together`                  | the file's module sections load as one batch, in dependency order (see below) |
 | `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `i64`, `f32`, `bool`, `string`, `void` and `any`, or a fixture record (see below) |
@@ -377,7 +379,11 @@ same in an interpreted child JVM, after a save and restore before each snippet, 
 the snippets. `// expect trap owner: NAME`, in a file that expects a trap, checks that the trap's `budgetOwner()` is
 `NAME`: the module of the function the outermost host entry called, or the module whose initialiser it ran, when that
 differs from the module the trap is reported in (milestone 8 design TR2); a trap whose owner is empty fails it. At most
-one per file.
+one per file. `// expect trap function: KIND MODULE NAME` and `// expect trap entry: KIND MODULE NAME`, in a file that
+expects a trap, check the `ScriptFunction` the trap's `function()` and `entryPoint()` return: `KIND` its kind in lower
+case (`function`, `lambda`, `handler`, `coroutine`, `initializer`, `snippet`), `MODULE` its module, and `NAME`, the
+rest of the line, its name, as in `// expect trap entry: handler combat on tick`; a trap that names none fails it. At
+most one of each per file.
 
 **Transactions.** `// setup: transactional`, before every section, every other setup directive and all code,
 runs each snippet section of the file in a transaction of its own (`vm.transaction`, milestone 8 design 10),

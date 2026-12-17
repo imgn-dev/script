@@ -1,0 +1,11 @@
+// A handler that traps in a script's raise is the entry point of its trap, rather than the snippet that raised the
+// event: the innermost dispatch names it.
+var guards = 0;
+fn rations() -> i32 {
+    return 12 / guards; // expect trap: integer division by zero
+}
+on tick(dt) { print(rations()); }
+// snippet: void
+events.tick.raise(0.0);
+// expect trap function: function entryPointOfAHandler rations
+// expect trap entry: handler entryPointOfAHandler on tick

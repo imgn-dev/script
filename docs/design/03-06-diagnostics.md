@@ -38,3 +38,11 @@ read, so no JDK formatting class is first initialised deep in the compiler's rec
 
 Diagnostic codes and messages are listed in `docs/DIAGNOSTICS.md` from M0 on; every diagnostic has at least one script
 test, except `E0209`, which is tested from Java (its scripts would be megabytes).
+
+*(after M10)* The list of codes ships with the jar: `Diagnostic.codes()` returns a `Diagnostic.Code` (code, severity,
+title) for each constant of `DiagnosticCode`, sorted by code, the title being the constant's name in lower case with
+spaces (`UNKNOWN_NAME` is `unknown name`), since a message template, `%s` for some, cannot serve as one. Each heading
+of `docs/DIAGNOSTICS.md` reads `### E0201: unknown name`, and `ScriptSuiteCoverageTest` checks that the page's
+headings, in order, with their section's severity, are exactly the list. The list is stable as the codes are: a code
+keeps its meaning, a retired code is never reused, and a later version may add codes; a constant's name, and so its
+title, is part of that promise.

@@ -2,8 +2,10 @@ package be.imgn.script.internal.runtime;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.TrapKind;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.DispatchStack;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.PinStack;
@@ -452,9 +454,13 @@ final class HostEntryState {
 
     /// Handles `throwable` leaving the innermost host entry, which found the pin stack at `depth`, as
     /// [#abandon(Throwable, int)] does, pops the records of the dispatches it left (milestone 8 design ED2), and
-    /// counts it as a fault if it is a trap that leaves script control here first (FI1).
-    void abandonEntry(Throwable throwable, int depth) {
+    /// counts it as a fault if it is a trap that leaves script control here first (FI1). A trap names `function`,
+    /// the function the entry runs, as its entry point, unless it is `null` or the trap names one already.
+    void abandonEntry(Throwable throwable, int depth, @Nullable ScriptFunction function) {
         abandon(throwable, depth);
+        if (function != null && throwable instanceof ScriptTrap trap) {
+            ApiAccess.factory().noteEntryPoint(trap, function);
+        }
         if (faults != null && throwable instanceof ScriptTrap trap) {
             faults.count(trap);
         }

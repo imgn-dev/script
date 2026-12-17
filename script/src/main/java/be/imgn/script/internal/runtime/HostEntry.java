@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.runtime.support.FunctionValue;
@@ -7,6 +8,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import org.jspecify.annotations.Nullable;
 
 /// The one way the host enters script code (design 5.3): a module initialiser, an exported function called from
 /// Java (a typed entry point or a boxed call), a snippet handle and an evaluation. A host entry turns a
@@ -48,6 +50,10 @@ final class HostEntry {
 
     private static final MethodHandle ABANDON;
 
+    /// The position of [#ABANDON]'s argument that names the entry's function, after its receiver, the throwable
+    /// and the depth.
+    private static final int ABANDON_FUNCTION_ARGUMENT = 3;
+
     /// The entry and exit of the timing layer of a timed VM (milestone 9 design 4.3).
     private static final MethodHandle ENTER_TIMED;
 
@@ -70,7 +76,7 @@ final class HostEntry {
             ABANDON = lookup.findVirtual(
                     HostEntryState.class,
                     "abandonEntry",
-                    MethodType.methodType(void.class, Throwable.class, int.class));
+                    MethodType.methodType(void.class, Throwable.class, int.class, ScriptFunction.class));
             ENTER_TIMED = lookup.findVirtual(
                     Timer.class, "enterEntry", MethodType.methodType(int.class, int.class, int.class));
             ENTER_TIMED_CALLBACK = lookup.findVirtual(
@@ -98,7 +104,7 @@ final class HostEntry {
         var enter = state.meter() == null
                 ? ENTER.bindTo(state)
                 : MethodHandles.insertArguments(ENTER_METERED, 0, state, entryPoint.owner());
-        return wrapEntering(timedIfTiming(target, state, entryPoint), state, enter);
+        return wrapEntering(timedIfTiming(target, state, entryPoint), state, enter, entryPoint.function());
     }
 
     /// Returns `target`, a Java callback's call of a function value, `(FunctionValue, P...)R`, wrapped as
@@ -111,7 +117,7 @@ final class HostEntry {
         var enter = state.meter() == null
                 ? ENTER.bindTo(state)
                 : MethodHandles.insertArguments(ENTER_METERED, 0, state, null);
-        return wrapEntering(inner, state, enter);
+        return wrapEntering(inner, state, enter, null);
     }
 
     /// Returns `target`, a host raise's dispatch of the event `path`, wrapped as [#wrap(MethodHandle, HostEntryState)]
@@ -120,7 +126,7 @@ final class HostEntry {
     /// themselves.
     static MethodHandle wrapRaise(MethodHandle target, HostEntryState state, String path) {
         var enter = (state.meter() == null ? ENTER : ENTER_RAISE).bindTo(state);
-        return wrapEntering(timedIfTiming(target, state, EntryPoint.event(path)), state, enter);
+        return wrapEntering(timedIfTiming(target, state, EntryPoint.event(path)), state, enter, null);
     }
 
     /// Returns `target`, a tick of the VM's scheduler, wrapped as [#wrap(MethodHandle, HostEntryState)] does, as
@@ -129,7 +135,7 @@ final class HostEntry {
     /// handlers. The resumes switch a timed VM's module themselves.
     static MethodHandle wrapTick(MethodHandle target, HostEntryState state) {
         var enter = (state.meter() == null ? ENTER : ENTER_RAISE).bindTo(state);
-        return wrapEntering(timedIfTiming(target, state, EntryPoint.tick()), state, enter);
+        return wrapEntering(timedIfTiming(target, state, EntryPoint.tick()), state, enter, null);
     }
 
     /// Returns `target` with the timing layer of the entry point `entryPoint` if the VM whose state is `state` is
@@ -169,8 +175,10 @@ final class HostEntry {
     }
 
     /// Returns `target` wrapped as [#wrap(MethodHandle, HostEntryState)] does, entering through `enter`, `()I`,
-    /// which returns the pin stack's depth.
-    private static MethodHandle wrapEntering(MethodHandle target, HostEntryState state, MethodHandle enter) {
+    /// which returns the pin stack's depth; a trap leaving it names `function` as its entry point, unless it is
+    /// `null` or the trap names one already.
+    private static MethodHandle wrapEntering(
+            MethodHandle target, HostEntryState state, MethodHandle enter, @Nullable ScriptFunction function) {
         var type = target.type();
         var trap = MethodHandles.filterReturnValue(
                 CALL_DEPTH_TRAP, MethodHandles.throwException(type.returnType(), ScriptTrap.class));
@@ -178,8 +186,8 @@ final class HostEntry {
         var trapping = MethodHandles.catchException(target, StackOverflowError.class, overflowHandler);
         // (int, A...)R: the target, after the pin stack's depth on entry.
         var withDepth = MethodHandles.dropArguments(trapping, 0, int.class);
-        var throwableHandler =
-                MethodHandles.dropArguments(abandonThenRethrow(state, type.returnType()), 2, type.parameterList());
+        var throwableHandler = MethodHandles.dropArguments(
+                abandonThenRethrow(state, type.returnType(), function), 2, type.parameterList());
         var guarded = MethodHandles.catchException(withDepth, Throwable.class, throwableHandler);
         var exiting = MethodHandles.tryFinally(guarded, exitCleanup(state, type.returnType()));
         // (A...)R: enters, passing the depth enter() returns to the rest.
@@ -187,10 +195,12 @@ final class HostEntry {
     }
 
     /// Returns the handler `(Throwable, int)R` that abandons the entry, the `int` being the pin stack's depth on entry,
-    /// then rethrows the throwable.
-    private static MethodHandle abandonThenRethrow(HostEntryState state, Class<?> returnType) {
+    /// then rethrows the throwable; a trap names `function` as its entry point, unless it is `null`.
+    private static MethodHandle abandonThenRethrow(
+            HostEntryState state, Class<?> returnType, @Nullable ScriptFunction function) {
         // (Throwable, int)V: abandons, the throwable deciding whether the counts are dirty.
-        var abandoning = ABANDON.bindTo(state);
+        var abandoning = MethodHandles.insertArguments(ABANDON, ABANDON_FUNCTION_ARGUMENT, function)
+                .bindTo(state);
         // (Throwable, int)R: rethrows the throwable.
         var rethrow =
                 MethodHandles.dropArguments(MethodHandles.throwException(returnType, Throwable.class), 1, int.class);

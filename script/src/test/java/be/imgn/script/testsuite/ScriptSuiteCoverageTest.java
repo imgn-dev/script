@@ -2,6 +2,7 @@ package be.imgn.script.testsuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.Diagnostic;
 import be.imgn.script.Mismatch;
 import be.imgn.script.TrapKind;
 import be.imgn.script.internal.ApiAccess;
@@ -37,6 +38,12 @@ class ScriptSuiteCoverageTest {
     private static final Pattern CAUSE_SUFFIX = Pattern.compile("(?<=^java exception): .+$");
 
     private static final Pattern DOCUMENTED_CODE = Pattern.compile("^### ([EW]\\d{4})", Pattern.MULTILINE);
+
+    /// A code's heading with its title, `### E0201: unknown name`.
+    private static final Pattern TITLED_CODE = Pattern.compile("^### ([EW]\\d{4}): (.+)$", Pattern.MULTILINE);
+
+    /// The heading of the section of `docs/DIAGNOSTICS.md` that lists the warnings, after every error.
+    private static final String WARNINGS_HEADING = "\n## Warnings\n";
 
     /// The section of `docs/DIAGNOSTICS.md` that lists the codes no longer reported, which need no script test.
     private static final String RETIRED_CODES_HEADING = "\n## Retired codes\n";
@@ -96,6 +103,42 @@ class ScriptSuiteCoverageTest {
     @Test
     void everyDiagnosticCodeIsDocumented() {
         assertThat(documentedCodes(activeSection())).containsExactlyInAnyOrderElementsOf(allCodes());
+    }
+
+    /// The public list of codes is the page's, in order, with the titles of its headings (`### E0201: unknown
+    /// name`), each warning in the warnings' section and each error before it.
+    @Test
+    void thePublicListOfCodesIsTheDocumentedOne() {
+        var active = activeSection();
+        var warnings = active.indexOf(WARNINGS_HEADING);
+        var documented = TITLED_CODE
+                .matcher(active)
+                .results()
+                .map(result -> new Diagnostic.Code(
+                        result.group(1),
+                        result.start() > warnings ? Diagnostic.Severity.WARNING : Diagnostic.Severity.ERROR,
+                        result.group(2)))
+                .toList();
+
+        assertThat(warnings).isPositive();
+        assertThat(Diagnostic.codes()).isEqualTo(documented);
+    }
+
+    /// The public list holds every code the compiler can report, each once, with its severity, in increasing order.
+    @Test
+    void thePublicListOfCodesHoldsEveryCodeTheCompilerReports() {
+        var codes = Diagnostic.codes();
+
+        assertThat(codes).extracting(Diagnostic.Code::code).containsExactlyInAnyOrderElementsOf(allCodes());
+        assertThat(codes).extracting(Diagnostic.Code::code).isSorted().doesNotHaveDuplicates();
+        assertThat(codes)
+                .allSatisfy(code -> assertThat(code.severity())
+                        .isEqualTo(
+                                code.code().startsWith("W") ? Diagnostic.Severity.WARNING : Diagnostic.Severity.ERROR));
+        assertThat(Arrays.stream(DiagnosticCode.values())
+                        .map(code -> new Diagnostic.Code(code.code(), code.severity(), code.title()))
+                        .toList())
+                .containsExactlyInAnyOrderElementsOf(codes);
     }
 
     /// A retired code is listed in its own section of the page and is never reported again.

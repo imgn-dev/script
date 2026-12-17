@@ -1,0 +1,10 @@
+// A subscribed lambda that traps is the entry point of its trap, named after the function it is written in.
+var guards = 0;
+export fn listen() {
+    let handle = events.tick.subscribe(fn(dt) => print(12 / guards)); // expect trap: integer division by zero
+}
+listen();
+// snippet: void
+events.tick.raise(0.0);
+// expect trap function: lambda entryPointOfALambda listen.<lambda>
+// expect trap entry: lambda entryPointOfALambda listen.<lambda>

@@ -195,8 +195,8 @@ a Java array or a `List`, an `Optional`, a Java enum or the variant's name ([rea
 whose signature holds a sum type with fields, a `Result`, a function type or a struct declared by a script is for
 scripts only, and so is a `coroutine fn`, which scripts start: the host gets an `IllegalArgumentException` naming the
 type, as it does for a private function or a wrong argument. A trap in the call throws a `ScriptTrap` with the script's
-stack; what the script wrote before it stays, and the VM stays usable. The [errors](errors.md#traps) page lists the
-traps.
+stack, the function whose code trapped and the entry point, here the function called; what the script wrote before it
+stays, and the VM stays usable. The [errors](errors.md#traps) page lists the traps.
 
 ## Advancing time
 

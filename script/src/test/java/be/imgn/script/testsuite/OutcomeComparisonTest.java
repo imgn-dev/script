@@ -104,6 +104,16 @@ class OutcomeComparisonTest {
     }
 
     @Test
+    void reportsATrapWhoseEntryPointDiffers() {
+        var script =
+                parse("print(1 / 0); // expect trap: integer division by zero\n// expect trap entry: function a b");
+
+        assertThat(compare(script, new Outcome(List.of(), List.of(), List.of(), trapAtLine(1), List.of())))
+                .containsExactly("expected trap entry at line 2: function a b, but the trap names initializer sample"
+                        + " <module initialiser>");
+    }
+
+    @Test
     void reportsAnUnexpectedTrap() {
         var script = parse("print(1); // expect: 1");
 

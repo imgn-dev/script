@@ -1,7 +1,9 @@
 package be.imgn.script;
 
-/// The kinds of runtime faults ("traps") a script can cause. Later versions add kinds; hosts should not assume the
-/// list is complete.
+/// The kinds of runtime faults ("traps") a script can cause: a stable list, which a host may switch on, count by and
+/// store. A kind keeps its name and meaning in every later version, and is never removed while a script can cause it;
+/// later versions add kinds, so a host's `switch` keeps a default branch. [#description()] is the text a trap's
+/// message starts with, which may be reworded.
 ///
 /// @since 0.1.0
 public enum TrapKind {

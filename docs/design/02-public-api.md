@@ -17,9 +17,9 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `GlobalVariable`     | The host's handle on a global variable: unboxed reads and writes without a lookup (`getLong`, `setLong` for `i64`); records for a struct variable | M2, M3, M4 |
 | `VmRandom`           | The host's face of the VM's random generator                                           | M2        |
 | `HostArray`, `HostColumn` | The host's handle on a host array of a VM: its columns, binding and length (5.17)          | M5        |
-| `Diagnostic`, `SourceLocation` | A compile error or warning with source position                           | M0        |
+| `Diagnostic`, `SourceLocation` | A compile error or warning with source position; `Diagnostic.codes()`, every code with its severity and title (after M10) | M0, after M10 |
 | `CompilationException` | Thrown when compilation reports errors; carries all diagnostics                      | M0        |
-| `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause; the limit hit and the module the budget was granted to, `limit()` and `budgetOwner()`, the subscriber of the handler that threw it, `subscriber()`, and the traps a dispatch left out, `omittedTraps()` (M8)) | M0 (minimal), M2, M3, M5, M6, M8 |
+| `ScriptTrap`, `TrapKind`, `ScriptStackFrame`, `ScriptFunction` | The single exception type for runtime faults (trap kind, script stack, module, cause; the limit hit and the module the budget was granted to, `limit()` and `budgetOwner()`, the subscriber of the handler that threw it, `subscriber()`, and the traps a dispatch left out, `omittedTraps()` (M8); the function at fault and the entry point, `function()` and `entryPoint()` (after M10)) | M0 (minimal), M2, M3, M5, M6, M8, after M10 |
 | `ResourceLimits`     | The limits of a metered engine's VMs, per call: the execution budget in steps, the allocation budget in bytes, the call depth in units, the longest collection and string; and caps on state: the subscriptions one module may own, `maxSubscriptions`, the VM's size, `maxVmSize`, and the live coroutines one module may start, `maxCoroutines` (M10); `NONE`, `DEFAULT` and a wither per component | M8, M10 |
 | `EventTrapListener`  | The host's receiver of event handler traps                                             | M6        |
 | `PrintSink`          | Host-provided destination of `print`                                                   | M0        |
@@ -306,6 +306,18 @@ An engine whose clock counts ticks (5.12, 5.14) adds:
   either clock, is the number of ticks the VM ran; a rollback puts it back.
 - **Saves.** `SavedVm.ticksPerSecond()`, the clock a save holds. A save restores only into a VM whose engine has the
   same clock; any other restore is an `InvalidSaveException` naming both clocks (5.13.3, 5.13.9).
+
+Naming the definition at fault (5.6, 3.6) adds:
+
+- **The functions of a trap.** The record `ScriptFunction(kind, moduleName, name)`, its `Kind` one of `FUNCTION`,
+  `LAMBDA`, `HANDLER`, `COROUTINE`, `INITIALIZER` and `SNIPPET`, usable as a map key; `ScriptTrap.function()`, the
+  innermost script frame's function, and `ScriptTrap.entryPoint()`, the definition the VM ran for the host, a dispatch
+  or a tick: the exported function called, the handler or subscribed function, the coroutine, the module initialiser,
+  the snippet, or the function value Java called. Each is an `Optional`, empty for a trap without a script frame and
+  after Java serialization.
+- **The codes.** `Diagnostic.codes()`, the list of `Diagnostic.Code(code, severity, title)` the compiler can report,
+  sorted by code, the same as `docs/DIAGNOSTICS.md`. It and `TrapKind` are documented as stable lists: an entry keeps
+  its meaning, later versions add entries.
 
 Listing and restricting what scripts reach (5.15) adds:
 

@@ -59,6 +59,22 @@ function a migration or a reload made unavailable). A handler trap reaches the h
 through the raise (12.5). Which module a trap came from is reported; *(M9)* how much time each module used is measured
 by an engine built with timing (design 5.18.3), a trapping call included.
 
+*(after M10)* A trap also names two script functions, each a kind, a module and a name as a frame gives it
+(`trap.function()` and `trap.entryPoint()`, design 5.6). The **function at fault** is the innermost frame's: the
+function, method, operator, lambda (`update.<lambda>`), handler (`on entityHit`), coroutine function, module
+initialiser or snippet whose code trapped. The **entry point** is the definition the VM ran for the host when the trap
+ended it: the exported function the host called or took as a Java interface, the handler or the subscribed function an
+event dispatch ran, whether the host or a script raised the event, the coroutine a tick resumed, the initialiser of a
+module being installed, the snippet or console line, or the function value Java called back. Where dispatches nest, the
+innermost names it: a handler that traps in a raise from inside an exported function is the entry point, not that
+function. Every trap of one definition has an equal entry point, so a host counts faults per entry point in a map
+rather than per module. The two are the same for a trap in the entry point's own code; neither is known for a trap with
+no script frame, nor after the trap went through Java serialization.
+
+The kinds of traps in the table above are a stable list (`TrapKind`): a kind keeps its name and meaning in later
+versions, and versions add kinds, so a host that switches on the kind keeps a default branch. The messages may be
+reworded.
+
 *(M2, M3)* JVM errors (`Error`) thrown by Java code are not traps: an `AssertionError` or an `OutOfMemoryError` from a
 host function or a Java method, or an `ExceptionInInitializerError` from a class's static initialiser, reaches the
 host as it is, without a script stack trace or a module at fault. The one exception is a stack overflow, the

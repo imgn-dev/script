@@ -239,6 +239,9 @@ public final class EventRegistry {
         var key = granting ? dispatches.shareKey() : keyOf(entry, value);
         var subscriber = subscriberOf(entry, value);
         var access = ApiAccess.factory();
+        if (value != null) {
+            access.noteEntryPoint(trap, value.slot().identity().scriptFunction());
+        }
         noteFaultModule(trap, key);
         if (current != null && isBudgetTrap(trap) && current.exhausted()) {
             if (!granting) {

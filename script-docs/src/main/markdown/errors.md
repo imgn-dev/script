@@ -38,7 +38,9 @@ scripts of the same file name in different folders are never confused.
 The code is what to look up: the [diagnostics](../../../../docs/DIAGNOSTICS.md) page explains each one, with an
 example, and codes never change meaning. The message may be reworded between versions. Codes are grouped by stage:
 `E00xx` for characters and literals, `E01xx` for syntax, `E02xx` for types and names, `E03xx` for modules, the global
-scope, events and coroutines.
+scope, events and coroutines. A tool that shows or filters them gets the same list from the library, each code with
+its severity and a short title such as `unknown name`: `codes()` of
+[`Diagnostic`](api:be.imgn.script.Diagnostic).
 
 A module with a compile error is not loaded at all: none of its code runs, and a reload with an error leaves the old
 version running. One mistake usually gives one diagnostic: an expression whose type cannot be computed is not reported
@@ -82,6 +84,24 @@ print(share(90, []));
 A script cannot catch a trap: there is no `try`. What the script changed before the trap stays changed, and the VM
 stays usable: the next call from the game runs normally. The game decides what a trap means, such as logging it and
 going on, or disabling the faulty mod.
+
+Besides its stack, a [`ScriptTrap`](api:be.imgn.script.ScriptTrap) names two functions: `function()`, the one whose
+code trapped, and `entryPoint()`, the one the game ran: the exported function it called, the event handler, the
+coroutine, or the module's initialiser while it loads. Each is a
+[`ScriptFunction`](api:be.imgn.script.ScriptFunction), a kind, a module and a name, equal for every trap of the same
+definition, so a game can count faults per entry point:
+
+```java
+void report(ScriptTrap trap) {
+    trap.entryPoint().ifPresent(entry -> faults.merge(entry, 1, Integer::sum));
+    log.add(trap.entryPoint().map(Object::toString).orElse("?") + " failed in "
+            + trap.function().map(ScriptFunction::name).orElse("?") + ": " + trap.getMessage());
+}
+```
+
+A call of `shop.reward` that traps in its helper `share` logs `shop.reward failed in share: integer division by zero`.
+The kinds of traps, like the diagnostic codes, are a stable list: a kind keeps its meaning, and later versions may add
+kinds.
 
 A host function that rejects what a script passed it, such as a monster name the game does not know, throws a
 [`HostFunctionException`](api:be.imgn.script.HostFunctionException): the trap's message is then the game's own, shown

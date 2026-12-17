@@ -46,6 +46,14 @@ sealed interface Expectation {
     /// `budgetOwner()`, the module its call's budget was granted to.
     record ExpectedTrapOwner(int commentLine, String owner) implements Expectation {}
 
+    /// `// expect trap function: KIND MODULE NAME` or `// expect trap entry: KIND MODULE NAME`: the file's expected
+    /// trap names this function in its `function()` or its `entryPoint()`, `KIND` the function's kind in lower
+    /// case (`function`, `lambda`, `handler`...), `NAME` the rest of the line.
+    ///
+    /// @param entryPoint whether the comment names the entry point rather than the function at fault
+    /// @param function the kind, the module and the name, separated by single spaces
+    record ExpectedTrapFunction(int commentLine, boolean entryPoint, String function) implements Expectation {}
+
     /// `// expect faults: NAME=N ...` (milestone 8 design 16.1): at the end of the file, each module named has the
     /// fault count given (`vm.faultCount`).
     ///

@@ -10,6 +10,7 @@ import be.imgn.script.InvalidSaveException;
 import be.imgn.script.Mismatch;
 import be.imgn.script.Resolution;
 import be.imgn.script.SavedVm;
+import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.StateMismatchException;
@@ -94,6 +95,9 @@ public final class ApiAccess {
 
         /// Names `module` as the subscriber of the handler that threw `trap`, unless one is named already (TR5).
         void noteSubscriber(ScriptTrap trap, String module);
+
+        /// Notes `function` as the entry point of the run `trap` ended, unless one is noted already.
+        void noteEntryPoint(ScriptTrap trap, ScriptFunction function);
 
         /// Notes the module of index `index` as the one whose handler `trap`, a budget or VM-size trap, left,
         /// unless a handler's module is noted already (FI1).

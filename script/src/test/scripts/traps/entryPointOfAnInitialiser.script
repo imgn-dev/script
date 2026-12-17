@@ -1,0 +1,7 @@
+// A trap of a module's installation names its initialiser as the entry point.
+fn half(n: i32) -> i32 {
+    return n / 0; // expect trap: integer division by zero
+}
+var ready = half(4);
+// expect trap function: function entryPointOfAnInitialiser half
+// expect trap entry: initializer entryPointOfAnInitialiser <module initialiser>

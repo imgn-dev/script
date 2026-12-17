@@ -42,6 +42,7 @@ final class TestScriptParser {
             Pattern.compile("^expect (error|warning) ([EW]\\d{4})(?: at (\\d+):(\\d+))?: (.+)$");
     private static final Pattern TRAP = Pattern.compile("^expect (install )?trap: (.+)$");
     private static final Pattern TRAP_OWNER = Pattern.compile("^expect trap owner: (\\S+)$");
+    private static final Pattern TRAP_FUNCTION = Pattern.compile("^expect trap (function|entry): (\\S+ \\S+ .+)$");
     private static final Pattern FAULTS = Pattern.compile("^expect faults: (.+)$");
     private static final Pattern FAULT_COUNT = Pattern.compile("([\\w.]+)=([0-9]+) *");
     private static final Pattern BATCH_ERROR = Pattern.compile("^expect (reload|restore) error: (.+)$");
@@ -158,10 +159,22 @@ final class TestScriptParser {
         var counts = parseCounts(comment, lineNumber);
         if (counts != null) {
             return counts;
-        } else if (TRAP_OWNER.matcher(comment).matches()) {
+        }
+        var trapDetail = parseTrapDetail(comment, lineNumber);
+        return trapDetail != null ? trapDetail : parseExpectation(comment, lineNumber);
+    }
+
+    /// Reads `// expect trap owner: NAME`, `// expect trap function: ...` or `// expect trap entry: ...`; returns
+    /// `null` for any other directive.
+    private static @Nullable Expectation parseTrapDetail(String comment, int lineNumber) {
+        if (TRAP_OWNER.matcher(comment).matches()) {
             return new ExpectedTrapOwner(lineNumber, comment.substring(comment.indexOf(':') + 2));
         }
-        return parseExpectation(comment, lineNumber);
+        var function = TRAP_FUNCTION.matcher(comment);
+        return function.matches()
+                ? new Expectation.ExpectedTrapFunction(
+                        lineNumber, function.group(1).equals("entry"), function.group(2))
+                : null;
     }
 
     /// Reads `// expect faults: NAME=N ...` or `// expect coroutines: N`; returns `null` for any other directive.

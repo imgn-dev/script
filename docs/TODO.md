@@ -6,6 +6,10 @@ the owner's request of 2026-12-17.
 ## D. Getting content out of scripts (must)
 
 6. The column of a trap's script position: `ScriptTrap.location()` gives the line of the innermost script frame only.
+   A side table from bytecode offsets to columns would leave the classes and the hot paths unchanged, but a
+   `StackTraceElement` carries no bytecode offset, and the traps built from a cause's trace (`java exception`, `call
+   depth exceeded`) cannot be walked with `StackWalker` for one (design 5.6). It needs another way to find the offset
+   of a frame, such as recording it in the trap where the generated code throws, which costs bytecode.
 
 ## F. Allocation and performance (must)
 
@@ -14,11 +18,6 @@ the owner's request of 2026-12-17.
 2. Bytes a call allocated, readable from the host in a metered VM, so a test can assert zero.
 3. Warm-up control: prepare an entry point, event or snippet ahead of time, so its first use generates no class.
 4. The cost of metering stated per construct, kept current.
-
-## H. Errors and faults (should)
-
-1. The exported function or handler at fault as a field of the trap.
-2. The list of diagnostic codes shipped with the jar.
 
 ## I. Saves (should)
 

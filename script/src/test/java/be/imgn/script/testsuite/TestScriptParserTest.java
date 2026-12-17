@@ -77,6 +77,19 @@ class TestScriptParserTest {
     }
 
     @Test
+    void readsATrapFunctionAndEntry() {
+        var script = parse("""
+                print(1 / 0); // expect trap: integer division by zero
+                // expect trap function: lambda game update.<lambda>
+                // expect trap entry: handler game on entity.hit""");
+
+        assertThat(script.expectedTrapFunctions())
+                .containsExactly(
+                        new Expectation.ExpectedTrapFunction(2, false, "lambda game update.<lambda>"),
+                        new Expectation.ExpectedTrapFunction(3, true, "handler game on entity.hit"));
+    }
+
+    @Test
     void ordinaryCommentsAreNotDirectives() {
         var script = parse("// expected value comes later\n// modules are loaded in order\nprint(1); // expect: 1");
 
@@ -698,6 +711,13 @@ class TestScriptParserTest {
                 "print(1 / 0); // expect trap: a\n// expect trap owner: b\n// expect trap owner: c",
                 "at most one trap owner");
         assertFails("print(1 / 0); // expect trap: a\n// expect trap owner:", "malformed directive");
+        assertFails(
+                "print(1); // expect: 1\n// expect trap entry: function a b", "a trap function needs an expected trap");
+        assertFails(
+                "print(1 / 0); // expect trap: a\n// expect trap function: function a b\n"
+                        + "// expect trap function: function a c",
+                "at most one trap function");
+        assertFails("print(1 / 0); // expect trap: a\n// expect trap entry: function", "malformed directive");
     }
 
     /// `expect install trap` belongs to the module section it is in (milestone 6 plan, refinement 3): each section

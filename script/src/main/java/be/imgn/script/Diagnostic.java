@@ -2,12 +2,16 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.SourceText;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 
 /// A problem the compiler found in a script: an error, which prevents the script from being loaded, or a warning.
 ///
 /// The code is stable across versions (`E0201` for an error, `W0001` for a warning); the message is meant for people
-/// and may be reworded. `docs/DIAGNOSTICS.md` lists every code.
+/// and may be reworded. [#codes()] lists every code, as `docs/DIAGNOSTICS.md` does.
 ///
 /// @param severity whether this is an error or a warning
 /// @param code the stable diagnostic code
@@ -96,6 +100,39 @@ public record Diagnostic(Severity severity, String code, String message, SourceL
     /// @since 0.1.0
     public String render() {
         return DiagnosticRendering.render(this);
+    }
+
+    /// Returns every code the compiler can report, in increasing order, errors before warnings, each with its
+    /// severity and title: the stable list a host or a tool shows, links to or filters by. A code never changes
+    /// meaning: a later version may add codes and may stop reporting one, but never gives a code to another
+    /// problem. The titles are those of `docs/DIAGNOSTICS.md`, which documents each code.
+    ///
+    /// @return the codes, an immutable list
+    /// @since 0.1.0
+    public static List<Code> codes() {
+        return Arrays.stream(DiagnosticCode.values())
+                .map(code -> new Code(code.code(), code.severity(), code.title()))
+                .sorted(Comparator.comparing(Code::code))
+                .toList();
+    }
+
+    /// A code the compiler can report ([#codes()]).
+    ///
+    /// @param code the code, such as `E0201` or `W0001`
+    /// @param severity whether the compiler reports it as an error or a warning
+    /// @param title a few words naming the problem, such as `unknown name` for `E0201`
+    /// @since 0.1.0
+    public record Code(String code, Severity severity, String title) {
+
+        /// Creates a code.
+        ///
+        /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
+        public Code {
+            requireNonNull(code, "code");
+            requireNonNull(severity, "severity");
+            requireNonNull(title, "title");
+        }
     }
 
     /// The severity of a [Diagnostic].

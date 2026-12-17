@@ -1,0 +1,12 @@
+// A coroutine that traps in a tick is the entry point of its trap, whichever function it called.
+fn rations(guards: i32) -> i32 {
+    return 12 / guards; // expect trap: integer division by zero
+}
+coroutine fn patrol(guards: i32) {
+    wait next;
+    print(rations(guards));
+}
+start patrol(0);
+// advance: 0.016
+// expect trap function: function entryPointOfACoroutine rations
+// expect trap entry: coroutine entryPointOfACoroutine patrol
