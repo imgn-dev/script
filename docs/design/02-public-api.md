@@ -273,7 +273,8 @@ Values at the host boundary (5.19) add:
   checked at compile time (E0298).
 - **Exports.** `Vm.exports(String)` and `CompiledModule.exports()`, a list of the record `Export(name, kind, type,
   location)`, whose `type` is the sealed interface `TypeInfo` (`Builtin`, `Struct`, `EnumType`, `ListOf`, `ArrayOf`,
-  `MapOf`, `OptionOf`, `ResultOf`, `NullableOf`, `JavaClass`, `FunctionOf`, `Other`).
+  `MapOf`, `OptionOf`, `ResultOf`, `NullableOf`, `JavaClass`, `FunctionOf`, `Other`, and `Opaque` with the listing
+  below).
 - **Host errors.** `Diagnostic.error(SourceLocation, String code, String message, Source)`, an error the host reports
   at a location of a script, rendered with the source line and carets; the exception `HostFunctionException`, whose
   message is a host function's trap's whole message; `ScriptTrap.location()`, the innermost script frame's line, and
@@ -292,6 +293,35 @@ An engine without the built-in generator (5.14) adds:
 - **Saves.** `SavedVm.holdsGenerator()`, whether a save holds generator state. A VM of such an engine saves none, and a
   save restores only into a VM whose engine agrees: generator state into an engine without the generator, or none into
   an engine with it, is an `InvalidSaveException` naming the cause (5.13.3, 5.13.9).
+
+Listing and restricting what scripts reach (5.15) adds:
+
+- **Deny by default.** `Engine.Builder.exposedMembersOnly(boolean)`, off by default, and
+  `Engine.exposedMembersOnly()`. On, every class declaration is narrowed as if it used `expose`: scripts see only the
+  members it exposes, an inherited member only if the declared supertype's declaration exposes it too, and a member
+  that is not exposed is E0230 (E0251 for `new`), as a hidden one is. Struct records and mapped enums are not narrowed.
+- **The listing.** `Engine.definitions()`, the engine's definitions as a new VM starts with them (usable with
+  `compile` and `analyze`), and on any `VmDefinitions` (`Vm.definitions()` as before): `functions()`,
+  `constants()`, `variables()`, `events()`, `hostArrays()`, `classes()`, `structs()`, `enums()` and
+  `builtInNamespaces()`, each a list sorted by name of the final classes `FunctionDefinition` (`name`,
+  `parameterTypes`, `resultType`, `type()` as a `TypeInfo.FunctionOf`), `ConstantDefinition` (`name`, `type`,
+  `value`), `VariableDefinition` (`name`, `type`, `readOnly`), `EventDefinition` (`name`, `parameterTypes`),
+  `HostArrayDefinition` (`name`, `elementType`), `ClassDefinition` (`name`, `javaClass`, `supertypes`,
+  `constructors`, `methods`, `fields`), `MethodDefinition` (`name`, `isStatic`, `parameterTypes`, `resultType`),
+  `FieldDefinition` (`name`, `isStatic`, `type`, `writable`, `writeType`), `StructDefinition` (`name`, `fields`
+  as records `StructDefinition.Field(name, type)`, `records`) and `EnumDefinition` (`name`, `javaClass`,
+  `variants`), all with `description()`, an `Optional<String>`. Types are `TypeInfo`, with the new `Opaque(name,
+  javaClass)` for an undeclared class a member exposes as opaque. What modules publish is not listed.
+- **Descriptions.** An overload with a last `String description` parameter of `Engine.Builder.defineConstant`,
+  `defineFunction` (both forms), `declareEvent(String, List<ScriptType>, String)`, `declareHostArray`,
+  `declareStruct`, `mapRecord` and `mapEnum`, and of `Vm.defineConstant`, `defineFunction` (both forms),
+  `defineVariable` and `defineReadOnlyVariable`; `ClassDeclaration.description(text)` and `describe(memberName,
+  text)`, which rejects a name the class has no public member of. The forms without a description stay; a VM
+  redefinition states its description anew, so one without removes it. Descriptions are never saved and change
+  neither compilation nor class bytes.
+- **Changed behaviour.** An opaque Java type is `TypeInfo.Opaque` in `exports()` too, where it was `Other`.
+  `TypeInfo.FunctionOf.name()` leaves out the result `()` of a function without a value (`fn(i32)`), as scripts write
+  it.
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

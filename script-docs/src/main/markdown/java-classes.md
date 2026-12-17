@@ -184,6 +184,37 @@ export fn report() {
 The game's `lit` array now says `true, false, false`, and its fourth torch, beyond the bound length, was not touched.
 A script cannot assign `torches` itself, and its contents are not saved with the VM unless the engine opts it in.
 
+## Showing only what you expose
+
+A declaration that names no member shows scripts every public member of the class, and a new public method of the game
+becomes part of the modding API without anyone deciding it. A game that wants the opposite builds its engine to deny by
+default: then every class shows only the members its declaration exposes.
+
+```java
+static Engine declare() {
+    return Engine.builder()
+            .exposedMembersOnly(true)
+            .declareClass(Entity.class, entity -> entity.expose("name"))
+            .declareClass(Monster.class, monster -> monster.expose("new", "name", "hit"))
+            .build();
+}
+```
+
+A name exposes every overload of it, and a field of that name; `"new"` exposes the constructors, and a reflected
+`Method`, `Field` or `Constructor` one exact overload. A member a class inherits from a declared supertype needs both
+declarations to expose it: `name` above is exposed by `Entity` and by `Monster`. An enum's constants are exposed by
+name, like fields. Everything else is a member the class does not have, with the same error as a hidden one:
+
+```script invalid fixture=GuardedBestiary
+let wolf = new Monster("wolf", 20);
+wolf.hit(5);
+let name = wolf.name();
+let health = wolf.health(); // expect error E0230: 'Monster' has no member 'health'
+```
+
+A class whose declaration exposes nothing is still a type: scripts can name it, hold its objects and pass them back to
+the game. Records declared or mapped as structs are not classes: their fields are always visible.
+
 ## What scripts cannot reach
 
 Scripts reach Java only through what the engine declares: no class can be named by its Java name, and there is no

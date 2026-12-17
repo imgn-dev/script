@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /// What the declaration of a Java class on an engine states (milestone 3 design 1.1): its script name and
 /// the options of its `ClassDeclaration`. Immutable; its sets and maps keep the order in which the host
@@ -31,6 +32,10 @@ import java.util.Set;
 /// @param mappingsByMember the exceptions mapped to results, by method or constructor
 /// @param allowErasedParameters whether members with parameters of unsafe erased types are visible
 ///     (milestone 3 design 2.1)
+/// @param exposedOnly whether the engine shows scripts only the members a declaration exposes, even when it
+///     exposes none (`Engine.Builder.exposedMembersOnly`, design 5.15)
+/// @param description the host's description of the class, `null` if it gave none; never part of compilation
+/// @param memberDescriptions the host's description of each member, by name (`new` for the constructors)
 public record DeclarationOptions(
         DeclaredClass declaredClass,
         Set<String> exposedNames,
@@ -42,7 +47,10 @@ public record DeclarationOptions(
         Set<String> nonNullNames,
         Map<String, Set<Class<? extends Exception>>> mappingsByName,
         Map<Member, Set<Class<? extends Exception>>> mappingsByMember,
-        boolean allowErasedParameters) {
+        boolean allowErasedParameters,
+        boolean exposedOnly,
+        @Nullable String description,
+        Map<String, String> memberDescriptions) {
 
     public DeclarationOptions {
         exposedNames = orderedCopy(exposedNames);
@@ -53,11 +61,32 @@ public record DeclarationOptions(
         nonNullNames = orderedCopy(nonNullNames);
         mappingsByName = orderedCopy(mappingsByName);
         mappingsByMember = orderedCopy(mappingsByMember);
+        memberDescriptions = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(memberDescriptions));
     }
 
-    /// Returns whether the declaration narrows the class to the members it exposes.
+    /// Returns whether the declaration narrows the class to the members it exposes: when it exposes some, or the
+    /// engine shows scripts only exposed members.
     public boolean narrowed() {
-        return !exposedNames.isEmpty() || !exposedMembers.isEmpty();
+        return exposedOnly || !exposedNames.isEmpty() || !exposedMembers.isEmpty();
+    }
+
+    /// Returns these options on an engine that shows scripts only the members a declaration exposes.
+    public DeclarationOptions withExposedOnly() {
+        return new DeclarationOptions(
+                declaredClass,
+                exposedNames,
+                exposedMembers,
+                hiddenNames,
+                hiddenMembers,
+                nullMarked,
+                nullableNames,
+                nonNullNames,
+                mappingsByName,
+                mappingsByMember,
+                allowErasedParameters,
+                true,
+                description,
+                memberDescriptions);
     }
 
     private static <T> Set<T> orderedCopy(Set<T> elements) {
@@ -89,6 +118,8 @@ public record DeclarationOptions(
         private final Map<String, Set<Class<? extends Exception>>> mappingsByName = new LinkedHashMap<>();
         private final Map<Member, Set<Class<? extends Exception>>> mappingsByMember = new LinkedHashMap<>();
         private boolean allowErasedParameters;
+        private @Nullable String description;
+        private final Map<String, String> memberDescriptions = new LinkedHashMap<>();
 
         /// Starts the options of `javaClass`, which [DeclarableClasses] accepted, named by its simple name.
         public Builder(Class<?> javaClass) {
@@ -199,6 +230,19 @@ public record DeclarationOptions(
             this.allowErasedParameters = true;
         }
 
+        /// Sets the description of the class, replacing an earlier one.
+        public void description(String text) {
+            this.description = text;
+        }
+
+        /// Sets the description of the members named `name`, replacing an earlier one.
+        ///
+        /// @throws IllegalArgumentException if the class has no public member of that name
+        public void describe(String name, String text) {
+            requireMemberNames(new String[] {name}, "describe");
+            memberDescriptions.put(name, text);
+        }
+
         /// Returns the options collected.
         ///
         /// @throws IllegalArgumentException if the script name, the class's simple name unless
@@ -216,7 +260,10 @@ public record DeclarationOptions(
                     nonNullNames,
                     mappingsByName,
                     mappingsByMember,
-                    allowErasedParameters);
+                    allowErasedParameters,
+                    false,
+                    description,
+                    memberDescriptions);
         }
 
         private void validateScriptName(String name) {

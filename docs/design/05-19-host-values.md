@@ -40,7 +40,8 @@ the module's whole name and the enum's own. The binder checks the mapping where 
 fields, else E0298 at the enum's name. The check is at compile time so that a mismatch is a diagnostic of the script,
 with its line, not an exception at the first read. The order of the two declarations does not matter: the tag is the
 variant's index, and the Java constant is looked up by the variant's name once, when the form is built. An unmapped enum
-crosses as the variant's name, a `String`.
+crosses as the variant's name, a `String`. A mapping is not narrowed on an engine that shows only exposed members
+(5.15): the variants are the module's.
 
 **Reading values.** `Vm.value(module, name)` and `Vm.value(module, name, Class)` (`VmRuntime.value`) find `name` in the
 installed module's `ModuleInterface`: an exported constant gives its value, the folded scalars of a compound constant
@@ -80,7 +81,10 @@ exports in source order (`Exports.of`): each an `Export` with the name, the `Ins
 `SourceLocation` of the declared name. `TypeInfo` is a sealed tree of the script type as the host can use it: a `Struct`
 lists the records that stand for it, so a host finds every exported `MonsterDef` without parsing type names; an
 `EnumType` its module, variants and whether one has fields; `ListOf`, `ArrayOf`, `MapOf`, `OptionOf`, `ResultOf`,
-`NullableOf` their parts; `JavaClass` the class; `FunctionOf` the signature.
+`NullableOf` their parts; `JavaClass` the class; `Opaque` the class of an opaque Java type; `FunctionOf` the
+signature, named as scripts write it (`fn(i32)` for a function without a value); `Other` the rest by name. The same
+tree types the engine's listing (`VmDefinitions`, 5.15), which also lists the mapped enums, each with the constants of
+its Java enum and the host's description.
 
 **Reporting at a declaration.** `Diagnostic.error(location, code, message, source)` builds an error at a location the
 host has, such as `Export.location()`, under a code of the host's choosing: its `render()` shows the source line and

@@ -108,4 +108,9 @@ final class BatchOverlay implements GlobalScope {
     public boolean builtInRandom() {
         return definitions.builtInRandom();
     }
+
+    @Override
+    public @Nullable String description(String path) {
+        return definitions.description(path);
+    }
 }

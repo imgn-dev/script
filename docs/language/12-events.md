@@ -24,6 +24,10 @@ one per parameter). An event has no result: it notifies, it does not ask. Events
 and fixed; scripts do not declare events (a module that wants to notify others exports a function, or a list of function
 values).
 
+*(after M10)* A host can give an event a description, which the engine lists with its path and parameter types
+(`declareEvent("player.enteredArea", List.of(ScriptType.STRING), "Raised when a player enters an area.")`,
+[design 5.15](../design/05-15-declared-java-classes.md)); it is documentation only, and changes nothing a script sees.
+
 ### 12.2 Declared handlers
 
 ```

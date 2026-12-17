@@ -537,11 +537,12 @@ constants of `math` ([language 14.3](language/14-standard-library.md)). Mileston
 `range` ([language 14.5](language/14-standard-library.md)); scripts cannot seed the generator, so `random.seed(1)` is this error.
 For a declared Java class, the member is looked up among the visible members of the class and its declared
 supertypes ([language 10.3](language/10-java-integration.md)): `'Monster' has no member 'create'`. A member that only an undeclared class declares
-(`toString` or `getClass` of `Object`, a method of an undeclared superclass), a member the declaration hides or does
-not expose, and a member with a type scripts cannot use are not visible. A static method of a superclass is not a
-member of its subclasses: call it through the class that declares it. An opaque value has no members at all
-(`'<opaque java.util.List>' has no member 'size'`). Assigning a member that the class does not have is this error
-too.
+(`toString` or `getClass` of `Object`, a method of an undeclared superclass), a member the declaration hides or does not
+expose (on an engine that shows only exposed members, every member the declaration does not expose, [language
+10.1](language/10-java-integration.md)), and a member with a type scripts cannot use are not visible. A static method of
+a superclass is not a member of its subclasses: call it through the class that declares it. An opaque value has no
+members at all (`'<opaque java.util.List>' has no member 'size'`). Assigning a member that the class does not have is
+this error too.
 
 Milestone 4 adds the fields of structs, read with `p.x` and named in constructions: `'Point' has no member 'z'`.
 The members of a sum type are its variants, named through it (`'Outcome' has no member 'Crit'`), and its methods; a
@@ -767,9 +768,9 @@ let small = i32.toShort(5);
 
 ### E0251
 
-`'Named' cannot be constructed: it is an interface`: `new` names a declared class that has no visible constructor, an
-abstract class or interface, or a type that is not a Java class (`new string()`: `it is not a Java class`). An
-unknown name is E0229.
+`'Named' cannot be constructed: it is an interface`: `new` names a declared class that has no visible constructor (on an
+engine that shows only exposed members, one whose declaration does not expose `new`), an abstract class or interface, or
+a type that is not a Java class (`new string()`: `it is not a Java class`). An unknown name is E0229.
 
 `new` on a struct of the module says how to build it: `'Point' cannot be constructed: it is a struct; write 'Point {
 ... }'`. A construction `Name { ... }` whose name is a type but not a struct is this error too: `it is not a struct`,

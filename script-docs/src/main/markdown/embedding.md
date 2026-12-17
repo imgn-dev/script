@@ -22,6 +22,7 @@ of a script. The builder's other options each have their page:
 | Option | For |
 |---|---|
 | `declareClass`, `declareStruct`, `mapRecord`, `declareHostArray` | [Java classes](java-classes.md) |
+| `exposedMembersOnly` | [Java classes](java-classes.md#showing-only-what-you-expose) |
 | `declareEvent` | [host events](host-events.md) |
 | `mapEnum` | [reading content](content.md) |
 | `declareCodec`, `saveHostArray` | [saving](saving.md) |
@@ -32,6 +33,12 @@ of a script. The builder's other options each have their page:
 
 A function the engine defines is shared by every VM of the engine, possibly on several threads at once, so it holds no
 state of its own: a function that needs one VM's state is defined on that VM.
+
+Constants, functions, variables, events, host arrays, structs and mapped enums, on the engine or on a VM, take an
+optional description as their last argument
+(`defineConstant("rules.maxStack", ScriptType.I32, 99, "The most items of one kind a slot holds.")`), and a class
+declaration has `description` and `describe`. `engine.definitions()` and `vm.definitions()` list them, for a
+[reference for modders](tooling.md#a-reference-for-modders).
 
 ## A VM and its globals
 

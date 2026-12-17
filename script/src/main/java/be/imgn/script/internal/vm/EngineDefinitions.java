@@ -44,6 +44,11 @@ public final class EngineDefinitions {
         return table;
     }
 
+    /// Returns the definitions as a global scope: what a new VM of the engine starts with.
+    public GlobalScope scope() {
+        return table;
+    }
+
     /// Returns the signatures of the host arrays the engine declares, in declaration order.
     public List<HostArraySignature> hostArrays() {
         var hostArrays = new ArrayList<HostArraySignature>();
@@ -159,6 +164,11 @@ public final class EngineDefinitions {
             pendingEvents.add(signature);
         }
 
+        /// Sets the host's description of the definition at `path`, which this builder defines.
+        public void describe(String path, String text) {
+            table.describe(path, text);
+        }
+
         /// Reserves the path of the script name of an engine struct type (milestone 4 design 8.1), which
         /// [#build(JavaClasses)] defines from the engine's struct records.
         ///
@@ -221,6 +231,7 @@ public final class EngineDefinitions {
                         signature == null
                                 ? record
                                 : DefinitionRecord.newEngineDefinition(record.path(), signature.apply(javaClasses)));
+                computed.describe(record.path(), table.description(record.path()));
             }
             return computed.snapshot();
         }

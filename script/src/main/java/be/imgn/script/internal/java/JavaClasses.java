@@ -73,6 +73,11 @@ public final class JavaClasses implements ClassLookup {
         return Optional.ofNullable(enumMappings.get(qualifiedName));
     }
 
+    /// Returns the Java enum mapped to each script enum, by the enum's module and name.
+    public Map<String, Class<?>> enumMappings() {
+        return enumMappings;
+    }
+
     /// Computes the table of the classes `declarations` declare, in declaration order, and initialises those
     /// classes.
     ///

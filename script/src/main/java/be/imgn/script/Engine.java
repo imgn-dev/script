@@ -71,11 +71,23 @@ public final class Engine {
     /// Whether every VM of the engine times its modules and entry points ([Builder#timing(boolean)]).
     private final boolean timing;
 
+    /// Whether scripts see only the members of declared classes that their declarations expose
+    /// ([Builder#exposedMembersOnly(boolean)]).
+    private final boolean exposedMembersOnly;
+
+    /// The host's descriptions of the events, classes, structs and mapped enums.
+    private final EngineDescriptions descriptions;
+
     private Engine(Builder builder) {
         this.limits = builder.limitsOfNewVms();
         this.timing = builder.timing;
-        var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs))
-                .withEnumMappings(builder.enumMappings);
+        this.exposedMembersOnly = builder.exposedMembersOnly;
+        this.descriptions = builder.descriptions.build();
+        var declarations = builder.classes.declarations().stream()
+                .map(declaration -> exposedMembersOnly ? declaration.withExposedOnly() : declaration)
+                .toList();
+        var javaClasses =
+                JavaClasses.of(declarations, List.copyOf(builder.structs)).withEnumMappings(builder.enumMappings);
         var definitions = builder.definitions.build(javaClasses, builder.builtInRandom);
         var saveConfiguration = builder.saveConfiguration(definitions);
         this.state = new EngineState(
@@ -338,6 +350,29 @@ public final class Engine {
         return state;
     }
 
+    EngineDescriptions descriptions() {
+        return descriptions;
+    }
+
+    /// Returns what every new VM of this engine starts with: the engine's own definitions, as [VmDefinitions]
+    /// lists them, without the definitions any VM adds. A host generates the reference of what its scripts can use
+    /// from it, or compiles against it as against [Vm#definitions()] of a new VM.
+    ///
+    /// @return the definitions of a new VM of this engine
+    /// @since 0.1.0
+    public VmDefinitions definitions() {
+        return new VmDefinitions(this, state.definitions().scope());
+    }
+
+    /// Returns whether scripts see only the members of declared classes that their declarations expose
+    /// ([Builder#exposedMembersOnly(boolean)]).
+    ///
+    /// @return `true` if the engine shows scripts only exposed members
+    /// @since 0.1.0
+    public boolean exposedMembersOnly() {
+        return exposedMembersOnly;
+    }
+
     /// Returns whether this engine was built with metering ([Builder#metering(boolean)]): whether its scripts are
     /// compiled with the checks that resource limits need.
     ///
@@ -399,6 +434,11 @@ public final class Engine {
         /// Whether the engines this builder builds have the built-in random generator.
         private boolean builtInRandom = true;
 
+        /// Whether the engines this builder builds show scripts only the members their declarations expose.
+        private boolean exposedMembersOnly;
+
+        private final EngineDescriptions.Builder descriptions = new EngineDescriptions.Builder();
+
         /// Where the engines this builder builds pass the bytes of each unit of their own, the event bridge and the
         /// adapters, by unit name: for the digest of the test suite's classes; `null` for none.
         private @Nullable BiConsumer<String, byte[]> unitSink;
@@ -428,6 +468,27 @@ public final class Engine {
         public Builder defineConstant(String name, ScriptType type, Object value) {
             DefinitionChecks.checkConstant(name, type, value);
             definitions.defineConstant(name, HostTypes.toType(type), value);
+            return this;
+        }
+
+        /// Defines a global constant that every VM of the engine starts with, as
+        /// [#defineConstant(String, ScriptType, Object)] does, with a description that
+        /// [VmDefinitions#constants()] lists with it, for the host's reference documentation or tooling. A
+        /// description never changes how scripts compile.
+        ///
+        /// @param name the constant's path, such as `maxLevel` or `rules.maxLevel`
+        /// @param type the constant's type, as for [#defineConstant(String, ScriptType, Object)]
+        /// @param value the constant's value, as for [#defineConstant(String, ScriptType, Object)]
+        /// @param description the constant's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException as [#defineConstant(String, ScriptType, Object)] does
+        /// @throws IllegalStateException as [#defineConstant(String, ScriptType, Object)] does
+        /// @since 0.1.0
+        public Builder defineConstant(String name, ScriptType type, Object value, String description) {
+            requireNonNull(description, "description");
+            defineConstant(name, type, value);
+            definitions.describe(name, description);
             return this;
         }
 
@@ -479,6 +540,47 @@ public final class Engine {
             return defineFunction(name, boundImplementation, DefinitionChecks.parameterTypesOf(functionalInterface));
         }
 
+        /// Defines a host function that every VM of the engine starts with, as
+        /// [#defineFunction(String, MethodHandle)] does, with a description that [VmDefinitions#functions()]
+        /// lists with it. A description never changes how scripts compile.
+        ///
+        /// @param name the function's path, such as `roll` or `dice.roll`
+        /// @param implementation the function's implementation
+        /// @param description the function's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException as [#defineFunction(String, MethodHandle)] does
+        /// @throws IllegalStateException as [#defineFunction(String, MethodHandle)] does
+        /// @since 0.1.0
+        public Builder defineFunction(String name, MethodHandle implementation, String description) {
+            requireNonNull(description, "description");
+            defineFunction(name, implementation);
+            definitions.describe(name, description);
+            return this;
+        }
+
+        /// Defines a host function implemented by an instance of a host functional interface that every VM of the
+        /// engine starts with, as [#defineFunction(String, Class, Object)] does, with a description that
+        /// [VmDefinitions#functions()] lists with it. A description never changes how scripts compile.
+        ///
+        /// @param <F> the interface's type
+        /// @param name the function's path, such as `roll` or `dice.roll`
+        /// @param functionalInterface the host interface
+        /// @param implementation the function's implementation, shared by every VM of the engine
+        /// @param description the function's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException as [#defineFunction(String, Class, Object)] does
+        /// @throws IllegalStateException as [#defineFunction(String, Class, Object)] does
+        /// @since 0.1.0
+        public <F> Builder defineFunction(
+                String name, Class<F> functionalInterface, F implementation, String description) {
+            requireNonNull(description, "description");
+            defineFunction(name, functionalInterface, implementation);
+            definitions.describe(name, description);
+            return this;
+        }
+
         private Builder defineFunction(
                 String name, MethodHandle implementation, List<java.lang.reflect.Type> parameters) {
             DefinitionChecks.checkFunction(name, implementation, parameters, classes, this::declaresStructRecord);
@@ -525,6 +627,25 @@ public final class Engine {
             return this;
         }
 
+        /// Declares a host array that every VM of the engine has, as [#declareHostArray(String, ScriptType)] does,
+        /// with a description that [VmDefinitions#hostArrays()] lists with it. A description never changes how
+        /// scripts compile or what a save holds.
+        ///
+        /// @param name the host array's path, such as `particles` or `world.particles`
+        /// @param elementType the type of its elements
+        /// @param description the host array's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException as [#declareHostArray(String, ScriptType)] does
+        /// @throws IllegalStateException as [#declareHostArray(String, ScriptType)] does
+        /// @since 0.1.0
+        public Builder declareHostArray(String name, ScriptType elementType, String description) {
+            requireNonNull(description, "description");
+            declareHostArray(name, elementType);
+            definitions.describe(name, description);
+            return this;
+        }
+
         /// Declares an event that every VM of the engine has: modules handle it with
         /// `on path(...) { ... }`, scripts raise it with `events.path.raise(...)`, and the host with
         /// [Vm#event(String, Class)] and [Vm#raise(String, Object...)]. Events have a namespace of their
@@ -555,6 +676,26 @@ public final class Engine {
             GlobalPaths.validate(path);
             HostEvents.checkDeclaredTypes(path, types, classes, this::declaresStructRecord);
             definitions.declareEvent(path, javaClasses -> HostEvents.signatureOf(path, types, javaClasses));
+            return this;
+        }
+
+        /// Declares an event that every VM of the engine has, as [#declareEvent(String, ScriptType...)] does, with
+        /// a description that [VmDefinitions#events()] lists with it. A description never changes how scripts
+        /// compile.
+        ///
+        /// @param path the event's path, such as `entityHit` or `player.enteredArea`
+        /// @param parameterTypes the types of its parameters, in order
+        /// @param description the event's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument or a parameter type is `null`
+        /// @throws IllegalArgumentException as [#declareEvent(String, ScriptType...)] does
+        /// @throws IllegalStateException as [#declareEvent(String, ScriptType...)] does
+        /// @since 0.1.0
+        public Builder declareEvent(String path, List<ScriptType> parameterTypes, String description) {
+            requireNonNull(parameterTypes, "parameterTypes");
+            requireNonNull(description, "description");
+            declareEvent(path, parameterTypes.toArray(ScriptType[]::new));
+            descriptions.event(path, description);
             return this;
         }
 
@@ -641,6 +782,7 @@ public final class Engine {
             requireNoStructNamed(options.declaredClass().scriptName(), type);
             definitions.declareClass(options.declaredClass());
             classes.add(options);
+            descriptions.javaClass(type, options.description(), options.memberDescriptions());
             return this;
         }
 
@@ -695,6 +837,25 @@ public final class Engine {
             requireNonNull(record, "record");
             requireNonNull(scriptName, "scriptName");
             return defineStruct(record, scriptName, ExportCheck.EVERY_CLASS);
+        }
+
+        /// Declares the Java record `record` as a struct type of the engine named `scriptName`, as
+        /// [#declareStruct(Class, String)] does, with a description that [VmDefinitions#structs()] lists with
+        /// it. A description never changes how scripts compile.
+        ///
+        /// @param record the record to declare
+        /// @param scriptName the struct's name in scripts
+        /// @param description the struct's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException as [#declareStruct(Class, String)] does
+        /// @throws IllegalStateException as [#declareStruct(Class, String)] does
+        /// @since 0.1.0
+        public Builder declareStruct(Class<? extends Record> record, String scriptName, String description) {
+            requireNonNull(description, "description");
+            declareStruct(record, scriptName);
+            descriptions.declaredStruct(scriptName, description);
+            return this;
         }
 
         /// Declares `record` as a struct under its simple name, as [#declareStruct(Class)] does, except that a record
@@ -765,6 +926,23 @@ public final class Engine {
             return this;
         }
 
+        /// Maps the Java record `record` to the existing struct `structName`, as [#mapRecord(Class, String)]
+        /// does, with a description of the struct that [VmDefinitions#structs()] lists with it, unless the
+        /// struct's declaration ([#declareStruct(Class, String, String)]) or an earlier mapping gives one.
+        ///
+        /// @param record the record to map
+        /// @param structName the name of the struct it stands for
+        /// @param description the struct's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
+        public Builder mapRecord(Class<? extends Record> record, String structName, String description) {
+            requireNonNull(description, "description");
+            mapRecord(record, structName);
+            descriptions.mappedRecord(structName, description);
+            return this;
+        }
+
         /// Maps the Java enum `enumClass` to the script enum `enumName`, the enum a module declares, named by
         /// the module's whole name, a `.` and the enum's own name (`monsters.Element` for `enum Element` of the
         /// module `monsters`, `monsters.undead.Kind` for `enum Kind` of `monsters.undead`). A value of that
@@ -816,6 +994,23 @@ public final class Engine {
                 }
             }
             enumMappings.put(enumName, enumClass);
+            return this;
+        }
+
+        /// Maps the Java enum `enumClass` to the script enum `enumName`, as [#mapEnum(Class, String)] does, with
+        /// a description that [VmDefinitions#enums()] lists with it; a later description replaces it.
+        ///
+        /// @param enumClass the Java enum
+        /// @param enumName the script enum's module and name
+        /// @param description the enum's description
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException as [#mapEnum(Class, String)] does
+        /// @since 0.1.0
+        public Builder mapEnum(Class<? extends Enum<?>> enumClass, String enumName, String description) {
+            requireNonNull(description, "description");
+            mapEnum(enumClass, enumName);
+            descriptions.mappedEnum(enumName, description);
             return this;
         }
 
@@ -1000,6 +1195,30 @@ public final class Engine {
         /// @since 0.1.0
         public Builder builtInRandom(boolean builtInRandom) {
             this.builtInRandom = builtInRandom;
+            return this;
+        }
+
+        /// Sets whether scripts see only the members of declared classes that their declarations expose; off by
+        /// default, when a declaration that exposes nothing shows every public member. On, the engine denies by
+        /// default: every declaration is narrowed as if it exposed something
+        /// ([ClassDeclaration#expose(String...)]), so a class whose declaration exposes nothing is a type
+        /// scripts can name, hold and pass, with no member. A member that is not exposed is, to scripts, a
+        /// member the class does not have.
+        ///
+        /// Exposing follows the rules of [ClassDeclaration]: a name exposes every overload of it and a field of
+        /// that name, a [java.lang.reflect.Member] one member; `"new"` the constructors; hiding wins. A member
+        /// inherited from a declared supertype is visible through a subclass only if both declarations expose
+        /// it; an enum's constants are static fields, which the declaration of the enum exposes by name. Struct
+        /// records are not declared classes: their components are always the struct's fields, and mapped enums
+        /// ([#mapEnum(Class, String)]) are unaffected. Mapping exceptions of a member that is not exposed fails
+        /// [#build()], as for a hidden member, and so does exposing, as a [java.lang.reflect.Member], an
+        /// inherited member that the supertype's declaration does not expose.
+        ///
+        /// @param exposedMembersOnly whether scripts see only exposed members
+        /// @return this builder
+        /// @since 0.1.0
+        public Builder exposedMembersOnly(boolean exposedMembersOnly) {
+            this.exposedMembersOnly = exposedMembersOnly;
             return this;
         }
 

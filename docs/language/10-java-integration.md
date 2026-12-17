@@ -21,6 +21,22 @@ that to a selection (`expose`) or remove members (`hide`), by name or one overlo
 **through that class's type** only: a member that `Hero` hides but its declared superclass `Entity` exposes is still
 callable on a value of type `Entity`, and Java's virtual dispatch then runs `Hero`'s implementation.
 
+*(after M10)* **Engines that show only exposed members.** A host can build its engine to deny by default
+(`exposedMembersOnly`): every declaration is then a selection, even one that exposes nothing, so a script sees only
+the members the host exposed, by name (every overload of it, and a field of that name; `new` for the constructors) or
+one overload exactly. A member inherited from a declared supertype is seen through a subclass only if both classes'
+declarations expose it; an enum's constants are static fields, exposed by name; a class that exposes nothing is still
+a type, which scripts name, hold and pass. A member that is not exposed is, to a script, a member the class does not
+have: `'Hero' has no member 'tag'` (E0230), and `new` of a class whose constructors are not exposed is E0251. The
+records that stand for structs (10.9) and mapped enums are not declared classes: their fields and variants are always
+there.
+
+*(after M10)* **What the engine lists.** The host can list everything a script reaches, from the same data the
+checker uses (`Engine.definitions()`, [design 5.15](../design/05-15-declared-java-classes.md)): for each declared
+class its constructors, methods and fields as this chapter defines them, with their script types and nullness, and the
+descriptions the host gave them. A description is documentation only: it changes neither what scripts see nor what
+they compile to.
+
 ### 10.2 Types
 
 A declared class `T` is a type, and `T?` its nullable form (4.1). A value of a declared class is assignable to each

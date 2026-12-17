@@ -19,14 +19,6 @@ the owner's request of 2026-12-17.
 3. Warm-up control: prepare an entry point, event or snippet ahead of time, so its first use generates no class.
 4. The cost of metering stated per construct, kept current.
 
-## G. What scripts can reach (must)
-
-1. A deny-by-default mode for declared classes, as an engine-wide switch.
-2. Enumerate everything the engine offers scripts: host functions with signatures, constants, events with parameter
-   types, declared classes with their visible members, structs.
-3. A description string on host definitions (`defineFunction`, `declareEvent`, `declareClass`, `defineConstant`),
-   returned by that enumeration.
-
 ## H. Errors and faults (should)
 
 1. The exported function or handler at fault as a field of the trap.

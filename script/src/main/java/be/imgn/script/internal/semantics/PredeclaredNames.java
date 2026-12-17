@@ -61,6 +61,17 @@ public final class PredeclaredNames {
         };
     }
 
+    /// Returns the names of the predeclared namespaces scripts can use, sorted: `events`, `math`, and `random` when
+    /// the engine has the built-in generator.
+    public static List<String> namespaces(boolean builtInRandom) {
+        return NAMES.values().stream()
+                .filter(name -> name.kind() == NameKind.NAMESPACE)
+                .map(PredeclaredName::name)
+                .filter(name -> builtInRandom || !name.equals(RANDOM))
+                .sorted()
+                .toList();
+    }
+
     /// Returns every predeclared name.
     static List<PredeclaredName> names() {
         return List.copyOf(NAMES.values());

@@ -23,7 +23,8 @@ for `indexWhere`, `find` and `any`, `removeWhere/`, and `sorting/` for `sort` an
 `functions/` for functions, with `values/` for function types and functions used as values, `lambdas/` for lambdas,
 their forms, types and frames, `captures/` for what lambdas capture and how the captures are counted, and `scoped/` for
 lambdas passed to script calls as scoped values, which `ScopedValueCoverageTest` also runs with the borrow checker
-off; `java/callbacks/` for script functions passed to Java; `java/hostarrays/` for host arrays; `modules/` for files
+off; `java/callbacks/` for script functions passed to Java; `java/hostarrays/` for host arrays; `java/exposedonly/` for
+engines that show only exposed members; `modules/` for files
 of several modules, with `exports/` for what a module exports, the rule that an export uses no private type, and
 what its importers may do with each export, `imports/` for the forms of `import`, the names they bind, and calls,
 values, reads and traps across modules, `loadOrder/` for modules loaded together: their order, cycles, and the
@@ -291,9 +292,11 @@ without the built-in random generator, whatever the file's engine has).
 **Engine options.** `// setup: engine EDIT`, before every section, every other setup directive and all code, runs the
 file on an engine of its own, built as the standard one but for `EDIT`, which a file may repeat with different edits.
 `EDIT` is `without random`: an engine without the built-in random generator (`Engine.Builder.builtInRandom(false)`),
-on which every use of `random` is E0314, and whose saves hold no generator state. The file's restore batches use the
-same options, unless a `// setup: restore engine with random` or `without random` says otherwise. Any other edit fails
-the test.
+on which every use of `random` is E0314, and whose saves hold no generator state; or `exposed members only`: an
+engine on which scripts see only the members of fixture classes that the file's class directives expose
+(`Engine.Builder.exposedMembersOnly(true)`), every other fixture class being a type without members. The file's
+restore batches use the same options, unless a `// setup: restore engine with random` or `without random` says
+otherwise. Any other edit fails the test.
 
 **Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM as
 `// setup: save and restore` does, and checks the new VM, without running anything in it. A failure fails the test,

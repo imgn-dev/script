@@ -99,6 +99,33 @@ class ToolingExamplesTest {
         assertThat(vm.entryPointTimings()).isEmpty();
     }
 
+    @Test
+    void theReferenceListsWhatScriptsReachWithTheGamesDescriptions() {
+        assertThat(ModdingReference.reference(ModdingReference.engine())).isEqualTo("""
+                # Modding API
+
+                ## Functions
+
+                - `dice.roll: fn(i32) -> i32`: Rolls a die of that many sides.
+
+                ## Constants
+
+                - `rules.maxLevel: i32`: The highest level a hero reaches.
+
+                ## Events
+
+                - `on night.fell()`: Raised when night falls.
+
+                ## Lantern
+
+                A lantern a hero carries.
+
+                - `new() -> Lantern`
+                - `burn(i32)`: Burns some oil; a lantern never holds less than none.
+                - `oil() -> i32`: The oil left.
+                """);
+    }
+
     static String script(String name) {
         try (var in = Objects.requireNonNull(ToolingExamplesTest.class.getResourceAsStream(name), name)) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);

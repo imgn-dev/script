@@ -224,7 +224,30 @@ public final class Vm {
     /// @since 0.1.0
     public GlobalVariable defineVariable(String name, ScriptType type, @Nullable Object initialValue) {
         runtime.requireDefinitionsUnlocked();
-        return define(name, type, initialValue, false);
+        return define(name, type, initialValue, false, null);
+    }
+
+    /// Defines a global variable that scripts can read and assign, or redefines one, as
+    /// [#defineVariable(String, ScriptType, Object)] does, with a description that [VmDefinitions#variables()]
+    /// lists with it. A description never changes how scripts compile or what a save holds; a redefinition states
+    /// the description anew, a redefinition without one removing it.
+    ///
+    /// @param name the variable's path, such as `gold` or `character.current.level`
+    /// @param type the variable's type, as for [#defineVariable(String, ScriptType, Object)]
+    /// @param initialValue the variable's value, as for [#defineVariable(String, ScriptType, Object)]
+    /// @param description the variable's description
+    /// @return the handle of the variable
+    /// @throws NullPointerException if `name`, `type` or `description` is `null`, or `initialValue` is `null`
+    ///     and `type` is not nullable
+    /// @throws IllegalArgumentException as [#defineVariable(String, ScriptType, Object)] does
+    /// @throws IllegalStateException as [#defineVariable(String, ScriptType, Object)] does
+    /// @throws ScriptTrap as [#defineVariable(String, ScriptType, Object)] does
+    /// @since 0.1.0
+    public GlobalVariable defineVariable(
+            String name, ScriptType type, @Nullable Object initialValue, String description) {
+        requireNonNull(description, "description");
+        runtime.requireDefinitionsUnlocked();
+        return define(name, type, initialValue, false, description);
     }
 
     /// Defines a global variable that scripts can read but not assign, or redefines one (see the class
@@ -253,7 +276,30 @@ public final class Vm {
     /// @since 0.1.0
     public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, @Nullable Object initialValue) {
         runtime.requireDefinitionsUnlocked();
-        return define(name, type, initialValue, true);
+        return define(name, type, initialValue, true, null);
+    }
+
+    /// Defines a global variable that scripts can read but not assign, or redefines one, as
+    /// [#defineReadOnlyVariable(String, ScriptType, Object)] does, with a description that
+    /// [VmDefinitions#variables()] lists with it. A description never changes how scripts compile or what a save
+    /// holds; a redefinition states the description anew, a redefinition without one removing it.
+    ///
+    /// @param name the variable's path, such as `character.current.level`
+    /// @param type the variable's type, as for [#defineReadOnlyVariable(String, ScriptType, Object)]
+    /// @param initialValue the variable's value, as for [#defineReadOnlyVariable(String, ScriptType, Object)]
+    /// @param description the variable's description
+    /// @return the handle of the variable
+    /// @throws NullPointerException if `name`, `type` or `description` is `null`, or `initialValue` is `null`
+    ///     and `type` is not nullable
+    /// @throws IllegalArgumentException as [#defineReadOnlyVariable(String, ScriptType, Object)] does
+    /// @throws IllegalStateException as [#defineReadOnlyVariable(String, ScriptType, Object)] does
+    /// @throws ScriptTrap as [#defineReadOnlyVariable(String, ScriptType, Object)] does
+    /// @since 0.1.0
+    public GlobalVariable defineReadOnlyVariable(
+            String name, ScriptType type, @Nullable Object initialValue, String description) {
+        requireNonNull(description, "description");
+        runtime.requireDefinitionsUnlocked();
+        return define(name, type, initialValue, true, description);
     }
 
     /// Defines a global constant, or redefines one (see the class description). Scripts use a constant like one
@@ -276,8 +322,31 @@ public final class Vm {
     /// @since 0.1.0
     public void defineConstant(String name, ScriptType type, Object value) {
         runtime.requireDefinitionsUnlocked();
+        defineDescribedConstant(name, type, value, null);
+    }
+
+    /// Defines a global constant, or redefines one, as [#defineConstant(String, ScriptType, Object)] does, with a
+    /// description that [VmDefinitions#constants()] lists with it. A description never changes how scripts
+    /// compile; a redefinition states the description anew, a redefinition without one removing it.
+    ///
+    /// @param name the constant's path, such as `maxLevel`
+    /// @param type the constant's type, as for [#defineConstant(String, ScriptType, Object)]
+    /// @param value the constant's value, as for [#defineConstant(String, ScriptType, Object)]
+    /// @param description the constant's description
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException as [#defineConstant(String, ScriptType, Object)] does
+    /// @throws IllegalStateException as [#defineConstant(String, ScriptType, Object)] does
+    /// @since 0.1.0
+    public void defineConstant(String name, ScriptType type, Object value, String description) {
+        requireNonNull(description, "description");
+        runtime.requireDefinitionsUnlocked();
+        defineDescribedConstant(name, type, value, description);
+    }
+
+    private void defineDescribedConstant(String name, ScriptType type, Object value, @Nullable String description) {
         DefinitionChecks.checkConstant(name, type, value);
         runtime.globals().defineConstant(name, HostTypes.toType(type), value);
+        runtime.globals().describe(name, description);
     }
 
     /// Defines a host function that scripts call by its path, or redefines one (see the class description).
@@ -327,7 +396,26 @@ public final class Vm {
     public void defineFunction(String name, MethodHandle implementation) {
         runtime.requireDefinitionsUnlocked();
         requireNonNull(implementation, "implementation");
-        defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation));
+        defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation), null);
+    }
+
+    /// Defines a host function that scripts call by its path, or redefines one, as
+    /// [#defineFunction(String, MethodHandle)] does, with a description that [VmDefinitions#functions()] lists
+    /// with it. A description never changes how scripts compile; a redefinition states the description anew, a
+    /// redefinition without one removing it.
+    ///
+    /// @param name the function's path, such as `roll` or `dice.roll`
+    /// @param implementation the function's implementation
+    /// @param description the function's description
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException as [#defineFunction(String, MethodHandle)] does
+    /// @throws IllegalStateException as [#defineFunction(String, MethodHandle)] does
+    /// @since 0.1.0
+    public void defineFunction(String name, MethodHandle implementation, String description) {
+        runtime.requireDefinitionsUnlocked();
+        requireNonNull(implementation, "implementation");
+        requireNonNull(description, "description");
+        defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation), description);
     }
 
     /// Defines a host function implemented by an instance of a host functional interface, or redefines one: the
@@ -361,16 +449,46 @@ public final class Vm {
         defineFunction(
                 name,
                 DefinitionChecks.boundImplementation(name, functionalInterface, implementation),
-                DefinitionChecks.parameterTypesOf(functionalInterface));
+                DefinitionChecks.parameterTypesOf(functionalInterface),
+                null);
     }
 
-    private void defineFunction(String name, MethodHandle implementation, List<java.lang.reflect.Type> parameters) {
+    /// Defines a host function implemented by an instance of a host functional interface, or redefines one, as
+    /// [#defineFunction(String, Class, Object)] does, with a description that [VmDefinitions#functions()] lists
+    /// with it. A description never changes how scripts compile; a redefinition states the description anew, a
+    /// redefinition without one removing it.
+    ///
+    /// @param <F> the interface's type
+    /// @param name the function's path, such as `roll` or `dice.roll`
+    /// @param functionalInterface the host interface
+    /// @param implementation the function's implementation
+    /// @param description the function's description
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException as [#defineFunction(String, Class, Object)] does
+    /// @throws IllegalStateException as [#defineFunction(String, Class, Object)] does
+    /// @since 0.1.0
+    public <F> void defineFunction(String name, Class<F> functionalInterface, F implementation, String description) {
+        runtime.requireDefinitionsUnlocked();
+        requireNonNull(description, "description");
+        defineFunction(
+                name,
+                DefinitionChecks.boundImplementation(name, functionalInterface, implementation),
+                DefinitionChecks.parameterTypesOf(functionalInterface),
+                description);
+    }
+
+    private void defineFunction(
+            String name,
+            MethodHandle implementation,
+            List<java.lang.reflect.Type> parameters,
+            @Nullable String description) {
         var javaClasses = engine.state().javaClasses();
         var signature = DefinitionChecks.functionSignature(name, implementation, parameters, javaClasses);
         runtime.defineFunction(
                 name,
                 signature,
                 HostFunctions.withCollectionParameters(implementation, signature, parameters, javaClasses));
+        runtime.globals().describe(name, description);
     }
 
     /// Permits the module `moduleName` to replace the function at `path`, which the host defined in this VM or a
@@ -1618,10 +1736,16 @@ public final class Vm {
         return runtime;
     }
 
-    private GlobalVariable define(String name, ScriptType type, @Nullable Object initialValue, boolean readOnly) {
+    private GlobalVariable define(
+            String name,
+            ScriptType type,
+            @Nullable Object initialValue,
+            boolean readOnly,
+            @Nullable String description) {
         var signature = DefinitionChecks.checkVariable(
                 name, type, readOnly, initialValue, engine.state().javaClasses());
         var variable = new GlobalVariable(runtime.defineVariable(name, signature, initialValue), runtime);
+        runtime.globals().describe(name, description);
         runtime.afterHostWrite();
         return variable;
     }

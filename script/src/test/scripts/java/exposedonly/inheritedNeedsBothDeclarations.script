@@ -1,0 +1,16 @@
+// On an engine that shows only exposed members, a member a class inherits from a declared supertype is visible
+// through the class only if both declarations expose it: the supertype's, which declares it, and the class's own,
+// which it is seen through.
+// setup: engine exposed members only
+// setup: class Entity expose new, name, hit
+// setup: class Hero expose new, name, health
+// module: both
+let hero = new Hero("Aria");
+print(hero.name()); // expect: Aria
+let entity: Entity = hero;
+entity.hit(3);
+print(entity.name()); // expect: Aria
+// module: onlyOne
+let hero = new Hero("Bram");
+hero.hit(1); // expect error E0230: 'Hero' has no member 'hit'
+let health = hero.health; // expect error E0230: 'Hero' has no member 'health'

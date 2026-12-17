@@ -8,7 +8,8 @@ import java.util.function.Consumer;
 
 /// The configuration of a Java class declared on an engine with
 /// [Engine.Builder#declareClass(Class, Consumer)]: the name scripts use for it, which of its members they see,
-/// their nullness, and the exceptions mapped to results.
+/// their nullness, the exceptions mapped to results, and the descriptions the engine lists with them
+/// ([VmDefinitions#classes()]).
 ///
 /// ```java
 /// var engine = Engine.builder()
@@ -41,6 +42,12 @@ import java.util.function.Consumer;
 /// declared class that declares it. Members declared only by classes that are not declared are never visible,
 /// even when they are public and inherited: in particular, the public methods a class inherits from a
 /// package-private superclass are not visible.
+///
+/// **Engines that show only exposed members.** On an engine built with
+/// [Engine.Builder#exposedMembersOnly(boolean)], every declaration is narrowed, even one that exposes nothing:
+/// scripts see a member only if the declaration of the class they see it through exposes it, and, for a member
+/// inherited from a declared supertype, the supertype's declaration exposes it too. A class that exposes nothing is
+/// still a type scripts can name, hold and pass, with no member.
 ///
 /// **Records and enums.** The members javac generates for a record (`equals`, `hashCode`, `toString` and the
 /// component accessors) and for an enum (`values`, `valueOf`) are declared by the class itself, so scripts see them
@@ -255,6 +262,42 @@ public final class ClassDeclaration {
         requireNonNull(exceptionType, "exceptionType");
         requireOpen();
         options.mapException(method, exceptionType);
+        return this;
+    }
+
+    /// Sets the description of the class, which [VmDefinitions#classes()] lists with it, for the host's reference
+    /// documentation or tooling; a later call replaces it. A description never changes what scripts see, how they
+    /// compile, nor what a save holds.
+    ///
+    /// @param text the description
+    /// @return this declaration
+    /// @throws NullPointerException if `text` is `null`
+    /// @throws IllegalStateException if the configuration call has returned
+    /// @since 0.1.0
+    public ClassDeclaration description(String text) {
+        requireNonNull(text, "text");
+        requireOpen();
+        options.description(text);
+        return this;
+    }
+
+    /// Sets the description of the members named `memberName` (`"new"` for the constructors), which
+    /// [VmDefinitions#classes()] lists with each of them, overloads and a field of that name alike; a later call
+    /// for the name replaces it. A member inherited from a declared supertype takes the description this
+    /// declaration gives it, else the one the supertype's gives. A description never changes what scripts see.
+    ///
+    /// @param memberName the name of the members, such as `"volume"` or `"new"`
+    /// @param text the description
+    /// @return this declaration
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if the class has no public member named `memberName`
+    /// @throws IllegalStateException if the configuration call has returned
+    /// @since 0.1.0
+    public ClassDeclaration describe(String memberName, String text) {
+        requireNonNull(memberName, "memberName");
+        requireNonNull(text, "text");
+        requireOpen();
+        options.describe(memberName, text);
         return this;
     }
 

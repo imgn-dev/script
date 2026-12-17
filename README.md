@@ -78,6 +78,11 @@ reads an exported constant as a record, `vm.value("monsters", "spawnRates", int[
 `vm.exports("monsters")` lists every export with its type and the location of its declaration, where
 `Diagnostic.error` reports the game's own validation errors.
 
+What scripts can reach is the game's to decide and to document: an engine built with `exposedMembersOnly(true)` shows
+scripts only the members of the game's classes that their declarations expose, and `engine.definitions()` lists every
+function, constant, event, class member and struct scripts reach, with its script types and the description the game
+gave it, from which a game generates the reference for its modders.
+
 The [examples](script-examples) show complete hosts: global definitions and snippets, declared Java classes, data
 types, collections, events, saves, mods and a cutscene written as coroutines.
 

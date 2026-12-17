@@ -1,0 +1,14 @@
+// On an engine that shows only exposed members, a declared enum's constants are static fields its declaration
+// exposes by name, while the fields of a struct a record stands for stay visible: struct records are not declared
+// classes.
+// setup: engine exposed members only
+// setup: class Lever expose UP
+// setup: class Probe expose new, position, stats
+// module: visible
+print(Lever.UP == Lever.UP); // expect: true
+let probe = new Probe();
+let position = probe.position();
+print(position.x + position.y + position.z); // expect: 6.0
+print(probe.stats().hp); // expect: 10
+// module: notExposed
+let down = Lever.DOWN; // expect error E0230: 'Lever' has no member 'DOWN'

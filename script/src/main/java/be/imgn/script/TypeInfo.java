@@ -5,9 +5,9 @@ import static java.util.Objects.requireNonNull;
 import java.util.List;
 import java.util.StringJoiner;
 
-/// The structure of a script type, as the host sees it in the exports of a module ([Export#type()]): enough to find
-/// every exported value of a struct, or to tell which Java type a value can be read as ([Vm#value(String, String,
-/// Class)]).
+/// The structure of a script type, as the host sees it in the exports of a module ([Export#type()]) and in the
+/// definitions an engine offers scripts ([VmDefinitions]): enough to find every exported value of a struct, or to
+/// tell which Java type a value can be read as ([Vm#value(String, String, Class)]).
 ///
 /// ```java
 /// for (var export : vm.exports("monsters")) {
@@ -26,7 +26,7 @@ public sealed interface TypeInfo {
     /// @since 0.1.0
     String name();
 
-    /// A built-in type: `i32`, `i64`, `f32`, `bool`, `string` or `unit`.
+    /// A built-in type: `i32`, `i64`, `f32`, `bool`, `string` or `()`, the unit type.
     ///
     /// @param name the type's name
     /// @since 0.1.0
@@ -221,10 +221,29 @@ public sealed interface TypeInfo {
         }
     }
 
+    /// The type of a Java class that the engine does not declare, which a member of a declared class takes or
+    /// returns: scripts hold its values without reaching their members, and pass them back to Java, but cannot
+    /// name the type.
+    ///
+    /// @param name how messages show the type, `<opaque java.util.UUID>`
+    /// @param javaClass the Java class, or array type
+    /// @since 0.1.0
+    record Opaque(String name, Class<?> javaClass) implements TypeInfo {
+
+        /// Creates an opaque type.
+        ///
+        /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
+        public Opaque {
+            requireNonNull(name, "name");
+            requireNonNull(javaClass, "javaClass");
+        }
+    }
+
     /// The type of a function: a function's own, or a function type.
     ///
     /// @param parameters its parameter types
-    /// @param result its result type, [Builtin] `unit` for a function without a value
+    /// @param result its result type, [Builtin] `()` for a function without a value
     /// @since 0.1.0
     record FunctionOf(List<TypeInfo> parameters, TypeInfo result) implements TypeInfo {
 
@@ -241,13 +260,15 @@ public sealed interface TypeInfo {
         public String name() {
             var text = new StringJoiner(", ", "fn(", ")");
             parameters.forEach(parameter -> text.add(parameter.name()));
-            return result instanceof Builtin(var resultName) && resultName.equals("unit")
+            return result instanceof Builtin(var resultName) && resultName.equals("()")
                     ? text.toString()
                     : text + " -> " + result.name();
         }
     }
 
-    /// Any other type, such as `Subscription` or `Coroutine`, or a coroutine function's type.
+    /// Any other type, such as `Subscription` or `Coroutine`, a coroutine function's type, or a Java primitive type
+    /// that is no script type (`double`, `short`, `byte`, `char`), which a member of a declared class takes or
+    /// returns.
     ///
     /// @param name the type as script source writes it
     /// @since 0.1.0

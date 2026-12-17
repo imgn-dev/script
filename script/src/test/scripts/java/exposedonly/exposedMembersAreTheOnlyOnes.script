@@ -1,0 +1,14 @@
+// On an engine that shows only exposed members, a declaration's exposed members are the only ones scripts see: the
+// others, instance or static, fields or methods, are members the class does not have, as if hidden.
+// setup: engine exposed members only
+// setup: class Counter expose new, add, get
+// module: exposed
+let counter = new Counter(3);
+counter.add(2);
+print(counter.get()); // expect: 5
+// module: notExposed
+let counter = new Counter(1);
+counter.increment(); // expect error E0230: 'Counter' has no member 'increment'
+let value = counter.value; // expect error E0230: 'Counter' has no member 'value'
+let limit = Counter.LIMIT; // expect error E0230: 'Counter' has no member 'LIMIT'
+let other = Counter.startingAt(2); // expect error E0230: 'Counter' has no member 'startingAt'

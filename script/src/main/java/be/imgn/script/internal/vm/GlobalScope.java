@@ -60,4 +60,9 @@ public interface GlobalScope {
     /// Returns whether the engine the definitions belong to has the built-in random generator, which scripts reach
     /// through `random`: without it, every use of `random` is E0314.
     boolean builtInRandom();
+
+    /// Returns the host's description of the definition at `path`, of the engine or the host, or `null` if it has
+    /// none: what `VmDefinitions` lists, never part of compilation.
+    @Nullable
+    String description(String path);
 }

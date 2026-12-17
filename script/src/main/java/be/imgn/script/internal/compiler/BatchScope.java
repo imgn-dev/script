@@ -133,4 +133,9 @@ final class BatchScope implements GlobalScope {
     public boolean builtInRandom() {
         return snapshot.builtInRandom();
     }
+
+    @Override
+    public @Nullable String description(String path) {
+        return snapshot.description(path);
+    }
 }

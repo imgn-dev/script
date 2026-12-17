@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// A VM's global definitions in definition order, with the namespaces they imply (design 7.1), the interfaces
@@ -39,6 +40,10 @@ final class DefinitionTable implements GlobalScope {
     /// the permissions were given.
     private Map<String, String> permissions;
 
+    /// The host's description of each definition of the engine or the host that has one, by path: listed by
+    /// `VmDefinitions`, never part of compilation. A reload never changes it, so [#save()] leaves it out.
+    private Map<String, String> descriptions;
+
     /// Whether a snapshot shares the maps, which must then be copied before they change.
     private boolean shared;
 
@@ -56,6 +61,7 @@ final class DefinitionTable implements GlobalScope {
         this.namespaceSizes = new HashMap<>();
         this.moduleInterfaces = new LinkedHashMap<>();
         this.permissions = new LinkedHashMap<>();
+        this.descriptions = new HashMap<>();
     }
 
     /// Creates a table that starts with the definitions of `initial`: a VM's table starts with its
@@ -70,6 +76,7 @@ final class DefinitionTable implements GlobalScope {
         this.namespaceSizes = initial.namespaceSizes();
         this.moduleInterfaces = initial.moduleInterfacesByName();
         this.permissions = initial.permissionsByPath();
+        this.descriptions = initial.descriptionsByPath();
         this.shared = true;
     }
 
@@ -128,6 +135,11 @@ final class DefinitionTable implements GlobalScope {
         return builtInRandom;
     }
 
+    @Override
+    public @Nullable String description(String path) {
+        return descriptions.get(path);
+    }
+
     /// Returns an immutable view of the current definitions.
     Snapshot snapshot() {
         shared = true;
@@ -136,9 +148,23 @@ final class DefinitionTable implements GlobalScope {
                 Collections.unmodifiableMap(namespaceSizes),
                 Collections.unmodifiableMap(moduleInterfaces),
                 Collections.unmodifiableMap(permissions),
+                Collections.unmodifiableMap(descriptions),
                 javaClasses,
                 events,
                 builtInRandom);
+    }
+
+    /// Sets the description of the definition at `path` to `text`, or removes it if `text` is `null`: a
+    /// definition or a redefinition by the host states its description anew.
+    void describe(String path, @Nullable String text) {
+        if (!Objects.equals(descriptions.get(path), text)) {
+            prepareChange();
+            if (text == null) {
+                descriptions.remove(path);
+            } else {
+                descriptions.put(path, text);
+            }
+        }
     }
 
     /// Adds the definition of a path that is not defined, at the end of the definition order.
@@ -255,6 +281,7 @@ final class DefinitionTable implements GlobalScope {
             namespaceSizes = new HashMap<>(namespaceSizes);
             moduleInterfaces = new LinkedHashMap<>(moduleInterfaces);
             permissions = new LinkedHashMap<>(permissions);
+            descriptions = new HashMap<>(descriptions);
             shared = false;
         }
     }
@@ -278,6 +305,7 @@ final class DefinitionTable implements GlobalScope {
             Map<String, Integer> namespaceSizes,
             Map<String, ModuleInterface> moduleInterfacesByName,
             Map<String, String> permissionsByPath,
+            Map<String, String> descriptionsByPath,
             JavaClasses javaClasses,
             EngineEvents events,
             boolean builtInRandom)
@@ -323,6 +351,11 @@ final class DefinitionTable implements GlobalScope {
             return null;
         }
 
+        @Override
+        public @Nullable String description(String path) {
+            return descriptionsByPath.get(path);
+        }
+
         /// Returns this snapshot with the Java classes `engineClasses`: the definitions of an engine, which its
         /// builder collected before the classes were computed.
         Snapshot withJavaClasses(JavaClasses engineClasses) {
@@ -331,6 +364,7 @@ final class DefinitionTable implements GlobalScope {
                     namespaceSizes,
                     moduleInterfacesByName,
                     permissionsByPath,
+                    descriptionsByPath,
                     engineClasses,
                     events,
                     builtInRandom);
@@ -344,6 +378,7 @@ final class DefinitionTable implements GlobalScope {
                     namespaceSizes,
                     moduleInterfacesByName,
                     permissionsByPath,
+                    descriptionsByPath,
                     javaClasses,
                     engineEvents,
                     builtInRandom);
@@ -357,6 +392,7 @@ final class DefinitionTable implements GlobalScope {
                     namespaceSizes,
                     moduleInterfacesByName,
                     permissionsByPath,
+                    descriptionsByPath,
                     javaClasses,
                     events,
                     engineRandom);

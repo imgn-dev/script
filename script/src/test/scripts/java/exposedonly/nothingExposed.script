@@ -1,0 +1,13 @@
+// On an engine that shows only exposed members, a class whose declaration exposes nothing is still a type scripts
+// name, hold and pass, without a constructor or any other member.
+// setup: engine exposed members only
+// setup: class Entity expose name
+// setup: class Hero expose name
+// setup: object guard = Hero("Aria")
+// module: held
+let hero: Hero = guard;
+let named: Named? = guard;
+print(hero.name()); // expect: Aria
+// module: noMember
+let circle = new Circle(2); // expect error E0251: 'Circle' cannot be constructed: it has no visible constructor
+let greeting = guard.greeting(); // expect error E0230: 'Hero' has no member 'greeting'

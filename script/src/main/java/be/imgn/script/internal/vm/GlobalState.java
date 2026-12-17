@@ -66,6 +66,12 @@ public final class GlobalState {
         return table;
     }
 
+    /// Sets the host's description of its definition at `path`, or removes it if `text` is `null`: each
+    /// definition or redefinition by the host states it anew.
+    public void describe(String path, @Nullable String text) {
+        table.describe(path, text);
+    }
+
     /// Returns an immutable snapshot of the definitions, for compilations on any thread.
     public GlobalScope snapshot() {
         return table.snapshot();

@@ -66,7 +66,7 @@ subsection instead; the introduction of each is in the file of its first subsect
     - 5.13.16 Questions for the owner
     - 5.13.17 Later milestones
   - [5.14 Determinism](05-14-determinism.md)
-  - [5.15 Declared Java classes *(M3, M4, M7)*](05-15-declared-java-classes.md)
+  - [5.15 Declared Java classes *(M3, M4, M7; deny by default and listing after M10)*](05-15-declared-java-classes.md)
   - [5.16 Struct records *(M4)*](05-16-struct-records.md)
   - [5.17 Host arrays *(M5, M7)*](05-17-host-arrays.md)
   - [5.18 Tooling *(M9, M10)*](05-18-tooling.md)

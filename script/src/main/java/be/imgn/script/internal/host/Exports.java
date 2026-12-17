@@ -13,6 +13,7 @@ import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ListType;
 import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.NullableType;
+import be.imgn.script.internal.semantics.OpaqueType;
 import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.StructSymbol;
@@ -79,8 +80,16 @@ public final class Exports {
             case JavaClassType(var declaredClass) ->
                 new TypeInfo.JavaClass(declaredClass.scriptName(), declaredClass.javaClass());
             case FunctionType(var parameters, var result) -> functionInfo(parameters, result, classes);
-            default -> new TypeInfo.Other(type.displayName());
+            default -> otherInfo(type);
         };
+    }
+
+    /// Returns the structure of a type that has none of its own: an opaque Java type, with its class, or any other
+    /// type by its name.
+    private static TypeInfo otherInfo(Type type) {
+        return type instanceof OpaqueType(var javaClass)
+                ? new TypeInfo.Opaque(type.displayName(), javaClass)
+                : new TypeInfo.Other(type.displayName());
     }
 
     private static TypeInfo enumInfo(Type type, SumTypeSymbol symbol) {

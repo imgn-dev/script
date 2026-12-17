@@ -1,4 +1,4 @@
-### 5.15 Declared Java classes *(M3, M4, M7)*
+### 5.15 Declared Java classes *(M3, M4, M7; deny by default and listing after M10)*
 
 The host makes a Java class usable by scripts with `Engine.Builder.declareClass` (section 2). A declared class is an
 **engine-level definition** of the kind *class* at a one-segment path of the global scope, its script name (the
@@ -37,7 +37,8 @@ when:
    it; so are the public methods inherited from a package-private superclass, whose visibility bridges are
    synthetic);
 3. its erased signature mentions no forbidden type;
-4. `C`'s declaration does not hide it, and names it if it uses `expose`;
+4. `C`'s declaration does not hide it, and names it if it uses `expose` or the engine shows only exposed members
+   (below);
 5. no parameter, and for a writable field not its type, is an unsafe erased type (below), unless both `C`'s
    declaration and that of the class declaring it allow erased parameters (this decides what `C`'s own type
    shows; see "Unsafe erased types").
@@ -58,6 +59,18 @@ member `C` hides but a declared supertype exposes is reachable through a value o
 so the choice of a member, and every diagnostic, is the same whatever order reflection returns them in. Subtyping
 between declared classes is `isAssignableFrom`: the Java hierarchy restricted to declared classes, interfaces
 included.
+
+**Engines that show only exposed members.** `Engine.Builder.exposedMembersOnly(true)` makes the engine deny by
+default: at `build()` every declaration's options are marked narrowed (`DeclarationOptions.withExposedOnly()`), so
+rule 4 applies to all of them, one that exposes nothing included, and nothing else changes. So the rules above give the
+rest: an exposed name covers every overload and a field of that name, a `Member` one member, `"new"` the constructors,
+and `hide` still wins; a member inherited from a declared supertype `D` is visible through `C` only if it is visible
+on `D` (rule 2, so `D`'s declaration exposes it) and `C`'s exposes it (rule 4); an enum's constants are static fields,
+exposed by name. An exposed or mapped `Member` that is not visible through `C` fails `build()`, as above, and so does a
+mapping by name that names no visible member. A member that is not visible is one the class does not have: E0230, and
+E0251 for `new` of a class without a visible constructor. A class that exposes nothing is still a type (an engine-level
+definition, a supertype for subtyping, a boundary for nearest declared supertypes). Struct records (5.16) and mapped
+enums (5.19) are not declared classes and are not narrowed.
 
 **Forbidden types.** A member whose erased signature mentions one of these, or an array of one, is never visible, and
 declaring one is rejected: `Class`, `ClassLoader` and its subclasses, `Module`, `ModuleLayer`, `Package`,
@@ -145,3 +158,30 @@ or primitive class, or a struct record, which are struct values. A constant of a
 is saved by its class's script name and its constant's name, and restored from `getEnumConstants()` of the engine's
 class; no class named by a file is ever loaded. A Java object without a codec that is no such constant makes `save`
 throw, naming its path.
+
+**Listing and descriptions.** `VmDefinitions` lists what scripts reach (`DefinitionListing`), each list sorted by name,
+from the data the checker uses, so the listing cannot drift from what compiles: host functions, constants, global
+variables and host arrays from the scope's definition records by signature; events from the event table; for each
+declared class, the members of its `ClassModel` (rules 1 to 5), a parameter typed as an argument
+(`JavaTypes.parameterType`), a result as a call (`JavaTypes.callType`, so a mapped member's result is its `Result`), a
+field read as a result and, when writable, written as a parameter, so a field of an undeclared class is read as its
+nearest declared supertype and written as its opaque type; a member whose Java name is no script identifier or is a
+keyword (an enum constant `HELD$DOWN`) is left out, since no script can name it. Statics are listed on the class that
+declares them only, as they are visible. Structs come with their fields and the records that stand for them, mapped
+enums with the constants of their Java enum, and the built-in namespaces (`events`, `math`, `random` unless the engine
+has no generator, 5.14) by name. Types are `TypeInfo` (`Exports.typeInfo`), an opaque class as `TypeInfo.Opaque`.
+`Engine.definitions()` is the engine's snapshot as a new VM starts with it. Two overloads whose parameters are records
+of one struct are both listed, though a call cannot choose between them (E0244). A test generates, from the listing of
+an engine declaring every fixture class of the suite, a script that uses each definition whose types a script can
+write, and checks that each compiles, and that each member an engine showing only exposed members leaves out fails
+with E0230 or E0251.
+
+A host's **descriptions** are documentation for that listing. Those of the engine's classes, members, events, structs
+and mapped enums live in the engine (`EngineDescriptions`); those of global paths (constants, functions, variables,
+host arrays) in the definition table, as a copy-on-write map beside the records, outside `Saved` and the fingerprint,
+carried by snapshots, overlays and batch scopes (`GlobalScope.description`). A redefinition on a VM states its
+description anew, so one without a description removes it; a constant or function the engine defines keeps its
+description in every VM. A member inherited from a declared supertype takes the description `C`'s declaration gives
+its name, else the one the declaring class's gives. A struct takes the description of its `declareStruct`, else that
+of its first `mapRecord` that gives one. Descriptions are never saved and never reach the compiler, so they change
+neither diagnostics nor class bytes.

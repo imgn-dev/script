@@ -1,0 +1,12 @@
+// On an engine that shows only exposed members, exposing a name exposes every overload of it, and the constructors
+// with `new`; the names not exposed have no overload left.
+// setup: engine exposed members only
+// setup: class Overloads expose new, arity
+// module: overloads
+let overloads = new Overloads(1);
+print(overloads.arity()); // expect: arity()
+print(overloads.arity(1)); // expect: arity(int)
+print(overloads.arity(1, 2)); // expect: arity(int, int)
+// module: notExposed
+let made = new Overloads("x").made(); // expect error E0230: 'Overloads' has no member 'made'
+let picked = new Overloads().pick(new Overloads()); // expect error E0230: 'Overloads' has no member 'pick'

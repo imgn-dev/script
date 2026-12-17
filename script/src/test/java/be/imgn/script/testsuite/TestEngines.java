@@ -174,7 +174,8 @@ final class TestEngines {
         var builtInRandom = edits.builtInRandom();
         var builder = Engine.builder()
                 .metering(metered)
-                .builtInRandom(builtInRandom == null ? engineOptions.builtInRandom() : builtInRandom);
+                .builtInRandom(builtInRandom == null ? engineOptions.builtInRandom() : builtInRandom)
+                .exposedMembersOnly(engineOptions.exposedMembersOnly());
         if (borrowChecks) {
             ApiAccess.factory().enableBorrowChecks(builder);
         }

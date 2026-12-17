@@ -96,6 +96,89 @@ text with a placeholder name after the dot, and asks at its end. On an engine wi
 ([a game's own generator](standard-library.md#a-games-own-generator)), completion does not offer `random`, a hover
 over it shows nothing, and the diagnostics hold E0314 where a script uses it.
 
+## A reference for modders
+
+`engine.definitions()` lists everything the engine offers scripts, from the definitions the compiler resolves names
+against, so a reference generated from it is never out of date: host functions with their types, constants with their
+values, events with their parameter types, host arrays, declared classes with the constructors, methods and fields
+scripts see through each, structs, mapped enums and the built-in namespaces. `vm.definitions()` lists the same and the
+VM's own globals. Each list is sorted by name, its types are [`TypeInfo`](api:be.imgn.script.TypeInfo), and each entry
+carries the description the game gave it:
+
+```java
+static Engine engine() {
+    return Engine.builder()
+            .defineFunction("dice.roll", IntUnaryOperator.class, sides -> sides, "Rolls a die of that many sides.")
+            .defineConstant("rules.maxLevel", ScriptType.I32, 50, "The highest level a hero reaches.")
+            .declareClass(
+                    Lantern.class,
+                    lantern -> lantern.description("A lantern a hero carries.")
+                            .describe("burn", "Burns some oil; a lantern never holds less than none.")
+                            .describe("oil", "The oil left."))
+            .declareEvent("night.fell", List.of(), "Raised when night falls.")
+            .build();
+}
+```
+
+A few lines turn the lists into a page:
+
+```java
+static String reference(Engine engine) {
+    var definitions = engine.definitions();
+    var text = new StringBuilder("# Modding API\n\n## Functions\n\n");
+    for (var function : definitions.functions()) {
+        entry(text, function.name() + ": " + function.type().name(), function.description());
+    }
+    text.append("\n## Constants\n\n");
+    for (var constant : definitions.constants()) {
+        entry(text, constant.name() + ": " + constant.type().name(), constant.description());
+    }
+    text.append("\n## Events\n\n");
+    for (var event : definitions.events()) {
+        entry(text, "on " + event.toString(), event.description());
+    }
+    for (var type : definitions.classes()) {
+        text.append("\n## ").append(type.name()).append("\n\n");
+        type.description().ifPresent(description -> text.append(description).append("\n\n"));
+        for (var constructor : type.constructors()) {
+            entry(text, constructor.toString(), constructor.description());
+        }
+        for (var method : type.methods()) {
+            entry(text, method.toString(), method.description());
+        }
+        for (var field : type.fields()) {
+            entry(text, field.toString(), field.description());
+        }
+    }
+    return text.toString();
+}
+
+private static void entry(StringBuilder text, String signature, Optional<String> description) {
+    text.append("- `").append(signature).append('`');
+    description.ifPresent(line -> text.append(": ").append(line));
+    text.append('\n');
+}
+```
+
+For this engine, the class's part of the page reads:
+
+```text
+## Lantern
+
+A lantern a hero carries.
+
+- `new() -> Lantern`
+- `burn(i32)`: Burns some oil; a lantern never holds less than none.
+- `oil() -> i32`: The oil left.
+```
+
+A description is documentation only: it changes neither what scripts see nor the classes they compile to, and saves do
+not hold it. The variants without a description stay, and a VM that defines a global again states its description
+again (`vm.defineVariable("party.gold", ScriptType.I32, 0, "The party's gold.")`). On an engine that
+[shows only exposed members](java-classes.md#showing-only-what-you-expose), a class lists only those. A Java type that
+is no script type, such as a `double` result, is a `TypeInfo.Other`, and a class scripts hold without seeing its
+members a `TypeInfo.Opaque`.
+
 ## A console
 
 `vm.console(module, line)` runs a line in the scope of an installed module, private names included, and returns the
