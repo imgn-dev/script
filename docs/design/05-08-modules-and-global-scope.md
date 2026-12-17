@@ -17,14 +17,25 @@ form, fields and types). Adding a method to a type, or changing one an importer 
 importer depends on. The fingerprints are computed when the exporting module is compiled, each type's layout once. An
 installed module's interface is part of the VM's definitions snapshot (5.11), so imports resolve at compile time against
 the modules installed when the snapshot was taken, and an import cycle is E0304. `Engine.compileAll` orders a batch by
-its imports and compiles each source against the snapshot plus the interfaces of the sources before it, so a batch's
-modules import each other as if installed; `Vm.loadAll` installs them in that order. A module name stays taken until the
-VM is dropped. *(M7)* A reload (5.13.10) replaces modules by new versions of their installations: `Engine.compileReload`
-compiles a batch against the snapshot without the replaced modules' interfaces and publications, E0304 also reporting a
-cycle through an installed importer of a replaced module, and `Vm.installReload` compares the recorded fingerprints of
-every installed importer outside the batch with the new versions' interfaces, refusing the whole reload with one
-`DefinitionsChangedException` that names each importer and definition that changed (`module 'ui' uses 'combat.Damage',
-whose layout changed in the reload; reload 'ui' with it`).
+its imports, then by module name (`BatchCompiler` sorts the batch by `ModuleNames.ORDER` before a Kahn-style pass that
+always takes the first source free to come next, so the order never depends on the list's), and compiles each source
+against the snapshot plus the interfaces of the sources before it, so a batch's modules import each other as if
+installed; `Vm.loadAll` installs them in that order. A module name stays taken until the VM is dropped.
+*(M7)* A reload (5.13.10) replaces modules by new versions of their installations: `Engine.compileReload` compiles a
+batch, in the same order, against the snapshot without the replaced modules' interfaces and publications, E0304 also
+reporting a cycle through an installed importer of a replaced module, and `Vm.installReload` compares the recorded
+fingerprints of every installed importer outside the batch with the new versions' interfaces, refusing the whole reload
+with one `DefinitionsChangedException` that names each importer and definition that changed (`module 'ui' uses
+'combat.Damage', whose layout changed in the reload; reload 'ui' with it`).
+
+**Module names** *(after M10)*. A module's name is dotted (`monsters.skeleton`), each segment an identifier that is not
+a keyword nor `_` (`ModuleNames.isValid`); `Source.moduleName()` derives it from the source's path unless the host gave
+one ([design 2](02-public-api.md)). The compiler, the definitions snapshot, the linkage and the VM know a module by that
+whole string only: there is no tree of modules, a folder is no namespace, and `monsters` and `monsters.skeleton` are
+unrelated modules. An import's module path is parsed as segments and looked up joined, binding its last segment
+(`ImportDeclaration.ModuleImport.boundName()`), so names in code never hold a module's dots; qualified names and types
+stay `binding.member`. Every host method that names a module (`permitReplacement`, the console, calls, watches, fault
+isolation, timings) takes the dotted name; a host function's or a global's path keeps its own rules (`GlobalPaths`).
 
 **Declaration locations** *(M9)*. An interface also keeps the name of its module's source and the `SourceLocation` of
 the name of each exported declaration: by export name, and by `Type.member` for the fields, variants, methods and

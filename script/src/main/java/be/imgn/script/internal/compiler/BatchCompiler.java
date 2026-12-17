@@ -17,6 +17,7 @@ import be.imgn.script.internal.vm.ModuleInterface;
 import be.imgn.script.internal.vm.ReloadScope;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -26,10 +27,11 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// Compiles several modules together (milestone 6 design 6.4): it orders the sources so that each comes after
-/// the sources of the batch it imports, among those free to come next the earliest in the list first, and
-/// compiles them in that order, each against the definitions plus the interfaces of the sources compiled before
-/// it and the publications of those it imports, directly or not (design 7.2): a path another source publishes is
-/// E0310 in a source not ordered after it.
+/// the sources of the batch it imports, among those free to come next the one whose module name sorts first
+/// ([ModuleNames#ORDER]), whatever the order the host listed them in, and compiles them in that order, each
+/// against the definitions plus the interfaces of the sources compiled before it and the publications of those
+/// it imports, directly or not (design 7.2): a path another source publishes is E0310 in a source not ordered
+/// after it.
 ///
 /// A cycle among the sources is E0304 on each import that is part of it, naming the cycle, and then nothing is
 /// compiled: a cycle has no load order. A source that imports a source with errors, directly or not, is not
@@ -43,7 +45,7 @@ public final class BatchCompiler {
     private final List<BatchSource> sources;
     private final List<List<Import>> imports = new ArrayList<>();
 
-    /// The modules of the batch that publish each path, in the order of the list, by path. Only looked up.
+    /// The modules of the batch that publish each path, in the order of their module names, by path. Only looked up.
     private final Map<String, List<String>> publishers = new HashMap<>();
 
     /// The index of each source, by module name. Only looked up.
@@ -66,14 +68,14 @@ public final class BatchCompiler {
     /// Compiles `sources` against `globals` with `settings`, and returns the result of each source compiled, in
     /// the order they were compiled: when one has errors, the batch failed, and the results carry the
     /// diagnostics of every source compiled, in dependency order. After a cycle, they are those of the sources
-    /// whose imports are part of it, holding only E0304, in the order of the list.
+    /// whose imports are part of it, holding only E0304, in the order of their module names.
     ///
     /// @throws IllegalArgumentException if two sources are of the same module, or a source's module is
     ///     installed in `globals`
     public static List<CompilationResult> compileAll(
             List<BatchSource> sources, GlobalScope globals, CompilerSettings settings) {
         requireDistinctNewModules(sources, globals);
-        var batch = new BatchCompiler(List.copyOf(sources));
+        var batch = new BatchCompiler(byModuleName(sources));
         var order = batch.dependencyOrder();
         if (order.size() < sources.size()) {
             return batch.cycleResults();
@@ -101,7 +103,7 @@ public final class BatchCompiler {
                 replaced.add(name);
             }
         }
-        var batch = new BatchCompiler(List.copyOf(sources));
+        var batch = new BatchCompiler(byModuleName(sources));
         var order = batch.dependencyOrder();
         if (order.size() < sources.size()) {
             return batch.cycleResults();
@@ -115,7 +117,7 @@ public final class BatchCompiler {
 
     /// Returns the results of the replacements with an import that leads, directly or not, to an installed
     /// module outside the batch that imports the replacement, each carrying E0304 on each such import, in the
-    /// order of the list; empty if there is none.
+    /// order of module names; empty if there is none.
     private List<CompilationResult> installedCycleResults(GlobalScope globals, Set<String> replaced) {
         var results = new ArrayList<CompilationResult>();
         for (var index = 0; index < sources.size(); index++) {
@@ -177,6 +179,14 @@ public final class BatchCompiler {
         return names;
     }
 
+    /// Returns `sources` sorted by module name ([ModuleNames#ORDER]), so that the order of a batch, its cycle
+    /// messages and the order of its diagnostics never depend on the order the host listed them in.
+    private static List<BatchSource> byModuleName(List<BatchSource> sources) {
+        var sorted = new ArrayList<>(sources);
+        sorted.sort(Comparator.comparing(BatchSource::moduleName, ModuleNames.ORDER));
+        return List.copyOf(sorted);
+    }
+
     private static void requireDistinctNewModules(List<BatchSource> sources, GlobalScope globals) {
         var names = new HashSet<String>();
         for (var source : sources) {
@@ -228,8 +238,8 @@ public final class BatchCompiler {
     }
 
     /// Returns the indexes of the sources in dependency order: each after the sources of the batch it imports,
-    /// the earliest in the list first among those free to come next. Sources in a cycle, or after one, are left
-    /// out.
+    /// the one whose module name sorts first among those free to come next. Sources in a cycle, or after one, are
+    /// left out.
     private List<Integer> dependencyOrder() {
         var order = new ArrayList<Integer>();
         var placed = new HashSet<Integer>();
@@ -299,7 +309,7 @@ public final class BatchCompiler {
     }
 
     /// Returns the results of the sources with an import that is part of a cycle, each carrying E0304 on each
-    /// such import, in the order of the list.
+    /// such import, in the order of their module names.
     private List<CompilationResult> cycleResults() {
         var results = new ArrayList<CompilationResult>();
         for (var index = 0; index < sources.size(); index++) {
@@ -353,7 +363,7 @@ public final class BatchCompiler {
 
     /// Returns the message of E0304 for the cycle `path`, the modules in import order, each importing the next
     /// and the last the first: `modules 'a' and 'b' import each other: a imports b, b imports a; move what both
-    /// need into another module`. The cycle is written from its module earliest in the list, so that every
+    /// need into another module`. The cycle is written from the module whose name sorts first, so that every
     /// import of one cycle reports the same message.
     private String cycleMessage(List<Integer> path) {
         var start = path.indexOf(path.stream().min(Integer::compare).orElseThrow());

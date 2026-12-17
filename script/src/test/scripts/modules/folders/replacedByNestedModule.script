@@ -1,0 +1,7 @@
+// A module of a folder replaces a function the host permits it to, by its dotted name.
+// setup: function add as roll
+// setup: permit replacement roll by mods.dice
+// module: mods.dice
+export global fn roll(a: i32, b: i32) -> i32 { return a * b; }
+// snippet: i32
+roll(3, 4) // expect: 12

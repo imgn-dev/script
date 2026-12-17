@@ -48,7 +48,7 @@ class EngineTest {
 
         var module = engine.compile(Source.of("scripts/quest.script", "print(\"quest\");"), vm.definitions());
 
-        assertThat(module.moduleName()).isEqualTo("quest");
+        assertThat(module.moduleName()).isEqualTo("scripts.quest");
         assertThat(module.sourceName()).isEqualTo("scripts/quest.script");
         assertThat(module.warnings()).isEmpty();
         assertThat(printed).isEmpty();
@@ -128,8 +128,8 @@ class EngineTest {
 
         assertThatThrownBy(() -> engine.compile(Source.of("dir/match.script", "print(1);"), definitions))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("'match' (from source 'dir/match.script') is not a valid module name: it must be an "
-                        + "identifier and not a keyword");
+                .hasMessage("source 'dir/match.script' gives no module name: 'match' is not a module name segment: an "
+                        + "identifier that is not a keyword; give the source a module name with Source.withModuleName");
     }
 
     @Test

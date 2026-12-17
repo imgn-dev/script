@@ -1,0 +1,28 @@
+// Modules loaded together install after the modules they import, and otherwise in the order of their names,
+// segment by segment: `a.b` before `a.c` and before `ab`, `monsters` before `monsters.skeleton`. Their event
+// handlers run in that order, whatever the order of the file.
+// setup: load together
+// module: monstersAll
+on tick(dt: f32) { print("monstersAll"); }
+// module: items.key
+import monsters.skeleton;
+on tick(dt: f32) { print("items.key"); }
+// module: monsters.skeleton
+on tick(dt: f32) { print("monsters.skeleton"); }
+// module: ab
+on tick(dt: f32) { print("ab"); }
+// module: monsters
+on tick(dt: f32) { print("monsters"); }
+// module: a.c
+on tick(dt: f32) { print("a.c"); }
+// module: a.b
+on tick(dt: f32) { print("a.b"); }
+// snippet: void
+events.tick.raise(0.5);
+// expect: a.b
+// expect: a.c
+// expect: ab
+// expect: monsters
+// expect: monsters.skeleton
+// expect: items.key
+// expect: monstersAll

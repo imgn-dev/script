@@ -133,9 +133,9 @@ watch follows its variable by name across a reload. One watch that did not chang
 the VM ([milestone 9 benchmarks](../../../../docs/milestones/09-tooling-performance/benchmarks.md)).
 
 `vm.inspect()` describes the whole VM at once, as an [`Inspection`](api:be.imgn.script.Inspection): each module with
-its variables and their values, whether it is enabled and its fault count; the global definitions; the event
-handlers in dispatch order; the live coroutines. It runs no script code and can be called during a call, from a host
-function, but allocates all of it: it is for a debug overlay, not for every frame.
+its source's name, its variables and their values, whether it is enabled and its fault count; the global
+definitions; the event handlers in dispatch order; the live coroutines. It runs no script code and can be called
+during a call, from a host function, but allocates all of it: it is for a debug overlay, not for every frame.
 
 ```java
 List<String> coroutines() {
@@ -169,9 +169,9 @@ benchmarks. That is cheap enough for a development build; a release build leaves
 
 ## A Java debugger
 
-A module compiles to an ordinary class, `script.<module>`, with its source's name, a line number per statement and
-the script's names for parameters and locals. A Java debugger stops in it as in Java code. With `jdb`, start the game
-with the debug agent and attach:
+A module compiles to an ordinary class, `script.<module>` (`script.monsters.skeleton` for `monsters/skeleton.script`),
+with its source's name, a line number per statement and the script's names for parameters and locals. A Java
+debugger stops in it as in Java code. With `jdb`, start the game with the debug agent and attach:
 
 ```text
 java -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=*:5005 -jar game.jar
@@ -184,9 +184,9 @@ jdb -attach 5005
 ```
 
 The exclusions make `step` into another module's function skip the engine's and the JDK's frames. An IDE attaches the
-same way, and shows the source when it finds the file at `script/<source name>` under a source root. A breakpoint
-after a `wait` stops when the coroutine resumes. Module variables are not locals, so the debugger does not show them
-by name; `vm.inspect()` and the console do. Struct locals show as one variable per field (`position$x`). Evaluating
+same way, and shows the source when it finds the file at the class's package path followed by the source's name under
+a source root (`script/hero.script`, `script/monsters/monsters/skeleton.script`). A breakpoint after a `wait` stops
+when the coroutine resumes. Module variables are not locals, so the debugger does not show them by name; `vm.inspect()` and the console do. Struct locals show as one variable per field (`position$x`). Evaluating
 script code from the debugger is not supported.
 
 The design records the details: [the editor API](../../../../docs/design/03-08-editor-api.md), [tooling](../../../../docs/design/05-18-tooling.md)

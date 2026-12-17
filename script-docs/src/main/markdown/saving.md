@@ -169,6 +169,10 @@ not change goes on where it waits. The report of the restored camp reads `recrui
 `Long`), `replace` or `rebind`; each record of `Mismatch` lists the answers it accepts, and anything else fails.
 `restore` returns the mismatches resolved, for the game's log.
 
+A module is known by its name, which comes from its file's path: a script moved to another folder is another module.
+Restoring a save made before `camp.script` moved to `army/camp.script` meets a `ModuleMissing` for `camp`, which
+`Resolution.rename("army.camp")` answers, the state going to the new module, or `drop()`, which leaves it behind.
+
 ## Damaged and hostile saves
 
 [`SavedVm.parse`](api:be.imgn.script.SavedVm) checks the whole file before anything uses it: its checksum, every

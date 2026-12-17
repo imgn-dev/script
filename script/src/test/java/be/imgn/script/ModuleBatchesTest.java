@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import be.imgn.script.internal.runtime.VmInvariants;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.IntSupplier;
 import org.junit.jupiter.api.Test;
@@ -35,17 +36,29 @@ class ModuleBatchesTest {
         assertThat(vm.function("a", "top", IntSupplier.class).getAsInt()).isEqualTo(3);
     }
 
+    /// Among the sources free to come next, the one whose module name sorts first comes first, whatever the order
+    /// of the list: a module's imports still come before it, so `m`, free, comes before `a`, which waits for `z`.
     @Test
-    void amongTheSourcesFreeToComeNextTheEarliestInTheListComesFirst() {
-        var compiled = engine.compileAll(
-                List.of(
-                        source("d", "import b;\nimport c;"),
-                        source("c", "print(3);"),
-                        source("b", "import a;"),
-                        source("a", "print(1);")),
-                vm.definitions());
+    void amongTheSourcesFreeToComeNextTheFirstByModuleNameComesFirst() {
+        var sources = List.of(
+                source("d", "import b;\nimport c;"),
+                source("c", "print(3);"),
+                source("b", "import a;"),
+                source("a", "print(1);"));
+        var waiting = List.of(source("z", "print(26);"), source("a", "import z;"), source("m", "print(13);"));
 
-        assertThat(compiled).extracting(CompiledModule::moduleName).containsExactly("c", "a", "b", "d");
+        for (var shift = 0; shift < sources.size(); shift++) {
+            var shifted = new ArrayList<>(sources);
+            Collections.rotate(shifted, shift);
+            assertThat(engine.compileAll(shifted, vm.definitions()))
+                    .extracting(CompiledModule::moduleName)
+                    .containsExactly("a", "b", "c", "d");
+            var reversed = new ArrayList<>(waiting.reversed());
+            Collections.rotate(reversed, shift);
+            assertThat(engine.compileAll(reversed, vm.definitions()))
+                    .extracting(CompiledModule::moduleName)
+                    .containsExactly("m", "z", "a");
+        }
     }
 
     @Test
@@ -81,7 +94,7 @@ class ModuleBatchesTest {
     }
 
     @Test
-    void aCycleOfThreeModulesIsNamedFromItsModuleEarliestInTheList() {
+    void aCycleOfThreeModulesIsNamedFromItsModuleFirstByName() {
         var failure = catchThrowableOfType(
                 CompilationException.class,
                 () -> engine.compileAll(
@@ -92,12 +105,12 @@ class ModuleBatchesTest {
                                 source("b", "import c;")),
                         vm.definitions()));
 
-        var message = "modules 'c', 'a' and 'b' import each other: c imports a, a imports b, b imports c; move what "
+        var message = "modules 'a', 'b' and 'c' import each other: a imports b, b imports c, c imports a; move what "
                 + "both need into another module";
         assertThat(failure.diagnostics())
                 .extracting(d -> d.location().sourceName(), d -> d.location().line(), Diagnostic::message)
                 .containsExactly(
-                        tuple("c.script", 1, message), tuple("a.script", 2, message), tuple("b.script", 1, message));
+                        tuple("a.script", 2, message), tuple("b.script", 1, message), tuple("c.script", 1, message));
     }
 
     @Test
@@ -192,7 +205,9 @@ class ModuleBatchesTest {
         vm.load(source("taken", "print(1);"));
 
         assertThatThrownBy(() -> engine.compileAll(
-                        List.of(source("twice", "print(1);"), Source.of("dir/twice.script", "print(2);")),
+                        List.of(
+                                source("twice", "print(1);"),
+                                Source.of("dir/other.script", "print(2);").withModuleName("twice")),
                         vm.definitions()))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("two sources of the batch are of module 'twice'");

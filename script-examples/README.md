@@ -177,7 +177,8 @@ modules follow the fight, each on its own, and share their rules through imports
   read-only global `timer`, and the interface [`Alarm`](src/main/java/be/imgn/script/examples/events/Alarm.java), so
   that a script function converts to it.
   - It **loads the modules together** with `vm.loadAll`, listed as `loot`, `achievements`, `combat`: the VM installs
-    each module after the ones it imports, so `combat` comes first whatever the order of the list.
+    each module after the ones it imports, and otherwise in the order of their names, so `combat` comes first, then
+    `achievements` and `loot`, whatever the order of the list.
   - Each turn, it computes a blow's damage with the exported `combat.damage`, called through an
     `IntBinaryOperator` from `vm.function`, then **raises the events** through
     [`EntityHit`](src/main/java/be/imgn/script/examples/events/EntityHit.java) and
@@ -197,7 +198,7 @@ modules follow the fight, each on its own, and share their rules through imports
   `sortBy`, cheapest first.
 
 The VM runs the handlers of an event in the order the modules were installed, and each module's handlers in their
-order, so `loot` reacts to a death before `achievements`, whose declared handler runs before the subscribed lambda.
+order, so `achievements` reacts to a death before `loot`, its declared handler before the subscribed lambda.
 
 `EventsExampleTest` runs the example and compares the story with
 [`transcript.txt`](src/test/resources/be/imgn/script/examples/events/transcript.txt).

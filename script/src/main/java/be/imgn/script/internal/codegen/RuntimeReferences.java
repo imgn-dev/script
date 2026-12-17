@@ -137,12 +137,19 @@ final class RuntimeReferences {
         context.code().invokedynamic(DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
     }
 
+    /// Returns how the name of a call or a linkage constant writes the module `moduleName`: its segments joined by
+    /// `$`, since a `.` may not appear in a member name of a class file (`monsters$skeleton` for
+    /// `monsters.skeleton`). The name only labels the call or constant, whose linkage entry is found by index.
+    static String memberNameOf(String moduleName) {
+        return moduleName.replace('.', '$');
+    }
+
     /// Calls the function of another module `request` names through its script call site (milestone 6 design
     /// 6.6), with the arguments on the stack: an `invokedynamic` named [CompilerRuntime#SCRIPT_CALL_PREFIX], the
     /// module and the method.
     static void invokeScriptFunction(EmissionContext context, LinkageRequest.ImportedFunction request) {
         var index = context.linkage().indexOf(request);
-        var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + request.module() + "$" + request.methodName();
+        var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + memberNameOf(request.module()) + "$" + request.methodName();
         context.code()
                 .invokedynamic(
                         DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
@@ -154,7 +161,7 @@ final class RuntimeReferences {
     /// registers. The snippet's class names no class of the module.
     static void invokeModuleMethod(EmissionContext context, LinkageRequest.ModuleMethod request) {
         var index = context.linkage().indexOf(request);
-        var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + request.module() + "$" + request.methodName();
+        var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + memberNameOf(request.module()) + "$" + request.methodName();
         context.code()
                 .invokedynamic(
                         DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
@@ -201,7 +208,7 @@ final class RuntimeReferences {
     /// Pushes the starter of coroutines of the module of `request` (milestone 10 design 4.1), through a linkage
     /// constant named `starter$`, or `owningStarter$` for the owning one, and the module.
     static void loadCoroutineStarter(EmissionContext context, LinkageRequest.CoroutineStarter request) {
-        var name = (request.owning() ? "owningStarter$" : "starter$") + request.module();
+        var name = (request.owning() ? "owningStarter$" : "starter$") + memberNameOf(request.module());
         loadLinkageEntry(context, request, name, CompilerRuntime.COROUTINE_STARTER);
     }
 
@@ -220,7 +227,7 @@ final class RuntimeReferences {
     static void loadFunctionConstant(EmissionContext context, LinkageRequest.FunctionConstant request) {
         var name = request.module().equals(context.moduleName())
                 ? request.functionName()
-                : request.module() + "$" + request.functionName();
+                : memberNameOf(request.module()) + "$" + request.functionName();
         loadLinkageEntry(context, request, name, CompilerRuntime.FUNCTION_VALUE);
     }
 

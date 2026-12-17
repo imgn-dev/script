@@ -10,14 +10,6 @@ the owner's request of 2026-12-17.
 2. With it off, `vm.save()` writes no generator state and `restore` expects none.
 3. With it off, `vm.random()` throws.
 
-## C. Modules and script files (must)
-
-1. Module names that survive directories: the folder hierarchy as the module hierarchy (`monsters/skeleton.script` and
-   `items/skeleton.script` must not collide), with script discovery in a folder.
-2. Imports that follow the hierarchy: `import monsters.skeleton` or equivalent.
-3. A stable installation order for a whole folder: dependency order, then path order among independent modules.
-4. Diagnostics and stack traces that show the full path.
-
 ## D. Getting content out of scripts (must)
 
 1. Read an exported `const` or `let` from the host by module and name: `i32`, `i64`, `f32`, `bool`, `string`, and

@@ -33,7 +33,8 @@ public final class CompiledModule {
                 .toList();
     }
 
-    /// Returns the module's name, derived from its source name (see [Source]).
+    /// Returns the module's name, its source's [Source#moduleName()]: given, or derived from its path
+    /// (`monsters.skeleton` for `monsters/skeleton.script`).
     ///
     /// @return the name of the module
     /// @since 0.1.0

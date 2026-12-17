@@ -1,0 +1,5 @@
+// A module's dotted name is no name in another module's code: only an import binds it.
+// module: monsters.skeleton
+export fn kind() -> string { return "monster"; }
+// module: game
+print(monsters.skeleton.kind()); // expect error E0201: unknown name 'monsters'

@@ -45,7 +45,8 @@ code back to life and let a shared save inject code into the game (5.13.13). So:
   after a restore, even when a module of that name is installed later.
 - **Installation order.** A restore installs the module list it takes in the list's order, a dependency order as
   `compileAll` returns it. Saved modules keep their saved **positions** (which order event handlers, 5.12); a module
-  not in the save comes after every saved one, in list order (5.13.9).
+  not in the save comes after every saved one, in list order (5.13.9), which `compileAll` fixes by imports and module
+  names, not by the order of its own list.
 - **Publications and replacements** (`export global`, `permitReplacement`) come from the current code and the host's
   permissions, as for any installation; ownership of global paths comes with the modules (5.8). A module the save
   lists replaces what its code replaces without the restoring VM's permission, which the saved VM gave and which the
@@ -229,6 +230,10 @@ order.
 
 **The `MODULES` section** lists the installed modules in position order: a count, then per module its name, its
 variable count, and per variable in declaration order its name, a byte (1 for `var`, 0 for `let`) and its type index.
+A module's name is its whole dotted name (`monsters.skeleton`), written as any string: the reader requires only that
+the names be distinct (V4), each bounded by the bytes left (V2), and derives no class, file or path from one, so
+an odd name (empty, `../x`, `a..b`, thousands of characters) is a module no current code has, a `ModuleMissing`
+(`HostileRestoreTest`).
 **The `HOST` section** lists the writable host variables sorted by path (UTF-16 order, not definition order: D1): a
 count, then per variable its path, its type index and a byte, 1 if its value is saved (a script-value type), 0 for a
 binding.
@@ -686,6 +691,9 @@ value, as every variable does ([language 2](../language/02-source-files-and-modu
 declarations, which are code. Renames are resolutions: the hook answers `rename("health")` to
 `VariableMissing(combat, hp, i32)`, the saved `hp` binds to the current `health`, and `health`'s initialiser does not
 run. A rename that targets something the save also has, or two saved elements renamed to one, fails the match.
+A module is its name alone: a script moved to another folder (`monsters/skeleton.script` to
+`undead/skeleton.script`) is the saved module `monsters.skeleton` missing and a new module `undead.skeleton`, and the
+host keeps its state with `rename("undead.skeleton")` on the `ModuleMissing`, or drops it.
 Renaming a type renames it in every type that mentions it and in function types, so values flow through, and renames
 its methods' and operators' identities; renaming a function renames the enclosing identity of every lambda inside it
 (B6); renaming a module renames its types (`old.Damage` becomes `new.Damage`) and its functions' identities.
@@ -888,8 +896,9 @@ public List<Mismatch> reload(List<Source> sources, Migration migration)         
 
 - **HR1. Compiling a reload.** `compileReload` is `compileAll` (5.8) except that a source whose module is installed in
   the snapshot is a **replacement**: the batch is compiled against the snapshot **without** the interfaces and
-  publications of the replaced modules, plus the batch's own interfaces in dependency order. A source of a module not
-  installed is an **addition**. A replacement that imports, directly or not, an installed module outside the batch
+  publications of the replaced modules, plus the batch's own interfaces in dependency order, then module name order as
+  for `compileAll`. A source of a module not installed is an **addition**; a script moved to another folder is one, its
+  old module staying installed (5.8). A replacement that imports, directly or not, an installed module outside the batch
   that imports the replaced module is a cycle, E0304. The compiled modules are marked as compiled for a reload:
   `install` refuses them and `installReload` refuses others (`IllegalArgumentException`).
 - **HR2.** `installReload` replaces the batch's modules and adds its additions in one atomic step, between calls

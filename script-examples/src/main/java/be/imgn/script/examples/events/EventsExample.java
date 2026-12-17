@@ -19,7 +19,7 @@ import java.util.function.IntBinaryOperator;
 /// host's clock as the read-only global variable `timer`.
 ///
 /// Three modules are **loaded together** with `vm.loadAll`, listed in an order that does not matter, since the
-/// VM installs each module after the modules it imports:
+/// VM installs each module after the modules it imports, and otherwise in the order of their names:
 ///
 /// - `combat` exports the damage rules and the struct `Drop`, which the host and the two other modules share;
 /// - `achievements` imports `combat` and handles both events with **declared handlers**, and **subscribes** a
@@ -119,12 +119,16 @@ public final class EventsExample {
         vm.function("achievements", "report", Runnable.class).run();
     }
 
+    /// Returns the script `name` of the resources, its module named after the file alone: the example's folder
+    /// (`mods/` in `mods/game.script`) only keeps the examples apart, so the module is `game`, not `mods.game`.
     private static Source resource(String name) {
         try (var input = EventsExample.class.getClassLoader().getResourceAsStream(name)) {
             if (input == null) {
                 throw new IllegalStateException("the resource " + name + " is missing");
             }
-            return Source.of(name, new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            var module = name.substring(name.lastIndexOf('/') + 1, name.length() - ".script".length());
+            return Source.of(name, new String(input.readAllBytes(), StandardCharsets.UTF_8))
+                    .withModuleName(module);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

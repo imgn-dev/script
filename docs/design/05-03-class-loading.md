@@ -1,12 +1,20 @@
 ### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6, M7, M9, M10)*
 
 Each compiled unit installed into a VM gets its own **unit class loader** (`ScriptClassLoader`), which defines the
-unit's classes as ordinary classes in the package `script` (a module `combat` compiles to `script.combat`) and holds the
-unit's linkage table. The loader is named after the unit (`script:combat`), and stack trace elements carry that name,
-which is how script frames are recognised. A snippet's class is `script.$snippet` in a loader named `script:<snippet>`,
-and the linker unit of a host-function shape (5.5) `script.$linker` in `script:<linker>`; neither name is an identifier,
-so no module can have it. A snippet's class is initialised when it is installed, not at its first call, which a host
-function may make deep in a recursion (5.6). *(M4)* Each struct global variable's bridge unit (5.16) is a class
+unit's classes as ordinary classes under the package `script` (a module `combat` compiles to `script.combat`, a module
+`monsters.skeleton` to `script.monsters.skeleton`, in the package `script.monsters`) and holds the unit's linkage
+table. The loader is named after the unit (`script:combat`, `script:monsters.skeleton`), and stack trace elements
+carry that name, which is how script frames are recognised: a frame's module is the loader's name after `script:`,
+whole, never the class's simple name. The dots of a module's name are package separators in a binary name, which the
+unit loader defines as it defines any other, having no parent to consult; the class `script.monsters` of a module
+`monsters` and the package `script.monsters` of `monsters.skeleton` live in different loaders and never meet. A member
+name cannot hold a `.`, so where a module's name labels a call site or a linkage constant (the `$script$` call of
+another module's function, the cell of its variable, its coroutine starters), its dots are written `$`
+(`$script$monsters$skeleton$spawn`): the name is only a label, the linkage entry being found by index (5.5). A
+snippet's class is `script.$snippet` in a loader named `script:<snippet>`, and the linker unit of a host-function
+shape (5.5) `script.$linker` in `script:<linker>`; neither name is an identifier, so no module can have it.
+A snippet's class is initialised when it is installed, not at its first call, which a host function may make deep in
+a recursion (5.6). *(M4)* Each struct global variable's bridge unit (5.16) is a class
 `script.$global` followed by a counter, in a loader of its own named `script:<global path>` (`script:<global
 world.spawn>`), whose linkage table holds the variable's cells. *(M6)* An engine's **adapter unit** for a host
 functional interface (5.12) is a class `script.$adapter` in a loader named `script:<adapter ` followed by the
@@ -102,8 +110,10 @@ not by stepping. `DebuggerTest` stops at such a breakpoint, its variables and it
 - **An IDE.** Attach a remote JVM debug configuration to the same agent, or debug the host directly. Reach script code
   by stepping into the host's `vm.call` or `vm.function` handle with the engine's and the JDK's packages in the
   stepping filters, or by a breakpoint on the class `script.combat` and a line, where the IDE offers one by class name.
-  It shows the source when it finds the file under a source root at the path `script/<source name>`, the classes'
-  package being `script`. The IDE side is not tested; the JDI test covers what an IDE asks of the JVM.
+  It shows the source when it finds the file under a source root at the class's package path followed by its
+  `SourceFile`, the whole source name (`script/combat.script`, `script/monsters/monsters/skeleton.script`): the
+  `SourceFile` keeps the source's folders, so that stack traces name it whole. The IDE side is not tested; the JDI test
+  covers what an IDE asks of the JVM.
 - **Limits.** Module and global variables are VM cells, not locals: a debugger shows them through the cells' fields,
   not by name (`vm.inspect()` and `vm.console` do, 5.18). Struct values are scalars: an inspector shows `position$x`
   and `position$y`, not a `position`. A breakpoint suspends the host thread that called into the VM, usually the game

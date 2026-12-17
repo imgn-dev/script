@@ -1,0 +1,8 @@
+// Two imports whose module names end with the same segment bind the same name: the second needs `as`.
+// module: monsters.skeleton
+export fn kind() -> string { return "monster"; }
+// module: items.skeleton
+export fn kind() -> string { return "key"; }
+// module: game
+import monsters.skeleton;
+import items.skeleton; // expect error E0303: 'skeleton' is imported from module 'items.skeleton' and already defined in this module by the import from module 'monsters.skeleton'

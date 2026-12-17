@@ -410,4 +410,31 @@ class HostileRestoreTest {
         vm.restore(SavedVm.parse(parts.save()), modules);
         VmInvariants.check(vm);
     }
+
+    /// Module names are matched by their text alone: a saved name that no module of the current code has, whatever
+    /// it holds (empty, dotted like a path, absolute, very long), is a `ModuleMissing`, never a class, a file or a
+    /// path looked up.
+    @Test
+    void oddModuleNamesAreMissingModules() {
+        var names = List.of("", "a..b", "../x", "/srv/x", "C:\\x", "monsters.skeleton", "x".repeat(10_000) + ".y", "m");
+        var modules = new SaveBytes().u8(names.size());
+        names.forEach(name -> modules.string(name).varint(0));
+        var save = save(schema(types()), modules, new SaveBytes().u8(0), new SaveBytes().u8(0));
+        var target = target("var kept = 1;\nexport fn get() -> i32 { return kept; }");
+
+        assertThat(SavedVm.parse(save).moduleNames()).isEqualTo(names);
+        assertRefused(
+                target, save, StateMismatchException.class, "module 'monsters.skeleton' is not in the current code");
+        var missing = new ArrayList<String>();
+        var vm = assertRestored(target, save, mismatch -> {
+            if (mismatch instanceof Mismatch.ModuleMissing(var module)) {
+                missing.add(module);
+            }
+            return Resolution.drop();
+        });
+
+        assertThat(missing).isEqualTo(names.subList(0, names.size() - 1));
+        assertThat(vm.call("m", "get")).isEqualTo(1);
+        assertThat(SavedVm.parse(vm.save()).moduleNames()).containsExactly("m");
+    }
 }

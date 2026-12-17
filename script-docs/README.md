@@ -37,8 +37,9 @@ Script blocks state their outcome with the comments of the script test suite
 - `// expect: text` on a line that prints `text` (`// expect:` alone for an empty line);
 - `// expect error E0210: message` (or `warning W0001`) on the line the diagnostic starts on;
 - `// expect trap: description` on the line that traps;
-- `// module: name`, alone on its line, to start a module; the code before the first is the module `main`. The
-  modules load in order, so a later one can import an earlier one.
+- `// module: name`, alone on its line, to start a module (a dotted name, `monsters.skeleton`, is the script
+  `monsters/skeleton.script`); the code before the first is the module `main`. The modules load in order, so a later
+  one can import an earlier one.
 
 **Fixtures.** A block runs on a new VM of `Engine.create()`, unless its fence names a fixture:
 `script fixture=Heroes` runs it on the fixture `Heroes`, a class of the page's example package that implements

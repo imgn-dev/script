@@ -1,0 +1,7 @@
+// Modules of different folders that import each other form a cycle, named with their whole names from the one
+// whose name sorts first.
+// setup: load together
+// module: quests.intro
+import npcs.guard; // expect error E0304: modules 'npcs.guard' and 'quests.intro' import each other: npcs.guard imports quests.intro, quests.intro imports npcs.guard; move what both need into another module
+// module: npcs.guard
+import quests.intro; // expect error E0304: modules 'npcs.guard' and 'quests.intro' import each other: npcs.guard imports quests.intro, quests.intro imports npcs.guard; move what both need into another module

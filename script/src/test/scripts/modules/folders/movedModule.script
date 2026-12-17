@@ -1,0 +1,29 @@
+// A module moved to another folder is another module: a restore finds the saved one missing, and a rename answer
+// gives its state to the module of its new name.
+// module: monsters.skeleton
+export var kills = 3;
+// module: game
+import monsters.skeleton;
+export global fn report() -> i32 { return skeleton.kills; }
+// snippet: i32
+report() // expect: 3
+// restore: monsters.skeleton removed
+// restore: undead.skeleton
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: module 'monsters.skeleton' is not in the current code
+export var kills = 0;
+// restore: game
+import undead.skeleton;
+export global fn report() -> i32 { return skeleton.kills; }
+// snippet: i32
+report() // expect: 3
+// setup: migration rename module monsters.skeleton to undead.skeleton
+// restore: monsters.skeleton removed
+// restore: undead.skeleton
+// expect: migration: module 'monsters.skeleton' is not in the current code
+export var kills = 0;
+// restore: game
+import undead.skeleton;
+export global fn report() -> i32 { return skeleton.kills; }
+// snippet: i32
+report() // expect: 3

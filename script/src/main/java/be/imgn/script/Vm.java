@@ -52,6 +52,10 @@ import org.jspecify.annotations.Nullable;
 /// A module may replace a function another owner defined only with the host's permission
 /// ([#permitReplacement(String, String)]); every call through the path then runs the module's function.
 ///
+/// **Module names.** A module is named after its source ([Source#moduleName()]): `monsters/skeleton.script` is the
+/// module `monsters.skeleton`. Every method that takes or returns a module's name, to call it, run a console line in
+/// it, watch it, disable it, time it or name it in a save, uses that whole dotted name.
+///
 /// **Functions passed to Java.** A script passes a function to Java as an object of a declared functional
 /// interface ([Engine.Builder#declareClass(Class)]). Each call of that object enters this VM, as a call of
 /// an entry point of [#function(String, String, Class)] does: it must be made on the thread the VM is confined to,
@@ -95,15 +99,15 @@ public final class Vm {
     /// Compiles `source` as a module against this VM's current definitions, installs it, and runs its top-level
     /// statements: the same as `install(engine.compile(source, definitions()))`.
     ///
-    /// The module is named after the source (see [Source]). Installation is all or nothing: if compilation
-    /// fails or the top-level statements trap, the module is not installed, and a module of the same name can
-    /// be loaded later. Compiling needs a thread stack of 512 KiB for the most deeply nested sources ([Engine]).
+    /// The module is named after the source ([Source#moduleName()]). Installation is all or nothing: if
+    /// compilation fails or the top-level statements trap, the module is not installed, and a module of the same
+    /// name can be loaded later. Compiling needs a thread stack of 512 KiB for the most deeply nested sources
+    /// ([Engine]).
     ///
     /// @param source the module's source
     /// @return the compiled module, with its warnings
     /// @throws NullPointerException if `source` is `null`
-    /// @throws IllegalArgumentException if the module name derived from the source name is not an identifier,
-    ///     or is a keyword
+    /// @throws IllegalArgumentException if the source gives no module name ([Source#moduleName()])
     /// @throws IllegalStateException if a module of that name is installed or being installed in this VM
     /// @throws CompilationException if the source has compile errors; it carries every diagnostic
     /// @throws ScriptTrap if the module's top-level statements trap
@@ -111,7 +115,7 @@ public final class Vm {
     public CompiledModule load(Source source) {
         runtime.requireDefinitionsUnlocked();
         requireNonNull(source, "source");
-        var moduleName = Engine.moduleNameOf(source);
+        var moduleName = source.moduleName();
         runtime.requireNameIsFree(moduleName);
         var module = engine.compileModule(source, moduleName, runtime.globals().scope());
         runtime.install(module.compilationResult());
@@ -123,17 +127,19 @@ public final class Vm {
     /// `engine.compileAll(sources, definitions())` followed by [#install(CompiledModule)] of each module it
     /// returns, in order.
     ///
-    /// The sources may import each other in any order of the list (see
-    /// [Engine#compileAll(List, VmDefinitions)]). If compilation fails, nothing is installed. If a module's
-    /// top-level statements trap, the installation stops there: the modules installed before it stay
-    /// installed, it and the modules after it are not, and the trap, which names its module, is thrown. Those
-    /// modules can be loaded again later.
+    /// The sources may come in any order of the list: they are installed in the order of
+    /// [Engine#compileAll(List, VmDefinitions)], each after the modules it imports, then by module name, so the
+    /// same sources always install in the same order, which is the order their event handlers run in
+    /// ([Source#allIn(java.nio.file.Path)] lists the scripts of a folder). If compilation fails, nothing is
+    /// installed. If a module's top-level statements trap, the installation stops there: the modules installed
+    /// before it stay installed, it and the modules after it are not, and the trap, which names its module, is
+    /// thrown. Those modules can be loaded again later.
     ///
     /// @param sources the modules' sources
     /// @return the compiled modules, with their warnings, in the order they were installed
     /// @throws NullPointerException if `sources` or one of its elements is `null`
-    /// @throws IllegalArgumentException if a module name derived from a source name is not an identifier or is
-    ///     a keyword, two sources are of the same module, or a source's module is installed in this VM
+    /// @throws IllegalArgumentException if a source gives no module name ([Source#moduleName()]), two sources are
+    ///     of the same module, or a source's module is installed in this VM
     /// @throws IllegalStateException if a module of the batch is being installed in this VM
     /// @throws CompilationException if a source has compile errors, or sources import each other; it carries
     ///     the diagnostics of every source compiled, in dependency order
@@ -364,7 +370,7 @@ public final class Vm {
     /// ```
     ///
     /// @param path the function's path, such as `roll` or `spawnWave`
-    /// @param moduleName the name of the module that may replace it
+    /// @param moduleName the name of the module that may replace it, such as `loadedDice` or `mods.loadedDice`
     /// @throws NullPointerException if an argument is `null`
     /// @throws IllegalArgumentException if `path` is not a valid path, or names no function of this VM: it is not
     ///     defined, is a namespace, is a definition of the engine, which every VM of the engine shares, or is not a
@@ -376,8 +382,7 @@ public final class Vm {
         requireNonNull(moduleName, "moduleName");
         GlobalPaths.validate(path);
         if (!ModuleNames.isValid(moduleName)) {
-            throw new IllegalArgumentException(
-                    "'" + moduleName + "' is not a valid module name: it must be an identifier and not a keyword");
+            throw new IllegalArgumentException(ModuleNames.invalidMessage(moduleName));
         }
         runtime.globals().permitReplacement(path, moduleName);
     }
@@ -884,9 +889,10 @@ public final class Vm {
     /// without running their top-level statements: each module variable takes its saved value; a variable new
     /// to the code, or one a resolution resets, runs its initialiser, in declaration order, module by module; a
     /// module new to the save runs its top-level statements. Saved modules keep their order among each other,
-    /// which orders event handlers; new modules come after them. The saved writable host variables of
-    /// script-value types, the host arrays the engine saves and the random generator take their saved values;
-    /// event subscriptions are listed again in their saved order.
+    /// which orders event handlers; new modules come after them, in list order, which `compileAll` fixes by
+    /// imports and module names. The saved writable host variables of script-value types, the host arrays the
+    /// engine saves and the random generator take their saved values; event subscriptions are listed again in
+    /// their saved order.
     ///
     /// Every mismatch is collected first, and the migration asked about each (see [Mismatch]); while the save is
     /// matched, codecs and the migration run, and every method of this VM throws an [IllegalStateException]. If a

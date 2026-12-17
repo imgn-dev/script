@@ -26,9 +26,10 @@ lambdas passed to script calls as scoped values, which `ScopedValueCoverageTest`
 off; `java/callbacks/` for script functions passed to Java; `java/hostarrays/` for host arrays; `modules/` for files
 of several modules, with `exports/` for what a module exports, the rule that an export uses no private type, and
 what its importers may do with each export, `imports/` for the forms of `import`, the names they bind, and calls,
-values, reads and traps across modules, and `loadOrder/` for modules loaded together: their order, cycles, and the
-errors and traps of a batch; `globalscope/publishing/` for what modules publish into the global scope (`export
-global`), its use by other modules, snippets and the host, and the conflicts of a published path, and
+values, reads and traps across modules, `loadOrder/` for modules loaded together: their order, cycles, and the
+errors and traps of a batch, and `folders/` for modules in folders: dotted names, the imports of nested modules, the
+order of their batches, and the host, reloads and restores naming them; `globalscope/publishing/` for what modules
+publish into the global scope (`export global`), its use by other modules, snippets and the host, and the conflicts of a published path, and
 `globalscope/replacement/` for a module replacing a function the host permits it to; `events/` for events, with
 `handlers/` for declared handlers: their form, parameters, place and body, `dispatch/` for raises and the order
 handlers run in, nested and recursive raises included, `traps/` for handler traps under each policy of the host's
@@ -135,9 +136,14 @@ lines the file's modules and snippets print, and the result lines of its snippet
 fails on the unexpected output rather than passing silently, but put such an expectation on a line of its own.
 
 **Module sections.** A file is one module named after the file, unless it contains `// module: name` lines (alone on
-their line), each starting a module of that name. Text before the first section is a module named after the file if
+their line), each starting a module of that name. A name may be dotted, as the module of a script in a folder is
+(`// module: monsters.skeleton`, the script `monsters/skeleton.script`), and so may every module a directive names:
+`// snippet in MODULE: TYPE`, `// reload: MODULE`, `// restore: MODULE`, `// setup: disable MODULE`, `// setup: watch
+PATH in MODULE`, `// setup: permit replacement PATH by MODULE`, `// expect faults: MODULE=N`, `// inspect:
+MODULE.NAME` and the migration answers on modules. Text before the first section is a module named after the file if
 it holds anything besides blank lines and comments. Modules load into one VM in file order; line numbers in
-diagnostics and traps are those of the file, and the source name is the file's path relative to this directory.
+diagnostics and traps are those of the file, and the source name is the file's path relative to this directory, each
+section's module being named by its directive, not after that path.
 
 **Failed installations.** `// expect install trap: DESCRIPTION` expects the installation of the module section it is
 in to trap with that description, the innermost script frame on the comment's line (milestone 6 design 2.5): the
@@ -149,11 +155,11 @@ and an `expect trap` comes after its last install trap.
 **Loading together.** `// setup: load together`, before every section, every other setup directive and all code,
 loads the file's module sections as one batch, as `vm.loadAll` does (milestone 6 design 6.4): at the first module
 section, after the setup steps of every module section in file order, the runner compiles all of them together, each
-after the modules it imports, then installs them in that order; later module sections are not loaded again. So
-modules print in dependency order, which the `expect:` lines follow; snippet sections run where they stand. Errors of
-the batch are compared like any file's; a cycle reports E0304 on each of its imports, and nothing is compiled. An
-install trap ends the batch: the trapping module and the modules after it in dependency order are not installed, and
-the runner goes on with the next snippet section only. A file that loads together has at least two module sections.
+after the modules it imports and otherwise in the order of their names (language 11.3), whatever their order in the
+file, then installs them in that order; later module sections are not loaded again. So modules print in that order,
+which the `expect:` lines follow; snippet sections run where they stand. Errors of the batch are compared like any
+file's; a cycle reports E0304 on each of its imports, and nothing is compiled. An install trap ends the batch: the
+trapping module and the modules after it in that order are not installed, and the runner goes on with the next snippet section only. A file that loads together has at least two module sections.
 
 **Snippet sections.** A `// snippet: TYPE` line (alone on its line) starts a snippet section instead: its text, up to
 the next section line, is evaluated as a snippet in the VM, after the sections before it, as `vm.snippet` or

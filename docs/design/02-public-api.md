@@ -9,7 +9,7 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9) | M2, M3, M4, M5, M6, M7, M8, M9 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
 | `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, the clock of coroutines (M10) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10 |
-| `Source`             | A named piece of script text                                                           | M0        |
+| `Source`             | A named piece of script text, its module named after its path or given (2, language 2) | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
 | `DefinitionsChangedException` | Thrown by an installation whose definitions changed since its snapshot; also for imports and publications (M6) | M2, M6 |
@@ -102,7 +102,7 @@ Milestone 5 adds (milestone 5 design 6, 9, 11):
 Milestone 6 adds (milestone 6 design 10.1):
 
 - **Batches of modules** (5.8): `Engine.compileAll(List<Source>, VmDefinitions)`, which orders sources by their
-  imports (each after the sources of the batch it imports, the earliest in the list first among those free to come
+  imports (each after the sources of the batch it imports, the first by module name among those free to come
   next) and compiles each against the snapshot plus the interfaces of the sources before it, returning the compiled
   modules in that order; and `Vm.loadAll(List<Source>)`, `compileAll` against `definitions()` followed by `install` of
   each, stopping at the first initialiser that traps (the modules before it stay installed). A cycle is E0304 on each
@@ -228,6 +228,37 @@ Milestone 9 adds (5.18, 3.8):
   result forms `i32.fromLong` and `i32.wrapLong` are gone, `i32(x)` and the general `i32.wrap(x)` converting an `i64`.
   A functional interface's parameter limit counts slots, two per `long`. A saved `int[]` host column restores into a
   `long[]` column.
+
+Modules in folders (language 2, 11.3) add:
+
+- **Module names from paths.** `Source` is a final class, no longer a record: `Source.of(name, text)` as before, and
+  `withModuleName(String)`, a copy whose module is the name given, for a source whose name gives none (an absolute
+  path, a URL, a database key) or that the host names otherwise. `moduleName()` is that name, else the name derived
+  from the source's name: its segments split at `/` and `\`, the last without `.script`, joined by `.`
+  (`monsters/skeleton.script` is `monsters.skeleton`); a source whose name gives no module name throws
+  `IllegalArgumentException` naming the source and why (an empty, `.` or `..` segment, an absolute path, a segment
+  that is not an identifier or is a keyword), the first time a module name is needed. `equals` compares the name, the
+  text and the explicit module name. Every method that takes a module name (`call`, `function`, `console`,
+  `evaluateInModule`, `watch`, `disableModule`, `faultCount`, `cancelCoroutines`, `permitReplacement`, `timing`,
+  `definingModule`'s result, `SavedVm.moduleNames()`, migrations' `ModuleMissing` and `rename`) takes or gives the
+  whole dotted name.
+- **Folders.** `Source.allIn(Path root)` reads every regular file whose name ends with `.script` under `root`, at any
+  depth, as UTF-8 (`MalformedInputException` otherwise), each named by its path relative to `root` with `/` between
+  segments whatever the platform, and returns them in the order of their module names. Symbolic links are not
+  followed, neither to folders nor to files, so the scripts are those the tree holds and the walk always ends. A
+  `root` that is not a folder is a `NotDirectoryException`; an empty folder gives an empty list. A file whose path
+  gives no module name is an `IllegalArgumentException` naming the path, and so are two paths of one module name,
+  which only a file name holding a `\` can give (`a\b.script` beside `a/b.script`, on Unix).
+- **Batch order.** `compileAll`, `loadAll`, `compileReload` and `reload` order a batch by its imports, then by module
+  name, never by the order of the list: among the sources whose imports of the batch are all placed, the one whose
+  module name sorts first comes next, names sorting segment by segment by the UTF-16 code units of each segment, a
+  name before the longer names it is a prefix of (`a` < `a.b` < `a.c` < `ab`). `ModuleNames.ORDER` is that order:
+  `String.compareTo` on the dotted names, which is the same, since `.` sorts before every character of an identifier.
+  So a batch installs, runs its handlers, saves and compiles to the same classes whatever the order of its list; a
+  cycle is named from its module whose name sorts first.
+- **Tooling.** `Inspection.Module` gains `sourceName()`, the name of the source the module was compiled from, beside
+  its dotted `name()`; `ScriptStackFrame.sourceName()`, `SourceLocation.sourceName()` and `Diagnostic.render()` give
+  the source's whole name, folders and all.
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

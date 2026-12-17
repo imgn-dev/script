@@ -31,6 +31,10 @@ error[E0201]: unknown name 'totl'
   |       ^^^^
 ```
 
+The source is named as the game loaded it, folders included: an error in `monsters/skeleton.script` reads
+`monsters/skeleton.script:4:9`, and a trap's frames name the same file and the module `monsters.skeleton`, so two
+scripts of the same file name in different folders are never confused.
+
 The code is what to look up: the [diagnostics](../../../../docs/DIAGNOSTICS.md) page explains each one, with an
 example, and codes never change meaning. The message may be reworded between versions. Codes are grouped by stage:
 `E00xx` for characters and literals, `E01xx` for syntax, `E02xx` for types and names, `E03xx` for modules, the global

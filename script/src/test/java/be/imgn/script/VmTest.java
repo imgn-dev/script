@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.vm.GlobalScope;
@@ -91,7 +92,7 @@ class VmTest {
 
         var module = vm.load(Source.of("scripts/warnings.script", text));
 
-        assertThat(module.moduleName()).isEqualTo("warnings");
+        assertThat(module.moduleName()).isEqualTo("scripts.warnings");
         assertThat(module.sourceName()).isEqualTo("scripts/warnings.script");
         assertThat(module.warnings()).extracting(Diagnostic::code).containsExactly("W0001", "W0002");
         assertThat(module.warnings())
@@ -174,9 +175,10 @@ class VmTest {
 
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
         assertThat(trap.getMessage()).isEqualTo("integer division by zero");
-        assertThat(trap.moduleName()).isEqualTo("combat");
+        assertThat(trap.moduleName()).isEqualTo("scripts.combat");
         assertThat(trap.scriptStackTrace())
-                .containsExactly(new ScriptStackFrame("combat", "scripts/combat.script", "<module initialiser>", 2));
+                .containsExactly(
+                        new ScriptStackFrame("scripts.combat", "scripts/combat.script", "<module initialiser>", 2));
         assertThat(printed).containsExactly("1");
     }
 
@@ -237,23 +239,48 @@ class VmTest {
         });
     }
 
+    /// A module is named after the whole path of its source, `/` and `\` alike, so that two files of the same name
+    /// in two folders are two modules.
     @Test
-    void moduleNamesComeFromTheSourceName() {
+    void moduleNamesComeFromTheSourcePath() {
         vm.load(Source.of("scripts/combat.script", "print(1);"));
+        vm.load(Source.of("other/combat.script", "print(2);"));
 
-        assertThatThrownBy(() -> vm.load(Source.of("other/combat.script", "print(2);")))
+        assertThatThrownBy(() -> vm.load(Source.of("scripts\\combat.script", "print(3);")))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("a module named 'combat' is already loaded");
+                .hasMessage("a module named 'scripts.combat' is already loaded");
+        assertThat(printed).containsExactly("1", "2");
+        assertThat(vm.inspect().modules())
+                .extracting(Inspection.Module::name, Inspection.Module::sourceName)
+                .containsExactly(
+                        tuple("scripts.combat", "scripts/combat.script"), tuple("other.combat", "other/combat.script"));
     }
 
     @Test
     void invalidModuleNamesAreRejected() {
-        for (var sourceName : List.of("2fast.script", "match.script", "a-b.script", "_.script", "")) {
+        var sourceNames = List.of(
+                "2fast.script",
+                "match.script",
+                "a-b.script",
+                "_.script",
+                "",
+                "./a.script",
+                "/home/a.script",
+                "\\a.script",
+                "C:\\scripts\\a.script",
+                "a/../b.script",
+                "a//b.script",
+                "a/.script",
+                "my-folder/a.script",
+                "a.b.script");
+        for (var sourceName : sourceNames) {
             assertThatThrownBy(() -> vm.load(Source.of(sourceName, "print(1);")))
                     .as(sourceName)
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageContaining("is not a valid module name");
+                    .hasMessageStartingWith("source '" + sourceName + "' gives no module name: ")
+                    .hasMessageEndingWith("; give the source a module name with Source.withModuleName");
         }
+        assertThat(vm.inspect().modules()).isEmpty();
     }
 
     @Test

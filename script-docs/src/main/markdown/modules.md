@@ -2,10 +2,9 @@
 
 ## One file, one module
 
-Each script the game loads is a **module**, named by the game when it [loads it](embedding.md#loading-modules) (usually
-after the file: `combat.script` is the module `combat`). A module holds functions, types, constants, variables, and
-statements at the top level, which run once, when the module is installed. Everything is private to the module unless
-marked `export`:
+Each script the game loads is a **module**, named after its file when the game [loads it](embedding.md#loading-modules):
+`combat.script` is the module `combat`. A module holds functions, types, constants, variables, and statements at the
+top level, which run once, when the module is installed. Everything is private to the module unless marked `export`:
 
 ```script
 // module: combat
@@ -59,12 +58,44 @@ fn reset() {
 An exported function may not mention a private type of its module in its parameters or result, since an importer
 could not name it. Two modules may declare the same names: each `Blow` is its own type.
 
+## Folders
+
+Scripts kept in folders are modules named after their path, a `.` for each `/`: `monsters/skeleton.script` is the
+module `monsters.skeleton`, and `items/skeleton.script` the module `items.skeleton`, another module with names of its
+own. An import names the whole module and binds its last part, `skeleton`; `as` picks another name when two imports
+would bind the same one:
+
+```script
+// module: monsters.skeleton
+export struct Skeleton { hp: i32 }
+
+export fn spawn() -> Skeleton { return Skeleton { hp: 12 }; }
+
+// module: items.skeleton
+export fn open(lock: string) -> string { return "the ${lock} opens"; }
+
+// module: dungeon.crypt
+import monsters.skeleton;
+import items.skeleton as key;
+from monsters.skeleton import Skeleton;
+
+let guard: Skeleton = skeleton.spawn();
+print("a skeleton of ${guard.hp} hp"); // expect: a skeleton of 12 hp
+print(key.open("crypt door")); // expect: the crypt door opens
+```
+
+A folder is only part of a name: `monsters` is no module unless a `monsters.script` sits beside the folder, and a
+module of the folder sees the others only through imports. Each part of the path must be a name a script could
+declare, so a folder `my-monsters` holds no module: the game rejects it when it loads the folder, naming the file.
+
 ## Load order
 
 A module can import only modules already installed, so the game loads a module after those it imports; a host that
-loads several at once has them sorted for it. Modules cannot import each other in a cycle: what both need goes into a
-third module. A module that fails to compile is not installed, and neither is one whose top-level statements trap:
-the game can fix it and load it again.
+loads several at once, such as a whole folder, has them sorted for it: each after the modules it imports, and
+otherwise in the order of their names, part by part (`a.b` before `a.c`, both before `ab`). That order never depends
+on how the game listed the files, so event handlers run in the same order on every machine. Modules cannot import
+each other in a cycle: what both need goes into a third module. A module that fails to compile is not installed, and
+neither is one whose top-level statements trap: the game can fix it and load it again.
 
 ## Module state
 

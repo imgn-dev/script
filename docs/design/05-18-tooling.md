@@ -20,11 +20,12 @@ inspection.handlers();     // every live subscription in dispatch order: event p
 inspection.coroutines();   // (M10) every live coroutine in start order: function, module, state, location
 ```
 
-`Inspection` is a record of four lists. `Inspection.Module` gives a module's name, its enabled flag and its fault
-count (5.6, M8) and its definitions: its variables (`VARIABLE` for `var`, `READ_ONLY_VARIABLE` for `let`) with their
-values, its named functions, methods and operators (the initialiser left out), its structs and enums, and its exported
-constants; each with the flag saying whether the module exports it. Private constants are folded at compile time and
-not kept. `globals` lists host and engine variables and constants, host functions, published definitions (whose
+`Inspection` is a record of four lists. `Inspection.Module` gives a module's name (dotted, `monsters.skeleton`), the
+name of the source it was compiled from (`monsters/skeleton.script`, `sourceName()`, which a debug view shows to open
+the file), its enabled flag and its fault count (5.6, M8) and its definitions: its variables (`VARIABLE` for
+`var`, `READ_ONLY_VARIABLE` for `let`) with their values, its named functions, methods and operators (the initialiser
+left out), its structs and enums, and its exported constants; each with the flag saying whether the module exports
+it. Private constants are folded at compile time and not kept. `globals` lists host and engine variables and constants, host functions, published definitions (whose
 `owner` names the publishing module), host arrays and events (`events.PATH`); a name is a full path, and namespaces
 are not entries. `Inspection.Handler` names a subscription's event, the module that owns it and its function.
 

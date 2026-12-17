@@ -1,5 +1,5 @@
 // Modules loaded together load in dependency order, whatever their order in the file: each after the modules it
-// imports, the earliest in the file first among those free to load.
+// imports, the one whose name sorts first among those free to load.
 // setup: load together
 // module: game
 import rules;
@@ -15,7 +15,7 @@ print("log");
 // module: base
 export const factor = 5;
 print("base");
-// expect: log
 // expect: base
+// expect: log
 // expect: rules
 // expect: game 10

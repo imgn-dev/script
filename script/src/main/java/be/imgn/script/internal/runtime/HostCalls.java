@@ -54,7 +54,7 @@ public final class HostCalls {
     /// @throws IllegalArgumentException if it cannot
     public static void validateFunctionName(String functionName) {
         // A function's name follows the rule of a module's: an identifier that is not a keyword.
-        if (!ModuleNames.isValid(functionName)) {
+        if (!ModuleNames.isSegment(functionName)) {
             throw new IllegalArgumentException("'" + functionName
                     + "' is not the name of a script function: it must be an identifier and not a keyword");
         }

@@ -72,7 +72,8 @@ final class ScriptCheck {
         fixture.prepare(vm);
         try {
             for (var module : script.modules()) {
-                var compiled = vm.load(Source.of(module.name() + ".script", module.text()));
+                // A dotted module is the script of its folders, as the game would load it.
+                var compiled = vm.load(Source.of(module.name().replace('.', '/') + ".script", module.text()));
                 compiled.warnings().forEach(warning -> diagnostics.add(describe(warning)));
             }
             fixture.run(vm);

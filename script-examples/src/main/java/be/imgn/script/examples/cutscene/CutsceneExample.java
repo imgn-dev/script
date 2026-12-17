@@ -142,14 +142,16 @@ public final class CutsceneExample {
                 + vm.inspect().coroutines().size() + " coroutines are left.");
     }
 
-    /// Returns the module `village`, whose text is a resource.
+    /// Returns the module `village`, whose text is the resource `cutscene/village.script`: the folder only keeps the
+    /// examples apart, so the module is named explicitly rather than after the path.
     private static Source module() {
         var name = "cutscene/" + MODULE + ".script";
         try (var input = CutsceneExample.class.getClassLoader().getResourceAsStream(name)) {
             if (input == null) {
                 throw new IllegalStateException("the resource " + name + " is missing");
             }
-            return Source.of(name, new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            return Source.of(name, new String(input.readAllBytes(), StandardCharsets.UTF_8))
+                    .withModuleName(MODULE);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

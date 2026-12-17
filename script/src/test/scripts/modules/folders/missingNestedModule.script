@@ -1,0 +1,6 @@
+// An import names a whole module name: a folder that holds modules is no module, nor is a module it does not hold.
+// module: monsters.skeleton
+export fn kind() -> string { return "monster"; }
+// module: game
+import monsters.ghost; // expect error E0301: no module named 'monsters.ghost' is installed
+from monsters import skeleton; // expect error E0301: no module named 'monsters' is installed

@@ -236,43 +236,52 @@ damage(Enemy { hp: 3 }) + enemies.length
 ```
 
 
-### 11.3 Modules and imports *(M6, M7, M9)*
+### 11.3 Modules and imports *(M6, M7, M9; module paths after M10)*
 
 ```
-import-declaration = "import" , identifier , [ "as" , identifier ] , ";"
-                   | "from" , identifier , "import" , identifier , { "," , identifier } , ";" ;
+import-declaration = "import" , module-path , [ "as" , identifier ] , ";"
+                   | "from" , module-path , "import" , identifier , { "," , identifier } , ";" ;
+module-path        = identifier , { "." , identifier } ;
 named-type         = identifier , [ "." , identifier ] , [ type-arguments ] ;
 ```
 
 A module's top-level names are private unless exported (5.3). Another module reaches what a module exports by
-importing it:
+importing it, by its whole name (section 2), segments and all:
 
 ```
 import combat;
 import inventory as inv;
+import monsters.skeleton;
 from combat import applyDamage, Damage;
+from monsters.skeleton import Skeleton;
 
 fn onTick() {
     let d = Damage { amount: 3, source: "trap" };
     applyDamage(d);
     combat.log("tick");                // a qualified name
     let slot: inv.Slot = inv.first();  // a qualified type
+    let s: Skeleton = skeleton.spawn(); // the module monsters.skeleton, through its last segment
 }
 ```
 
-- `import m;` binds the name `m` to module `m`, and `import m as n;` binds `n` instead. `from m import a, b;` binds `a`
-  and `b` to `m`'s exports of those names: functions, types, constants or variables.
-- Through `m.`, a module's exports are members: `combat.applyDamage(d)`, `combat.Damage { ... }`,
-  `combat.Outcome.Hit { damage: 1 }`, `combat.lastHit`, and in types `combat.Damage`. A module name is not a value
-  (`'combat' is a module, not a value`).
-- A module name is the module's own name (section 2), a single identifier.
+- `import m;` binds the last segment of the module's name to the module: `import combat;` binds `combat`, and `import
+  monsters.skeleton;` binds `skeleton` to the module `monsters.skeleton`. `import m as n;` binds `n` instead. `from m
+  import a, b;` binds `a` and `b` to `m`'s exports of those names: functions, types, constants or variables.
+- Through the name an import binds, a module's exports are members: `combat.applyDamage(d)`, `combat.Damage { ... }`,
+  `combat.Outcome.Hit { damage: 1 }`, `combat.lastHit`, `skeleton.spawn()`, and in types `combat.Damage` and
+  `skeleton.Skeleton`. A module is not a value (`'combat' is a module, not a value`).
+- The module path of an import is a module's whole name (section 2), never a part of it: a folder is no module, so
+  `from monsters import skeleton;` imports the module `monsters` (`no module named 'monsters' is installed` if there is
+  none), not the module `monsters.skeleton`. A module's name appears in code only in imports: without one,
+  `monsters.skeleton.spawn()` is an unknown name `monsters`, as `combat.log("tick")` is an unknown name `combat`.
 - Every import comes before the module's other items: an import after a declaration or a statement, in a block or in a
   snippet is a compile error (`imports must come before every other item of a module`).
 - Importing or reaching a name a module does not export, because it does not exist or is private, is one compile
   error for both (`module 'combat' exports no 'roll'`), so a module's private names cannot be probed.
 - An imported name that is also one of the module's own top-level names, or that two imports bind (`import combat;`
-  and `from ui import combat;`), is a compile error (`'x' is imported from module 'b' and already defined in this module
-  by the import from module 'a'`), and so is importing the same name twice. An import cannot bind a predeclared name
+  and `from ui import combat;`, or `import monsters.skeleton;` and `import items.skeleton;`), is a compile error (`'x'
+  is imported from module 'b' and already defined in this module by the import from module 'a'`), and so is importing
+  the same name twice: `import items.skeleton as key;` binds another name. An import cannot bind a predeclared name
   (3.2). Locals may hide imported names, as they hide the module's own names, and an imported name hides a global name
   of the same name (11.1).
 
@@ -310,14 +319,28 @@ an installed module outside the reload that imports the module being replaced is
 import each other (E0304). If a reload fails (a compile error, a refusal, a mismatch between the state and the new code
 that the host does not resolve, or a trap in an initialiser it runs), the VM goes on running the old code on its old
 state; only what the new initialisers did outside it, through host functions, events and Java, stays. A restore installs
-the modules of a save in their saved order, and modules new to the save after them. *(M9)* In an engine built with
-timing, a reloaded module keeps its figures (11.1).
+the modules of a save in their saved order, and modules new to the save after them. A module is known by its name
+alone, so a script moved to another folder is another module: a reload installs it beside the old one, and a restore
+of a save made before the move finds the old module missing, which the host resolves by giving its state to the new
+name or dropping it ([design 5.13.9](../design/05-13-serialization-and-hot-reload.md)). *(M9)* In an engine built
+with timing, a reloaded module keeps its figures (11.1).
 
 **Loading together.** A host that ships sources together loads them with `vm.loadAll` (or compiles them with
-`engine.compileAll` and installs the result in order), which orders the sources so that each comes after those it
-imports, among the free ones the earliest in the list first, and compiles each against the ones before it. Imports
-form no cycle: sources that import each other are a compile error on each import of the cycle (`modules 'a' and 'b'
-import each other: a imports b, b imports a; move what both need into another module`), and nothing is compiled. If a
-source has compile errors, none of the batch is installed, and the diagnostics of every source are reported together,
-but for the sources that import a failing one, which are not compiled.
+`engine.compileAll` and installs the result in order), typically every script of a folder (`Source.allIn`), and
+compiles each against the ones before it. Imports form no cycle: sources that import each other are a compile error on
+each import of the cycle (`modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into
+another module`), named from its module whose name sorts first, and nothing is compiled. If a source has compile
+errors, none of the batch is installed, and the diagnostics of every source are reported together, but for the
+sources that import a failing one, which are not compiled.
 `loadAll` installs the modules in that order and stops at the first initialiser that traps (section 2).
+
+The **installation order** of a batch is fixed by the modules' names and imports, never by the order of the list:
+each module comes after the modules of the batch it imports, and the next module is always, among those whose imports
+of the batch are all placed, the one whose name sorts first. Names sort segment by segment from the first, each
+segment by the UTF-16 code units of its text (digits before capital letters, capital letters before `_`, `_` before
+small letters), and a name before every longer name it is a prefix of: `a` before `a.b`, `a.b` before `a.c`, and `a.b`
+before `ab`, since its first segment `a` sorts before `ab`. So `monsters`, `monsters.goblin`, `monsters.skeleton` and
+`monstersAll` load in that order, unless an import says otherwise: if `a` imports `z`, the order of `a`, `m` and `z` is
+`m`, `z`, `a`, `m` being free first. Since event handlers run in installation order (12.5), the same scripts give the
+same handlers in the same order, and so the same simulation, on every machine and however the host lists them. A
+reload orders its batch the same way, and its new modules come after the installed ones in that order.

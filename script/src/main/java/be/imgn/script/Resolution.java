@@ -69,9 +69,9 @@ public final class Resolution {
     }
 
     /// Renames what is missing: the saved module, variable, host variable, type, field, variant, event or named
-    /// function goes to the current one named `currentName`. A type is named as outside every module
-    /// (`combat.Hit`); a function by its name in its module (`heal`, `Hit.total`), of the same type, and the
-    /// lambdas inside it follow it.
+    /// function goes to the current one named `currentName`. A module is named whole (`undead.skeleton`); a type
+    /// as outside every module (`combat.Hit`, `undead.skeleton.Bone`); a function by its name in its module
+    /// (`heal`, `Hit.total`), of the same type, and the lambdas inside it follow it.
     ///
     /// @param currentName the current name
     /// @return the resolution

@@ -1,0 +1,18 @@
+// The host names a module of a folder by its dotted name: a console in its scope, inspection, and its faults.
+// expect: 3
+// expect: npcs.guard.hits: i32 = 1
+// expect faults: npcs.guard=1 game=0
+// module: npcs.guard
+var hits = 0;
+export fn hit(damage: i32) -> i32 {
+    hits += 1;
+    return 10 / damage; // expect trap: integer division by zero
+}
+// module: game
+import npcs.guard;
+export fn attack(damage: i32) -> i32 { return guard.hit(damage); }
+// snippet in npcs.guard: i32
+hit(5) + hits
+// inspect: npcs.guard.hits
+// snippet in game: i32
+attack(0)

@@ -241,10 +241,11 @@ public final class Parser {
         }
     }
 
-    /// Parses `import m;`, `import m as n;` or `from m import a, b;` from its first keyword.
+    /// Parses `import m;`, `import m as n;` or `from m import a, b;` from its first keyword, `m` a module path
+    /// (`monsters.skeleton`).
     private ImportDeclaration parseImport() {
         var keyword = tokens.advance();
-        var module = tokens.expect(TokenKind.IDENTIFIER);
+        var module = parseModulePath();
         if (keyword.kind() == TokenKind.FROM_KEYWORD) {
             tokens.expect(TokenKind.IMPORT_KEYWORD);
             var names = new ArrayList<ImportDeclaration.ImportedName>();
@@ -257,7 +258,7 @@ public final class Parser {
             } while (tokens.at(TokenKind.COMMA) && !tokens.statementHasError());
             var end = expectStatementEnd();
             return new ImportDeclaration.FromImport(
-                    module.text(), module.span(), names, keyword.span().to(end));
+                    module.name(), module.span(), names, keyword.span().to(end));
         }
         String alias = null;
         SourceSpan aliasSpan = null;
@@ -269,7 +270,25 @@ public final class Parser {
         }
         var end = expectStatementEnd();
         return new ImportDeclaration.ModuleImport(
-                module.text(), module.span(), alias, aliasSpan, keyword.span().to(end));
+                module.name(),
+                module.span(),
+                module.lastSegmentSpan(),
+                alias,
+                aliasSpan,
+                keyword.span().to(end));
+    }
+
+    /// Parses the path of an imported module, `m` or `monsters.skeleton`: identifiers separated by `.`.
+    private ModulePath parseModulePath() {
+        var first = tokens.expect(TokenKind.IDENTIFIER);
+        var name = new StringBuilder(first.text());
+        var last = first;
+        while (tokens.at(TokenKind.DOT) && !tokens.statementHasError()) {
+            tokens.advance();
+            last = tokens.expect(TokenKind.IDENTIFIER);
+            name.append('.').append(last.text());
+        }
+        return new ModulePath(name.toString(), first.span().to(last.span()), last.span());
     }
 
     /// Returns whether the current token starts a type declaration introduced by `keyword`: `keyword`, or `export`
@@ -1435,4 +1454,7 @@ public final class Parser {
     private static Statement erroneousStatement(SourceSpan span) {
         return new ExpressionStatement(new ErrorExpression(span), span);
     }
+
+    /// The path of an imported module: its name, where it is written, and where its last segment is.
+    private record ModulePath(String name, SourceSpan span, SourceSpan lastSegmentSpan) {}
 }

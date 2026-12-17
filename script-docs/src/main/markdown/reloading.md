@@ -21,8 +21,11 @@ void fileChanged(String name, String text) {
 ```
 
 `vm.reload` takes the new sources of installed modules, and of new ones if the edit added any, and replaces them in one
-step. A reload that fails in any way, a compile error, a mismatch the game does not resolve, a trap in a new
-initialiser, leaves the old version running on its old state: a typo never takes the game down.
+step. `name` is the file's path under the scripts folder, as when the game loaded it, so `monsters/skeleton.script`
+reloads the module `monsters.skeleton`. A file moved to another folder is a new module, beside the old one, which stays
+installed: a module is known by its name. A reload that fails in any way, a compile error, a mismatch the game does
+not resolve, a trap in a new initialiser, leaves the old version running on its old state: a typo never takes the
+game down.
 
 ## What the state becomes
 

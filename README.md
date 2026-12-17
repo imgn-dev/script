@@ -69,6 +69,10 @@ vm.advance(1.0f); // prints: Oksana should find the village.
 vm.advance(1.0f); // prints: Off we go.
 ```
 
+A game with many scripts loads a folder at once, `vm.loadAll(Source.allIn(Path.of("scripts")))`: each script is the
+module named after its path (`monsters/skeleton.script` is `monsters.skeleton`, imported with `import
+monsters.skeleton;`), and the batch installs in an order its imports and names fix, whatever the file system's.
+
 The [examples](script-examples) show complete hosts: global definitions and snippets, declared Java classes, data
 types, collections, events, saves, mods and a cutscene written as coroutines.
 

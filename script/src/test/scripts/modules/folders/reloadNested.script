@@ -1,0 +1,14 @@
+// A module of a folder reloads by its dotted name and keeps its state; its importers call the new code.
+// module: monsters.skeleton
+export var kills = 3;
+export fn hp() -> i32 { return 1; }
+// module: game
+import monsters.skeleton;
+export global fn report() -> string { return "${skeleton.hp()} ${skeleton.kills}"; }
+// snippet: string
+report() // expect: 1 3
+// reload: monsters.skeleton
+export var kills = 0;
+export fn hp() -> i32 { return 2; }
+// snippet: string
+report() // expect: 2 3

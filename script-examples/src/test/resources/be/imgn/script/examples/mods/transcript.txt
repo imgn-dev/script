@@ -1,4 +1,4 @@
-Loaded game, bounty, forever, hoarder.
+Loaded forever, game, bounty, hoarder.
 [tick 1]
   The module forever trapped: execution budget exceeded (limit 1000000) in a handler of tick.
   The module hoarder trapped: allocation budget exceeded (limit 1048576) in a handler of tick.

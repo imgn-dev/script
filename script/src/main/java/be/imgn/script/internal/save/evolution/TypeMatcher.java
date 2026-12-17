@@ -299,7 +299,8 @@ final class TypeMatcher {
         if (type instanceof SavedType.JavaClass) {
             return name;
         }
-        var dot = name.indexOf('.');
+        // A module name may have dots of its own; a type's name has none.
+        var dot = name.lastIndexOf('.');
         if (dot < 0) {
             return name;
         }

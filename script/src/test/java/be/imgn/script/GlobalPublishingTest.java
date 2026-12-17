@@ -226,7 +226,11 @@ class GlobalPublishingTest {
                 .hasMessage("cannot permit replacing 'nowhere': it is not defined");
         assertThatThrownBy(() -> vm.permitReplacement("spawnWave", "fn"))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("'fn' is not a valid module name: it must be an identifier and not a keyword");
+                .hasMessage("'fn' is not a valid module name: it must be identifiers separated by '.', none of them "
+                        + "a keyword");
+        assertThatThrownBy(() -> vm.permitReplacement("spawnWave", "mods..dice"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("'mods..dice' is not a valid module name");
     }
 
     @SuppressWarnings("NullAway")

@@ -10,6 +10,7 @@ import be.imgn.script.Vm;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -48,8 +49,12 @@ final class ShopHost {
     /// Loads both modules, `shop` first in the list although it imports `prices`.
     void load() {
         vm.loadAll(List.of(
-                Source.of("scripts/shop.script", script("shop.script")),
-                Source.of("scripts/prices.script", script("prices.script"))));
+                Source.of("shop.script", script("shop.script")), Source.of("prices.script", script("prices.script"))));
+    }
+
+    /// Loads every script of the folder `scripts`, at any depth, each named after its path.
+    void loadFolder(Path scripts) throws IOException {
+        vm.loadAll(Source.allIn(scripts));
     }
 
     /// Buys an item through the boxed call, and returns whether the shop sold it.

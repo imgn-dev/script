@@ -105,7 +105,9 @@ final class VariableEmitter {
     void emitRead(BoundExpression.ModuleVariableRead read) {
         var variable = read.variable();
         var module = cellModuleOf(variable);
-        var constantName = module == null ? variable.name() : module + SCALAR_PATH_SEPARATOR + variable.name();
+        var constantName = module == null
+                ? variable.name()
+                : RuntimeReferences.memberNameOf(module) + SCALAR_PATH_SEPARATOR + variable.name();
         emitCellRead(moduleVariableRequest(variable), constantName, variable.type());
     }
 

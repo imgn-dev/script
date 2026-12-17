@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
 /// - `// expect error E0202: message` and `// expect warning W0001: message`: compiling reports this diagnostic,
 ///   starting on the comment's line;
 /// - `// expect trap: description`: running the block traps on the comment's line;
-/// - `// module: name`, alone on its line: starts a module of that name, which ends at the next one. Code before
+/// - `// module: name`, alone on its line: starts a module of that name, which ends at the next one; a dotted name
+///   (`monsters.skeleton`) is a script in a folder (`monsters/skeleton.script`). Code before
 ///   the first is the module `main`.
 ///
 /// As in the suite, the first `//` of a line starts its comment, and a comment that starts with `expect` or
@@ -37,7 +38,8 @@ record ScriptBlock(
     private static final Pattern OUTPUT = Pattern.compile("expect:(.*)");
     private static final Pattern DIAGNOSTIC = Pattern.compile("expect (error|warning) ([EW]\\d{4}): (.+)");
     private static final Pattern TRAP = Pattern.compile("expect trap: (.+)");
-    private static final Pattern MODULE = Pattern.compile("module: ([A-Za-z][A-Za-z0-9_]*)");
+    private static final Pattern MODULE =
+            Pattern.compile("module: ([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*)");
 
     /// Reads a block from its lines.
     static ScriptBlock read(List<String> lines) {

@@ -43,13 +43,13 @@ final class TestScriptParser {
     private static final Pattern TRAP = Pattern.compile("^expect (install )?trap: (.+)$");
     private static final Pattern TRAP_OWNER = Pattern.compile("^expect trap owner: (\\S+)$");
     private static final Pattern FAULTS = Pattern.compile("^expect faults: (.+)$");
-    private static final Pattern FAULT_COUNT = Pattern.compile("(\\w+)=([0-9]+) *");
+    private static final Pattern FAULT_COUNT = Pattern.compile("([\\w.]+)=([0-9]+) *");
     private static final Pattern BATCH_ERROR = Pattern.compile("^expect (reload|restore) error: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
     private static final Pattern INSPECT = Pattern.compile("^inspect: (\\S+)$");
     private static final Pattern ADVANCE = Pattern.compile("^advance: ([0-9]+(?:\\.[0-9]+)?)(?: x([1-9][0-9]*))?$");
     private static final Pattern COROUTINES = Pattern.compile("^expect coroutines: ([0-9]+)$");
-    private static final Pattern SNIPPET = Pattern.compile("^snippet(?: in (\\w+))?: (\\w+)$");
+    private static final Pattern SNIPPET = Pattern.compile("^snippet(?: in ([\\w.]+))?: (\\w+)$");
     private static final Pattern BATCH = Pattern.compile("^(reload|restore): (\\S+)( removed)?$");
     private static final Pattern LOAD_TOGETHER = Pattern.compile("^setup: load together\\s*$");
     private static final Pattern METERED = Pattern.compile("^setup: metered\\s*$");

@@ -34,9 +34,12 @@ public sealed interface Mismatch {
     String description();
 
     /// The save holds a module the current code does not have. Accepts `drop` (its state is not restored) and
-    /// `rename` (its state goes to the current module of that name).
+    /// `rename` (its state goes to the current module of that name). A module is known by its name alone, so a
+    /// script moved to another folder is this mismatch for its old name (`monsters.skeleton`), answered by
+    /// `rename("undead.skeleton")`.
     ///
-    /// @param module the saved module's name
+    /// @param module the saved module's name, dotted for a module of a folder (`monsters.skeleton`); a save from an
+    ///     untrusted source may hold any string
     /// @since 0.1.0
     record ModuleMissing(String module) implements Mismatch {
 

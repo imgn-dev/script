@@ -78,7 +78,7 @@ One file per chapter, with its subsections listed below it.
 - [11. Scopes, snippets and modules *(M2; modules and publishing M6; reload M7; console and timing M9)*](11-scopes-snippets-and-modules.md)
   - 11.1 The global scope *(M2; publishing and replacement M6; timing M9)*
   - 11.2 Snippets *(M2, console M9)*
-  - 11.3 Modules and imports *(M6, M7, M9)*
+  - 11.3 Modules and imports *(M6, M7, M9; module paths after M10)*
 - [12. Events *(M6; restore and reload M7; limits and fault isolation M8)*](12-events.md)
   - 12.1 Declaring events
   - 12.2 Declared handlers

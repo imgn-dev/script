@@ -846,7 +846,10 @@ class ParserTest {
                 "import combat; ~ import combat;",
                 "import inventory as inv; ~ import inventory as inv;",
                 "from combat import hit; ~ from combat import hit;",
-                "from combat import hit, Damage; ~ from combat import hit, Damage;"
+                "from combat import hit, Damage; ~ from combat import hit, Damage;",
+                "import monsters.skeleton; ~ import monsters.skeleton;",
+                "import monsters.undead.skeleton as bones; ~ import monsters.undead.skeleton as bones;",
+                "from monsters.skeleton import Skeleton, spawn; ~ from monsters.skeleton import Skeleton, spawn;"
             })
     void everyFormOfImportParses(String text, String printed) {
         var module = parse(text);
@@ -854,6 +857,19 @@ class ParserTest {
         assertThat(diagnostics).isEmpty();
         assertThat(module.items()).hasSize(1);
         assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(printed);
+    }
+
+    /// A module import binds the last segment of the module's path, written where that segment is.
+    @Test
+    void aModuleImportBindsTheLastSegmentOfItsPath() {
+        var module = parse("import monsters.skeleton;");
+
+        assertThat(diagnostics).isEmpty();
+        var declaration = (ImportDeclaration.ModuleImport) module.items().getFirst();
+        assertThat(declaration.moduleName()).isEqualTo("monsters.skeleton");
+        assertThat(declaration.moduleSpan()).isEqualTo(new SourceSpan(7, 24));
+        assertThat(declaration.boundName()).isEqualTo("skeleton");
+        assertThat(declaration.boundNameSpan()).isEqualTo(new SourceSpan(16, 24));
     }
 
     @Test
@@ -918,7 +934,11 @@ class ParserTest {
     @ValueSource(
             strings = {
                 "import;",
-                "import a.b;",
+                "import a.;",
+                "import a..b;",
+                "import .a;",
+                "from a. import b;",
+                "import a.fn;",
                 "from a import;",
                 "from a hit;",
                 "import a as;",

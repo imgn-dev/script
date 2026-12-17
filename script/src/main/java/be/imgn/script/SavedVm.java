@@ -58,7 +58,8 @@ public final class SavedVm {
     }
 
     /// Returns the names of the modules whose state the save holds, in the order of their positions in the VM
-    /// that wrote it.
+    /// that wrote it: whole dotted names (`monsters.skeleton`). A save from an untrusted source may hold any
+    /// distinct strings; a restore only matches them to the current modules by name.
     ///
     /// @return the module names, unmodifiable
     /// @since 0.1.0

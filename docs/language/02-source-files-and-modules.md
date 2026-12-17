@@ -1,9 +1,20 @@
 ## 2. Source files and modules *(M0, M1; module variables M2, modules M6, restore and reload M7)*
 
 A script source is UTF-8 text. By convention script files use the extension `.script`. Each source is compiled as one
-**module**; the host gives the module its name when it loads the source (the file name has no meaning to the
-language). A module's name is a single identifier that is not a keyword: it is the name other modules import it by
-(11.3). A module body is a sequence of imports, then declarations and statements:
+**module**, whose name the host gives when it loads the source. A module's name is one or more **segments** separated
+by `.`, each an identifier that is neither a keyword nor `_`: `combat`, `monsters.skeleton`. It is the name other
+modules import it by (11.3), and the name the host and the VM use for it everywhere: calls, traps, saves, reloads.
+
+The folder hierarchy of the scripts is the module hierarchy: by default a source's module is named after the source's
+path, each folder a segment and the file name without its `.script` extension the last one, so the script
+`monsters/skeleton.script` is the module `monsters.skeleton`, and `items/skeleton.script` another module,
+`items.skeleton`. Both `/` and `\` separate segments, so a path names the same module on every platform. A path whose
+segment is not an identifier, or is a keyword (`my-monsters/skeleton.script`), names no module, and neither does an
+empty or absolute path, nor one with an empty, `.` or `..` segment (`./skeleton.script`): the host must then give the
+module's name itself, as it does for sources named by absolute paths, URLs or database keys
+([design 2](../design/02-public-api.md)). Folders are only names: a module of a folder sees no other module of it
+without an import, and a folder is not itself a module unless a script of its name sits beside it (`monsters.script`
+is the module `monsters`). A module body is a sequence of imports, then declarations and statements:
 
 ```
 module-body = { import-declaration } , { top-level-item } ;

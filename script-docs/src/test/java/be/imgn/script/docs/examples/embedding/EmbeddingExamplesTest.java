@@ -7,9 +7,13 @@ import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class EmbeddingExamplesTest {
 
@@ -43,7 +47,7 @@ class EmbeddingExamplesTest {
     void aModuleCompiledOnAnotherThreadInstallsOnTheVmsThread() throws Exception {
         var host = new ShopHost();
         host.load();
-        var source = Source.of("scripts/bank.script", "export fn deposit(amount: i32) { party.gold -= amount; }");
+        var source = Source.of("bank.script", "export fn deposit(amount: i32) { party.gold -= amount; }");
 
         try (var executor = Executors.newSingleThreadExecutor()) {
             var module = host.compileInBackground(source, executor);
@@ -52,6 +56,25 @@ class EmbeddingExamplesTest {
         }
         host.vm().call("bank", "deposit", 10);
         assertThat(host.gold()).isEqualTo(20);
+    }
+
+    @Test
+    void aFolderLoadsWithEachScriptNamedAfterItsPath(@TempDir Path scripts) throws IOException {
+        Files.createDirectories(scripts.resolve("shop"));
+        Files.writeString(scripts.resolve("prices.script"), "export fn priceOf(item: string) -> i32 { return 8; }");
+        Files.writeString(scripts.resolve("shop/stall.script"), """
+                import prices;
+                export fn buy(item: string) -> i32 {
+                    party.gold -= prices.priceOf(item);
+                    return party.gold;
+                }
+                """);
+        Files.writeString(scripts.resolve("shop/notes.txt"), "not a script");
+        var host = new ShopHost();
+
+        host.loadFolder(scripts);
+
+        assertThat(host.vm().call("shop.stall", "buy", "rope")).isEqualTo(22);
     }
 
     @Test

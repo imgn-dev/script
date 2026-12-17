@@ -269,7 +269,7 @@ final class StandardTestHost {
     }
 
     /// Returns the definition `name` of `inspection`: of the module `moduleName`, if any, else a global one, else
-    /// `MODULE.NAME`'s; `null` if there is none.
+    /// `MODULE.NAME`'s, `MODULE` dotted or not, its shortest prefix first; `null` if there is none.
     private static Inspection.@Nullable Definition findDefinition(
             Inspection inspection, String name, @Nullable String moduleName) {
         var own = moduleName == null ? null : moduleDefinition(inspection, moduleName, name);
@@ -281,8 +281,13 @@ final class StandardTestHost {
                 return global;
             }
         }
-        var dot = name.indexOf('.');
-        return dot < 0 ? null : moduleDefinition(inspection, name.substring(0, dot), name.substring(dot + 1));
+        for (var dot = name.indexOf('.'); dot >= 0; dot = name.indexOf('.', dot + 1)) {
+            var found = moduleDefinition(inspection, name.substring(0, dot), name.substring(dot + 1));
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static Inspection.@Nullable Definition moduleDefinition(

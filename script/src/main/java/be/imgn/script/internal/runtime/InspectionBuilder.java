@@ -101,7 +101,12 @@ final class InspectionBuilder {
             }
         }
         var name = module.name();
-        return new Inspection.Module(name, runtime.isModuleEnabled(name), runtime.faultCount(name), definitions);
+        return new Inspection.Module(
+                name,
+                moduleInterface.sourceName(),
+                runtime.isModuleEnabled(name),
+                runtime.faultCount(name),
+                definitions);
     }
 
     /// Returns the type of the named function `function` of `schema` as script source writes it: a coroutine

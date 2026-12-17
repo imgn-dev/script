@@ -32,6 +32,11 @@ its cause the exception, if any, whatever the exception's own stack trace. When 
 back into the VM and that nested call traps, the trap passes through the Java code unchanged, unless that code
 catches it, and ends the script call that called it too.
 
+Each frame names its module and its source in full: a frame of the module `monsters.skeleton`, loaded from
+`monsters/skeleton.script`, reads `hit (monsters/skeleton.script:4)`, as a diagnostic gives the source
+(`monsters/skeleton.script:4:9`), and the module at fault is `monsters.skeleton`, the name the host uses to disable it
+or read its faults. Two scripts of the same file name in different folders never share a frame's name.
+
 *(M6)* The module at fault follows the code, wherever a value travelled: a lambda's frame belongs to the module whose
 source contains it, a handler's frame (`on entityHit`) to its module, and a trap in another module's function names that
 module, as for a direct call. `function unavailable` is the exception: its innermost frame is the caller's line, but it

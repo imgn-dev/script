@@ -1140,6 +1140,24 @@ class TestScriptParserTest {
         assertFails("// snippet in combat i32\n1 // expect: 1", "'// snippet in MODULE: TYPE'");
     }
 
+    /// A module section, a snippet's module and a fault count may name a module of a folder by its dotted name.
+    @Test
+    void sectionsMayNameModulesOfFolders() {
+        var script = parse("""
+                // expect faults: monsters.skeleton=0
+                // module: monsters.skeleton
+                var hits = 1;
+                // snippet in monsters.skeleton: i32
+                hits // expect: 1""");
+
+        assertThat(((TestScript.ModuleSection) script.sections().getFirst()).moduleName())
+                .isEqualTo("monsters.skeleton");
+        assertThat(((TestScript.SnippetSection) script.sections().getLast()).module())
+                .isEqualTo("monsters.skeleton");
+        assertFails("// module: monsters..skeleton\nprint(1); // expect: 1", "is not a valid module name");
+        assertFails("// module: monsters.fn\nprint(1); // expect: 1", "is not a valid module name");
+    }
+
     @Test
     void snippetDirectivesMustNameAResultType() {
         assertFails("// snippet: u64\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");

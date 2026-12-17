@@ -1,0 +1,22 @@
+// Modules named after folders import each other by their dotted names: `import a.b;` binds `b`, `as` another name,
+// and `from a.b import x` the export itself; qualified names and types go through the bound name.
+// module: monsters.skeleton
+export struct Skeleton { hp: i32 }
+export enum Mood { Calm, Angry { level: i32 } }
+export fn spawn(hp: i32) -> Skeleton { return Skeleton { hp: hp }; }
+export fn kind() -> string { return "monster"; }
+// module: items.skeleton
+export fn kind() -> string { return "key"; }
+// module: game.main
+import monsters.skeleton;
+import items.skeleton as skeletonKey;
+from monsters.skeleton import Skeleton, Mood, spawn;
+let first: skeleton.Skeleton = skeleton.spawn(3);
+let second: Skeleton = spawn(4);
+let mood: skeleton.Mood = Mood.Angry { level: 2 };
+let text = match mood {
+    skeleton.Mood.Calm => "calm",
+    Mood.Angry { level } => "angry ${level}",
+};
+print("${skeleton.kind()} ${skeletonKey.kind()} ${first.hp + second.hp} ${text}");
+// expect: monster key 7 angry 2

@@ -1415,10 +1415,13 @@ const NEXT = i64.max + 1i64;
 
 `no module named 'combat' is installed`: an import names a module that is not installed in the definitions the module
 is compiled against (`Vm.definitions()`). Modules loaded one at a time are loaded in dependency order: load the
-imported module first. The names the import binds report nothing more.
+imported module first. An import names a module's whole name: a folder of scripts is no module, so `from monsters
+import skeleton;` reports `no module named 'monsters' is installed` unless a `monsters.script` sits beside the
+folder; import `monsters.skeleton` instead. The names the import binds report nothing more.
 
 ```
 import combat;
+import monsters.ghost;
 ```
 
 ### E0302
@@ -1436,7 +1439,9 @@ from combat import roll;
 `'x' is imported from module 'b' and already defined in this module`: a name an import binds is also one of the
 module's own top-level names, or another import binds it already, from another module or from the same one, which the
 message then names (`... and already defined in this module by the import from module 'a'`). Import the module under
-another name with `as`, or reach the export through its module (`b.x`).
+another name with `as`, or reach the export through its module (`b.x`). Two modules of different folders whose
+scripts have the same file name bind the same name: `import monsters.skeleton;` and `import items.skeleton;` both
+bind `skeleton`, so the second needs `as` (`import items.skeleton as key;`).
 
 ```
 from a import x;
@@ -1454,9 +1459,10 @@ import game;
 `modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module`: among
 modules compiled together (`Engine.compileAll`, `Vm.loadAll`), modules that import each other, directly or through
 others, have no order to load in, and the language has no forward declarations across modules to break the cycle.
-Each import that is part of a cycle is reported, the cycle named from its module earliest in the list (`modules 'a',
-'b' and 'c' import each other: a imports b, b imports c, c imports a; ...`), and nothing of the batch is compiled.
-Move what the modules share into a module that imports neither.
+Each import that is part of a cycle is reported, the cycle named from its module whose name sorts first (`modules
+'a', 'b' and 'c' import each other: a imports b, b imports c, c imports a; ...`), with whole names for modules of
+folders (`npcs.guard imports quests.intro`), and nothing of the batch is compiled. Move what the modules share into a
+module that imports neither.
 
 ```
 // a.script

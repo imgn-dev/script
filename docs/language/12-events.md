@@ -120,6 +120,11 @@ that raises, and is charged one step per 16 handlers it scans, skipped ones incl
 | a module is disabled           | *(M8)* its handlers, and other modules' handlers whose function is its, are       |
 |                                | skipped, from the next handler on, even in a dispatch already running             |
 
+Modules loaded together install in an order their names and imports fix, whatever the order the host lists them in
+(11.3): each after the modules it imports, the one whose name sorts first among those free to come next. So the same
+scripts run their handlers in the same order on every machine, folder listing and save, and a game that loads a
+folder of scripts replays the same way. Modules loaded one at a time install in the order of the host's calls.
+
 *(M7)* A reloaded module keeps its place in that order, and a restored VM orders its modules as the saved VM did,
 modules new to the save after them, so it runs handlers in the order the saved VM would have.
 

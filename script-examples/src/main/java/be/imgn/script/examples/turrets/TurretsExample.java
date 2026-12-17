@@ -156,12 +156,16 @@ public final class TurretsExample {
         return String.join(", ", headings);
     }
 
+    /// Returns the script `name` of the resources, its module named after the file alone: the example's folder
+    /// (`mods/` in `mods/game.script`) only keeps the examples apart, so the module is `game`, not `mods.game`.
     private static Source resource(String name) {
         try (var input = TurretsExample.class.getClassLoader().getResourceAsStream(name)) {
             if (input == null) {
                 throw new IllegalStateException("the resource " + name + " is missing");
             }
-            return Source.of(name, new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            var module = name.substring(name.lastIndexOf('/') + 1, name.length() - ".script".length());
+            return Source.of(name, new String(input.readAllBytes(), StandardCharsets.UTF_8))
+                    .withModuleName(module);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

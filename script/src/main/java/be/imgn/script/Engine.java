@@ -117,7 +117,7 @@ public final class Engine {
     /// Compiles `source` as a module against `definitions`, without installing it. This method may be called on any
     /// thread, concurrently with other compilations and with the VMs of this engine.
     ///
-    /// The module is named after the source (see [Source]). The result can be installed with
+    /// The module is named after the source ([Source#moduleName()]). The result can be installed with
     /// [Vm#install(CompiledModule)] into any VM of this engine.
     ///
     /// @param source the module's source
@@ -125,7 +125,7 @@ public final class Engine {
     /// @return the compiled module, with its warnings
     /// @throws NullPointerException if `source` or `definitions` is `null`
     /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, or if the
-    ///     module name derived from the source name is not an identifier, or is a keyword
+    ///     source gives no module name ([Source#moduleName()])
     /// @throws CompilationException if the source has compile errors; it carries every diagnostic
     /// @since 0.1.0
     public CompiledModule compile(Source source, VmDefinitions definitions) {
@@ -134,23 +134,23 @@ public final class Engine {
         if (definitions.engine() != this) {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
         }
-        return compileModule(source, moduleNameOf(source), definitions.scope());
+        return compileModule(source, source.moduleName(), definitions.scope());
     }
 
     /// Analyses `source` as a module against `definitions` for an editor: its tokens, its syntax tree, its
     /// diagnostics and the symbols of its names. This method may be called on any thread, concurrently with other
     /// compilations and with the VMs of this engine.
     ///
-    /// The module is named after the source (see [Source]) and checked as [#compile(Source, VmDefinitions)] checks
-    /// it, but a source with errors throws no exception: its diagnostics are part of the analysis. Nothing is
-    /// installed, and no class is defined or run.
+    /// The module is named after the source ([Source#moduleName()]) and checked as
+    /// [#compile(Source, VmDefinitions)] checks it, but a source with errors throws no exception: its diagnostics
+    /// are part of the analysis. Nothing is installed, and no class is defined or run.
     ///
     /// @param source the module's source
     /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
     /// @return the analysis of the source
     /// @throws NullPointerException if `source` or `definitions` is `null`
     /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, or if the
-    ///     module name derived from the source name is not an identifier, or is a keyword
+    ///     source gives no module name ([Source#moduleName()])
     /// @since 0.1.0
     public SourceAnalysis analyze(Source source, VmDefinitions definitions) {
         requireNonNull(source, "source");
@@ -158,7 +158,7 @@ public final class Engine {
         if (definitions.engine() != this) {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
         }
-        var analysis = Compiler.analyze(source, moduleNameOf(source), definitions.scope(), state.compilerSettings());
+        var analysis = Compiler.analyze(source, source.moduleName(), definitions.scope(), state.compilerSettings());
         return new SourceAnalysis(source, analysis);
     }
 
@@ -166,22 +166,26 @@ public final class Engine {
     /// sources it imports, without installing them. This method may be called on any thread, concurrently with
     /// other compilations and with the VMs of this engine.
     ///
-    /// Each module is named after its source (see [Source]). The sources are ordered by their imports: each
-    /// comes after the sources of the batch it imports, and among those free to come next, the earliest in
-    /// `sources` first. Each is compiled against `definitions` plus the interfaces of the sources compiled
+    /// Each module is named after its source ([Source#moduleName()]). The sources are ordered by their imports
+    /// first, then by their module names, whatever the order of `sources`: each comes after the sources of the
+    /// batch it imports, and among those free to come next, the one whose module name sorts first. Module names
+    /// sort segment by segment, each segment by the UTF-16 code units of its text, and a name before every longer
+    /// name it is a prefix of: `a` before `a.b`, `a.b` before `a.c`, and `a.b` before `ab`, since the segment `a`
+    /// sorts before `ab`. Each is compiled against `definitions` plus the interfaces of the sources compiled
     /// before it, so a source may import another of the batch as if it were installed. Modules that import each
     /// other form a cycle, which has no order: each import of it is an error (E0304), and nothing is compiled.
     ///
     /// The result lists the compiled modules in that order, which is the order to install them in with
-    /// [Vm#install(CompiledModule)]; [Vm#loadAll(List)] does both.
+    /// [Vm#install(CompiledModule)]; [Vm#loadAll(List)] does both. Since event handlers run in the order their
+    /// modules were installed, the same sources give the same order of handlers, however the host listed them.
     ///
-    /// @param sources the modules' sources
+    /// @param sources the modules' sources, in any order
     /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
     /// @return the compiled modules, with their warnings, in dependency order
     /// @throws NullPointerException if `sources`, one of its elements or `definitions` is `null`
-    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, a module name
-    ///     derived from a source name is not an identifier or is a keyword, two sources are of the same module,
-    ///     or a source's module is installed in `definitions`
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, a source gives
+    ///     no module name ([Source#moduleName()]), two sources are of the same module, or a source's module is
+    ///     installed in `definitions`
     /// @throws CompilationException if a source has compile errors, or sources import each other; it carries
     ///     the diagnostics of every source compiled, source after source in dependency order: a source that
     ///     imports a source with errors, directly or not, is not compiled, and every other is
@@ -210,8 +214,8 @@ public final class Engine {
     /// @param definitions a snapshot of the definitions of the VM to reload, from [Vm#definitions()]
     /// @return the compiled modules, with their warnings, in dependency order
     /// @throws NullPointerException if `sources`, one of its elements or `definitions` is `null`
-    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, a module name
-    ///     derived from a source name is not an identifier or is a keyword, or two sources are of the same module
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, a source gives
+    ///     no module name ([Source#moduleName()]), or two sources are of the same module
     /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
     ///     through an installed module; it carries the diagnostics of every source compiled
     /// @since 0.1.0
@@ -227,7 +231,7 @@ public final class Engine {
         var batch = new ArrayList<BatchCompiler.BatchSource>();
         for (var source : sources) {
             requireNonNull(source, "an element of sources");
-            batch.add(new BatchCompiler.BatchSource(source, moduleNameOf(source)));
+            batch.add(new BatchCompiler.BatchSource(source, source.moduleName()));
         }
         if (definitions.engine() != this) {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
@@ -359,18 +363,6 @@ public final class Engine {
         if (!metered && !requested.equals(ResourceLimits.NONE)) {
             throw new IllegalStateException("resource limits need an engine built with metering(true)");
         }
-    }
-
-    /// Returns the name of the module compiled from `source`.
-    ///
-    /// @throws IllegalArgumentException if the name derived from the source name is not a valid module name
-    static String moduleNameOf(Source source) {
-        var moduleName = ModuleNames.fromSourceName(source.name());
-        if (!ModuleNames.isValid(moduleName)) {
-            throw new IllegalArgumentException("'" + moduleName + "' (from source '" + source.name()
-                    + "') is not a valid module name: it must be an identifier and not a keyword");
-        }
-        return moduleName;
     }
 
     /// Builds an [Engine]. A builder is not thread-safe; it can build several engines, each with the configuration
@@ -800,7 +792,7 @@ public final class Engine {
             requireNonNull(name, "name");
             requireNonNull(type, "type");
             requireNonNull(codec, "codec");
-            if (!ModuleNames.isValid(name)) {
+            if (!ModuleNames.isSegment(name)) {
                 throw new IllegalArgumentException(
                         "'" + name + "' is not a valid codec name: it must be an identifier and not a keyword");
             }

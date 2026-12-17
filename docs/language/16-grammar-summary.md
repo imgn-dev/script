@@ -9,8 +9,9 @@ snippet            = { statement } , [ expression ] ;
 top-level-item     = [ export-modifier ] , ( function-declaration | struct-declaration | enum-declaration
                                            | variable-declaration | constant-declaration | coroutine-declaration )
                    | event-handler | statement ;
-import-declaration = "import" , identifier , [ "as" , identifier ] , ";"
-                   | "from" , identifier , "import" , identifier , { "," , identifier } , ";" ;
+import-declaration = "import" , module-path , [ "as" , identifier ] , ";"
+                   | "from" , module-path , "import" , identifier , { "," , identifier } , ";" ;
+module-path        = identifier , { "." , identifier } ;                 (a module's whole name: "monsters.skeleton")
 export-modifier    = "export" , [ "global" ] ;
 event-handler      = "on" , path , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" , block ;
 coroutine-declaration = "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
@@ -121,8 +122,9 @@ top-level-item       = [ export-modifier ] , ( function-declaration | struct-dec
                                                    (a top-level let or var declares a module variable; an
                                                     export-modifier before anything but fn: M6; event-handler: M6;
                                                     coroutine-declaration: M10, without "export global")
-import-declaration   = "import" , identifier , [ "as" , identifier ] , ";"
-                     | "from" , identifier , "import" , identifier , { "," , identifier } , ";" ;          (M6)
+import-declaration   = "import" , module-path , [ "as" , identifier ] , ";"
+                     | "from" , module-path , "import" , identifier , { "," , identifier } , ";" ;         (M6)
+module-path          = identifier , { "." , identifier } ;                      (more than one segment: after M10)
 export-modifier      = "export" , [ "global" ] ;                                              ("global": M6)
 event-handler        = "on" , path , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
                        block ;                                                                         (M6)

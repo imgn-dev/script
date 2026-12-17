@@ -74,11 +74,12 @@ same type, handles and compiled code keep working; with another type, only if no
 
 ## Loading modules
 
-A [`Source`](api:be.imgn.script.Source) is a name and a text. The module takes its name from the source's name, the
-part after the last `/` without `.script`: `scripts/shop.script` is the module `shop`. Only `/` counts as a separator,
-so a game names a source by its file name, or by its path under the scripts folder written with `/`, never with
-`Path.toString()`, which writes `\` on Windows. These two modules make a shop, whose prices are in a module of their
-own:
+A [`Source`](api:be.imgn.script.Source) is a name and a text. The module is named after the source's name, its path
+under the game's scripts folder, a `.` for each folder: `shop.script` is the module `shop`, `monsters/skeleton.script`
+the module `monsters.skeleton`. Both `/` and `\` separate folders, so a path written on Windows names the same module.
+A name that gives no module name, such as an absolute path or a folder `my-monsters` that is no script name, is an
+`IllegalArgumentException`; `Source.of(name, text).withModuleName("monsters.skeleton")` names the module itself, for
+a script kept elsewhere. These two modules make a shop, whose prices are in a module of their own:
 
 ```script
 export fn priceOf(item: string) -> i32 {
@@ -122,13 +123,22 @@ export fn sendCart() {
 // expect: The cart is back with 6 lanterns
 ```
 
-`loadAll` compiles a batch and installs it in the order of its imports, whatever the order of the list:
+`loadAll` compiles a batch and installs it in the order of its imports, then of the module names, whatever the order
+of the list, so the game's event handlers always run in the same order:
 
 ```java
 void load() {
     vm.loadAll(List.of(
-            Source.of("scripts/shop.script", script("shop.script")),
-            Source.of("scripts/prices.script", script("prices.script"))));
+            Source.of("shop.script", script("shop.script")), Source.of("prices.script", script("prices.script"))));
+}
+```
+
+A game that keeps its scripts in a folder loads them all at once: `Source.allIn` reads every `.script` file under the
+folder, at any depth, as UTF-8, names each after its path, and leaves out other files and symbolic links:
+
+```java
+void loadFolder(Path scripts) throws IOException {
+    vm.loadAll(Source.allIn(scripts));
 }
 ```
 

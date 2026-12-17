@@ -33,6 +33,11 @@ and their owners, and the replacement permissions, all immutable records, so a m
 any thread. Function values, slots, the arena, converters, proxies and event registries are VM state, used only on
 the VM's thread; adapter units and the event bridge unit are the engine's, generated under its lock or when it is
 built.
+*(after M10)* A batch compiled on any thread (`compileAll`, `compileReload`) is ordered by its imports and module
+names alone (5.8), so the same sources against the same snapshot give the same modules in the same order with the same
+class bytes, whatever the order of the list or of the folder listing `Source.allIn` sorted; `ModuleFoldersTest` checks
+the classes, the handlers' order and the saved bytes over shuffled lists. `Source.allIn` reads the files on the calling
+thread, before any VM is involved.
 
 
 **Installation.** `vm.install(compiledModule)` validates before changing anything: the module was compiled by this VM's

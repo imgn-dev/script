@@ -67,13 +67,15 @@ public record Inspection(
 
     /// An installed module.
     ///
-    /// @param name the module's name
+    /// @param name the module's name, such as `monsters.skeleton`
+    /// @param sourceName the name of the source it was compiled from, such as `monsters/skeleton.script`
     /// @param enabled whether its handlers run ([Vm#isModuleEnabled(String)])
     /// @param faultCount how many traps its code raised ([Vm#faultCount(String)])
     /// @param definitions its variables, functions, types and exported constants, in that order, each in
     ///     declaration order
     /// @since 0.1.0
-    public record Module(String name, boolean enabled, long faultCount, List<Definition> definitions) {
+    public record Module(
+            String name, String sourceName, boolean enabled, long faultCount, List<Definition> definitions) {
 
         /// Creates the description of a module.
         ///
@@ -81,6 +83,7 @@ public record Inspection(
         /// @since 0.1.0
         public Module {
             requireNonNull(name, "name");
+            requireNonNull(sourceName, "sourceName");
             definitions = List.copyOf(definitions);
         }
     }
