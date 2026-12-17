@@ -15,9 +15,10 @@ static Engine engine() {
 }
 ```
 
-A parameter is an `i32`, `f32`, `bool`, `string`, a declared class or a record declared as a struct, never nullable.
-Events have a namespace of their own, which scripts reach as `events.combat.hit`, so an event's path never conflicts
-with a global of the same name. The [events](events.md) page shows how scripts handle, raise and subscribe to them.
+A parameter is an `i32`, `i64`, `f32`, `bool`, `string`, a declared class or a record declared as a struct, never
+nullable. Events have a namespace of their own, which scripts reach as `events.combat.hit`, so an event's path never
+conflicts with a global of the same name. The [events](events.md) page shows how scripts handle, raise and subscribe to
+them.
 
 ## Raising an event
 
@@ -32,7 +33,8 @@ public interface HitEvent {
 }
 ```
 
-`vm.event` implements it once; each call then runs the handlers and returns once all of them have:
+`vm.event` implements it once, with the Java types of the parameters: `int` for `i32`, `long` for `i64`, `float` for
+`f32`, and so on. Each call then runs the handlers and returns once all of them have:
 
 ```java
 Combat(Vm vm) {
@@ -52,7 +54,8 @@ int strike(String target, int damage) {
 }
 ```
 
-`vm.raise` takes boxed arguments instead, for tools and tests, or for events raised now and then:
+`vm.raise` takes boxed arguments instead (an `Integer` for an `i32`, a `Long` for an `i64`), for tools and tests, or for
+events raised now and then:
 
 ```java
 void complete(String quest, int reward) {

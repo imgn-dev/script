@@ -1,12 +1,14 @@
-// The widenings that can lose information are not implicit: 'i32' to 'float', 'long' to 'float' or 'double'; nor
-// are narrowings, or a Java 'char' to 'short'.
+// The widenings that can lose information are not implicit: 'i32' to 'float', 'i64' to 'float' or 'double'; nor
+// are narrowings, a Java 'char' to 'short', or an 'i32' to 'long', which would mix the script's two integer types.
 let numbers = new JavaNumbers();
 JavaNumbers.showFloat(1); // expect error E0210: expected a value of type 'f32', found 'i32'
 numbers.scale = 1; // expect error E0210: expected a value of type 'f32', found 'i32'
-JavaNumbers.showFloat(JavaNumbers.sum(1, 2)); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
-JavaNumbers.showDouble(numbers.total); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
-numbers.ratio = numbers.total; // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
-JavaNumbers.showInt(JavaNumbers.sum(1, 2)); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+JavaNumbers.showFloat(JavaNumbers.sum(1i64, 2i64)); // expect error E0210: expected a value of type 'f32', found 'i64'
+JavaNumbers.showDouble(numbers.total); // expect error E0210: expected a value of type 'double', found 'i64'
+numbers.ratio = numbers.total; // expect error E0210: expected a value of type 'double', found 'i64'
+JavaNumbers.showInt(JavaNumbers.sum(1i64, 2i64)); // expect error E0210: expected a value of type 'i32', found 'i64'
+JavaNumbers.showLong(1); // expect error E0210: expected a value of type 'i64', found 'i32'
+numbers.total = 1; // expect error E0210: expected a value of type 'i64', found 'i32'
 JavaNumbers.showFloat(JavaNumbers.quotient(1, 2)); // expect error E0245: a Java 'double' is not a script type; convert it with 'f32.fromDouble'
 JavaNumbers.showShort(5); // expect error E0210: expected a value of type 'short', found 'i32'
 numbers.small = 5; // expect error E0210: expected a value of type 'short', found 'i32'

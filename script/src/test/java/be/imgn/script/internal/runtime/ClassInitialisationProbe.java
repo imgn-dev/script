@@ -267,6 +267,8 @@ public final class ClassInitialisationProbe {
                 print("abc".substring(1, 2));
                 print(random.nextI32(mode) + random.range(-mode, mode) + random.range(i32.min, i32.max));
                 print(random.nextF32() + random.range(-1.0, f32(mode)));
+                print("${random.nextI64(i64(mode))} ${random.range(-i64(mode), i64(mode))}");
+                print(random.range(i64.min, i64.max));
                 if mode == 2 { return 1 / (mode - 2); }
                 if mode == 3 { print("abc".substring(mode, 1)); }
                 if mode == 4 { return forever(mode); }
@@ -550,8 +552,8 @@ public final class ClassInitialisationProbe {
                     if let kept = held {
                         print("${kept.count} ${ProbeGadget.total} ${kept.label}");
                     }
-                    let wrapped = i32.wrapLong(ProbeGadget.successor(i32.max));
-                    print(i32.fromLong(ProbeGadget.widen(gadget.count)) + wrapped);
+                    let wrapped = i32.wrap(ProbeGadget.successor(i32.max));
+                    print(i32(ProbeGadget.widen(gadget.count)) + wrapped);
                     print(f32.fromDouble(ProbeGadget.halve(3)));
                     let fromShort = i32.fromShort(ProbeGadget.echoShort(i32.toShort(-3)));
                     let fromByte = i32.fromByte(ProbeGadget.echoByte(i32.toByte(4)));
@@ -577,7 +579,7 @@ public final class ClassInitialisationProbe {
                     let gadget = new ProbeGadget(0);
                     print(gadget.nothing());
                 }
-                if path == 9 { print(i32.fromLong(ProbeGadget.successor(i32.max))); }
+                if path == 9 { print(i32(ProbeGadget.successor(i32.max))); }
                 if path == 10 {
                     let gadget = new ProbeGadget(0);
                     if let Ok(code) = gadget.refuse(-1) { print(code); }
@@ -1182,6 +1184,16 @@ public final class ClassInitialisationProbe {
         }
         try {
             results.add(random.rangeI32(i, j));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(random.nextI64(i));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(random.rangeI64(i, j));
         } catch (ScriptTrap trap) {
             results.add(trap.kind());
         }

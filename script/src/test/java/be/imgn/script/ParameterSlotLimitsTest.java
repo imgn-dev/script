@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 
 /// The parameter slots of the functions the host calls and of the functions that cross to Java (plan amendment
@@ -86,6 +87,46 @@ class ParameterSlotLimitsTest {
                 .hasMessageContaining("E0234: function 'wide' needs 252 parameter slots, the limit is 251");
     }
 
+    /// An `i64` parameter takes two slots: 125 of them and an `i32` reach the limit, and the host calls the
+    /// function both ways; 126 of them are one slot over it. An `i64` result takes two slots too, so a function
+    /// returning one reaches the limit a slot earlier: 124 `i64`s and two `i32`s.
+    @Test
+    void anExportedFunctionCountsTwoSlotsForEachI64() throws ReflectiveOperationException {
+        var vm = Engine.create().newVm(printed::add);
+        vm.load(Source.of(
+                "wide.script",
+                "export fn wide(" + parameters(125, "i64") + ", n: i32) -> i32 { return i32(p0 + p124) + n; }\n"
+                        + "export fn total(" + parameters(124, "i64") + ", n: i32, m: i32) -> i64 {"
+                        + " return p0 + p123 + i64(n + m); }"));
+        var wide = generated(withInts(Collections.nCopies(125, ConstantDescs.CD_long), 1), ConstantDescs.CD_int);
+        var total = generated(withInts(Collections.nCopies(124, ConstantDescs.CD_long), 2), ConstantDescs.CD_long);
+        var arguments = new ArrayList<Object>();
+        LongStream.rangeClosed(1, 125).forEach(arguments::add);
+        arguments.add(1000);
+        var totalArguments = new ArrayList<Object>(arguments.subList(0, 124));
+        totalArguments.addAll(List.of(1000, 2000));
+
+        var typed = vm.function("wide", "wide", wide.functionalInterface());
+        var typedTotal = vm.function("wide", "total", total.functionalInterface());
+
+        assertThat(vm.call("wide", "wide", arguments.toArray())).isEqualTo(1126);
+        assertThat(wide.functionalInterface().getMethods()[0].invoke(typed, arguments.toArray()))
+                .isEqualTo(1126);
+        assertThat(vm.call("wide", "total", totalArguments.toArray())).isEqualTo(3125L);
+        assertThat(total.functionalInterface().getMethods()[0].invoke(typedTotal, totalArguments.toArray()))
+                .isEqualTo(3125L);
+        assertThatThrownBy(
+                        () -> vm.load(Source.of("over.script", "export fn wide(" + parameters(126, "i64") + ") { }")))
+                .isInstanceOf(CompilationException.class)
+                .hasMessageContaining(
+                        "E0234: function 'wide' needs 252 parameter slots, the limit is 251 for an exported function");
+        assertThatThrownBy(() -> vm.load(Source.of(
+                        "over.script", "export fn wide(" + parameters(125, "i64") + ", n: i32) -> i64 { return p0; }")))
+                .isInstanceOf(CompilationException.class)
+                .hasMessageContaining("E0234: function 'wide' needs 251 parameter slots, the limit is 250 for an "
+                        + "exported function returning an i64");
+    }
+
     /// A host interface whose method takes 243 parameters, references checked for `null` on the way, is
     /// implemented by a lambda, which Java calls.
     @Test
@@ -127,7 +168,35 @@ class ParameterSlotLimitsTest {
                 .isInstanceOf(CompilationException.class)
                 .hasMessageContaining("E0292: a function of type 'fn(i32, i32, ")
                 .hasMessageContaining("cannot be passed as '" + interfaceName
-                        + "': its method takes 244 parameters, the limit is 243");
+                        + "': its method's parameters take 244 slots, the limit is 243");
+    }
+
+    /// A `long` parameter of a host interface takes two slots: 121 of them and an `int` reach the limit, and a
+    /// lambda implements the interface, its `long` result taking no slot of the limit; 122 of them are one slot
+    /// over it, and the interface does not map.
+    @Test
+    void aCallbackInterfaceCountsTwoSlotsForEachLong() {
+        var fitting = generated(withInts(Collections.nCopies(121, ConstantDescs.CD_long), 1), ConstantDescs.CD_long);
+        var over = generated(Collections.nCopies(122, ConstantDescs.CD_long), ConstantDescs.CD_void);
+        var vm = Engine.builder()
+                .declareClass(fitting.functionalInterface())
+                .declareClass(fitting.caller())
+                .declareClass(over.functionalInterface())
+                .declareClass(over.caller())
+                .build()
+                .newVm(printed::add);
+
+        vm.load(Source.of(
+                "fitting.script",
+                "print(" + fitting.caller().getSimpleName() + ".call(fn(" + parameters(121, "i64")
+                        + ", n: i32) -> i64 => p0 + p120 + i64(n)));"));
+
+        assertThat(printed).containsExactly("244");
+        assertThatThrownBy(() -> vm.load(Source.of(
+                        "over.script",
+                        over.caller().getSimpleName() + ".call(fn(" + parameters(122, "i64") + ") => print(p0));")))
+                .isInstanceOf(CompilationException.class)
+                .hasMessageContaining("its method's parameters take 244 slots, the limit is 243");
     }
 
     /// A host interface whose method takes records maps to a function type of their scalars, which a function
@@ -180,8 +249,8 @@ class ParameterSlotLimitsTest {
 
     /// Generates, in a loader of its own, a public functional interface `WideN` whose method `call` takes
     /// `parameters` and returns `result`, and a public class `CallerN` whose static method `call` takes a `WideN`,
-    /// calls it with `i + 1` for each `int` and `"s" + i` for each `String` and a new [Spot] for each other class,
-    /// and returns its `int` result, or 0.
+    /// calls it with `i + 1` for each `int` or `long` and `"s" + i` for each `String` and a new [Spot] for each
+    /// other class, and returns its `int` result, a `long` one cast, or 0.
     private static Generated generated(List<ClassDesc> parameters, ClassDesc result) {
         var suffix =
                 parameters.size() + "" + parameters.getFirst().displayName().replace("$", "") + result.displayName();
@@ -217,6 +286,8 @@ class ParameterSlotLimitsTest {
             var parameter = methodType.parameterType(index);
             if (parameter.equals(ConstantDescs.CD_int)) {
                 code.loadConstant(index + 1);
+            } else if (parameter.equals(ConstantDescs.CD_long)) {
+                code.loadConstant((long) index + 1);
             } else if (parameter.equals(ConstantDescs.CD_String)) {
                 code.loadConstant("s" + index);
             } else {
@@ -225,6 +296,9 @@ class ParameterSlotLimitsTest {
             }
         }
         code.invokeinterface(interfaceDesc, "call", methodType);
+        if (methodType.returnType().equals(ConstantDescs.CD_long)) {
+            code.l2i();
+        }
         if (methodType.returnType().equals(ConstantDescs.CD_void)) {
             code.iconst_0();
         }

@@ -1,6 +1,8 @@
-// `LongUnaryOperator.applyAsLong(long)` takes a `long`, which no script type maps to (milestone 6 design 5.1).
-fn twice(n: i32) -> i32 {
-    return n * 2;
+// `LongUnaryOperator.applyAsLong(long)` maps to `fn(i64) -> i64`: a lambda takes `i64` from it, and a named function
+// of that type passes too.
+fn twice(n: i64) -> i64 {
+    return n * 2i64;
 }
 
-Callbacks.refuseLong(twice); // expect error E0292: a function of type 'fn(i32) -> i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'
+print(Callbacks.applyLong(fn(h) => h + 1i64, 9000000000i64)); // expect: 9000000001
+print(Callbacks.applyLong(twice, -3i64)); // expect: -6

@@ -3,30 +3,12 @@
 Features asked for by the owner and not yet built. Remove an entry when it is done. Letters and numbers are those of
 the owner's request of 2026-12-17.
 
-## A. `i64` (must)
-
-Items 1 to 7 are done, and the language side of 8 and 9: `i64` works in constants, locals, module variables, every
-container, map keys, script functions, snippets, saves, restores and reloads, with a saved `i32` widening to `i64`.
-What is left is the host boundary.
-
-8. Usable from the host: constants (`defineConstant` on the engine and the VM with a `long`), global variables
-   (`GlobalVariable.getLong` and `setLong`), host function parameters and results, exported function signatures
-   (`vm.function`, `vm.call`), event parameters, snippet results (a `java.lang.Long` today); host arrays with
-   `long[]` columns; records mapped as structs with `long` components; declared classes' `long` fields and methods as
-   `i64`; a migration that converts a saved value to `i64`; `ScriptType.I64`.
-9. No allocation for `i64` calls across the host boundary.
-
-Not needed: `f64`, `i128`, unsigned types, bitwise operators on `i64`.
-
 ## B. Randomness (must)
 
 1. An engine option that removes the built-in `random` namespace: `random.range(...)` is then a compile error with a
    code of its own.
 2. With it off, `vm.save()` writes no generator state and `restore` expects none.
 3. With it off, `vm.random()` throws.
-4. Calls on a declared generator class stay direct and unboxed: `int`, `long` and `float` results, no allocation.
-5. While the built-in generator stays for other hosts: `i64` draws (`random.range` for `i64`, a bounded draw) and
-   their `VmRandom` equivalents.
 
 ## C. Modules and script files (must)
 

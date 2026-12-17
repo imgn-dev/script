@@ -1,4 +1,6 @@
-// A Java 'long' result is not a script value: it must be converted where it is produced.
+// A Java 'long' result is an 'i64' value, which a script keeps, computes with and prints.
 let counter = new Counter(1);
-let n = counter.asLong(); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
-print(counter.asLong()); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+let n = counter.asLong();
+print(n + 1i64); // expect: 2
+print(counter.asLong() * 3000000000i64); // expect: 3000000000
+print(JavaNumbers.sum(n, i64.max - 1i64) == i64.max); // expect: true

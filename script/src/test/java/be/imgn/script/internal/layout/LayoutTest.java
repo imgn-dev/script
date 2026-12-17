@@ -92,7 +92,7 @@ class LayoutTest {
     @Test
     void typesWithoutValuesOfTheirOwnHaveNoLayout() {
         for (var type :
-                List.<Type>of(BuiltinType.ERROR, NullType.NULL, new JavaPrimitiveType(JavaPrimitiveKind.LONG))) {
+                List.<Type>of(BuiltinType.ERROR, NullType.NULL, new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE))) {
             assertThatThrownBy(() -> layouts.layoutOf(type))
                     .as(type.displayName())
                     .isInstanceOf(IllegalArgumentException.class);

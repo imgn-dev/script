@@ -120,19 +120,25 @@ Java's rules (JLS 15.12.2), restricted to the conversions of the language:
    naming two of them (`call of 'meet' is ambiguous: both 'meet(Entity)' and 'meet(Named)' apply`). A name with a
    single member of the call's arity reports each wrong argument instead.
 
-There is no boxing, so Java's boxing phase does not exist. **One difference from Java:** an `i32` never converts to
-`float`, which could round it (10.5). With `real(float)` and `real(double)`, an `i32` argument therefore calls
-`real(double)`, where Java would call `real(float)`; an `f32` argument still calls `real(float)`. With `wide(long)`
-and `wide(double)`, an `i32` calls `wide(long)`, as in Java.
+There is no boxing, so Java's boxing phase does not exist. **Two differences from Java:** an `i32` never converts to
+`float`, which could round it, nor to `long`, which is `i64`, the other integer type (10.5). With `real(float)` and
+`real(double)`, an `i32` argument therefore calls `real(double)`, where Java would call `real(float)`; an `f32` argument
+still calls `real(float)`. With `wide(long)` and `wide(double)`, an `i32` argument calls `wide(double)`, where Java
+would call `wide(long)`; an `i64` argument calls `wide(long)`, and `wide(i64(n))` chooses it for an `i32` `n`.
 
 *(M6)* A function argument is applicable to a parameter whose type is a functional interface of the function's type,
 and a lambda without parameter types takes them from the parameter every candidate of the arity shares (10.11).
 
 ### 10.5 Java primitives
 
-Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`. Java `long`, `double`, `short`,
-`byte` and `char` are not script types. A call of a Java method, or a read of a Java field, that gives one of them is
-valid only
+Java `int`, `long`, `float`, `boolean` and `String` are `i32`, `i64`, `f32`, `bool` and `string`, wherever they appear:
+a `long` parameter takes an `i64`, a `long` result or field read is an `i64`, and a `long` field is an `i64` place,
+which a compound assignment changes (`numbers.total += 1i64;`). They cross unboxed, as the JVM passes them. The boxed
+classes `Integer`, `Long`, `Float`, `Boolean` and the others cannot be declared: there is no boxing, so a `Long` result
+is an opaque value (10.2), which a script holds and passes back to Java but never reads as an `i64`.
+
+Java `double`, `short`, `byte` and `char` are not script types. A call of a Java method, or a read of a Java field,
+that gives one of them is valid only
 
 - as the argument of a **result form**, which must enclose the call or the field read directly;
 - directly as an argument of a Java call, or as the value of a Java field assignment, whose type accepts it: the same
@@ -145,30 +151,32 @@ forms that convert it. The result forms convert to script types:
 
 | Form                                    | Takes               | Result                                                   |
 |-----------------------------------------|---------------------|----------------------------------------------------------|
-| `i32.fromLong(e)`                       | a Java `long`       | the value; traps with `conversion out of range` unless it fits |
-| `i32.wrapLong(e)`                       | a Java `long`       | its low 32 bits, as Java's `(int)`                       |
 | `f32.fromDouble(e)`                     | a Java `double`     | the nearest `f32`, as Java's `(float)`                   |
 | `i32.fromShort(e)`, `i32.fromByte(e)`   | a Java `short`, `byte` | the value, exactly                                    |
 | `i32.fromChar(e)`                       | a Java `char`       | its code unit, exactly                                   |
 
 Going the other way, a script value converts **implicitly** only into a Java parameter or a Java field, and only where
-nothing can be lost: `i32` to `long` and `double`, `f32` to `double`; and a Java value of these types as Java widens
-it, `short`, `byte` and `char` to `int`, `long`, `float` and `double`, `byte` to `short`, a `long` or `double` to its
-own type. Java's other widenings (`int` to `float`, `long` to `float` or `double`) can round, and are not implicit.
-The **argument forms** give the narrower Java types: `i32.toShort(x)`, `i32.toByte(x)` and `i32.toChar(x)` trap with
-`conversion out of range` unless the value fits, and are valid only directly as an argument of a Java call or as the
-value of a Java field assignment.
+nothing can be lost: `i32` and `f32` to `double`; and a Java value of these types as Java widens it, `short`, `byte`
+and `char` to `int`, `long`, `float` and `double`, `byte` to `short`, a `double` to its own type. Java's other
+widenings are not implicit: `int` to `float`, `long` to `float` or `double` can round, and `int` to `long` would mix
+the two integer types, which scripts convert explicitly everywhere else (6.8): `i64(n)` gives the `i64` of an `i32`,
+and `i32(x)` (which traps with `conversion out of range` unless it fits) or `i32.wrap(x)` (its low 32 bits, as Java's
+`(int)`) the `i32` of an `i64`. The **argument forms** give the narrower Java types: `i32.toShort(x)`,
+`i32.toByte(x)` and `i32.toChar(x)` trap with `conversion out of range` unless the value fits, and are valid only
+directly as an argument of a Java call or as the value of a Java field assignment.
 
 ```
-let ticks = i32.fromLong(clock.ticks());       // traps if it does not fit in an i32
+let ticks = clock.ticks();                     // a Java long: an i64
+let slot = i32(ticks % 64i64);                 // traps if it does not fit in an i32
 let ratio = f32.fromDouble(stats.ratio);
-stats.total = 5;                               // an i32 into a Java long field
+stats.total = i64(count);                      // an i32 count into a Java long field
+stats.ratio = 5;                               // an i32 into a Java double field
 sound.play(i32.toShort(volume));               // a Java short parameter
-numbers.total = i32.fromLong(numbers.total) + 1;
+numbers.total += 1i64;                         // a Java long field is an i64 place
 ```
 
-A compound assignment of a field of one of these types (`numbers.total += 1;`) is a compile error, since its operator
-would apply to the Java value: write it with a result form, as on the last line above.
+A compound assignment of a field of a type that is not a script type (`numbers.ratio *= 2.0;`) is a compile error,
+since its operator would apply to the Java value: read it with a result form and assign the result instead.
 
 ### 10.6 Nullness
 
@@ -206,8 +214,9 @@ becomes the `call depth exceeded` trap (15). Reading or writing a field cannot t
 **Mapped exceptions.** The host can map an exception type, with its subclasses, to a result for a method or
 constructor (every overload of a name, or one overload). A call of it then has the type `Result<T, E>`:
 
-- `T` is the method's result type; *(M4)* a method without a result gives `()` (5.6), so its success is matched with
-  `Ok()` or `Ok(_)`;
+- `T` is the method's result type, `i64` for a `long`; *(M4)* a method without a result gives `()` (5.6), so its
+  success is matched with `Ok()` or `Ok(_)`. A method whose result is not a script type (`double`, `short`, `byte`,
+  `char`, 10.5) cannot be mapped: the host's declaration fails, since a result form must enclose the call itself;
 - `E` is the first declared class on the superclass chain of the mapped exception type that is a supertype of every
   exception type mapped for that method, or else `string`: the exception's message, or the simple name of its class
   when it has no message (an exception thrown while reading the message traps as `java exception`).
@@ -277,11 +286,11 @@ Engine.builder()
 - `mapRecord` maps another record to an existing struct: a vector type, `quat`, or a struct declared with
   `declareStruct`. Its components match the struct's fields exactly, in name, order and type. Several records may map
   to one struct, so a host can keep its own vector class, or use two libraries' ones.
-- A component's type is `int`, `float`, `boolean` or `String` (`i32`, `f32`, `bool`, and `string` or `string?` by the
-  nullness rules of 10.6), a declared class or Java enum (`T` or `T?`), or a record declared or mapped as a struct (its
-  struct, or an `Option` of it when nullable). A component's name is its field's, so it must be an identifier that is
-  not a keyword (3.2): a component named `match`, or with a `$`, is rejected. The limits of 5.4 hold. A record class
-  is declared once: as a class, as a struct or as a mapping. The engine checks all this when it is built.
+- A component's type is `int`, `long`, `float`, `boolean` or `String` (`i32`, `i64`, `f32`, `bool`, and `string` or
+  `string?` by the nullness rules of 10.6), a declared class or Java enum (`T` or `T?`), or a record declared or mapped
+  as a struct (its struct, or an `Option` of it when nullable). A component's name is its field's, so it must be an
+  identifier that is not a keyword (3.2): a component named `match`, or with a `$`, is rejected. The limits of 5.4 hold.
+  A record class is declared once: as a class, as a struct or as a mapping. The engine checks all this when it is built.
 - A struct's **primary record** is the record of its `declareStruct`, or for a vector type or `quat` the first record
   mapped to it. The host receives and gives that record where it names no record class: `vm.call`, `vm.function` and
   the untyped `vm.evaluate` (below, 11.2). A typed snippet (11.2) and a struct global variable (11.1) name their
@@ -365,24 +374,24 @@ for var p in particles {
 }
 ```
 
-- **Declaring.** `Engine.Builder.declareHostArray(name, elementType)` declares a host array, an engine definition
-  that every VM of the engine has, at the path `name` of the global scope (11.1). The element type is `ScriptType.I32`,
-  `F32`, `BOOL`, or `ScriptType.of(R)` for a record `R` declared or mapped as a struct (10.9) whose components are, at
-  any depth, `int`, `float`, `boolean` or records of the same kind, none nullable. A `String` or class component, a
-  nullable record component (an `Option` in scripts, whose tag no host array could validate) and a record without
-  components are refused with an `IllegalArgumentException` naming the component, when the engine is built. The
+- **Declaring.** `Engine.Builder.declareHostArray(name, elementType)` declares a host array, an engine definition that
+  every VM of the engine has, at the path `name` of the global scope (11.1). The element type is `ScriptType.I32`,
+  `I64`, `F32`, `BOOL`, or `ScriptType.of(R)` for a record `R` declared or mapped as a struct (10.9) whose components
+  are, at any depth, `int`, `long`, `float`, `boolean` or records of the same kind, none nullable. A `String` or class
+  component, a nullable record component (an `Option` in scripts, whose tag no host array could validate) and a record
+  without components are refused with an `IllegalArgumentException` naming the component, when the engine is built. The
   nullness rules of 10.6 apply to the components: outside a null-marked scope, a record component of a record type is
   nullable, and refused, unless it is annotated `@NonNull`.
 - **Columns.** `HostArray.columns()` lists one `HostColumn(name, arrayClass)` per value of the element type, in the
   order of the record's components, nested records flattened: the names are the paths of the values (`position.x`,
-  `alive`), or `value` for an `i32`, `f32` or `bool` element; the classes are `int[].class`, `float[].class` and
-  `boolean[].class`.
+  `alive`), or `value` for an `i32`, `i64`, `f32` or `bool` element; the classes are `int[].class`, `long[].class`,
+  `float[].class` and `boolean[].class`.
 - **Binding.** `vm.hostArray(name)` gives the VM's handle, the same at each call, of length 0 until the host binds
   arrays. `bind(length, arrays...)` binds one array per column, in column order, and the length scripts see;
   `setLength(length)` changes only the length. Both check everything before they change anything, and throw an
   `IllegalArgumentException` naming the column for a missing, `null` or wrongly typed array, an array given twice or
   bound to another host array of the VM, or a length that is negative or beyond an array's length. Nothing is copied,
-  and the contents need no check: every `int`, `float` and `boolean` is a valid script value.
+  and the contents need no check: every `int`, `long`, `float` and `boolean` is a valid script value.
 - **While scripts run.** The arrays stay the host's: the host reads and writes them whenever it runs on the VM's
   thread, between calls or in a host function a script calls, and the script sees those writes. `bind` and
   `setLength` called from a host function throw an `IllegalStateException` while a script loop iterates the host
@@ -392,9 +401,10 @@ for var p in particles {
 - **In scripts**, a host array is an `Array<T>` whose elements are places and whose name cannot be assigned (9.7).
   Every module and snippet of the VM sees it. `vm.variable` refuses its name.
 - *(M7)* **Saves.** A host array's contents are the host's and are not saved with the VM, unless the engine opts it in
-  with `Engine.Builder.saveHostArray(name)`: a save then holds its length and each column by name, and a restore
-  copies them into the arrays the host bound before `restore`, which must be at least that long, and sets the length
-  ([design 5.17](../design/05-17-host-arrays.md)). A hot reload never touches host arrays.
+  with `Engine.Builder.saveHostArray(name)`: a save then holds its length and each column by name, and a restore copies
+  them into the arrays the host bound before `restore`, which must be at least that long, and sets the length ([design
+  5.17](../design/05-17-host-arrays.md)). A saved `int[]` column restores into a `long[]` column of the same name, each
+  value widened, as a saved `i32` widens to an `i64` elsewhere in a restore. A hot reload never touches host arrays.
 
 ### 10.11 Functions as Java callbacks *(M6)*
 
@@ -415,16 +425,17 @@ Callbacks.runNow(fn() => print("now"));   // runNow(Callback)
 print(Callbacks.check(fn(x) => x > 3, 5));  // check(IntCheck, int), 'boolean test(int)': true
 ```
 
-**Types.** The method's types must map **exactly** to the function's: `int` to `i32`, `float` to `f32`, `boolean` to
-`bool`, `String` to `string`, a declared class to itself, a record declared or mapped as a struct (10.9) to that struct,
-and `void` to no result. So `IntCheck` is `fn(i32) -> bool`, and a value of that type, a named function or a lambda,
-passes; a value of another type is a type mismatch (`expected a value of type 'fn(i32) -> bool', found 'fn(i32) ->
-i32'`). An interface whose method has another type, or that the host cannot implement, takes no function: `a function
-of type 'fn(i32) -> i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'`, `... returns 'long'`, `...
-as 'TwoMethods': it is not a functional interface the host can implement`, and a method of more than 243 parameters.
-A generic interface is seen after erasure (10.2): the method of `Predicate<Creature>` is `test(Object)`, which maps
-only if the engine declares `Object` (`... its method takes 'Object', which the engine does not declare`). A host
-offers callbacks through interfaces of its own, with exact types, as it offers host functions.
+**Types.** The method's types must map **exactly** to the function's: `int` to `i32`, `long` to `i64`, `float` to `f32`,
+`boolean` to `bool`, `String` to `string`, a declared class to itself, a record declared or mapped as a struct (10.9) to
+that struct, and `void` to no result. So `IntCheck` is `fn(i32) -> bool` and the JDK's `LongUnaryOperator` is `fn(i64)
+-> i64`; a value of the interface's type, a named function or a lambda, passes; a value of another type is a type
+mismatch (`expected a value of type 'fn(i32) -> bool', found 'fn(i32) -> i32'`). An interface whose method has another
+type, or that the host cannot implement, takes no function: `a function of type 'fn(f32) -> f32' cannot be passed as
+'DoubleUnaryOperator': its method takes 'double'`, `... returns 'double'`, `... as 'TwoMethods': it is not a functional
+interface the host can implement`, and a method whose parameters take more than 243 slots, a `long` taking two and any
+other parameter one. A generic interface is seen after erasure (10.2): the method of `Predicate<Creature>` is
+`test(Object)`, which maps only if the engine declares `Object` (`... its method takes 'Object', which the engine does
+not declare`). A host offers callbacks through interfaces of its own, with exact types, as it offers host functions.
 
 A lambda without parameter types takes them from the method. Overload resolution (10.4) applies a candidate whose
 parameter is an interface of the function's type; a lambda without parameter types takes them from the parameter that
@@ -474,9 +485,9 @@ are saved as follows.
 - **Without a codec**, saving fails with an `IllegalStateException` naming the object's class and where it is held
   (`cannot save: no codec for com.example.Monster at 'combat.target'`); the save is not made, and the scripts are not
   told.
-- **Host variables** (11.1). A writable host variable of a type a script value has (`i32`, `f32`, `bool`, `string`,
-  their nullable forms, a struct whose record has no Java-typed field) is saved with its value, and a restore writes
-  the value into the restoring VM's variable of the same path and type. One of a Java class type is a **binding**: the
-  save holds its path and type only, and a restore keeps the value the restoring host gave it, after checking that the
-  variable still exists with that type. Read-only host variables, constants and host functions are not saved: the host
-  defines them again before it restores.
+- **Host variables** (11.1). A writable host variable of a type a script value has (`i32`, `i64`, `f32`, `bool`,
+  `string`, their nullable forms, a struct whose record has no Java-typed field) is saved with its value, and a restore
+  writes the value into the restoring VM's variable of the same path and type. One of a Java class type is a
+  **binding**: the save holds its path and type only, and a restore keeps the value the restoring host gave it, after
+  checking that the variable still exists with that type. Read-only host variables, constants and host functions are not
+  saved: the host defines them again before it restores.

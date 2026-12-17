@@ -51,8 +51,8 @@ public final class HostArray {
 
     /// Returns the type of the host array's elements, as the engine declared it.
     ///
-    /// @return [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL], or the type of a record declared or mapped as
-    ///     a struct
+    /// @return [ScriptType#I32], [ScriptType#I64], [ScriptType#F32], [ScriptType#BOOL], or the type of a record
+    ///     declared or mapped as a struct
     /// @since 0.1.0
     public ScriptType elementType() {
         return elementType;
@@ -78,7 +78,7 @@ public final class HostArray {
 
     /// Binds `columns`, the host's arrays, one per column in the order of [#columns()], and sets the length. The
     /// arrays replace those bound before; nothing is copied, and their contents need no check, since every value of
-    /// an `int`, `float` or `boolean` entry is a valid script value.
+    /// an `int`, `long`, `float` or `boolean` entry is a valid script value.
     ///
     /// @param length the number of elements scripts see: at most the length of each array
     /// @param columns the arrays, each of exactly its column's class

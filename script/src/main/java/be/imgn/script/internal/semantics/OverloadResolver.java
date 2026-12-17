@@ -34,7 +34,7 @@ final class OverloadResolver {
             byte.class, Set.of(short.class, int.class, long.class, float.class, double.class),
             short.class, Set.of(int.class, long.class, float.class, double.class),
             char.class, Set.of(int.class, long.class, float.class, double.class),
-            int.class, Set.of(long.class, double.class),
+            int.class, Set.of(double.class),
             float.class, Set.of(double.class));
 
     private OverloadResolver() {}
@@ -59,8 +59,9 @@ final class OverloadResolver {
 
     /// Returns whether an argument of type `argumentType` can be passed to a parameter of the script type
     /// `parameterType` by an implicit numeric widening (design 4.5): one of Java's widening primitive conversions
-    /// (JLS 5.1.2) except `int → float`, `long → float` and `long → double`, which can lose information. So `i32`
-    /// widens to a Java `long` or `double`, `f32` to a `double`, and a Java `short` to `i32`.
+    /// (JLS 5.1.2) except `int → float`, `long → float` and `long → double`, which can lose information, and `int →
+    /// long`, which would mix `i32` and `i64`. So `i32` widens to a Java `double`, `f32` to a `double`, and a Java
+    /// `short` to `i32` or `i64`.
     static boolean isWidenedTo(Type argumentType, Type parameterType) {
         var argumentClass = primitiveClassOf(argumentType);
         var parameterClass = primitiveClassOf(parameterType);
@@ -74,6 +75,7 @@ final class OverloadResolver {
     private static @Nullable Class<?> primitiveClassOf(Type type) {
         return switch (type) {
             case BuiltinType.I32 -> int.class;
+            case BuiltinType.I64 -> long.class;
             case BuiltinType.F32 -> float.class;
             case JavaPrimitiveType(var kind) -> kind.javaClass();
             default -> null;

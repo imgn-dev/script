@@ -286,6 +286,48 @@ class SchemaEvolutionTest {
         assertThat(printed).isEmpty();
     }
 
+    /// An `i32` widens to an `i64` without a question, in a variable and in a struct field. A converter receives an
+    /// `i64` as a `Long` and gives one as a `Long`; a replacement of an `i64` is a `Long`, and a value of another
+    /// class is rejected.
+    @ParameterizedTest
+    @EnumSource
+    void anI64IsConvertedToAndFromALong(Route route) {
+        var old = save(route, "m: struct P { x: i32 }\nvar hp = 5;\nvar big = 9000000000i64;\nvar p = P { x: 2 };");
+        var current = """
+                m:
+                struct P { x: i64 }
+                var hp = 0i64;
+                var big = 0;
+                var p = P { x: 0i64 };
+                export fn show() -> string { return "${hp} ${big} ${p.x}"; }
+                """;
+        assertUnresolved(
+                old,
+                Migration.DEFAULT,
+                current,
+                "module 'm': variable 'big' was of type 'i64' and is now of type 'i32'");
+
+        var converted = restore(old, _ -> Resolution.convert(value -> (int) ((Long) value / 1_000_000_000L)), current);
+        var floats = save(route, "m: var hp = 0.5;");
+        var replaced = restore(
+                floats,
+                mismatch -> mismatch instanceof Mismatch.VariableTypeChanged
+                        ? Resolution.convert(_ -> {
+                            throw new IllegalStateException("boom");
+                        })
+                        : Resolution.replace(-1L),
+                "m: var hp = 0i64;\nexport fn get() -> i64 { return hp; }");
+
+        assertThat(converted.call("m", "show")).isEqualTo("5 9 2");
+        assertThat(replaced.call("m", "get")).isEqualTo(-1L);
+        assertUnresolved(
+                floats,
+                _ -> Resolution.convert(value -> value),
+                "m: var hp = 0i64;",
+                "the value at 'm.hp' was rejected: the converter returned a value that is not an i64"
+                        + " (not accepted: convert(…) is no answer to it)");
+    }
+
     /// R2-m9: a converter's exception is a value rejected at its path, which `replace` may answer.
     @ParameterizedTest
     @EnumSource

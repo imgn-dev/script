@@ -9,10 +9,10 @@ import org.jspecify.annotations.Nullable;
 /// A type of the script language, as the host API names it: the type of a global variable or constant, or the
 /// result type of a snippet.
 ///
-/// Where Java types meet script types, the mapping is exact: `int` is [#I32], `float` [#F32], `boolean` [#BOOL],
-/// [String] [#STRING], and `void` [#VOID]. Boxed classes and every other Java type have no script type, except
-/// the Java classes a host declares on an engine ([Engine.Builder#declareClass(Class)]), whose types [#of(Class)]
-/// names, and the records it declares or maps as structs ([Engine.Builder#declareStruct(Class)],
+/// Where Java types meet script types, the mapping is exact: `int` is [#I32], `long` [#I64], `float` [#F32],
+/// `boolean` [#BOOL], [String] [#STRING], and `void` [#VOID]. Boxed classes and every other Java type have no
+/// script type, except the Java classes a host declares on an engine ([Engine.Builder#declareClass(Class)]), whose
+/// types [#of(Class)] names, and the records it declares or maps as structs ([Engine.Builder#declareStruct(Class)],
 /// [Engine.Builder#mapRecord(Class, String)]), whose [#of(Class)] names the struct, seen through that record.
 ///
 /// Two tokens are equal when they name the same type: the constants of this class are the only tokens of their
@@ -25,6 +25,11 @@ public final class ScriptType {
     ///
     /// @since 0.1.0
     public static final ScriptType I32 = new ScriptType("i32", null, false);
+
+    /// The 64-bit signed integer type `i64`.
+    ///
+    /// @since 0.1.0
+    public static final ScriptType I64 = new ScriptType("i64", null, false);
 
     /// The 32-bit floating-point type `f32`.
     ///
@@ -86,7 +91,7 @@ public final class ScriptType {
     /// Java classes ([#of(Class)]) and [#STRING] have one; the nullable form of a nullable type is itself.
     ///
     /// @return the nullable form of this type
-    /// @throws IllegalArgumentException if this type has no nullable form, such as [#I32] or [#VOID]
+    /// @throws IllegalArgumentException if this type has no nullable form, such as [#I32], [#I64] or [#VOID]
     /// @since 0.1.0
     public ScriptType nullable() {
         if (nullable) {

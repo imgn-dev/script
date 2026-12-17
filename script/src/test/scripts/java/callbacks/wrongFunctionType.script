@@ -1,6 +1,8 @@
-// A function value passes only with the exact mapped type of the interface: `IntCheck` is `fn(i32) -> bool`.
+// A function value passes only with the exact mapped type of the interface: `IntCheck` is `fn(i32) -> bool`, and
+// `LongUnaryOperator` is `fn(i64) -> i64`, which a function of `i32` is not.
 fn half(n: i32) -> i32 {
     return n / 2;
 }
 
 print(Callbacks.check(half, 4)); // expect error E0210: expected a value of type 'fn(i32) -> bool', found 'fn(i32) -> i32'
+Callbacks.applyLong(half, 4i64); // expect error E0210: expected a value of type 'fn(i64) -> i64', found 'fn(i32) -> i32'

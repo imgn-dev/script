@@ -1142,7 +1142,7 @@ class TestScriptParserTest {
 
     @Test
     void snippetDirectivesMustNameAResultType() {
-        assertFails("// snippet: i64\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");
+        assertFails("// snippet: u64\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");
         assertFails("// snippet:\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");
         assertFails("// snippet: Hero\nhero // expect: Hero", "or the simple name of a fixture record");
         assertFails("1 // snippet: i32\n// expect: 1", "alone on its line");

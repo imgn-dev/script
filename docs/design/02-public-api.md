@@ -13,8 +13,8 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
 | `DefinitionsChangedException` | Thrown by an installation whose definitions changed since its snapshot; also for imports and publications (M6) | M2, M6 |
-| `ScriptType`         | The script types as the host names them (`I32`, `F32`, `BOOL`, `STRING`, `VOID`; `of(Class)` and `nullable()` for Java class and nullable types, `of(Class)` of a record for its struct (M4); factories for later types) | M2, M3, M4, later |
-| `GlobalVariable`     | The host's handle on a global variable: unboxed reads and writes without a lookup; records for a struct variable | M2, M3, M4 |
+| `ScriptType`         | The script types as the host names them (`I32`, `I64`, `F32`, `BOOL`, `STRING`, `VOID`; `of(Class)` and `nullable()` for Java class and nullable types, `of(Class)` of a record for its struct (M4); factories for later types) | M2, M3, M4, later |
+| `GlobalVariable`     | The host's handle on a global variable: unboxed reads and writes without a lookup (`getLong`, `setLong` for `i64`); records for a struct variable | M2, M3, M4 |
 | `VmRandom`           | The host's face of the VM's random generator                                           | M2        |
 | `HostArray`, `HostColumn` | The host's handle on a host array of a VM: its columns, binding and length (5.17)          | M5        |
 | `Diagnostic`, `SourceLocation` | A compile error or warning with source position                           | M0        |
@@ -87,9 +87,9 @@ Milestone 4 adds (milestone 4 design 8, 12):
 
 Milestone 5 adds (milestone 5 design 6, 9, 11):
 
-- `Engine.Builder.declareHostArray(String, ScriptType)`, which declares a **host array** among the engine's
-  definitions, an `Array<T>` of `I32`, `F32`, `BOOL` or a record declared or mapped as a struct whose components are,
-  at any depth, `int`, `float`, `boolean` or such records, all non-null; `Vm.hostArray(String)`, the VM's `HostArray`
+- `Engine.Builder.declareHostArray(String, ScriptType)`, which declares a **host array** among the engine's definitions,
+  an `Array<T>` of `I32`, `F32`, `BOOL`, `I64` or a record declared or mapped as a struct whose components are, at any
+  depth, `int`, `float`, `boolean`, `long` or such records, all non-null; `Vm.hostArray(String)`, the VM's `HostArray`
   for it; and the types `HostArray` (`name`, `elementType`, `columns`, `length`, `bind(int, Object...)`, `setLength`)
   and `HostColumn` (a record of a column's `name` and `arrayClass`) (5.17);
 - the `TrapKind`s `KEY_NOT_FOUND`, `COLLECTION_MODIFIED_DURING_ITERATION`, `COLLECTION_BORROWED` and
@@ -147,14 +147,15 @@ Milestone 6 adds (milestone 6 design 10.1):
   its compilation, when a replacement permission it relied on went to another module, or when a publication it uses
   changed owner or signature. `definitionName()` then names the module (`combat`), its definition (`combat.apply`,
   `combat.Damage.scaled`), the changed type (`combat.Damage`) or the path.
-- **Parameter-slot limits**, one slot per scalar of a parameter, so that every call the host or a script makes stays
-  within the JVM's 255 slots once the method handles around it are counted: a private function takes at most 255
-  (E0234); an exported or published one 251, since the host calls it through a host entry (E0234); a method or
-  operator of an exported type 253, called through a call site's invoker (E0234); a function type 253, the value
-  passed first (E0258); a declared functional interface's method at most 243 parameters, or it is not a callback
+- **Parameter-slot limits**, one slot per scalar of a parameter, two for an `i64`, so that every call the host or a
+  script makes stays within the JVM's 255 slots once the method handles around it are counted: a private function takes
+  at most 255 (E0234); an exported or published one 251, since the host calls it through a host entry (E0234), 250 when
+  it returns an `i64`, whose result takes a slot more in the entry's `finally` handler; a method or operator of an
+  exported type 253, called through a call site's invoker (E0234); a function type 253, the value passed first (E0258);
+  a declared functional interface's method at most 243 parameter slots, two per `long`, or it is not a callback
   interface (E0292), and one whose records need more than 253 slots leaves the interface unmapped; an event 252
-  (`IllegalArgumentException` from `build()`). A function type held by a recursive type counts all the
-  slots of that type's values, so `Option<fn(Node, Node)>` in a field of a large `Node` is E0258 on `Node`.
+  (`IllegalArgumentException` from `build()`). A function type held by a recursive type counts all the slots of that
+  type's values, so `Option<fn(Node, Node)>` in a field of a large `Node` is E0258 on `Node`.
 - `TrapKind.FUNCTION_UNAVAILABLE` (`function unavailable`): a call through a function value of a module whose
   installation failed, from a script or from Java through a callback; the trap names that module.
 - **Changed behaviour.** `vm.function` and `vm.call` refuse an exported function whose signature holds a function type
@@ -213,20 +214,35 @@ Milestone 9 adds (5.18, 3.8):
 - **Changed behaviour.** The `IllegalArgumentException` of `vm.variable`, `vm.function` and `vm.call` for a type the
   host cannot hold points to `Vm.console()` and `Vm.inspect()`.
 
+`i64` at the host boundary adds:
+
+- `ScriptType.I64`, accepted wherever `I32` is: constants (`defineConstant` with a `Long`), global variables, with the
+  unboxed `GlobalVariable.getLong()` and `setLong(long)`, host functions, exported functions (`vm.function`,
+  `vm.call`), events, typed snippets, host arrays (a `long[]` column) and struct records (a `long` component). A Java
+  `long` is `i64` in every host interface and every declared member, unboxed; a boxed `Long` is checked as `Integer`
+  is for `i32`.
+- `VmRandom.nextI64(long)` and `rangeI64(long, long)`, the host's forms of `random.nextI64` and the `i64`
+  `random.range`, from the same generator (5.14), each attempt taking two outputs.
+- **Changed behaviour.** A declared class's `long` members are `i64`: an `i32` no longer widens to a `long` parameter
+  (it widens to `double` only, so `wide(long)` and `wide(double)` resolve to `wide(double)` for an `i32`), and the
+  result forms `i32.fromLong` and `i32.wrapLong` are gone, `i32(x)` and the general `i32.wrap(x)` converting an `i64`.
+  A functional interface's parameter limit counts slots, two per `long`. A saved `int[]` host column restores into a
+  `long[]` column.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).
 
 **Script types and host interfaces.** Where Java types meet script types (the method types of host functions and of host
-interfaces), the mapping is exact: `int` is `i32`, `float` `f32`, `boolean` `bool`, `String` `string`, a class the
-engine declares its class type (M3), a record the engine declares or maps as a struct that struct (M4), `void` no value;
-boxed classes and every other type are rejected. A Java method type carries no nullness, so these types are all non-null
-(a `null` result traps, 5.5, and a `null` argument is rejected, 5.6). Values passed as `Object` (`vm.call`,
-`vm.defineVariable`, `GlobalVariable.set`) are boxed (`Integer`, `Float`, `Boolean`, `String`) or, for a Java class
-type, the object itself, or for a struct an instance of its record, and are checked against the type before anything
-changes (`HostTypes.requireValue`): of the exact boxed class, or an instance of the declared class, and `null` only for
-a nullable type (`NullPointerException` otherwise, naming the parameter), so that no `null` or object of the wrong class
-reaches script code as a raw `NullPointerException` or `ClassCastException`. `vm.function`, `vm.snippet` and
+interfaces), the mapping is exact: `int` is `i32`, `long` `i64`, `float` `f32`, `boolean` `bool`, `String` `string`, a
+class the engine declares its class type (M3), a record the engine declares or maps as a struct that struct (M4), `void`
+no value; boxed classes and every other type are rejected. A Java method type carries no nullness, so these types are
+all non-null (a `null` result traps, 5.5, and a `null` argument is rejected, 5.6). Values passed as `Object` (`vm.call`,
+`vm.defineVariable`, `GlobalVariable.set`) are boxed (`Integer`, `Long`, `Float`, `Boolean`, `String`) or, for a Java
+class type, the object itself, or for a struct an instance of its record, and are checked against the type before
+anything changes (`HostTypes.requireValue`): of the exact boxed class, or an instance of the declared class, and `null`
+only for a nullable type (`NullPointerException` otherwise, naming the parameter), so that no `null` or object of the
+wrong class reaches script code as a raw `NullPointerException` or `ClassCastException`. `vm.function`, `vm.snippet` and
 `defineFunction(path, interface, implementation)` take a **host functional interface**: a public, non-sealed interface
 with exactly one abstract method in the sense of JLS 9.8 (abstract methods matching a public method of `Object` do not
 count), in a package its module exports to everyone (any package on the class path). The engine finds the method with
@@ -234,5 +250,5 @@ count), in a package its module exports to everyone (any package on the class pa
 instances with `MethodHandleProxies.asInterfaceInstance`, which need exactly those access conditions: the method may be
 inherited from an interface that is not public, since it is reached through the public one, as Java code would call it.
 A generic interface's erased types do not map (`Supplier<String>` returns `Object`), so an `f32` or `string` result
-needs an interface of the host's own; the JDK's primitive interfaces (`IntBinaryOperator`, `BooleanSupplier`,
-`Runnable`) fit where their types do.
+needs an interface of the host's own; the JDK's primitive interfaces (`IntBinaryOperator`, `LongUnaryOperator`,
+`BooleanSupplier`, `Runnable`) fit where their types do.

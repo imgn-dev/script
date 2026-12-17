@@ -53,9 +53,9 @@ the one-segment path of the name of each `export global` declaration:
 | a variable       | read it; never assign or change it (E0240)        | reads it through `vm.variable(path)` (a)  |
 | a struct or enum | name, construct and match it, as an imported type | —                                         |
 
-(a) When its type is one a host variable can have (`i32`, `f32`, `bool`, `string` and the declared classes, nullable or
-not); its `set` throws `IllegalStateException`. Other types are refused with `IllegalArgumentException`, whose message
-points to `Vm.console()` (5.18.4) and `Vm.inspect()` (5.18.1), which show a value of any type as text.
+(a) When its type is one a host variable can have (`i32`, `i64`, `f32`, `bool`, `string` and the declared classes,
+nullable or not); its `set` throws `IllegalStateException`. Other types are refused with `IllegalArgumentException`,
+whose message points to `Vm.console()` (5.18.4) and `Vm.inspect()` (5.18.1), which show a value of any type as text.
 
 A published path that is already defined or is a namespace is E0306 at compile time. The paths are **reserved** when
 the installation starts, so that a host definition of one, or one that would make it a namespace, throws

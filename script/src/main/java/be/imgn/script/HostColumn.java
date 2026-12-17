@@ -6,8 +6,9 @@ import static java.util.Objects.requireNonNull;
 /// [HostArray#bind(int, Object...)].
 ///
 /// @param name the scalar's path in the element type, its parts joined with `.` (`position.x`, `alive`), or `value`
-///     for a host array of `i32`, `f32` or `bool`
-/// @param arrayClass the class of the column's arrays: `int[].class`, `float[].class` or `boolean[].class`
+///     for a host array of `i32`, `i64`, `f32` or `bool`
+/// @param arrayClass the class of the column's arrays: `int[].class`, `long[].class`, `float[].class` or
+///     `boolean[].class`
 /// @since 0.1.0
 public record HostColumn(String name, Class<?> arrayClass) {
 

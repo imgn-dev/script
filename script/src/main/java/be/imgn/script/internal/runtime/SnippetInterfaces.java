@@ -5,8 +5,8 @@ import be.imgn.script.internal.java.JavaClasses;
 import java.lang.reflect.Method;
 
 /// The rules for the host interfaces of snippet handles (milestone 2 design 6.3): a host interface ([HostInterfaces])
-/// whose method takes no parameters and returns `int`, `float`, `boolean`, `String`, a class declared on the engine
-/// (milestone 3 design 1.3), a record declared or mapped as a struct (milestone 4 design 8.3) or `void`, which
+/// whose method takes no parameters and returns `int`, `long`, `float`, `boolean`, `String`, a class declared on the
+/// engine (milestone 3 design 1.3), a record declared or mapped as a struct (milestone 4 design 8.3) or `void`, which
 /// states the result the snippet must produce.
 public final class SnippetInterfaces {
 

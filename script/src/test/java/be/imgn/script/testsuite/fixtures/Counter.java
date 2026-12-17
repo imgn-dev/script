@@ -47,7 +47,7 @@ public final class Counter {
         return value;
     }
 
-    /// Returns the value as a Java `long`, which is not a script type.
+    /// Returns the value as a Java `long`, an `i64`.
     public long asLong() {
         return value;
     }

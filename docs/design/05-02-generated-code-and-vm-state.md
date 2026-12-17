@@ -69,27 +69,27 @@ no `checkcast` and `Object` stays out of the allowlisted descriptors). Variables
 types, `string?` included, use a `ReferenceCell` (M3) holding an `Object` (`get()Object`, `set(Object)V`), whose reads
 are followed by a `checkcast` to the variable's class (none for `Object`); *(M5)* a collection scalar of a module
 variable is one too, read with a `checkcast` to its storage class, and *(M6)* so are a function scalar and a
-`Subscription`, with a `checkcast` to `FunctionValue` or `Subscription`. *(M4)* Each
-scalar of a compound variable has the cell of its scalar's type: `I32Cell` for an `i32` field, a tag and an `int` pool
-slot, `BoolCell` for a `bool` field, `F32Cell` for an `f32` field and a `float` pool slot, `StringCell` for a non-null
-`string` field, and `ReferenceCell` for every other reference slot, those of sum types included, since they hold `null`
-when unused. Writing is a single field store, watched or not: watches compare values at the end of each outermost host
-operation instead (5.18.2). Cell types are fixed per variable type, so a cell can be handed to a new class version
-on hot reload and to snippets compiled later: **the cell is the identity of a variable's storage in the VM**,
-independent of the code that uses it. A module's cells belong to one installation in one VM: a module installed in two
-VMs has two sets of cells. A redefinition of a global variable with another type is rejected while an installed module
-uses it, because its classes hold the old cell (5.9). Cells of `i32`, `f32`, `bool` and `string` start with a neutral
-value (`0`, `0.0`, `false`, `""`); a `ReferenceCell` starts `null`. No script can observe a cell before its initialiser
-ran, by two rules: the compile-time initialisation check ([language 2](../language/02-source-files-and-modules.md)), and
-**all-or-nothing installation** (5.11): a module's functions become reachable (`vm.function`, `vm.call`, imports and
-its declared handlers) only when its installation, initialiser included, completes. If the initialiser traps, the
-module is not installed: its cells are released, and the VM is as before except for effects on other state made
-through global variables, host functions, raised events and *(M6)* function values the initialiser gave away, which a
-trap never undoes. *(M6)* Those values can outlive the installation in a Java proxy, another module's cell or an
-event's subscriptions; the installation's slots are then **retired**, so that each later call through such a value
-traps with `function unavailable` naming the module (5.6), its subscriptions are cancelled, and the paths it reserved
-are freed (5.8, 5.12); *(M10)* the live coroutines whose function is one of its retired slots, or which it
-started, are cancelled.
+`Subscription`, with a `checkcast` to `FunctionValue` or `Subscription`. *(M4)* Each scalar of a compound variable has
+the cell of its scalar's type: `I32Cell` for an `i32` field, a tag and an `int` pool slot, `BoolCell` for a `bool`
+field, `F32Cell` for an `f32` field and a `float` pool slot, `I64Cell` for an `i64` field and a `long` pool slot,
+`StringCell` for a non-null `string` field, and `ReferenceCell` for every other reference slot, those of sum types
+included, since they hold `null` when unused. Writing is a single field store, watched or not: watches compare values at
+the end of each outermost host operation instead (5.18.2). Cell types are fixed per variable type, so a cell can be
+handed to a new class version on hot reload and to snippets compiled later: **the cell is the identity of a variable's
+storage in the VM**, independent of the code that uses it. A module's cells belong to one installation in one VM: a
+module installed in two VMs has two sets of cells. A redefinition of a global variable with another type is rejected
+while an installed module uses it, because its classes hold the old cell (5.9). Cells of `i32`, `i64`, `f32`, `bool` and
+`string` start with a neutral value (`0`, `0.0`, `false`, `""`); a `ReferenceCell` starts `null`. No script can observe
+a cell before its initialiser ran, by two rules: the compile-time initialisation check ([language
+2](../language/02-source-files-and-modules.md)), and **all-or-nothing installation** (5.11): a module's functions become
+reachable (`vm.function`, `vm.call`, imports and its declared handlers) only when its installation, initialiser
+included, completes. If the initialiser traps, the module is not installed: its cells are released, and the VM is as
+before except for effects on other state made through global variables, host functions, raised events and *(M6)*
+function values the initialiser gave away, which a trap never undoes. *(M6)* Those values can outlive the installation
+in a Java proxy, another module's cell or an event's subscriptions; the installation's slots are then **retired**, so
+that each later call through such a value traps with `function unavailable` naming the module (5.6), its subscriptions
+are cancelled, and the paths it reserved are freed (5.8, 5.12); *(M10)* the live coroutines whose function is one of its
+retired slots, or which it started, are cancelled.
 
 *(M7)* **Cells across a reload.** A reload (5.13.10) keeps the cells of every variable whose name and deep layout
 fingerprint are unchanged, so importers, snippets and `GlobalVariable` handles stay linked to them; a variable whose

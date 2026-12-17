@@ -17,27 +17,28 @@ import org.jspecify.annotations.Nullable;
 /// `I` (design 5.2).
 ///
 /// `I` must be a host interface ([HostInterfaces]: public, not sealed, in an exported package, with exactly one
-/// abstract method), and the types of its method must map **exactly** to script types: `int` to `i32`, `float` to
-/// `f32`, `boolean` to `bool`, `String` to `string`, a declared class to its non-null type, a record declared or
-/// mapped as a struct to that struct, and `void` to no result. A generic interface is seen after erasure, so the
-/// method of `Predicate<Monster>` takes an `Object`, which maps only if the engine declares `Object`, which it never
-/// can. Its method takes at most [#MAXIMUM_PARAMETERS] parameters, whose scalars a function value passes in at
-/// most [Limits#MAX_FUNCTION_VALUE_PARAMETER_SLOTS] slots. Anything else refuses the interface, with the reason
-/// E0292 gives.
+/// abstract method), and the types of its method must map **exactly** to script types: `int` to `i32`, `long` to `i64`,
+/// `float` to `f32`, `boolean` to `bool`, `String` to `string`, a declared class to its non-null type, a record
+/// declared or mapped as a struct to that struct, and `void` to no result. A generic interface is seen after erasure,
+/// so the method of `Predicate<Monster>` takes an `Object`, which maps only if the engine declares `Object`, which it
+/// never can. Its method's parameters take at most [#MAXIMUM_PARAMETER_SLOTS] slots, whose scalars a function value
+/// passes in at most [Limits#MAX_FUNCTION_VALUE_PARAMETER_SLOTS] slots. Anything else refuses the interface, with the
+/// reason E0292 gives.
 public final class CallbackInterfaces {
 
     /// The reason an interface whose method cannot be implemented is refused.
     public static final String NOT_IMPLEMENTABLE = "it is not a functional interface the host can implement";
 
-    /// The most parameters an interface's method may take (plan amendment 105). Java calls a script function
-    /// through the interface's adapter, `(FunctionValue, ReturnRegisters, P...)R`, inside a host entry whose
-    /// handlers take more slots, with a `null` check of each reference argument: in the JDK's method handle
-    /// forms, that chain needs 256 slots for an interface of 244 parameters. Every parameter the mapping accepts
-    /// takes one slot, since `long` and `double` map to nothing.
-    public static final int MAXIMUM_PARAMETERS = 243;
+    /// The most parameter slots an interface's method may take (plan amendment 105), one per parameter and two for
+    /// a `long` or a `double`. Java calls a script function through the interface's adapter,
+    /// `(FunctionValue, ReturnRegisters, P...)R`, inside a host entry whose handlers take more slots, with a `null`
+    /// check of each reference argument: in the JDK's method handle forms, that chain needs 256 slots for an
+    /// interface whose parameters take 244.
+    public static final int MAXIMUM_PARAMETER_SLOTS = 243;
 
     private static final Map<Class<?>, Type> PRIMITIVE_TYPES = Map.of(
             int.class, BuiltinType.I32,
+            long.class, BuiltinType.I64,
             float.class, BuiltinType.F32,
             boolean.class, BuiltinType.BOOL,
             void.class, BuiltinType.UNIT);
@@ -56,13 +57,16 @@ public final class CallbackInterfaces {
         if (method == null) {
             return new Mapping.Refused(NOT_IMPLEMENTABLE);
         }
-        var parameterCount = method.getParameterCount();
-        if (parameterCount > MAXIMUM_PARAMETERS) {
+        var parameterSlots = 0;
+        for (var parameterClass : method.getParameterTypes()) {
+            parameterSlots += parameterClass == long.class || parameterClass == double.class ? 2 : 1;
+        }
+        if (parameterSlots > MAXIMUM_PARAMETER_SLOTS) {
             return new Mapping.Refused(String.format(
                     Locale.ROOT,
-                    "its method takes %d parameters, the limit is %d",
-                    parameterCount,
-                    MAXIMUM_PARAMETERS));
+                    "its method's parameters take %d slots, the limit is %d",
+                    parameterSlots,
+                    MAXIMUM_PARAMETER_SLOTS));
         }
         return mappingThrough(method, classes);
     }
@@ -102,12 +106,13 @@ public final class CallbackInterfaces {
         return new Mapping.Mapped(method, type);
     }
 
-    /// Returns the parameter slots a call through a value of `type` passes: one per scalar of its parameters.
+    /// Returns the parameter slots a call through a value of `type` passes: one per scalar of its parameters, two
+    /// for an `i64`.
     private static int parameterSlotsOf(FunctionType type) {
         var slots = 0;
         var layouts = new Layouts();
         for (var parameterType : type.parameterTypes()) {
-            slots += layouts.layoutOf(parameterType).scalarCount();
+            slots += layouts.layoutOf(parameterType).slotCount();
         }
         return slots;
     }

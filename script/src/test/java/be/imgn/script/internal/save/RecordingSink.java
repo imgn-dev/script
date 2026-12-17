@@ -101,6 +101,11 @@ final class RecordingSink implements SaveSink {
     }
 
     @Override
+    public void hostColumn(String name, long[] values) {
+        lines.add("column " + name + ": " + Arrays.toString(values));
+    }
+
+    @Override
     public void hostColumn(String name, float[] values) {
         lines.add("column " + name + ": " + Arrays.toString(values));
     }

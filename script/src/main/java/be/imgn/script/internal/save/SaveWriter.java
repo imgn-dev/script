@@ -465,6 +465,11 @@ public final class SaveWriter {
             for (var entry = 0; entry < length; entry++) {
                 output.writeInt(source.intAt(slot, entry));
             }
+        } else if (arrayClass == long[].class) {
+            output.writeByte(SaveFormat.TYPE_I64);
+            for (var entry = 0; entry < length; entry++) {
+                output.writeLong(source.longAt(slot, entry));
+            }
         } else if (arrayClass == float[].class) {
             output.writeByte(SaveFormat.TYPE_F32);
             for (var entry = 0; entry < length; entry++) {

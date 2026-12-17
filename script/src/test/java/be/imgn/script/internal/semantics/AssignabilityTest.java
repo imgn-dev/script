@@ -217,15 +217,15 @@ class AssignabilityTest {
 
     @Test
     void aJavaPrimitiveTypeIsAssignableOnlyToItself() {
-        var javaLong = new JavaPrimitiveType(JavaPrimitiveKind.LONG);
+        var javaDouble = new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE);
 
-        assertThat(Assignability.isAssignable(javaLong, new JavaPrimitiveType(JavaPrimitiveKind.LONG)))
+        assertThat(Assignability.isAssignable(javaDouble, new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE)))
                 .isTrue();
-        assertThat(Assignability.isAssignable(javaLong, new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE)))
+        assertThat(Assignability.isAssignable(javaDouble, new JavaPrimitiveType(JavaPrimitiveKind.SHORT)))
                 .isFalse();
-        assertThat(Assignability.isAssignable(BuiltinType.I32, javaLong)).isFalse();
-        assertThat(Assignability.isAssignable(javaLong, BuiltinType.I32)).isFalse();
-        assertThat(Assignability.isAssignable(javaLong, OBJECT_TYPE)).isFalse();
+        assertThat(Assignability.isAssignable(BuiltinType.F32, javaDouble)).isFalse();
+        assertThat(Assignability.isAssignable(javaDouble, BuiltinType.F32)).isFalse();
+        assertThat(Assignability.isAssignable(javaDouble, OBJECT_TYPE)).isFalse();
     }
 
     @Test
@@ -267,7 +267,7 @@ class AssignabilityTest {
                 NULLABLE_STRING,
                 NullType.NULL,
                 new ListType(BuiltinType.I32),
-                new JavaPrimitiveType(JavaPrimitiveKind.LONG))) {
+                new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE))) {
             assertThatThrownBy(() -> new NullableType(type))
                     .as("%s", type)
                     .isInstanceOf(IllegalArgumentException.class);

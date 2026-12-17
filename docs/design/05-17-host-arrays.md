@@ -20,23 +20,24 @@ particles.setLength(count + 1);                   // after the host filled one m
 
 **Declaring.** `Engine.Builder.declareHostArray(name, elementType)` declares an engine definition at the path `name`,
 checked as every engine definition is (`GlobalPaths.validate`, unique, a VM cannot define it again: 5.9). The element
-type is `I32`, `F32`, `BOOL` or `ScriptType.of(R)` for a record `R` declared or mapped as a struct (5.16); anything else
-is refused at once (`HostArrays.checkDeclaredType`). A record's components are checked at `build()`, when the struct
-table exists (`HostArrays.signatureOf`, a pending signature of `EngineDefinitions` as a host function's is): at any
-depth, each is `int`, `float`, `boolean` or a struct of the same kind with at least one field; a `String`, a class, an
-`Option` (a nullable record component) or a struct without fields is refused with an `IllegalArgumentException` naming
-the component's path. A record component's nullness is decided as for every record (5.16), so outside a null-marked
-scope a component of a record type is nullable, and refused, unless it carries `@NonNull` (the benchmarks' `Swarming`
-does, 1.4). The refusal is what keeps host data valid without checks: every value of an `int[]`, `float[]` or
-`boolean[]` entry is a valid `i32`, `f32` (NaN included) or `bool`, while a tag or a pool slot would need a check at
-every read of every array. The definition's signature is `Signature.HostArraySignature(name, element type, record
-class)`; it is never redefined or retired, so compiled code depends on it as on any engine definition.
+type is `I32`, `I64`, `F32`, `BOOL` or `ScriptType.of(R)` for a record `R` declared or mapped as a struct (5.16);
+anything else is refused at once (`HostArrays.checkDeclaredType`). A record's components are checked at `build()`, when
+the struct table exists (`HostArrays.signatureOf`, a pending signature of `EngineDefinitions` as a host function's is):
+at any depth, each is `int`, `long`, `float`, `boolean` or a struct of the same kind with at least one field; a
+`String`, a class, an `Option` (a nullable record component) or a struct without fields is refused with an
+`IllegalArgumentException` naming the component's path. A record component's nullness is decided as for every record
+(5.16), so outside a null-marked scope a component of a record type is nullable, and refused, unless it carries
+`@NonNull` (the benchmarks' `Swarming` does, 1.4). The refusal is what keeps host data valid without checks: every value
+of an `int[]`, `long[]`, `float[]` or `boolean[]` entry is a valid `i32`, `i64`, `f32` (NaN included) or `bool`, while a
+tag or a pool slot would need a check at every read of every array. The definition's signature is
+`Signature.HostArraySignature(name, element type, record class)`; it is never redefined or retired, so compiled code
+depends on it as on any engine definition.
 
 **Columns.** `HostArray.columns()` lists `HostColumn(name, arrayClass)` records in the order of the element type's
 column layout (4.2): the scalar paths with `.` for `$` (`position.x`, `alive`), or `value` for a scalar element type;
-the classes are `int[].class`, `float[].class` and `boolean[].class`. The storage's shape descriptor
-(`HostArrays.layoutOf`) is the layout's, so a host array's storage is an ordinary `ColumnStorage` to generated code,
-the audit's provenance analysis (5.4) and every helper.
+the classes are `int[].class`, `long[].class` (4.2), `float[].class` and `boolean[].class`. The storage's shape
+descriptor (`HostArrays.layoutOf`) is the layout's, so a host array's storage is an ordinary `ColumnStorage` to
+generated code, the audit's provenance analysis (5.4) and every helper.
 
 **Binding.** Each VM creates, at its creation, one `HostArrayBinding` per declared host array (`HostArrayBindings`,
 runtime code, not on the allowlist), with a storage of length 0 and empty columns
@@ -76,11 +77,12 @@ host array holds no generated class, so it never keeps a unit from unloading.
 
 **Saves (M7).** A host array's contents are the host's and are not saved, unless the engine opts it in with
 `Engine.Builder.saveHostArray(name)` (5.13.7, K8). A save then writes the array's length and each column by name
-(`position.x`), with its kind and its `length` entries. A restore needs the restoring VM's host array bound to arrays
-at least as long as the saved length, which the host binds before `restore`; phase 2 copies the saved columns into
-them and sets the length. A saved column the current element type lacks or whose kind changed, a saved array the
-engine no longer declares or opts in, and arrays too short are a `HostArrayMismatch`, which the migration may `drop`;
-a current column the save lacks keeps what the host bound. A restore that fails after phase 2 leaves the host's
-arrays overwritten. A reload does not touch host arrays. While a save, restore or reload matches state to code,
-`bind`, `setLength` and `length` throw `IllegalStateException`, and while a restore or reload runs initialisers,
-`bind` and `setLength` do.
+(`position.x`), with its kind and its `length` entries, a `long[]` column as `TYPE_I64`. A restore needs the restoring
+VM's host array bound to arrays at least as long as the saved length, which the host binds before `restore`; phase 2
+copies the saved columns into them and sets the length. A saved `int[]` column restores into a current `long[]` column
+of the same name, each value widened, as a saved `i32` widens to an `i64` everywhere else (5.13); any other saved column
+whose kind changed, a saved column the current element type lacks, a saved array the engine no longer declares or opts
+in, and arrays too short are a `HostArrayMismatch`, which the migration may `drop`; a current column the save lacks
+keeps what the host bound. A restore that fails after phase 2 leaves the host's arrays overwritten. A reload does not
+touch host arrays. While a save, restore or reload matches state to code, `bind`, `setLength` and `length` throw
+`IllegalStateException`, and while a restore or reload runs initialisers, `bind` and `setLength` do.

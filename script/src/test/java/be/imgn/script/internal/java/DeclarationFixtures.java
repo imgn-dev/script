@@ -10,7 +10,8 @@ public final class DeclarationFixtures {
         this.outerValue = outerValue;
     }
 
-    /// A class with a constant, overloaded methods, constructors and a method returning a Java `long`.
+    /// A class with a constant, overloaded methods, constructors, a method returning a Java `long`, which is an
+    /// `i64`, and one returning a `double`, which is not a script type.
     public static class Monster {
 
         public static final int MAXIMUM_HEALTH = 100;
@@ -37,6 +38,10 @@ public final class DeclarationFixtures {
 
         public long id() {
             return health;
+        }
+
+        public double weight() {
+            return health * 1.5;
         }
 
         public int parse(String text) {

@@ -131,6 +131,8 @@ class RuntimeChargeAuditTest {
         var random = "Lemire's method draws again with a probability below 1/2: two draws expected";
         treatments.put("DeterministicRandom.nextI32(I)I", Treatment.bounded(random));
         treatments.put("DeterministicRandom.rangeI32(II)I", Treatment.bounded(random));
+        treatments.put("DeterministicRandom.nextI64(J)J", Treatment.bounded(random));
+        treatments.put("DeterministicRandom.rangeI64(JJ)J", Treatment.bounded(random));
         treatments.put(
                 "DeterministicMath.pow(JI)J", Treatment.bounded("one step per bit of the `i32` exponent: at most 31"));
         var mulDiv = "the 128-by-64 division of two 32-bit digits, each corrected at most twice";

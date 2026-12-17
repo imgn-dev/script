@@ -62,7 +62,14 @@ final class ExportChecks {
         switch (declaration.symbol()) {
             case FunctionSymbol function -> {
                 checkTypes("function", function.name(), function.name(), signatureOf(function), span);
-                checkSlots(function, Limits.MAX_EXPORTED_PARAMETER_SLOTS, " for an exported function");
+                if (function.returnType() == BuiltinType.I64) {
+                    checkSlots(
+                            function,
+                            Limits.MAX_EXPORTED_PARAMETER_SLOTS - 1,
+                            " for an exported function returning an i64");
+                } else {
+                    checkSlots(function, Limits.MAX_EXPORTED_PARAMETER_SLOTS, " for an exported function");
+                }
             }
             case StructSymbol struct -> {
                 checkTypes("struct", struct.name(), struct.name(), typesOf(struct.fields()), span);

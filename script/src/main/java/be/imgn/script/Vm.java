@@ -198,9 +198,10 @@ public final class Vm {
     /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
     ///     engine declares the class; the non-null type of a record the engine declares or maps as a struct, for a
     ///     variable of that struct (see [GlobalVariable])
-    /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class, an instance
-    ///     of exactly the record class for a record's type; `null` only for a nullable type, such as `string?`
+    /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Long` for `i64`, a `Float` for
+    ///     `f32`, a `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java
+    ///     class, an instance of exactly the record class for a record's type; `null` only for a nullable type,
+    ///     such as `string?`
     /// @return the handle of the variable
     /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
     ///     nullable
@@ -226,9 +227,10 @@ public final class Vm {
     /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
     ///     engine declares the class; the non-null type of a record the engine declares or maps as a struct, for a
     ///     variable of that struct (see [GlobalVariable])
-    /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class, an instance
-    ///     of exactly the record class for a record's type; `null` only for a nullable type, such as `string?`
+    /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Long` for `i64`, a `Float` for
+    ///     `f32`, a `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java
+    ///     class, an instance of exactly the record class for a record's type; `null` only for a nullable type,
+    ///     such as `string?`
     /// @return the handle of the variable
     /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
     ///     nullable
@@ -254,12 +256,12 @@ public final class Vm {
     /// A `float` value compares by its bits: every NaN is the same value, and `-0.0f` differs from `0.0f`.
     ///
     /// @param name the constant's path, such as `maxLevel`
-    /// @param type the constant's type: [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL] or
+    /// @param type the constant's type: [ScriptType#I32], [ScriptType#I64], [ScriptType#F32], [ScriptType#BOOL] or
     ///     [ScriptType#STRING], since a constant is folded into the code that uses it, which an object cannot be
-    /// @param value the constant's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for
-    ///     `bool`, a `String` for `string`
+    /// @param value the constant's value, boxed: an `Integer` for `i32`, a `Long` for `i64`, a `Float` for `f32`, a
+    ///     `Boolean` for `bool`, a `String` for `string`
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is not one of those four, `value` is
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is not one of those five, `value` is
     ///     not of the exact class of `type`, or a string longer than 65535 bytes in the class file's modified UTF-8
     /// @throws IllegalStateException if the path is a namespace or extends a definition, if a module owns it or
     ///     publishes it while it is installed, or if the redefinition changes the definition while an installed
@@ -273,12 +275,12 @@ public final class Vm {
 
     /// Defines a host function that scripts call by its path, or redefines one (see the class description).
     ///
-    /// The handle's type gives the function's signature: each parameter is an `int` (`i32`), `float` (`f32`),
-    /// `boolean` (`bool`), `String` (`string`), a class the engine declares (its type, never `null`) or a
-    /// record the engine declares or maps as a struct (that struct, never `null`), and the return type one of
-    /// those, or `void` for a function without a value. Scripts call it with exactly those types; the arguments
-    /// and the result are never boxed. A struct crosses as a new record of the class the handle's type names,
-    /// built from the struct's values for each call; a record the function returns is read component by
+    /// The handle's type gives the function's signature: each parameter is an `int` (`i32`), `long` (`i64`),
+    /// `float` (`f32`), `boolean` (`bool`), `String` (`string`), a class the engine declares (its type, never
+    /// `null`) or a record the engine declares or maps as a struct (that struct, never `null`), and the return type
+    /// one of those, or `void` for a function without a value. Scripts call it with exactly those types; the
+    /// arguments and the result are never boxed. A struct crosses as a new record of the class the handle's type
+    /// names, built from the struct's values for each call; a record the function returns is read component by
     /// component.
     ///
     /// ```java
@@ -347,14 +349,14 @@ public final class Vm {
     /// Permits the module `moduleName` to replace the function at `path`, which the host defined in this VM or a
     /// module published, with a function it publishes there with `export global fn` (see the class description).
     ///
-    /// The permission names one module, in place of any permitted before, and is part of the definitions
-    /// snapshot, so it applies to the modules compiled after it: a module compiled before it gets an error at the
-    /// path. It lasts until that module's installation succeeds; meanwhile the host may still redefine the
-    /// function. The module's function must have the same signature, and for a host function take and return
-    /// only `i32`, `f32`, `bool`, `string`, declared classes and structs whose primary record is the record the
-    /// host function takes. Once its installation succeeds, every call through the path, from code compiled
-    /// before or after, and every function value taken through the path, runs the module's function, and the
-    /// module owns the path: the host can no longer define it.
+    /// The permission names one module, in place of any permitted before, and is part of the definitions snapshot,
+    /// so it applies to the modules compiled after it: a module compiled before it gets an error at the path. It
+    /// lasts until that module's installation succeeds; meanwhile the host may still redefine the function. The
+    /// module's function must have the same signature, and for a host function take and return only `i32`, `i64`,
+    /// `f32`, `bool`, `string`, declared classes and structs whose primary record is the record the host function
+    /// takes. Once its installation succeeds, every call through the path, from code compiled before or after, and
+    /// every function value taken through the path, runs the module's function, and the module owns the path: the
+    /// host can no longer define it.
     ///
     /// ```java
     /// vm.permitReplacement("roll", "loadedDice");
@@ -404,8 +406,8 @@ public final class Vm {
     /// @throws NullPointerException if `name` is `null`
     /// @throws IllegalArgumentException if `name` is not a valid path, is not defined, or names a namespace, a
     ///     constant, a function, a class, a struct or a host array ([#hostArray(String)]); or if it names a
-    ///     variable a module published whose type a host variable cannot have: a type other than `i32`, `f32`,
-    ///     `bool`, `string` and the declared classes, nullable or not
+    ///     variable a module published whose type a host variable cannot have: a type other than `i32`, `i64`,
+    ///     `f32`, `bool`, `string` and the declared classes, nullable or not
     /// @throws IllegalStateException if a restore runs the initialisers of the variables new to its state, from a
     ///     host function they call, and `name` is a variable a module published whose initialiser has not run yet
     /// @since 0.1.0
@@ -447,12 +449,12 @@ public final class Vm {
     /// update.update(0.016f); // calls `export fn update(dt: f32)` of the module `game`
     /// ```
     ///
-    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take
-    /// exactly the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`,
-    /// `String` for `string` and `string?`, the class for the type of a Java class, nullable or not, the
-    /// primary record for a struct), and return the function's type, or `void` to discard the result. JDK
-    /// interfaces fit where their types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an
-    /// interface of its own, since the JDK has no `float` functional interfaces.
+    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
+    /// the function's parameter types (`int` for `i32`, `long` for `i64`, `float` for `f32`, `boolean` for `bool`,
+    /// `String` for `string` and `string?`, the class for the type of a Java class, nullable or not, the primary
+    /// record for a struct), and return the function's type, or `void` to discard the result. JDK interfaces fit
+    /// where their types do (`IntBinaryOperator`, `LongUnaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs
+    /// an interface of its own, since the JDK has no `float` functional interfaces.
     ///
     /// A struct crosses as a record: its **primary record**, the record of
     /// [Engine.Builder#declareStruct(Class)], or for a built-in vector type or `quat` the first record
@@ -509,10 +511,10 @@ public final class Vm {
     ///
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function
-    /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java
-    ///     class, an instance of the primary record for a struct; `null` only for a parameter of a nullable
-    ///     type, such as `string?`
+    /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Long` for `i64`, a
+    ///     `Float` for `f32`, a `Boolean` for `bool`, a `String` for `string`, an instance of the class for the
+    ///     type of a Java class, an instance of the primary record for a struct; `null` only for a parameter of a
+    ///     nullable type, such as `string?`
     /// @return the result, boxed the same way (an object as it is, a new record for a struct), or `null` for a
     ///     function without a return type or a `null` result of a nullable type
     /// @throws NullPointerException if `moduleName`, `functionName` or `arguments` is `null`, or an element of
@@ -545,13 +547,13 @@ public final class Vm {
     /// entityHit.hit(monster, 3);
     /// ```
     ///
-    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take
-    /// exactly the event's Java types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
-    /// `string`, the class for the type of a Java class, the record the event was declared with for a struct)
-    /// and return `void`. A call allocates nothing when the event takes no record. The components of each
-    /// record argument are read before any handler runs: an accessor that throws reaches the caller unchanged,
-    /// and no handler runs. An argument passed as `null` throws a [NullPointerException] naming the parameter
-    /// before anything runs.
+    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
+    /// the event's Java types (`int` for `i32`, `long` for `i64`, `float` for `f32`, `boolean` for `bool`, `String`
+    /// for `string`, the class for the type of a Java class, the record the event was declared with for a struct)
+    /// and return `void`. A call allocates nothing when the event takes no record. The components of each record
+    /// argument are read before any handler runs: an accessor that throws reaches the caller unchanged, and no
+    /// handler runs. An argument passed as `null` throws a [NullPointerException] naming the parameter before
+    /// anything runs.
     ///
     /// The handlers run in order: the modules in the order their installations began, and each module's
     /// handlers in declaration order. A handler that traps ends; what happens next is the listener's choice
@@ -580,9 +582,9 @@ public final class Vm {
     /// [#event(String, Class)] for tools and tests.
     ///
     /// @param path the event's path, such as `entityHit` or `player.enteredArea`
-    /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java
-    ///     class, an instance of the record the event was declared with for a struct
+    /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Long` for `i64`, a
+    ///     `Float` for `f32`, a `Boolean` for `bool`, a `String` for `string`, an instance of the class for the
+    ///     type of a Java class, an instance of the record the event was declared with for a struct
     /// @throws NullPointerException if `path` or `arguments` is `null`, or an element of `arguments` is `null`
     /// @throws IllegalArgumentException if the engine declares no event `path`, `arguments` has not one element
     ///     per parameter, or an argument is not of its parameter's type
@@ -621,11 +623,11 @@ public final class Vm {
     /// trailing expression. It sees this VM's global definitions and the predeclared names, such as `print` and
     /// `random`; its `let`, `var` and `const` declare locals. The interface follows the rules of
     /// [#defineFunction(String, Class, Object)]; its method takes no parameters, and its return type states the
-    /// snippet's result: `int` (`i32`), `float` (`f32`), `boolean` (`bool`), `String` (`string`) or a class the
-    /// engine declares (its type) for a snippet that must end with a trailing expression of that type, or one
-    /// assignable to it; a record the engine declares or maps as a struct, for a snippet that must end with a value
-    /// of that struct, returned as a new instance of that record; or `void` for a statement block (`Runnable`).
-    /// The snippet is compiled now, unless this VM or its engine has it in its snippet cache already.
+    /// snippet's result: `int` (`i32`), `long` (`i64`), `float` (`f32`), `boolean` (`bool`), `String` (`string`) or
+    /// a class the engine declares (its type) for a snippet that must end with a trailing expression of that type,
+    /// or one assignable to it; a record the engine declares or maps as a struct, for a snippet that must end with
+    /// a value of that struct, returned as a new instance of that record; or `void` for a statement block
+    /// (`Runnable`). The snippet is compiled now, unless this VM or its engine has it in its snippet cache already.
     ///
     /// The handle stays valid for the life of the VM, whatever happens to the definitions it uses. After a
     /// redefinition that retired one of them, its next call compiles the snippet again (or finds it in a cache), so
@@ -714,9 +716,9 @@ public final class Vm {
     /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
     ///
     /// @param text the snippet's text
-    /// @return the result, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for `bool`, a `String`
-    ///     for `string`, the object itself for the type of a Java class, a new instance of its primary record for a
-    ///     struct; `null` without a value, or for a `null` result
+    /// @return the result, boxed: an `Integer` for `i32`, a `Long` for `i64`, a `Float` for `f32`, a `Boolean` for
+    ///     `bool`, a `String` for `string`, the object itself for the type of a Java class, a new instance of its
+    ///     primary record for a struct; `null` without a value, or for a `null` result
     /// @throws NullPointerException if `text` is `null`
     /// @throws CompilationException if the snippet has compile errors, among them a value the host cannot
     ///     receive: a sum type, an `Option`, a `Result`, or a struct without a primary record; it carries every
@@ -810,19 +812,19 @@ public final class Vm {
         return runtime.evaluateInModule(moduleName, text);
     }
 
-    /// Saves this VM's state: the values of the variables of its installed modules, of its writable host
-    /// variables of script-value types (`i32`, `f32`, `bool`, `string`, their nullable forms, and structs whose
-    /// fields are of such types), the collections, function values and subscriptions they reach, the
-    /// subscriptions of its events, its random generator, the host arrays the engine opts into saves
-    /// ([Engine.Builder#saveHostArray(String)]), its coroutines (the clock and tick of [#advance(float)], each
-    /// live coroutine's function, starting module, wait and live frame variables, and the ended ones a handle or
-    /// an owner still names), and the Java objects all of these hold, through the engine's codecs
-    /// ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names
-    /// and the types and identities of their functions are, so that the state can be matched to the code it is
-    /// restored with. `let` and `var` module variables are state; their initialisers do not run again on a
-    /// restore. Host variables of Java types are the host's: a save records their paths and types only. A
-    /// collection's capacity and a map's removed entries are not state, since no script can observe them: a
-    /// restored collection's capacity is its length.
+    /// Saves this VM's state: the values of the variables of its installed modules, of its writable host variables
+    /// of script-value types (`i32`, `i64`, `f32`, `bool`, `string`, their nullable forms, and structs whose fields
+    /// are of such types), the collections, function values and subscriptions they reach, the subscriptions of its
+    /// events, its random generator, the host arrays the engine opts into saves
+    /// ([Engine.Builder#saveHostArray(String)]), its coroutines (the clock and tick of [#advance(float)], each live
+    /// coroutine's function, starting module, wait and live frame variables, and the ended ones a handle or an
+    /// owner still names), and the Java objects all of these hold, through the engine's codecs
+    /// ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names and the
+    /// types and identities of their functions are, so that the state can be matched to the code it is restored
+    /// with. `let` and `var` module variables are state; their initialisers do not run again on a restore. Host
+    /// variables of Java types are the host's: a save records their paths and types only. A collection's capacity
+    /// and a map's removed entries are not state, since no script can observe them: a restored collection's
+    /// capacity is its length.
     ///
     /// The same state always saves to the same bytes, provided the codecs are deterministic. That is a property
     /// of the writer: [SavedVm#parse(byte\[\])] also accepts a file whose encodings differ from the writer's. A
@@ -1097,7 +1099,7 @@ public final class Vm {
 
     /// Returns the size of this VM: the bytes of its live script data, in a model of what the data takes, which
     /// [ResourceLimits#maxVmSize()] limits. Each collection counts a header of 64 bytes and 24 per column, and
-    /// a row per element: 1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per reference, 21 more per map
+    /// a row per element: 1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per `i64` or reference, 21 more per map
     /// entry. Each string held by a variable, an element or a capture counts 48 bytes and 2 per UTF-16 unit,
     /// once per place that holds it; each function value with captures counts 96 bytes and 8 per capture; each
     /// variable its width. Between calls it depends on the state alone, whatever led to it, and it bounds the size

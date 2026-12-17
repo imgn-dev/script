@@ -19,8 +19,7 @@ final class ClassMembers {
 
     /// The Java primitive results that are not script types and that a script can only convert through a result
     /// form, which needs the call itself (milestone 3 design 4.5).
-    private static final Set<Class<?>> UNMAPPABLE_RESULTS =
-            Set.of(long.class, double.class, short.class, byte.class, char.class);
+    private static final Set<Class<?>> UNMAPPABLE_RESULTS = Set.of(double.class, short.class, byte.class, char.class);
 
     private ClassMembers() {}
 
@@ -44,7 +43,7 @@ final class ClassMembers {
     }
 
     /// Returns a public method of `type` named `name` whose result is a Java primitive that is not a script type
-    /// (`long`, `double`, `short`, `byte`, `char`), if there is one.
+    /// (`double`, `short`, `byte`, `char`), if there is one.
     static Optional<Method> methodWithUnmappableResult(Class<?> type, String name) {
         return Arrays.stream(type.getMethods())
                 .filter(method -> method.getName().equals(name) && hasUnmappableResult(method))

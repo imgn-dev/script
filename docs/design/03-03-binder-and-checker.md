@@ -3,9 +3,9 @@
 Resolves names against scopes (local, module, imports, global, built-ins), computes and checks every expression's type,
 and produces a bound tree whose nodes carry their `Type` and resolved `Symbol`. Types are a sealed interface,
 `internal.semantics.Type` (the public `ScriptType` is the host's token for one, section 2), implemented by the enum
-`BuiltinType` (`i32`, `f32`, `bool`, `string`, the empty type `()` and the error type), by the M3, M4 and M5 types
-below, and later by function types. An expression whose type cannot be computed gets the error type, which is compatible
-with everything and suppresses follow-on diagnostics, so one mistake yields one error.
+`BuiltinType` (`i32`, `i64`, `f32`, `bool`, `string`, the empty type `()` and the error type), by the M3, M4 and M5
+types below, and later by function types. An expression whose type cannot be computed gets the error type, which is
+compatible with everything and suppresses follow-on diagnostics, so one mistake yields one error.
 
 *(M2)* The checker binds a module in a fixed order: it declares the types (M4, below), declares the functions, folds the
 top-level constants, declares every module variable, binds the top-level statements and variable declarations in source
@@ -27,7 +27,7 @@ no module scope, and its result checked against the expected type (5.10).
 | `JavaClassType(DeclaredClass)`    | a non-null reference to a declared class                             |
 | `NullableType(Type)`              | `T?`, only of a Java class type, an opaque type or `string`          |
 | `OpaqueType(Class)`               | a value of an undeclared Java type (5.15), distinct by its class     |
-| `JavaPrimitiveType(kind)`         | a Java `long`, `double`, `short`, `byte` or `char`, never stored     |
+| `JavaPrimitiveType(kind)`         | a Java `double`, `short`, `byte` or `char`, never stored (a `long` is `i64`) |
 | `ResultType(T, E)`                | the type of a call of a member with mapped exceptions; any `Result` value from M4 |
 | `NullType.NULL`                   | the type of the literal `null` before it meets an expected type     |
 
@@ -199,16 +199,16 @@ step at its counter; a `match`'s operands are its scrutinee, then each guard; an
 read of that value. E0289 is checked only when `CompilerSettings.aliasWriteCheck` is on, which every engine sets; only a
 test turns it off, to show the borrow checker catching what it would reject (6).
 
-**Equality and text forms** (`CollectionForms`). A collection type has `==` when no element, at any depth of
-collections held by value, is an opaque Java value (`hasEquality`; E0202 otherwise), and a text form when its elements
-have one (`hasTextForm`: `i32`, `f32`, `bool`, `string`, `string?`, the built-in structs, the structs and sum types
+**Equality and text forms** (`CollectionForms`). A collection type has `==` when no element, at any depth of collections
+held by value, is an opaque Java value (`hasEquality`; E0202 otherwise), and a text form when its elements have one
+(`hasTextForm`: `i32`, `i64`, `f32`, `bool`, `string`, `string?`, the built-in structs, the structs and sum types
 declaring `toString`, and collections of those; E0205 for `print`, E0232 for `string(...)` and interpolation). A struct
 holding a collection has a text form only through its own `toString`. `==` on two collections binds in
 `ExpressionBinder.resolveBinary`, and on a struct or sum type holding collections in `StructBinder.bindOperation`, both
 as M4's `CompoundEquality`. A text form wraps the collection in a `CollectionText` (`withTextForm`), which `print`,
 `string(...)` and interpolation share. Patterns on a collection are `_` or a name (E0210 otherwise; `[` in a pattern is
-the parser's E0111). The statement rule counts collection method calls as calls (`list.add(x);`), while `c.length;`
-and `c[0];` stay E0206. A snippet whose value holds a collection is E0279.
+the parser's E0111). The statement rule counts collection method calls as calls (`list.add(x);`), while `c.length;` and
+`c[0];` stay E0206. A snippet whose value holds a collection is E0279.
 
 *(M9)* For the editor API (3.8), `Checker.check` takes a `SymbolRecorder`, which the `BindingContext` holds and the
 binders report to: each name they resolve, with the symbol, field, variant, global definition, Java member, event or

@@ -4,8 +4,8 @@ import be.imgn.script.internal.runtime.support.ColumnStorage;
 import java.util.ArrayList;
 
 /// Reads the `HOST_ARRAYS` section of a save (milestone 7 design 4.9): each host array the engine opted in, by
-/// distinct names, its length at most the maximum, and its columns by distinct names, each of kind `i32`, `f32`
-/// or `bool` with as many entries as the length.
+/// distinct names, its length at most the maximum, and its columns by distinct names, each of kind `i32`, `i64`,
+/// `f32` or `bool` with as many entries as the length.
 final class HostArrayReader {
 
     /// The fewest bytes of a host array: its name, its length and its column count.
@@ -56,6 +56,7 @@ final class HostArrayReader {
             var kind = input.readByte();
             switch (kind) {
                 case SaveFormat.TYPE_I32 -> sink.hostColumn(name, readInts(length));
+                case SaveFormat.TYPE_I64 -> sink.hostColumn(name, readLongs(length));
                 case SaveFormat.TYPE_F32 -> sink.hostColumn(name, readFloats(length));
                 case SaveFormat.TYPE_BOOL -> sink.hostColumn(name, readBools(length));
                 default -> throw input.failure(kindOffset, "a host array column of kind " + kind);
@@ -73,6 +74,16 @@ final class HostArrayReader {
         var values = new int[length];
         for (var index = 0; index < length; index++) {
             values[index] = input.readInt();
+        }
+        return values;
+    }
+
+    private long[] readLongs(int length) {
+        input.requireBytes(length, Long.BYTES, "i64 entries", input.position());
+        SaveWork.charge(length);
+        var values = new long[length];
+        for (var index = 0; index < length; index++) {
+            values[index] = input.readLong();
         }
         return values;
     }

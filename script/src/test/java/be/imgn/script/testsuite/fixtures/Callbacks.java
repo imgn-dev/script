@@ -2,6 +2,7 @@ package be.imgn.script.testsuite.fixtures;
 
 import be.imgn.script.CallbackFixtures;
 import be.imgn.script.ScriptTrap;
+import java.util.function.DoubleUnaryOperator;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -56,8 +57,13 @@ public final class Callbacks {
         return "callback";
     }
 
-    /// Does nothing; no script can call it: its parameter's method takes a `long`, which no script type maps to.
-    public static void refuseLong(LongUnaryOperator operator) {}
+    /// Returns `operator` applied to `value`: `applyAsLong(long)` maps to `fn(i64) -> i64`.
+    public static long applyLong(LongUnaryOperator operator, long value) {
+        return operator.applyAsLong(value);
+    }
+
+    /// Does nothing; no script can call it: its parameter's method takes a `double`, which no script type maps to.
+    public static void refuseDouble(DoubleUnaryOperator operator) {}
 
     /// Does nothing; no script can call it: its parameter has two abstract methods.
     public static void refuseTwoMethods(CallbackFixtures.TwoMethods methods) {}

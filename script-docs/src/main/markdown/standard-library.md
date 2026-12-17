@@ -80,12 +80,16 @@ let chance = random.nextF32();
 print(chance >= 0.0 && chance < 1.0); // expect: true
 let pick = ["sword", "shield", "bow"];
 print(pick[random.nextI32(pick.length)].length > 0); // expect: true
+let ticket = random.range(1i64, 10_000_000_000i64);
+print(ticket >= 1i64 && ticket <= 10_000_000_000i64); // expect: true
+print(random.nextI64(5_000_000_000i64) < 5_000_000_000i64); // expect: true
 ```
 
-`random.range(min, max)` includes both bounds, for `i32` and for `f32`; `random.nextI32(bound)` gives `0` up to
-`bound` excluded, and `random.nextF32()` a number from `0.0` up to `1.0` excluded. The generator is deterministic: each
-VM has one, seeded by the game and [saved](saving.md) with it, so a restored game draws the numbers the saved one would
-have, and the game and its scripts share the sequence. A script cannot seed it.
+`random.range(min, max)` includes both bounds, for `i32`, `i64` and `f32`; `random.nextI32(bound)` and
+`random.nextI64(bound)` give `0` up to `bound` excluded, and `random.nextF32()` a number from `0.0` up to `1.0`
+excluded. The generator is deterministic: each VM has one, seeded by the game and [saved](saving.md) with it, so a
+restored game draws the numbers the saved one would have, and the game and its scripts share the sequence. A script
+cannot seed it.
 
 ## Text
 

@@ -2,9 +2,10 @@ package be.imgn.script.testsuite.fixtures;
 
 import be.imgn.script.testsuite.ScriptField;
 
-/// Methods and fields of the Java primitive types that are not script types, `long`, `double`, `short`, `byte` and
-/// `char`, in both directions (milestone 3 design 4.5): results that scripts convert with the result forms, and
-/// parameters and fields that take the implicit widenings and the argument forms. The `show` methods return what
+/// Methods and fields of the Java primitive types that are not script types, `double`, `short`, `byte` and `char`, in
+/// both directions (milestone 3 design 4.5): results that scripts convert with the result forms, and parameters and
+/// fields that take the implicit widenings and the argument forms. Its `long` members are `i64` ones, which take an
+/// `i64` as is and the widenings of a `short`, `byte` or `char`. The `show` methods return what
 /// Java received, so that a script prints it.
 public final class JavaNumbers {
 

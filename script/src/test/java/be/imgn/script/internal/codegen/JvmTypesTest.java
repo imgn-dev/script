@@ -70,11 +70,11 @@ class JvmTypesTest {
         var kinds = List.of(JavaPrimitiveKind.values());
 
         assertThat(descriptors(kinds.stream().<Type>map(JavaPrimitiveType::new).toList()))
-                .containsExactly("J", "D", "S", "B", "C");
+                .containsExactly("D", "S", "B", "C");
         assertThat(kinds.stream()
                         .map(kind -> JvmTypes.typeKindOf(new JavaPrimitiveType(kind)))
                         .toList())
-                .containsExactly(TypeKind.LONG, TypeKind.DOUBLE, TypeKind.SHORT, TypeKind.BYTE, TypeKind.CHAR);
+                .containsExactly(TypeKind.DOUBLE, TypeKind.SHORT, TypeKind.BYTE, TypeKind.CHAR);
     }
 
     private static List<String> descriptors(List<Type> types) {

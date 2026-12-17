@@ -140,12 +140,14 @@ The `random` namespace draws from the VM's deterministic generator:
 | Function                 | Result | Meaning                                                                          |
 |--------------------------|--------|----------------------------------------------------------------------------------|
 | `random.nextI32(bound)`  | `i32`  | uniform in `0..bound` (`bound` excluded); traps with `invalid argument` if `bound <= 0` |
+| `random.nextI64(bound)`  | `i64`  | the same over `i64`, for any positive `bound` |
 | `random.nextF32()`       | `f32`  | uniform in `[0, 1)`, a multiple of 2⁻²⁴                                          |
 | `random.range(min, max)` | `i32`  | uniform in `min..=max` (both included: `random.range(1, 6)` rolls a die); traps with `invalid argument` if `min > max` |
+| `random.range(min, max)` | `i64`  | the same over `i64`: `random.range(i64.min, i64.max)` draws any `i64` |
 | `random.range(min, max)` | `f32`  | `min + (max - min) * random.nextF32()` in `f32` arithmetic, but at most `max`, so in `[min, max]`; traps with `invalid argument` unless `min <= max` and `max - min` is finite (so if either is NaN) |
 
-The form of `range` is chosen by the argument types, as for `math`; mixing `i32` and `f32` is a compile error. `random`
-is not a value, and its functions are not function values: wrap one in a lambda (6.11).
+The form of `range` is chosen by the argument types, as for `math`; mixing `i32`, `i64` and `f32` is a compile error.
+`random` is not a value, and its functions are not function values: wrap one in a lambda (6.11).
 
 The generator is **PCG32** (PCG-XSH-RR with a 64-bit state, on PCG's default stream), with Lemire's method for the
 bounded draws ([design 5.14](../design/05-14-determinism.md)): its results are a function of its seed and of the draws
@@ -153,3 +155,9 @@ made, in order, the same on every machine and every Java release. Each VM has on
 share: a host function such as a dice roller draws from the same sequence. A new VM's generator is seeded with `0`; only
 the host seeds it (`vm.random().seed(...)`), so a script cannot. *(M7)* A save holds its state, so a restored VM draws
 what the saved VM would have; a reload does not change it.
+
+Each draw takes 32-bit outputs of the generator: `nextF32` and the `f32` `range` take one; an `i32` draw takes one per
+attempt and an `i64` draw two, the first giving the high half. A bounded draw makes a new attempt only when the last one
+fell in the few values that would bias it, with a probability of at most 1/2 and far below it for small bounds, so
+`random.range(1, 6)` almost always takes one output; a `range` over every value of its type (`random.range(i32.min,
+i32.max)`, `random.range(i64.min, i64.max)`) always takes one attempt.

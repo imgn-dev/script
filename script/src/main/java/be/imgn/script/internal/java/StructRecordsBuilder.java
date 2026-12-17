@@ -42,8 +42,15 @@ final class StructRecordsBuilder {
             BuiltinStructs.QUAT.name(), BuiltinStructs.QUAT);
 
     /// The script types of the primitive component types.
-    private static final Map<Class<?>, Type> PRIMITIVE_TYPES =
-            Map.of(int.class, BuiltinType.I32, float.class, BuiltinType.F32, boolean.class, BuiltinType.BOOL);
+    private static final Map<Class<?>, Type> PRIMITIVE_TYPES = Map.of(
+            int.class,
+            BuiltinType.I32,
+            long.class,
+            BuiltinType.I64,
+            float.class,
+            BuiltinType.F32,
+            boolean.class,
+            BuiltinType.BOOL);
 
     /// The separator of the steps of a cycle's path, as in E0257.
     private static final String PATH_SEPARATOR = ", then ";
@@ -184,9 +191,9 @@ final class StructRecordsBuilder {
         return fields;
     }
 
-    /// Returns the script type of `component`: `i32`, `f32` and `bool` for `int`, `float` and `boolean`, `string` or
-    /// `string?` for [String], a declared class `T` or `T?`, a struct `S` or `Option<S>` for a record declared or
-    /// mapped as a struct, nullable by M3's rules ([Nullness]).
+    /// Returns the script type of `component`: `i32`, `i64`, `f32` and `bool` for `int`, `long`, `float` and
+    /// `boolean`, `string` or `string?` for [String], a declared class `T` or `T?`, a struct `S` or `Option<S>` for
+    /// a record declared or mapped as a struct, nullable by M3's rules ([Nullness]).
     private Type componentType(StructDeclaration declaration, RecordComponent component) {
         var javaClass = component.getType();
         var primitive = PRIMITIVE_TYPES.get(javaClass);
@@ -203,8 +210,8 @@ final class StructRecordsBuilder {
             throw invalid(
                     declaration,
                     "its component '" + component.getName() + "' is of type " + javaClass.getTypeName()
-                            + ", which is not int, float, boolean, String, a declared class, nor a record "
-                            + "declared or mapped as a struct");
+                            + ", which is not int, long, float, boolean, String, a declared class, nor a "
+                            + "record declared or mapped as a struct");
         }
         return nullable ? new NullableType(base) : base;
     }

@@ -17,10 +17,10 @@ import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
-/// The exact mapping between the host API's [ScriptType] tokens, the compiler's [Type]s and JVM classes (design 1.2,
-/// milestone 3 design 1.3): `int` is `i32`, `float` `f32`, `boolean` `bool`, [String] `string`, `void` no value, and
-/// a class declared on the engine its class type, a record declared or mapped as a struct its struct (milestone 4
-/// design 8.3). Boxed classes and every other class have no script type.
+/// The exact mapping between the host API's [ScriptType] tokens, the compiler's [Type]s and JVM classes (design
+/// 1.2, milestone 3 design 1.3): `int` is `i32`, `long` `i64`, `float` `f32`, `boolean` `bool`, [String] `string`,
+/// `void` no value, and a class declared on the engine its class type, a record declared or mapped as a struct its
+/// struct (milestone 4 design 8.3). Boxed classes and every other class have no script type.
 ///
 /// The built-in types map the same way on every engine. A class token maps only against an engine, or an engine
 /// builder, that declares its class, under the script name the engine gave it; a record token only against an
@@ -28,14 +28,15 @@ import org.jspecify.annotations.Nullable;
 public final class HostTypes {
 
     /// The rule of the mapping, for messages.
-    static final String MAPPED_TYPES = "only int, float, boolean, String, the classes declared on the engine, the "
-            + "records declared or mapped as structs and, as a return type, void map to script types";
+    static final String MAPPED_TYPES = "only int, long, float, boolean, String, the classes declared on the engine, "
+            + "the records declared or mapped as structs and, as a return type, void map to script types";
 
     /// The rule of the mapping of the built-in types, for messages.
-    private static final String BUILT_IN_TYPES = "only int, float, boolean, String and void map to script types";
+    private static final String BUILT_IN_TYPES = "only int, long, float, boolean, String and void map to script types";
 
     private static final Map<ScriptType, Type> TYPES = Map.of(
             ScriptType.I32, BuiltinType.I32,
+            ScriptType.I64, BuiltinType.I64,
             ScriptType.F32, BuiltinType.F32,
             ScriptType.BOOL, BuiltinType.BOOL,
             ScriptType.STRING, BuiltinType.STRING,
@@ -43,6 +44,7 @@ public final class HostTypes {
 
     private static final Map<Type, ScriptType> SCRIPT_TYPES = Map.of(
             BuiltinType.I32, ScriptType.I32,
+            BuiltinType.I64, ScriptType.I64,
             BuiltinType.F32, ScriptType.F32,
             BuiltinType.BOOL, ScriptType.BOOL,
             BuiltinType.STRING, ScriptType.STRING,
@@ -50,6 +52,7 @@ public final class HostTypes {
 
     private static final Map<ScriptType, Class<?>> CLASSES = Map.of(
             ScriptType.I32, int.class,
+            ScriptType.I64, long.class,
             ScriptType.F32, float.class,
             ScriptType.BOOL, boolean.class,
             ScriptType.STRING, String.class,
@@ -57,12 +60,14 @@ public final class HostTypes {
 
     private static final Map<ScriptType, Class<?>> BOXED_CLASSES = Map.of(
             ScriptType.I32, Integer.class,
+            ScriptType.I64, Long.class,
             ScriptType.F32, Float.class,
             ScriptType.BOOL, Boolean.class,
             ScriptType.STRING, String.class);
 
     private static final Map<Class<?>, ScriptType> SCRIPT_TYPES_BY_CLASS = Map.of(
             int.class, ScriptType.I32,
+            long.class, ScriptType.I64,
             float.class, ScriptType.F32,
             boolean.class, ScriptType.BOOL,
             String.class, ScriptType.STRING,
@@ -127,14 +132,15 @@ public final class HostTypes {
     }
 
     /// Returns whether a variable the host defines can have the type `type`, so that the host can read a module's
-    /// published variable of it (milestone 6 design 7.2): `i32`, `f32`, `bool`, `string`, or a declared class, a
-    /// string or a class nullable or not. A struct is not one: a module's variable stores its fields, which no
-    /// record bridge reads.
+    /// published variable of it (milestone 6 design 7.2): `i32`, `i64`, `f32`, `bool`, `string`, or a declared
+    /// class, a string or a class nullable or not. A struct is not one: a module's variable stores its fields,
+    /// which no record bridge reads.
     public static boolean isHostVariableType(Type type) {
         var base = type instanceof NullableType nullable ? nullable.base() : type;
         return base instanceof JavaClassType
                 || base.equals(BuiltinType.STRING)
                 || type.equals(BuiltinType.I32)
+                || type.equals(BuiltinType.I64)
                 || type.equals(BuiltinType.F32)
                 || type.equals(BuiltinType.BOOL);
     }
@@ -192,7 +198,8 @@ public final class HostTypes {
     }
 
     /// Checks that `value` is a value of the built-in type `scriptType` as the host API passes it: boxed, of the
-    /// type's exact class (`Integer` for `i32`, `Float` for `f32`, `Boolean` for `bool`, `String` for `string`).
+    /// type's exact class (`Integer` for `i32`, `Long` for `i64`, `Float` for `f32`, `Boolean` for `bool`, `String`
+    /// for `string`).
     ///
     /// @param what how the message names the value, such as `the initial value of 'gold'`
     /// @throws IllegalArgumentException if it is not

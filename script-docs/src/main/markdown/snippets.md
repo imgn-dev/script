@@ -28,12 +28,12 @@ List<String> available() {
 }
 ```
 
-The interface's return type states the snippet's: `BooleanSupplier` for a `bool`, `IntSupplier` for an `i32`, an
-interface of the game's own for an `f32`, a `String`, a declared class or a record, and `Runnable` for a snippet that
-only does something. A snippet with a mistake, or one whose value has another type, throws a
-[`CompilationException`](api:be.imgn.script.CompilationException) when the handle is made, its diagnostics placed by
-line and column within the snippet's text: a game checks its data when it loads it, not when the line is about to
-show. A trap in a call throws a `ScriptTrap` whose frame names `<snippet>`.
+The interface's return type states the snippet's: `BooleanSupplier` for a `bool`, `IntSupplier` for an `i32`,
+`LongSupplier` for an `i64`, an interface of the game's own for an `f32`, a `String`, a declared class or a record, and
+`Runnable` for a snippet that only does something. A snippet with a mistake, or one whose value has another type, throws
+a [`CompilationException`](api:be.imgn.script.CompilationException) when the handle is made, its diagnostics placed by
+line and column within the snippet's text: a game checks its data when it loads it, not when the line is about to show.
+A trap in a call throws a `ScriptTrap` whose frame names `<snippet>`.
 
 ## What a snippet sees
 
@@ -78,8 +78,9 @@ in that module's scope, with `vm.evaluateInModule(module, text)`, as a console d
 ## Untyped evaluation
 
 `vm.evaluate(text)` runs a snippet whose type the game does not state, and returns its value boxed, `null` for none:
-`vm.evaluate("party.gold += 100; party.gold")` adds 100 gold and returns `130` as an `Integer`. It suits a console or
-a one-off check; a value the host cannot receive, such as an `Option` or a `List`, is a compile error.
+`vm.evaluate("party.gold += 100; party.gold")` adds 100 gold and returns `130` as an `Integer` (an `i64` as a `Long`).
+It suits a console or a one-off check; a value the host cannot receive, such as an `Option` or a `List`, is a compile
+error.
 
 ## Caching and cost
 

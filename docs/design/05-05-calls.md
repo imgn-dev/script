@@ -75,6 +75,13 @@ parameter of a non-null type with a null check (`filterArguments`), which throws
 argument, the function and the module before script code runs; the JVM already guarantees the class of a non-null
 argument, since the proxy's method takes the declared class.
 
+A Java `long` is an `i64` everywhere a Java type meets a script type, so an `i64` crosses as a `long` in the JVM types
+of host functions, exported functions, events and snippets, exactly as an `i32` crosses as an `int`: the same call
+sites, invokers and proxies carry it, and nothing is boxed. Only the boxed conveniences (`vm.call`,
+`vm.raise(Object...)`, `vm.evaluate`, `GlobalVariable.get` and `set`) take or give a `Long`. A call of a declared
+class's method returning `int`, `long` or `float` is one `invoke` instruction whose result stays on the operand stack,
+as `NoAllocationTest` checks for each (5.15).
+
 
 *(M4)* Calls pass compound values as their scalars and return them through the return registers (4.1): a call within
 the module is still one `invokestatic`, followed by the reads of its registers. Java methods and host functions take
@@ -104,9 +111,10 @@ type 'List<i32>' cannot cross to the host`).
 
 *(M6)* A function whose signature holds a function type or a `Subscription` has no host call site either: `vm.function`
 and `vm.call` throw `IllegalArgumentException`. An exported function takes at most 251 parameter slots (E0234), so that
-the host entry around a call of it stays within the JVM's limits. Script functions reach Java the other way, as
+the host entry around a call of it stays within the JVM's limits; one returning an `i64` takes at most 250, since the
+entry's `finally` handler takes the result too, in two slots. Script functions reach Java the other way, as
 implementations of declared functional interfaces (5.12): an adapter unit per interface, a static method the VM's
 converter wraps as a host entry, under a `MethodHandleProxies` proxy. Generated adapter classes implementing the host's
 interface for `vm.function` too, one per (interface, function type) in their own unit loader, would save the proxy's few
-nanoseconds. *(M9)* The performance pass left them out (milestone 9 design 9): about 3 ns per call, for a few calls
-per frame.
+nanoseconds. *(M9)* The performance pass left them out (milestone 9 design 9): about 3 ns per call, for a few calls per
+frame.

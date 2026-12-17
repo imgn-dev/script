@@ -1,0 +1,5 @@
+// The `i64` form of `random.range(min, max)` includes both bounds, beyond the range of `i32`.
+let draw = random.range(4_000_000_000i64, 4_000_000_002i64);
+print(draw >= 4_000_000_000i64 && draw <= 4_000_000_002i64); // expect: true
+print(random.range(7i64, 7i64)); // expect: 7
+print(random.nextI64(5_000_000_000i64) < 5_000_000_000i64); // expect: true

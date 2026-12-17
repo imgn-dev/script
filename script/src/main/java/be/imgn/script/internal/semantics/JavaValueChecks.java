@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 /// design 4.5).
 ///
 /// Besides script values, these positions accept a value of a Java primitive type that is not a script type
-/// (`long`, `double`, `short`, `byte`, `char`), when it is directly the result of a Java call or field read, or of
+/// (`double`, `short`, `byte`, `char`), when it is directly the result of a Java call or field read, or of
 /// an argument form (`i32.toShort(x)`); and they widen a value to the parameter's or field's type when no
 /// information can be lost ([OverloadResolver#isWidenedTo(Type, Type)]), and a struct to `Some` of it where the
 /// type of a record that may be `null` expects an `Option` (milestone 4 design 8.2).

@@ -23,4 +23,9 @@ public final class Spellbook {
     public static long size() {
         return SPELLS.size();
     }
+
+    /// Returns the share of a caster's mana that any spell costs.
+    public static double castCost() {
+        return 0.25;
+    }
 }

@@ -107,8 +107,8 @@ counts as unannotated, and `nullMarked()` and the overrides state nullness. A no
 **Exception mappings.** `mapException(name, type)` maps the exception type and its subclasses for every overload of
 that name (`"new"` for constructors), `mapException(Member, type)` for one; mappings add up. `declareClass` rejects a
 mapping of `ScriptTrap` or one of its supertypes (`RuntimeException`, `Exception`), since a trap must always pass
-through a Java call unchanged, and a mapping by name when an overload returns a Java `long`, `double`, `short`, `byte`
-or `char` (whose value can be neither bound nor converted inside a `Result`; the host maps the other overloads by
+through a Java call unchanged, and a mapping by name when an overload returns a Java `double`, `short`, `byte` or
+`char` (whose value can be neither bound nor converted inside a `Result`; the host maps the other overloads by
 `Member`). `build()` rejects (`IllegalStateException`) a mapping that names no visible method or constructor. The
 mappings of a member seen through `C` are the union of `C`'s and those of the classes declaring it. Each mapped member
 has an `ExceptionMappingInfo` (the mapped classes and the error type, [language 10.7](../language/10-java-integration.md)), from which the runtime builds
@@ -124,7 +124,8 @@ class, have the same binary name but are different `Class` objects (5.3).
 
 **Host definitions.** Once declared, a class can type the host's global variables (`T`, `T?`), host functions, host
 interfaces and snippet results (section 2), on a builder only after the class's own `declareClass`. Constants stay
-`i32`, `f32`, `bool` and `string`, since a constant is folded into the bytes.
+`i32`, `i64`, `f32`, `bool` and `string`, since a constant is folded into the bytes. A Java `long` is an `i64` in every
+member and host definition, so an overload returning one maps to a `Result<i64, E>` like any other.
 
 **Struct records (M4).** A record declared or mapped as a struct (5.16) is classified, wherever a visible member's
 signature names it, as `JavaValueType.StructRecord` before the rules above: it is that struct, or an `Option` of it

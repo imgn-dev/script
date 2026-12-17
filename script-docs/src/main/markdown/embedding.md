@@ -50,7 +50,8 @@ ShopHost() {
 Each `print` calls the [`PrintSink`](api:be.imgn.script.PrintSink) once with the printed text, on the VM's thread: a
 list here, the game's console or log in a game. A variable comes back as a
 [`GlobalVariable`](api:be.imgn.script.GlobalVariable), the host's handle to read and set it without a lookup
-(`gold.getInt()`, `hour.setInt(9)`). Scripts see every global by its path, with no import:
+(`gold.getInt()`, `hour.setInt(9)`; `getLong` and `setLong` for an `i64` declared with `ScriptType.I64`, none of them
+boxing). Scripts see every global by its path, with no import:
 
 ```script fixture=Globals
 print("${party.gold} gold at ${world.hour}:00"); // expect: 30 gold at 8:00
@@ -65,9 +66,9 @@ A read-only variable is the host's to change, every frame if it likes; scripts c
 world.hour = 20; // expect error E0240: cannot assign to 'world.hour' because it is read-only
 ```
 
-`dice.roll` draws from the VM's own random generator, [`vm.random()`](api:be.imgn.script.VmRandom), the one scripts
-use with `random`: one deterministic sequence for the game and its scripts, saved with the VM. A host function's
-parameters and result are `int`, `float`, `boolean`, `String`, a declared class or a record declared as a struct; an
+`dice.roll` draws from the VM's own random generator, [`vm.random()`](api:be.imgn.script.VmRandom), the one scripts use
+with `random`: one deterministic sequence for the game and its scripts, saved with the VM. A host function's parameters
+and result are `int`, `long`, `float`, `boolean`, `String`, a declared class or a record declared as a struct; an
 exception it throws becomes a `java exception` trap at the script's call. The host may define a path again: with the
 same type, handles and compiled code keep working; with another type, only if no installed module uses it.
 
@@ -161,13 +162,14 @@ void sendCart() {
 }
 ```
 
-The interface's method takes the function's types exactly: `int` for `i32`, `float` for `f32`, `boolean` for `bool`,
-`String` for `string`, the class for a declared Java class, the record for a struct. The JDK's interfaces fit where
-their types do (`Runnable`, `IntUnaryOperator`, `BooleanSupplier`); `f32` needs an interface of the game's own. A
-function whose signature holds a sum type, an `Option`, a `Result` or a collection is for scripts only, and so is a
-`coroutine fn`, which scripts start: the host gets an `IllegalArgumentException` naming the type, as it does for a
-private function or a wrong argument. A trap in the call throws a `ScriptTrap` with the script's stack; what the
-script wrote before it stays, and the VM stays usable. The [errors](errors.md#traps) page lists the traps.
+The interface's method takes the function's types exactly: `int` for `i32`, `long` for `i64`, `float` for `f32`,
+`boolean` for `bool`, `String` for `string`, the class for a declared Java class, the record for a struct, never boxed.
+The JDK's interfaces fit where their types do (`Runnable`, `IntUnaryOperator`, `LongUnaryOperator`, `BooleanSupplier`);
+`f32` needs an interface of the game's own. A function whose signature holds a sum type, an `Option`, a `Result` or a
+collection is for scripts only, and so is a `coroutine fn`, which scripts start: the host gets an
+`IllegalArgumentException` naming the type, as it does for a private function or a wrong argument. A trap in the call
+throws a `ScriptTrap` with the script's stack; what the script wrote before it stays, and the VM stays usable. The
+[errors](errors.md#traps) page lists the traps.
 
 ## Advancing time
 

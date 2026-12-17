@@ -50,6 +50,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
+import java.util.function.DoubleUnaryOperator;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -98,6 +99,7 @@ final class FixtureClasses {
             CallbackFixtures.Producer.class,
             CallbackFixtures.TwoMethods.class,
             LongUnaryOperator.class,
+            DoubleUnaryOperator.class,
             Predicate.class,
             Creature.class,
             Callbacks.class));

@@ -148,12 +148,12 @@ public final class Overloads {
         return "describe(Entity)";
     }
 
-    /// `long` against `double`, both reached by widening from `i32`: returns `wide(long)`.
+    /// `long` against `double`: an `i64` or a `short` calls it; returns `wide(long)`.
     public String wide(long value) {
         return "wide(long)";
     }
 
-    /// `long` against `double`, both reached by widening from `i32`: returns `wide(double)`.
+    /// `long` against `double`: an `i32` or an `f32` calls it; returns `wide(double)`.
     public String wide(double value) {
         return "wide(double)";
     }

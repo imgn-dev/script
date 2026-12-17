@@ -9,8 +9,8 @@ import org.jspecify.annotations.Nullable;
 /// What a [Migration] answers to a [Mismatch] (milestone 7 design 9.5). Each mismatch documents the answers it
 /// accepts; any other answer counts as [#fail()], and the failure says so.
 ///
-/// `replace` and `convert` work on **scalar host values** only, as `Vm.call` boxes them: an `Integer`, a `Float`,
-/// a `Boolean`, a `String`, an object of a Java type, or `null` for a nullable type. Structs, sum types and
+/// `replace` and `convert` work on **scalar host values** only, as `Vm.call` boxes them: an `Integer`, a `Long`, a
+/// `Float`, a `Boolean`, a `String`, an object of a Java type, or `null` for a nullable type. Structs, sum types and
 /// collections are not accepted: a host rebuilds compound state with `reset`, or with an exported function it
 /// calls after the restore.
 ///

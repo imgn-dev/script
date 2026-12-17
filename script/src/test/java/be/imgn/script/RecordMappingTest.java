@@ -349,14 +349,14 @@ public class RecordMappingTest {
     void aComponentMustBeOfATypeAStructFieldCanHave() {
         assertRejected(
                 Engine.builder().declareStruct(Wide.class),
-                "cannot declare " + Wide.class.getName() + " as a struct: its component 'value' is of type long, "
-                        + "which is not int, float, boolean, String, a declared class, nor a record declared or "
-                        + "mapped as a struct");
+                "cannot declare " + Wide.class.getName() + " as a struct: its component 'value' is of type double, "
+                        + "which is not int, long, float, boolean, String, a declared class, nor a record declared "
+                        + "or mapped as a struct");
         assertRejected(
                 Engine.builder().declareStruct(Placement.class).mapRecord(Position.class, "vec3"),
                 "cannot declare " + Placement.class.getName() + " as a struct: its component 'owner' is of type "
-                        + Owner.class.getName() + ", which is not int, float, boolean, String, a declared class, "
-                        + "nor a record declared or mapped as a struct");
+                        + Owner.class.getName() + ", which is not int, long, float, boolean, String, a declared "
+                        + "class, nor a record declared or mapped as a struct");
     }
 
     @Test
@@ -804,7 +804,7 @@ public class RecordMappingTest {
 
     /// A record of a component type no struct field can have.
     @NullMarked
-    public record Wide(long value) {}
+    public record Wide(double value) {}
 
     /// A record that contains itself.
     @NullMarked

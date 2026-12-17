@@ -28,7 +28,8 @@ Java class type or of `string`: its values are those of `T` and `null`. Only Jav
 `i64?`, `f32?` and `bool?` are compile errors. A script obtains a `null` from Java, or writes the literal `null` where a
 nullable type is expected; a value of a type without `?` is never null. An **opaque** value is a value of a Java type
 the engine does not declare (10.2): it has a type, shown in diagnostics as `<opaque com.example.Handle>`, but that type
-cannot be written. The Java primitives `long`, `double`, `short`, `byte` and `char` are not script types (10.5).
+cannot be written. A Java `long` is an `i64`; the Java primitives `double`, `short`, `byte` and `char` are not script
+types (10.5).
 
 *(M4)* Structs, sum types, `Option`, `Result` and the vector types are **values**: assignment, argument passing and
 returning copy them, and `==` compares their contents (6.3). None of them is ever `null`, and none can be made
@@ -110,8 +111,8 @@ No value changes type implicitly, with these exceptions, none of which can lose 
 
 - *(M3)* a value is **assignable** to a type other than its own (4.4): a declared Java class to a declared supertype
   of that class, `T` to `T?`, `null` to every `T?`, and a value to an opaque type whose Java class accepts it;
-- *(M3)* into a Java method's parameter or a Java field, `i32` converts to Java `long` and `double`, `f32` to Java
-  `double`, and the Java primitives widen as Java widens them without loss (10.5);
+- *(M3)* into a Java method's parameter or a Java field, `i32` and `f32` convert to Java `double`, and the Java
+  primitives that are not script types widen as Java widens them without loss (10.5);
 - *(M4)* into a Java parameter or field whose type is a nullable record, a struct converts to `Some` of it (10.9).
 
 Every other conversion is written explicitly (see 6.8).

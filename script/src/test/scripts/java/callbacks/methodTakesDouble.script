@@ -1,0 +1,6 @@
+// `DoubleUnaryOperator.applyAsDouble(double)` takes a `double`, which no script type maps to (milestone 6 design 5.1).
+fn twice(n: f32) -> f32 {
+    return n * 2.0;
+}
+
+Callbacks.refuseDouble(twice); // expect error E0292: a function of type 'fn(f32) -> f32' cannot be passed as 'DoubleUnaryOperator': its method takes 'double'

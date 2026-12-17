@@ -212,14 +212,15 @@ Conversions are written as calls of the target type:
 | `i32(f)`      | truncates toward zero; NaN gives 0; out-of-range values saturate to `i32.min`/`i32.max` |
 | `i64(i)`      | the `i32` value, exactly                                                        |
 | `i32(l)`      | the `i64` value when it fits in `i32`; otherwise **traps** with `conversion out of range` |
+| `i32.wrap(l)` | the low 32 bits of the `i64` value, as Java's `(int)`; never traps (*(M3)* the conversion of a Java `long`, 10.5) |
 | `i64(f)`      | truncates the `f32` toward zero; NaN, an infinity or a value out of the range of `i64` **traps** with `conversion out of range` |
 | `string(x)`   | the text form of `x`, for every value that has one (6.10)                       |
 
-These are the Java conversions `(float)`, `(int)`, `(long)` and the canonical text forms, with the traps added for
-`i64`, so they are the same on every machine. Converting from `f32` saturates to `i32` but traps for `i64`: a value too
-large for an `i64` is almost always a mistake, and saturating would hide it in a 64-bit counter. A conversion whose
-operand is a constant is folded: when it would trap, it is a compile error (E0297). `math.round`, `math.floor` and
-`math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
+These are the Java conversions `(float)`, `(int)`, `(long)` and the canonical text forms, with the traps added for `i64`
+(`i32.wrap` is `(int)` without them), so they are the same on every machine. Converting from `f32` saturates to `i32`
+but traps for `i64`: a value too large for an `i64` is almost always a mistake, and saturating would hide it in a 64-bit
+counter. A conversion whose operand is a constant is folded: when it would trap, it is a compile error (E0297).
+`math.round`, `math.floor` and `math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
 
 Converting a value to its own type is allowed and does nothing. Every other conversion (`i32(true)`, `f32("1.5")`) is a
 compile error. *(M4)* A number is read from text with a parse function, which gives `None` when the text is not a

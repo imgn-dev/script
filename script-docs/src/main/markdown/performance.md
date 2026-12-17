@@ -55,9 +55,9 @@ export fn farthest() -> f32 {
 ```
 
 A call through such a handle costs about 3.8 ns, what a call through any Java interface proxy costs, and passes its
-arguments and result unboxed. `vm.call` boxes them, and builds an adapter at each call: it is for set-up and
-tools, not for every frame. A cached snippet handle costs about 5 ns, and `vm.evaluate` of a text seen before
-about 26 ns.
+arguments and result unboxed: an `i64` as a `long`, like an `i32` as an `int`, so a typed call, raise or snippet
+allocates nothing for its numbers. `vm.call` boxes them, and builds an adapter at each call: it is for set-up and tools,
+not for every frame. A cached snippet handle costs about 5 ns, and `vm.evaluate` of a text seen before about 26 ns.
 
 | Operation | Time | Source |
 |---|---|---|
@@ -102,8 +102,9 @@ entry, where a Java `HashMap<Integer, Integer>` allocates a node and two boxes.
   ([M8](../../../../docs/milestones/08-limits-fault-handling/benchmarks.md)).
 - **Snippets** compile on first use: precompile the ones a game knows in advance, off the game's thread
   ([snippets](snippets.md)).
-- **Java objects** cross into scripts as references, at the cost of a Java call; records the engine maps as structs
-  are copied field by field at each crossing, which costs one allocation when they come back to Java.
+- **Java objects** cross into scripts as references, at the cost of a Java call, and a Java `int`, `long` or `float` as
+  itself, with no allocation; records the engine maps as structs are copied field by field at each crossing, which costs
+  one allocation when they come back to Java.
 
 ## Measuring a game
 

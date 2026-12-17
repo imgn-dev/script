@@ -50,7 +50,17 @@
     `low32(m) < b`, let `t = (2³² − b) mod b` and, while `low32(m) < t`, draw again; the result is `high32(m)`;
   - `nextI32(bound) = bounded(bound)`; `nextF32() = (next() >>> 8) * 2⁻²⁴`; `rangeI32(min, max)` is `next()` when the
     range covers all 2³² values, else `min + bounded(max − min + 1)`; `rangeF32(min, max)` is
-    `min(min + (max - min) * nextF32(), max)` in `float` arithmetic.
+    `min(min + (max - min) * nextF32(), max)` in `float` arithmetic;
+  - **next64** is two outputs, the first the high half: `(unsigned(next()) << 32) | unsigned(next())`;
+    **bounded64(b)** for an unsigned bound `b` in `1..2⁶⁴−1` is Lemire's method over 64 bits: `x = next64()`,
+    `m = x * b` as a 128-bit product; if `low64(m) < b` (unsigned), let `t = (2⁶⁴ − b) mod b` and, while
+    `low64(m) < t`, draw `x` again; the result is `high64(m)` (`Math.unsignedMultiplyHigh`);
+  - `nextI64(bound) = bounded64(bound)`; `rangeI64(min, max)` is `next64()` when the range covers all 2⁶⁴ values, else
+    `min + bounded64(max − min + 1)` with the count unsigned;
+  - **steps**: `nextF32` and `rangeF32` take one output; `nextI32` and `rangeI32` one per attempt; `nextI64` and
+    `rangeI64` two per attempt; a full-range `rangeI32` or `rangeI64` exactly one attempt. A bounded draw retries
+    with probability `t / 2³²` (`t / 2⁶⁴`), at most 1/2 and below `b / 2³²` (`b / 2⁶⁴`), so small bounds almost
+    never do.
 
   Scripts draw through `random` ([language 14.5](../language/14-standard-library.md)), which traps with `invalid argument` outside each function's
   domain, and the host through `VmRandom`, which throws `IllegalArgumentException` instead; both use the same object,

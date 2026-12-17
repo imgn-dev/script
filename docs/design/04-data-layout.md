@@ -7,10 +7,10 @@ A value of a struct, a sum type, `Option` or `Result` is never an object in gene
 cells. The lowering (3.4) takes every such value apart; after it, the tree holds only scalar values, and the emitter
 never sees a compound type.
 
-**Layouts** (`internal.layout`). Every type has a `Layout`: its scalars in order, each a `Scalar` with a path (its
-name relative to the value, parts joined with `$`), a JVM kind (`ScalarKind`: `int`, `float` or a reference), a JVM
-class and a script type. `Layouts` computes them once per type, one instance per compilation (the lowering of a
-module or snippet and its `MethodDescriptors` each hold one):
+**Layouts** (`internal.layout`). Every type has a `Layout`: its scalars in order, each a `Scalar` with a path (its name
+relative to the value, parts joined with `$`), a JVM kind (`ScalarKind`: `int`, `float`, `long` or a reference), a JVM
+class and a script type. `Layouts` computes them once per type, one instance per compilation (the lowering of a module
+or snippet and its `MethodDescriptors` each hold one):
 
 - `i32` is one `int`; `i64` one `long`, which takes two JVM local slots; `bool` one `int` whose JVM class is `boolean`,
   as a `bool` parameter is passed; `f32` one `float`; `string` and `string?` one `String`; a Java class type `T` or `T?`

@@ -217,8 +217,8 @@ public final class ClassDeclaration {
     /// constructor if it is `"new"`: a script then sees a call of it as returning a `Result`, whose error is the
     /// exception, instead of trapping. Several calls map several types.
     ///
-    /// A method whose result is a Java `long`, `double`, `short`, `byte` or `char` cannot have mapped exceptions;
-    /// map a method returning `int` or `float` instead. Neither [ScriptTrap] nor one of its supertypes can be
+    /// A method whose result is a Java `double`, `short`, `byte` or `char` cannot have mapped exceptions; map a
+    /// method returning `int`, `long` or `float` instead. Neither [ScriptTrap] nor one of its supertypes can be
     /// mapped, since a script trap must always pass through a Java call unchanged.
     ///
     /// @param methodName the name of the methods, or `"new"`

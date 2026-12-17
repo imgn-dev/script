@@ -20,6 +20,12 @@ public record Layout(Type type, List<Scalar> scalars, List<VariantLayout> varian
         return scalars.size();
     }
 
+    /// Returns the number of JVM slots the scalars take as parameters or locals: two for a `long`, one for any
+    /// other.
+    public int slotCount() {
+        return scalars.size() + kindCount(ScalarKind.LONG);
+    }
+
     /// Returns the number of scalars of kind `kind`.
     public int kindCount(ScalarKind kind) {
         var count = 0;

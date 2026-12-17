@@ -29,7 +29,6 @@ class OverloadResolverTest {
     private static final JavaValueType BASE_PARAMETER =
             new JavaValueType.Opaque(TypeFixtures.Base.class, TypeFixtures.Base.class, false);
     private static final JavaValueType OBJECT_PARAMETER = new JavaValueType.Opaque(Object.class, Object.class, false);
-    private static final Type LONG = new JavaPrimitiveType(JavaPrimitiveKind.LONG);
     private static final Type DOUBLE = new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE);
     private static final Type SHORT = new JavaPrimitiveType(JavaPrimitiveKind.SHORT);
     private static final Type BYTE = new JavaPrimitiveType(JavaPrimitiveKind.BYTE);
@@ -166,16 +165,22 @@ class OverloadResolverTest {
 
     @Test
     void scriptNumbersWidenOnlyWithoutLoss() {
-        assertThat(OverloadResolver.isWidenedTo(BuiltinType.I32, LONG)).isTrue();
+        assertThat(OverloadResolver.isWidenedTo(BuiltinType.I32, BuiltinType.I64))
+                .isFalse();
+        assertThat(OverloadResolver.isWidenedTo(BuiltinType.I64, DOUBLE)).isFalse();
+        assertThat(OverloadResolver.isWidenedTo(BuiltinType.I64, BuiltinType.F32))
+                .isFalse();
         assertThat(OverloadResolver.isWidenedTo(BuiltinType.I32, DOUBLE)).isTrue();
         assertThat(OverloadResolver.isWidenedTo(BuiltinType.F32, DOUBLE)).isTrue();
         assertThat(OverloadResolver.isWidenedTo(BuiltinType.I32, BuiltinType.F32))
                 .isFalse();
-        assertThat(OverloadResolver.isWidenedTo(BuiltinType.F32, LONG)).isFalse();
+        assertThat(OverloadResolver.isWidenedTo(BuiltinType.F32, BuiltinType.I64))
+                .isFalse();
         assertThat(OverloadResolver.isWidenedTo(BuiltinType.I32, SHORT)).isFalse();
         assertThat(OverloadResolver.isWidenedTo(BuiltinType.BOOL, BuiltinType.I32))
                 .isFalse();
-        assertThat(OverloadResolver.isWidenedTo(BuiltinType.STRING, LONG)).isFalse();
+        assertThat(OverloadResolver.isWidenedTo(BuiltinType.STRING, BuiltinType.I64))
+                .isFalse();
     }
 
     @Test
@@ -185,23 +190,35 @@ class OverloadResolverTest {
         assertThat(OverloadResolver.isWidenedTo(CHAR, BuiltinType.I32)).isTrue();
         assertThat(OverloadResolver.isWidenedTo(CHAR, BuiltinType.F32)).isTrue();
         assertThat(OverloadResolver.isWidenedTo(BYTE, DOUBLE)).isTrue();
-        assertThat(OverloadResolver.isWidenedTo(LONG, BuiltinType.F32)).isFalse();
-        assertThat(OverloadResolver.isWidenedTo(LONG, DOUBLE)).isFalse();
+        assertThat(OverloadResolver.isWidenedTo(SHORT, BuiltinType.I64)).isTrue();
+        assertThat(OverloadResolver.isWidenedTo(CHAR, BuiltinType.I64)).isTrue();
         assertThat(OverloadResolver.isWidenedTo(BYTE, CHAR)).isFalse();
         assertThat(OverloadResolver.isWidenedTo(CHAR, SHORT)).isFalse();
         assertThat(OverloadResolver.isWidenedTo(DOUBLE, BuiltinType.F32)).isFalse();
     }
 
     @Test
-    void anI32ChoosesLongOverDoubleAndNeverFloat() {
+    void anI32ChoosesDoubleAndNeverLongOrFloat() {
         var onLong = primitiveMethod(long.class);
         var onFloat = primitiveMethod(float.class);
         var onDouble = primitiveMethod(double.class);
 
-        assertThat(resolve(List.of(onDouble, onLong), BuiltinType.I32)).isEqualTo(new Resolution.Resolved(onLong));
+        assertThat(resolve(List.of(onDouble, onLong), BuiltinType.I32)).isEqualTo(new Resolution.Resolved(onDouble));
+        assertThat(resolve(List.of(onLong), BuiltinType.I32)).isEqualTo(new Resolution.NoneApplicable());
         assertThat(resolve(List.of(onDouble, onFloat), BuiltinType.I32)).isEqualTo(new Resolution.Resolved(onDouble));
         assertThat(resolve(List.of(onDouble, onFloat), BuiltinType.F32)).isEqualTo(new Resolution.Resolved(onFloat));
         assertThat(resolve(List.of(onFloat), BuiltinType.I32)).isEqualTo(new Resolution.NoneApplicable());
+    }
+
+    @Test
+    void anI64ChoosesLongOnly() {
+        var onInt = primitiveMethod(int.class);
+        var onLong = primitiveMethod(long.class);
+        var onDouble = primitiveMethod(double.class);
+
+        assertThat(resolve(List.of(onDouble, onLong, onInt), BuiltinType.I64))
+                .isEqualTo(new Resolution.Resolved(onLong));
+        assertThat(resolve(List.of(onDouble, onInt), BuiltinType.I64)).isEqualTo(new Resolution.NoneApplicable());
     }
 
     private static Resolution resolve(List<JavaMethod> candidates, Type argumentType) {

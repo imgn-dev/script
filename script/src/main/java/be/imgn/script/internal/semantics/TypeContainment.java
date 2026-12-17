@@ -7,6 +7,7 @@ import be.imgn.script.internal.layout.Limits;
 import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -461,7 +462,7 @@ final class TypeContainment {
                 depth = Math.max(depth, size.depth());
                 functionSlots = Math.max(functionSlots, size.functionSlots());
                 if (index < function.parameterTypes().size()) {
-                    parameterSlots += size.counts().total();
+                    parameterSlots += size.counts().slots();
                 }
             }
         } finally {
@@ -646,6 +647,11 @@ final class TypeContainment {
         /// Adds the `int` tag of a sum type.
         void addTag() {
             ints++;
+        }
+
+        /// Returns the JVM slots the scalars take as parameters: two for a `long`, one for any other.
+        long slots() {
+            return total() + references.getOrDefault(ConstantDescs.CD_long, 0L);
         }
 
         long total() {

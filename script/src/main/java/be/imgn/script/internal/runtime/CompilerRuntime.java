@@ -320,10 +320,8 @@ public final class CompilerRuntime {
     public static final RuntimeMember EXCEPTION_MAPPING_MATCHES = new RuntimeMember(
             EXCEPTION_MAPPING, "matches", MethodTypeDesc.of(CD_boolean, EXCEPTION), MemberKind.INSTANCE_METHOD);
 
-    /// The checked conversions of `i32.fromLong`, `i32.toShort`, `i32.toByte` and `i32.toChar` (milestone 3 design
-    /// 7.6), which trap when the value does not fit.
-    public static final RuntimeMember JAVA_CONVERSIONS_FROM_LONG = javaConversion("fromLong", CD_int, CD_long);
-
+    /// The checked conversions of `i32.toShort`, `i32.toByte` and `i32.toChar` (milestone 3 design 7.6), which trap
+    /// when the value does not fit.
     public static final RuntimeMember JAVA_CONVERSIONS_TO_SHORT = javaConversion("toShort", CD_short, CD_int);
 
     public static final RuntimeMember JAVA_CONVERSIONS_TO_BYTE = javaConversion("toByte", CD_byte, CD_int);
@@ -338,8 +336,14 @@ public final class CompilerRuntime {
     public static final RuntimeMember RANDOM_NEXT_F32 =
             new RuntimeMember(DETERMINISTIC_RANDOM, "nextF32", MethodTypeDesc.of(CD_float), MemberKind.INSTANCE_METHOD);
 
+    public static final RuntimeMember RANDOM_NEXT_I64 = new RuntimeMember(
+            DETERMINISTIC_RANDOM, "nextI64", MethodTypeDesc.of(CD_long, CD_long), MemberKind.INSTANCE_METHOD);
+
     public static final RuntimeMember RANDOM_RANGE_I32 = new RuntimeMember(
             DETERMINISTIC_RANDOM, "rangeI32", MethodTypeDesc.of(CD_int, CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RANDOM_RANGE_I64 = new RuntimeMember(
+            DETERMINISTIC_RANDOM, "rangeI64", MethodTypeDesc.of(CD_long, CD_long, CD_long), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember RANDOM_RANGE_F32 = new RuntimeMember(
             DETERMINISTIC_RANDOM,
@@ -1180,13 +1184,14 @@ public final class CompilerRuntime {
                             JAVA_BOUNDARY_CHECK_RETURNED,
                             JAVA_BOUNDARY_MESSAGE_OF,
                             EXCEPTION_MAPPING_MATCHES,
-                            JAVA_CONVERSIONS_FROM_LONG,
                             JAVA_CONVERSIONS_TO_SHORT,
                             JAVA_CONVERSIONS_TO_BYTE,
                             JAVA_CONVERSIONS_TO_CHAR,
                             RANDOM_NEXT_I32,
+                            RANDOM_NEXT_I64,
                             RANDOM_NEXT_F32,
                             RANDOM_RANGE_I32,
+                            RANDOM_RANGE_I64,
                             RANDOM_RANGE_F32,
                             RETURN_REGISTERS_SET_INT,
                             RETURN_REGISTERS_GET_INT,

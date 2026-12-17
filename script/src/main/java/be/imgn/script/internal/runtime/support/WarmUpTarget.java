@@ -46,7 +46,7 @@ public final class WarmUpTarget {
         return value * 2;
     }
 
-    /// Returns `value` as a Java `long`, for `i32.fromLong` and `i32.wrapLong`.
+    /// Returns `value` as a Java `long`, an `i64`, for `i32(x)` and `i32.wrap`.
     public static long widen(int value) {
         return value;
     }

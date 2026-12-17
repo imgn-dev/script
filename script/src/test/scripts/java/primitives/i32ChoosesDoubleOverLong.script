@@ -1,0 +1,10 @@
+// An 'i32' widens to 'double' but not to 'long', which is 'i64': with 'wide(long)' and 'wide(double)', an 'i32'
+// calls 'wide(double)', where Java would call 'wide(long)'. An 'i64' calls 'wide(long)', and an 'f32' 'wide(double)'.
+let overloads = new Overloads();
+print(overloads.wide(1)); // expect: wide(double)
+print(overloads.wide(1i64)); // expect: wide(long)
+print(overloads.wide(1.5)); // expect: wide(double)
+let numbers = new JavaNumbers();
+print(overloads.wide(numbers.small)); // expect: wide(long)
+print(overloads.wide(numbers.total)); // expect: wide(long)
+print(overloads.wide(numbers.ratio)); // expect: wide(double)

@@ -1,0 +1,9 @@
+// A compound assignment of a Java 'long' field, an instance or a static one, is 'i64' arithmetic.
+let numbers = new JavaNumbers();
+numbers.total += 3000000000i64;
+JavaNumbers.ticks = 5i64;
+JavaNumbers.ticks -= 1i64;
+print(numbers.total); // expect: 3000000000
+print(JavaNumbers.ticks); // expect: 4
+numbers.total *= 4i64;
+print(numbers.total); // expect: 12000000000

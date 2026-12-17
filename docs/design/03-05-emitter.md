@@ -63,28 +63,27 @@ before it into hidden locals, so every loop starts on an empty stack and is comp
 
 **Java calls and fields (M3).** A construction is `new`, `dup`, the arguments, `invokespecial <init>`; a method call
 `invokevirtual`, `invokeinterface` or `invokestatic` (with the interface flag when its owner is an interface); a field
-access `getfield`, `getstatic`, `putfield` or `putstatic`, emitted by `JavaEmitter`. Every member reference names as
-its owner **the declared class that declares the member**, the nearest one on the receiver's static type's
-declared supertypes when several do (an override, a hidden field), with that class's exact name and erased
-descriptor: never an undeclared class, never a boundary type (5.4). Naming the declaring class rather than the
-receiver's type keeps field resolution from finding a field of an undeclared class in between, and makes the audit
-exact. After a result whose descriptor names another class than its script type (an undeclared class seen as a
-declared supertype, or an inaccessible class seen as an accessible one, 5.15), a `checkcast` to the script type's
-class follows, so the verifier never loads the undeclared class to check an assignment and no stack map frame names a
-class scripts cannot access. After a result or field read declared non-null, `dup` and
-`JavaBoundary.checkReturned(Object)V` trap with `java returned null` if it is `null`; constructors need none. Each
-method and constructor call is covered by an exception-table entry whose range is exactly the invoke instruction,
-catching `java/lang/Exception`, with its handler emitted out of line after the normal path, which jumps over it:
-`invokestatic JavaBoundary.trap(Exception)Exception`, `athrow` (5.6). The cast and the null check come before the
-jump, and the handler follows its call with no line entry in between, so a trap in it reports the call's line, the
-line of the method's name (or of `new`), so that a chain split over lines traps at the right one. Field instructions
-are not covered: they cannot throw an `Exception` (the receiver is non-null by typing). The Java primitive
-conversions are `i2l`, `i2d`, `f2d` and the JVM's widenings (`CodeBuilder.conversion`), `l2i` for `i32.wrapLong`,
-`d2f` for `f32.fromDouble`, nothing for the `short`, `byte` and `char` result forms, and calls of `JavaConversions`
-(`fromLong(J)I`, `toShort(I)S`, `toByte(I)B`, `toChar(I)C`) for the checked ones; a discarded `long` or `double` is
-popped with `pop2`. Variables of Java class, nullable and opaque types are references: one slot,
-`aload`/`astore`, `LocalVariableTable` descriptors naming their class; module and global variables of these types use a
-`ReferenceCell` (5.2).
+access `getfield`, `getstatic`, `putfield` or `putstatic`, emitted by `JavaEmitter`. Every member reference names as its
+owner **the declared class that declares the member**, the nearest one on the receiver's static type's declared
+supertypes when several do (an override, a hidden field), with that class's exact name and erased descriptor: never an
+undeclared class, never a boundary type (5.4). Naming the declaring class rather than the receiver's type keeps field
+resolution from finding a field of an undeclared class in between, and makes the audit exact. After a result whose
+descriptor names another class than its script type (an undeclared class seen as a declared supertype, or an
+inaccessible class seen as an accessible one, 5.15), a `checkcast` to the script type's class follows, so the verifier
+never loads the undeclared class to check an assignment and no stack map frame names a class scripts cannot access.
+After a result or field read declared non-null, `dup` and `JavaBoundary.checkReturned(Object)V` trap with `java returned
+null` if it is `null`; constructors need none. Each method and constructor call is covered by an exception-table entry
+whose range is exactly the invoke instruction, catching `java/lang/Exception`, with its handler emitted out of line
+after the normal path, which jumps over it: `invokestatic JavaBoundary.trap(Exception)Exception`, `athrow` (5.6). The
+cast and the null check come before the jump, and the handler follows its call with no line entry in between, so a trap
+in it reports the call's line, the line of the method's name (or of `new`), so that a chain split over lines traps at
+the right one. Field instructions are not covered: they cannot throw an `Exception` (the receiver is non-null by
+typing). The Java primitive conversions are `i2d`, `f2d` and the JVM's widenings (`CodeBuilder.conversion`, `i2l` for a
+`short`, `byte` or `char` given to a `long`), `d2f` for `f32.fromDouble`, nothing for the `short`, `byte` and `char`
+result forms, and calls of `JavaConversions` (`toShort(I)S`, `toByte(I)B`, `toChar(I)C`) for the checked ones; a Java
+`long` is an `i64` and needs none; a discarded `long` or `double` is popped with `pop2`. Variables of Java class,
+nullable and opaque types are references: one slot, `aload`/`astore`, `LocalVariableTable` descriptors naming their
+class; module and global variables of these types use a `ReferenceCell` (5.2).
 
 **Data types (M4).** The emitter sees only scalar values and the lowered-only nodes of 3.4:
 

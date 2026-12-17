@@ -71,8 +71,9 @@ its exact identity: a Java-held lambda whose body changed is retired, not substi
 
 **Functions as Java callbacks** *(M6)* ([language 10.11](../language/10-java-integration.md)). A function crosses to
 Java where a declared class `I` is expected and `I` is a host functional interface whose method's types map exactly to
-the function's type (E0292 otherwise, with its reason; at most 243 parameters). Generated code converts it with
-`JavaAdapter.toJava(FunctionValue)` on the VM's converter of `I`, a linkage entry, then a `checkcast` to `I`:
+the function's type, a `long` being an `i64` (E0292 otherwise, with its reason; at most 243 parameter slots, two per
+`long`). Generated code converts it with `JavaAdapter.toJava(FunctionValue)` on the VM's converter of `I`, a linkage
+entry, then a `checkcast` to `I`:
 
 1. it **freezes** the value: an immortal value is used as it is; a mortal or scoped one is copied, with every mortal
    or scoped counted object reachable from its captures copied into a new immortal object, through a work list that
@@ -97,24 +98,24 @@ since callbacks are the likeliest way into a VM from another thread. A Java obje
 interface that comes back from Java stays a Java object; it is not converted into a function value.
 
 **Events** *(M6)* ([language 12](../language/12-events.md)). The engine declares each event with a path and the
-parameter types of a host function (`Engine.Builder.declareEvent`), in at most 252 slots. Each VM has one **registry**
-per event, created with the VM: a field holding an array of entries in dispatch order, replaced, never changed, by each
-subscription, cancellation and installation. An entry is the `Subscription` object itself: its function value (a counted
-reference), its owner installation, and its order key (the owner's installation sequence, declared handlers before
-subscriptions, then a sequence number). A **declared handler** (`on`) is the installation's immortal value of its method
-(`on$entityHit$1`), which installation registers, in declaration order, once the initialiser returns. A **subscription**
-is made through the event's subscriber for the unit's installation, a linkage entry (`EventSubscriber.subscribe`), which
-retains the function and records the subscribing module as owner; `cancel` releases it and clears the entry's reference,
-which marks it cancelled, so a handle kept in VM state holds no function value and no capture. A `Subscription` scalar
-is not counted: the registry, not the handle, holds the function. So raising allocates nothing; `subscribe` allocates
-the entry and a new array, `cancel` a new array, both linear in the handlers, since games subscribe rarely and raise
-often; and the registries' active entries are roots of the recount (4.3). A failed installation cancels its
-subscriptions and every entry whose value's slot is its own, whoever owns it; an entry whose value only wraps such a
-function stays, and traps with `function unavailable` at each raise. *(M7)* A save writes each registry's active
-subscriptions in dispatch order, declared handlers excluded, since they are code; a restore rebuilds the registries from
-the save and the current code's handlers, with the saved order keys (5.13.9); a reload keeps every subscription object,
-sets its handler to the handler's rebuilt value, and replaces the reloaded modules' declared handlers by the new code's
-at the modules' positions (5.13.10).
+parameter types of a host function (`Engine.Builder.declareEvent`), `i64` included, in at most 252 slots (two per
+`i64`). Each VM has one **registry** per event, created with the VM: a field holding an array of entries in dispatch
+order, replaced, never changed, by each subscription, cancellation and installation. An entry is the `Subscription`
+object itself: its function value (a counted reference), its owner installation, and its order key (the owner's
+installation sequence, declared handlers before subscriptions, then a sequence number). A **declared handler** (`on`) is
+the installation's immortal value of its method (`on$entityHit$1`), which installation registers, in declaration order,
+once the initialiser returns. A **subscription** is made through the event's subscriber for the unit's installation, a
+linkage entry (`EventSubscriber.subscribe`), which retains the function and records the subscribing module as owner;
+`cancel` releases it and clears the entry's reference, which marks it cancelled, so a handle kept in VM state holds no
+function value and no capture. A `Subscription` scalar is not counted: the registry, not the handle, holds the function.
+So raising allocates nothing; `subscribe` allocates the entry and a new array, `cancel` a new array, both linear in the
+handlers, since games subscribe rarely and raise often; and the registries' active entries are roots of the recount
+(4.3). A failed installation cancels its subscriptions and every entry whose value's slot is its own, whoever owns it;
+an entry whose value only wraps such a function stays, and traps with `function unavailable` at each raise. *(M7)* A
+save writes each registry's active subscriptions in dispatch order, declared handlers excluded, since they are code; a
+restore rebuilds the registries from the save and the current code's handlers, with the saved order keys (5.13.9); a
+reload keeps every subscription object, sets its handler to the handler's rebuilt value, and replaces the reloaded
+modules' declared handlers by the new code's at the modules' positions (5.13.10).
 
 **Dispatch** *(M6)*. The engine's **event bridge unit** (5.3), generated when the engine is built, has one dispatch
 method per event, of its scalarised parameter types, and one host-facing method per event with record parameters, which

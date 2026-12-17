@@ -60,6 +60,7 @@ final class TestScriptParser {
 
     private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
             "i32", ExpectedResult.of(BuiltinType.I32),
+            "i64", ExpectedResult.of(BuiltinType.I64),
             "f32", ExpectedResult.of(BuiltinType.F32),
             "bool", ExpectedResult.of(BuiltinType.BOOL),
             "string", ExpectedResult.of(BuiltinType.STRING),
@@ -204,8 +205,8 @@ final class TestScriptParser {
         var record = FixtureClasses.structRecord(name);
         if ((expected == null && record == null) || !line.strip().startsWith("//")) {
             throw new TestScriptException("line " + lineNumber + ": a snippet directive is '// snippet: TYPE' or "
-                    + "'// snippet in MODULE: TYPE', TYPE one of i32, f32, bool, string, void and any, or the simple "
-                    + "name of a fixture record, alone on its line: // " + comment);
+                    + "'// snippet in MODULE: TYPE', TYPE one of i32, i64, f32, bool, string, void and any, or the "
+                    + "simple name of a fixture record, alone on its line: // " + comment);
         }
         sectionStarts.add(new SnippetStart(lineNumber, expected, record, snippet.group(1)));
     }

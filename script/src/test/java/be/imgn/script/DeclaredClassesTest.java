@@ -135,11 +135,11 @@ class DeclaredClassesTest {
         assertThatThrownBy(() -> vm.defineConstant("champion", ScriptType.of(Hero.class), hero))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("constant 'champion' cannot be of type '"
-                        + ScriptType.of(Hero.class).name() + "': a constant is of type i32, f32, bool or string");
+                        + ScriptType.of(Hero.class).name() + "': a constant is of type i32, i64, f32, bool or string");
         assertThatThrownBy(() -> vm.defineConstant("title", ScriptType.STRING.nullable(), "Sir"))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("constant 'title' cannot be of type 'string?': a constant is of type i32, f32, bool or "
-                        + "string");
+                .hasMessage("constant 'title' cannot be of type 'string?': a constant is of type i32, i64, f32, bool "
+                        + "or string");
         assertThatThrownBy(() -> Engine.builder().defineConstant("title", ScriptType.STRING.nullable(), "Sir"))
                 .isExactlyInstanceOf(IllegalArgumentException.class);
     }

@@ -3,8 +3,9 @@ package be.imgn.script;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 
-/// The random generator of a [Vm], returned by [Vm#random()]: the generator scripts draw from with `random.nextI32`,
-/// `random.nextF32` and `random.range`, so a host function such as a dice roller draws from the same sequence.
+/// The random generator of a [Vm], returned by [Vm#random()]: the generator scripts draw from with
+/// `random.nextI32`, `random.nextI64`, `random.nextF32` and `random.range`, so a host function such as a dice
+/// roller draws from the same sequence.
 ///
 /// ```java
 /// vm.random().seed(1234);
@@ -55,6 +56,22 @@ public final class VmRandom {
         return generator.nextI32(bound);
     }
 
+    /// Returns a `long` uniform in `0..bound` (from `0` inclusive to `bound` exclusive), like
+    /// `random.nextI64(bound)` in a script. Each attempt takes two outputs of the generator, where
+    /// [#nextI32(int)] takes one.
+    ///
+    /// @param bound the number of possible results
+    /// @return a value from `0` to `bound - 1`
+    /// @throws IllegalArgumentException if `bound <= 0`
+    /// @since 0.1.0
+    public long nextI64(long bound) {
+        runtime.requireUsable();
+        if (bound <= 0) {
+            throw new IllegalArgumentException("the bound must be positive: " + bound);
+        }
+        return generator.nextI64(bound);
+    }
+
     /// Returns a `float` uniform in `[0, 1)`, a multiple of 2⁻²⁴, like `random.nextF32()` in a script.
     ///
     /// @return a value at least `0` and less than `1`
@@ -78,6 +95,22 @@ public final class VmRandom {
             throw new IllegalArgumentException("the minimum " + min + " is greater than the maximum " + max);
         }
         return generator.rangeI32(min, max);
+    }
+
+    /// Returns a `long` uniform in `min..=max` (both inclusive), like `random.range(min, max)` on `i64` in a
+    /// script. Each attempt takes two outputs of the generator, where [#rangeI32(int, int)] takes one.
+    ///
+    /// @param min the smallest possible result
+    /// @param max the largest possible result
+    /// @return a value from `min` to `max`
+    /// @throws IllegalArgumentException if `min > max`
+    /// @since 0.1.0
+    public long rangeI64(long min, long max) {
+        runtime.requireUsable();
+        if (min > max) {
+            throw new IllegalArgumentException("the minimum " + min + " is greater than the maximum " + max);
+        }
+        return generator.rangeI64(min, max);
     }
 
     /// Returns a `float` in `[min, max]`, like `random.range(min, max)` on `f32` in a script: `min + (max - min) *

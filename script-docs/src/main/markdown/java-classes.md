@@ -43,17 +43,18 @@ the configuration of `declareClass`, renames a class for scripts (`name("Bag")`)
 
 ## Types across the boundary
 
-`int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`; a declared class is itself, and a value of
-it is also a value of each declared superclass and interface. Java `long`, `double`, `short`, `byte` and `char` are no
-script types: a script converts them where it gets them, with `i32.fromLong(...)`, `f32.fromDouble(...)` and their
-siblings, and an `i32` goes into a `long` or `double` parameter as it is:
+`int`, `long`, `float`, `boolean` and `String` are `i32`, `i64`, `f32`, `bool` and `string`; a declared class is itself,
+and a value of it is also a value of each declared superclass and interface. Java `double`, `short`, `byte` and `char`
+are no script types: a script converts them where it gets them, with `f32.fromDouble(...)` and its siblings, and an
+`i32` goes into a `double` parameter as it is. An `i32` does not go into a `long` parameter: convert it with `i64(x)`.
 
 ```script fixture=Bestiary
-print("${i32.fromLong(Spellbook.size())} spells"); // expect: 3 spells
+let spells = Spellbook.size();
+print("${spells} spells at ${f32.fromDouble(Spellbook.castCost())} mana each"); // expect: 3 spells at 0.25 mana each
 ```
 
 ```script invalid fixture=Bestiary
-let spells = Spellbook.size(); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+let cost = Spellbook.castCost(); // expect error E0245: a Java 'double' is not a script type; convert it with 'f32.fromDouble'
 ```
 
 **Nullness.** A reference that Java may return as `null` is a `T?` to scripts, which have no members until a test
@@ -146,8 +147,9 @@ never matches `null`; on a `Monster?`, `null` is an arm of its own.
 ## Host arrays
 
 A host array is an `Array` whose elements live in the game's own primitive arrays, one per component of the element:
-scripts and the game work on the same data, in place, with no object per element. The engine declares it; each VM
-binds the game's arrays to it:
+scripts and the game work on the same data, in place, with no object per element. An element is an `i32`, `i64`, `f32`,
+`bool` or a record of those, whose columns are `int[]`, `long[]`, `float[]` and `boolean[]` arrays. The engine declares
+it; each VM binds the game's arrays to it:
 
 ```java
 var torches = vm.hostArray("torches");

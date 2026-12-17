@@ -7,6 +7,7 @@ import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
+import be.imgn.script.internal.runtime.support.I64Cell;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Cells;
 import be.imgn.script.internal.vm.GlobalEntry;
@@ -19,7 +20,7 @@ import org.jspecify.annotations.Nullable;
 /// [Vm#defineReadOnlyVariable(String, ScriptType, Object)] and [Vm#variable(String)].
 ///
 /// A handle reads and writes the variable's storage directly, so a host that updates a value every frame pays no name
-/// lookup, and the typed accessors ([#getInt()], [#setFloat(float)]...) no boxing:
+/// lookup, and the typed accessors ([#getInt()], [#setLong(long)]...) no boxing:
 ///
 /// ```java
 /// var level = vm.defineReadOnlyVariable("character.current.level", ScriptType.I32, 1);
@@ -95,9 +96,9 @@ public final class GlobalVariable {
     private static ScriptType publishedType(String path, String publisher, Type variableType) {
         if (!HostTypes.isHostVariableType(variableType)) {
             throw new IllegalArgumentException("'" + path + "' is a variable of module '" + publisher + "' of type '"
-                    + variableType.displayName() + "', which the host cannot read: only a variable of type i32, f32, "
-                    + "bool, string or a declared class, nullable or not, can be read; see its value with Vm.console() "
-                    + "or Vm.inspect()");
+                    + variableType.displayName() + "', which the host cannot read: only a variable of type i32, i64, "
+                    + "f32, bool, string or a declared class, nullable or not, can be read; see its value with "
+                    + "Vm.console() or Vm.inspect()");
         }
         return HostTypes.toScriptType(variableType);
     }
@@ -149,6 +150,28 @@ public final class GlobalVariable {
         runtime.afterHostWrite();
     }
 
+    /// Returns the value of an `i64` variable.
+    ///
+    /// @return the current value
+    /// @throws IllegalStateException if the variable is not of type `i64`, or its definition was retired
+    /// @since 0.1.0
+    public long getLong() {
+        runtime.requireUsable();
+        return ((I64Cell) cellOfType(ScriptType.I64)).get();
+    }
+
+    /// Sets the value of an `i64` variable.
+    ///
+    /// @param value the new value
+    /// @throws IllegalStateException if the variable is not of type `i64`, a module published it, or its
+    ///     definition was retired
+    /// @since 0.1.0
+    public void setLong(long value) {
+        runtime.requireUsable();
+        ((I64Cell) writableCellOfType(ScriptType.I64)).set(value);
+        runtime.afterHostWrite();
+    }
+
     /// Returns the value of an `f32` variable.
     ///
     /// @return the current value
@@ -193,9 +216,9 @@ public final class GlobalVariable {
         runtime.afterHostWrite();
     }
 
-    /// Returns the value of the variable, boxed: an `Integer`, `Float`, `Boolean` or `String`, or for the type of a
-    /// Java class the object itself; `null` only for a nullable type, such as `string?`. For a struct type, a new
-    /// instance of the variable's record, built from its fields, nested records included.
+    /// Returns the value of the variable, boxed: an `Integer`, `Long`, `Float`, `Boolean` or `String`, or for the
+    /// type of a Java class the object itself; `null` only for a nullable type, such as `string?`. For a struct
+    /// type, a new instance of the variable's record, built from its fields, nested records included.
     ///
     /// @return the current value
     /// @throws IllegalStateException if the variable's definition was retired, before the call or, for a struct, by
@@ -209,11 +232,12 @@ public final class GlobalVariable {
         return bridge == null ? Cells.get(entry.cell()) : bridge.getter().get();
     }
 
-    /// Sets the value of the variable from a boxed value of its type's exact class: an `Integer` for `i32`, a `Float`
-    /// for `f32`, a `Boolean` for `bool`, a `String` for `string`; for the type of a Java class, an instance of the
-    /// class. Only a nullable type, such as `string?`, admits `null`. For a struct type, an instance of exactly the
-    /// variable's record class (not another record mapped to the same struct), whose components are all read before
-    /// any field of the variable changes: if an accessor throws, the variable keeps its value.
+    /// Sets the value of the variable from a boxed value of its type's exact class: an `Integer` for `i32`, a
+    /// `Long` for `i64`, a `Float` for `f32`, a `Boolean` for `bool`, a `String` for `string`; for the type of a
+    /// Java class, an instance of the class. Only a nullable type, such as `string?`, admits `null`. For a struct
+    /// type, an instance of exactly the variable's record class (not another record mapped to the same struct),
+    /// whose components are all read before any field of the variable changes: if an accessor throws, the variable
+    /// keeps its value.
     ///
     /// @param value the new value
     /// @throws NullPointerException if `value` is `null` and the variable's type is not nullable

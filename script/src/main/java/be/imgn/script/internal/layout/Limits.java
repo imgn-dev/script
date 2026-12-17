@@ -15,7 +15,8 @@ public final class Limits {
     /// The most parameter slots an exported function may take (plan amendment 105). The host calls it through a
     /// host entry, whose exception handlers take the throwable and the pin stack's depth before the arguments and
     /// whose `finally` handler takes the result too: in the JDK's method handle forms, a function with a result
-    /// and 252 slots needs 256. Importers call it through call sites and may take it as a value, which allow more.
+    /// and 252 slots needs 256. An `i64` result takes two slots, so a function returning one may take one slot
+    /// fewer. Importers call it through call sites and may take it as a value, which allow more.
     public static final int MAX_EXPORTED_PARAMETER_SLOTS = 251;
 
     /// The most parameter slots of a function type (milestone 6 design 1.1; plan amendment 105): a call through a

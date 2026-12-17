@@ -65,7 +65,7 @@ descriptor:
 | `JavaBoundary.checkReturned(Object)V`           | results and field reads declared non-null (3.5)              | M3        |
 | `JavaBoundary.messageOf(Exception)String`       | the `string` error of a mapped exception (3.5)               | M3        |
 | `ExceptionMapping.matches(Exception)Z`          | the handler of a call with mapped exceptions (3.5)           | M3        |
-| `JavaConversions.fromLong(J)I`, `toShort(I)S`, `toByte(I)B`, `toChar(I)C` | the checked conversions of [language 10.5](../language/10-java-integration.md) | M3 |
+| `JavaConversions.toShort(I)S`, `toByte(I)B`, `toChar(I)C` | the checked conversions of [language 10.5](../language/10-java-integration.md) | M3 |
 | `String.indexOf(String)I`                       | `s.indexOf(t)`, whose index the lowering turns into an `Option`; allocates nothing | M4 |
 | `ReturnRegisters.setInt(II)V`, `getInt(I)I`, `setFloat(IF)V`, `getFloat(I)F`, `setReference(ILObject;)V`, `takeReference(I)Object` | compound returns through the return registers (4.1); `clearReferences` is not listed, only host entries call it | M4 |
 | `Floats.identical(FF)Z`                         | the `f32` literal patterns `0.0` and `-0.0` (the identity rule, 4.4), kept in a helper so that `Float` stays off the list | M4 |
@@ -92,6 +92,7 @@ descriptor:
 | `CoroutineStarter.create(FunctionSlot, I, I, I, I)CoroutineFrame`, `start(CoroutineFrame)CoroutineHandle`; `CoroutineFrame.state()I`, `intSlot`, `floatSlot`, `referenceSlot`, `storeInt`, `storeFloat`, `storeReference`, `suspendNext(I)I`, `suspendFor(IF)I`, `join(I, CoroutineHandle, Z)Z`, `finishInt(I)V`, `finishFloat(F)V`, `finishReference(Object)V`, `takeResultInt()I`, `takeResultFloat()F`, `takeResultReference()Object`, `endJoin()V`; `CoroutineHandle.done()Z`, `cancel()V` | `start f(args)` and `wait f(args)` through the starter, or the owning starter, of the module whose code runs it, a linkage entry, and the start method's creation with the counts of the result's scalars, parameter stores and first run; the resume method's state switch, reloads, spills, suspensions and joins; a `return`'s result and its take after a `wait f(args)`; a handle's `c.done` and `c.cancel()` (5.12) | M10 |
 | `EventRegistry.snapshot()`, `size`, `activeValue`, `enter`, `trapped`, `leave`, `finish` (`CompilerRuntime.eventBridgeMembers()`) | the dispatch of the event bridge unit (5.12), **which only that unit may call**: a module's class that references one is rejected | M6 |
 | `LongArithmetic.add`, `subtract`, `multiply`, `negate`, `divide`, `remainder` (each `(JJ)J` or `(J)J`), `toI32(J)I`, `fromF32(F)J`; `I64Cell.get()J`, `set(J)V`; `TextForms.of(J)String`; `Numbers.parseI64(ReturnRegisters, String)I`; `ReturnRegisters.setLong(IJ)V`, `getLong(I)J`; `ColumnStorage.longColumn(I)[J`, `setLongKey(IJ)V`; `MapStorage.longColumn(I)[J`; `FunctionValue.longCapture(I)J`, `initLong(IJ)V`; `CoroutineFrame.longSlot(I)J`, `storeLong(IJ)V`, `finishLong(J)V`, `takeResultLong()J`; the `i64` forms of the `math` functions | `i64` ([language 6.2](../language/06-expressions.md)): its trapping arithmetic and conversions, and the `long` counterpart of each member that holds or moves an `int` scalar (cells, text form, parsing, registers, columns, sort keys, captures, coroutine slots and results); `create` takes the count of the result's `long` scalars | after M10 |
+| `DeterministicRandom.nextI64(J)J`, `rangeI64(JJ)J` | the `i64` forms of `random` ([language 14.5](../language/14-standard-library.md)) | after M10 |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
 
 In milestone 0 the list holds exactly what M0's code uses: the types `Object`, `String`, `MethodHandles$Lookup` and
@@ -119,7 +120,8 @@ the end (milestone 10 plan, "After the milestone", note 4): it was added as an o
 moved to it from `CoroutineFrame`; `start` returns it instead of the frame, and `join` takes it instead of a frame; a
 cross-module start links the start method `f$start` through the same call sites. The `i64` type, after the milestones,
 adds the support classes `LongArithmetic` and `I64Cell` and the members of its row, and admits `laload` and `lastore` on
-columns. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter unit holds one static
+columns; at the host boundary it adds the `i64` random draws and removes `JavaConversions.fromLong`, since a Java `long`
+is an `i64`. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter unit holds one static
 method (5.12). `Storage`, the sealed base of the two storage classes, is not listed: generated code names only the final
 classes, as owners and in descriptors. Nor are the runtime classes behind them (`Columns`, `RuntimeHooks`, `VmCounts`).
 The column arrays are admitted by the row "arrays of any of these, and of primitives". The other rows are added by the

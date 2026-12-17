@@ -61,7 +61,7 @@ final class DefinitionChecks {
         requireNotVoid(name, type);
         if (type.isNullable() || type.javaClass() != null) {
             throw new IllegalArgumentException("constant '" + name + "' cannot be of type '" + type.name()
-                    + "': a constant is of type i32, f32, bool or string");
+                    + "': a constant is of type i32, i64, f32, bool or string");
         }
         HostTypes.requireValueOf(type, value, "the value of '" + name + "'");
         if (value instanceof String string && ModifiedUtf8.length(string) > ModifiedUtf8.MAXIMUM_CONSTANT_BYTES) {

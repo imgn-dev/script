@@ -8,6 +8,7 @@ import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.testsuite.ScriptField;
 import be.imgn.script.testsuite.fixtures.Position;
 import java.io.IOException;
 import java.lang.invoke.MethodHandleProxies;
@@ -22,6 +23,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.IntConsumer;
 import java.util.function.IntUnaryOperator;
+import java.util.function.LongBinaryOperator;
+import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
 import java.util.function.LongUnaryOperator;
 import org.jspecify.annotations.Nullable;
 
@@ -30,23 +34,25 @@ import org.jspecify.annotations.Nullable;
 /// a JVM of its own because the module of the tests does not read `jdk.management`, which the class path of the
 /// child does, and so that the test can choose the child's options (plan refinement 9).
 ///
-/// It writes to the file its argument names a line of the form `name=bytes` per workload, each the minimum of
-/// [#RUNS] measured runs after [#WARM_UP_CALLS] calls of the same code: [#STEP] for [#MEASURED_CALLS] calls of the
-/// exported function `step`, whose struct, sum type, `Option` and `Result` values live in locals and registers;
-/// [#CROSSING] for one call of the exported function `keepAll`, which passes [#MEASURED_CALLS] new `vec3`s to
-/// [AllocationSink] as [Position]s; [#JAVA] for a Java loop passing as many new [Position]s to the same sink, the
-/// reference for the size of a record; [#COLLECTIONS] for [#MEASURED_CALLS] calls of the exported function
-/// `collections`, whose collection code allocates nothing once its lists and maps have their capacity
-/// (milestone 5 design 2.5); [#EVENTS] for [#MEASURED_CALLS] raises from Java of the event `ticked`, which the
-/// module handles ten times, then as many raises from the module (milestone 6 design 9.6); [#LAMBDAS],
-/// [#MEMBERS] and [#MODULES] for as many calls of the functions of [#FUNCTIONS_MODULE] that bear those names
-/// (milestone 6 design 2.2, 4.3 and 6.6); [#SUBSCRIPTIONS] for as many raises from Java of the event `struck`,
-/// which has ten subscriptions (design 9.7); [#STORED] for as many calls of `store`, which stores a capturing
-/// lambda; [#STORED_IN_JAVA] for as many function values of the same layout made by Java, the reference for what
-/// `store` must allocate; and [#WATCHED_INT] and [#WATCHED_LIST] for as many calls of [#WATCHED_MODULE]'s `touch` in
-/// a VM that watches its `i32` or its `List<f32>`, which no call changes (milestone 9 design 3.3); and [#TICKS] for
-/// the ticks of a VM of its own in which [#COROUTINES] coroutines of [#COROUTINES_MODULE] wait for the next tick in a
-/// loop, a tick per [#COROUTINES] calls (milestone 10 design 4.3).
+/// It writes to the file its argument names a line of the form `name=bytes` per workload, each the minimum of [#RUNS]
+/// measured runs after [#WARM_UP_CALLS] calls of the same code: [#STEP] for [#MEASURED_CALLS] calls of the exported
+/// function `step`, whose struct, sum type, `Option` and `Result` values live in locals and registers; [#CROSSING] for
+/// one call of the exported function `keepAll`, which passes [#MEASURED_CALLS] new `vec3`s to [AllocationSink] as
+/// [Position]s; [#JAVA] for a Java loop passing as many new [Position]s to the same sink, the reference for the size of
+/// a record; [#COLLECTIONS] for [#MEASURED_CALLS] calls of the exported function `collections`, whose collection code
+/// allocates nothing once its lists and maps have their capacity (milestone 5 design 2.5); [#EVENTS] for
+/// [#MEASURED_CALLS] raises from Java of the event `ticked`, which the module handles ten times, then as many raises
+/// from the module (milestone 6 design 9.6); [#LAMBDAS], [#MEMBERS] and [#MODULES] for as many calls of the functions
+/// of [#FUNCTIONS_MODULE] that bear those names (milestone 6 design 2.2, 4.3 and 6.6); [#SUBSCRIPTIONS] for as many
+/// raises from Java of the event `struck`, which has ten subscriptions (design 9.7); [#STORED] for as many calls of
+/// `store`, which stores a capturing lambda; [#STORED_IN_JAVA] for as many function values of the same layout made by
+/// Java, the reference for what `store` must allocate; and [#WATCHED_INT] and [#WATCHED_LIST] for as many calls of
+/// [#WATCHED_MODULE]'s `touch` in a VM that watches its `i32` or its `List<f32>`, which no call changes (milestone 9
+/// design 3.3); [#TICKS] for the ticks of a VM of its own in which [#COROUTINES] coroutines of [#COROUTINES_MODULE]
+/// wait for the next tick in a loop, a tick per [#COROUTINES] calls (milestone 10 design 4.3); and [#I64_BOUNDARY] for
+/// as many crossings of the host boundary with `i64` values: calls of declared methods returning `long`, `int` and
+/// `float`, of a host function, an exported function, an event, a host variable, a snippet and a host array, all of
+/// `long`s.
 public final class AllocationProbe {
 
     static final String STEP = "step";
@@ -63,6 +69,7 @@ public final class AllocationProbe {
     static final String WATCHED_INT = "watchedInt";
     static final String WATCHED_LIST = "watchedList";
     static final String TICKS = "ticks";
+    static final String I64_BOUNDARY = "i64Boundary";
 
     /// The names of the lines, in order.
     static final List<String> NAMES = List.of(
@@ -79,7 +86,8 @@ public final class AllocationProbe {
             STORED_IN_JAVA,
             WATCHED_INT,
             WATCHED_LIST,
-            TICKS);
+            TICKS,
+            I64_BOUNDARY);
 
     /// The module of the watched workloads (milestone 9 design 3.3): `touch` reads its variables and changes none, so
     /// that each call compares a watched value that did not change.
@@ -111,6 +119,22 @@ public final class AllocationProbe {
                 }
                 return started;
             }
+            """;
+
+    /// The module of the `i64` boundary workload: `cross` calls the declared class [Ledger]'s methods returning
+    /// `long`, `int` and `float`, reads and writes its `long` field, calls a host function of `long`s, changes a
+    /// `long[]` column of a host array and reads a host variable of type `i64`; the event `hit` takes an `i64`.
+    static final String I64_MODULE = """
+            var total = 0i64;
+            var ledger = new Ledger();
+            export fn cross(handle: i64) -> i64 {
+                let declared = Ledger.next(handle) + i64(Ledger.count()) + i64(ledger.scale(1.5));
+                ledger.balance += declared % 7i64;
+                total = ecs.mix(total, declared + ledger.balance);
+                handles[0] = handles[0] % 1000i64 + 1i64;
+                return total + selected + handles[0];
+            }
+            on hit(h: i64) { total = ecs.mix(total, h); }
             """;
 
     /// The coroutines that each tick of the tick workload resumes.
@@ -375,6 +399,7 @@ public final class AllocationProbe {
         workloads.put(WATCHED_INT, watchedCalls("hp"));
         workloads.put(WATCHED_LIST, watchedCalls("speeds"));
         workloads.put(TICKS, ticks());
+        workloads.put(I64_BOUNDARY, i64Boundary());
         return workloads;
     }
 
@@ -390,6 +415,32 @@ public final class AllocationProbe {
                 vm.advance(TICK_SECONDS);
             }
         };
+    }
+
+    /// Returns crossings of the host boundary with `i64` values in a VM of its own: each call calls `cross` through
+    /// a typed entry point, raises `hit` through a typed raiser, writes and reads the host variable `selected` with
+    /// `setLong` and `getLong`, and runs a snippet whose result is a `long`.
+    private static IntConsumer i64Boundary() {
+        var vm = Engine.builder()
+                .declareClass(Ledger.class)
+                .defineFunction(
+                        "ecs.mix", LongBinaryOperator.class, (first, second) -> (first ^ second) & 0xF_FFFF_FFFFL)
+                .declareHostArray("handles", ScriptType.I64)
+                .declareEvent("hit", ScriptType.I64)
+                .build()
+                .newVm(_ -> {});
+        vm.hostArray("handles").bind(1, new long[1]);
+        var selected = vm.defineVariable("selected", ScriptType.I64, 0L);
+        vm.load(Source.of("boundary.script", I64_MODULE));
+        var cross = vm.function("boundary", "cross", LongUnaryOperator.class);
+        var hit = vm.event("hit", LongConsumer.class);
+        var snippet = vm.snippet("selected * 2i64", LongSupplier.class);
+        return count -> repeat(count, call -> {
+            results += cross.applyAsLong(call);
+            hit.accept(call);
+            selected.setLong(call);
+            results += selected.getLong() + snippet.getAsLong();
+        });
     }
 
     /// Returns calls of `touch` in a VM of its own whose variable `variable` is watched and never changes: each
@@ -472,6 +523,41 @@ public final class AllocationProbe {
     /// The host interface of `step`.
     public interface Step {
         float apply(int n);
+    }
+
+    /// The declared class of the `i64` boundary workload: methods returning `long`, `int` and `float`, and a `long`
+    /// field.
+    public static final class Ledger {
+
+        /// A balance, which scripts read and assign.
+        @ScriptField
+        public long balance;
+
+        /// Creates a ledger with a balance of 0.
+        public Ledger() {}
+
+        /// Returns `handle` plus one.
+        ///
+        /// @param handle a handle
+        /// @return the next handle
+        public static long next(long handle) {
+            return handle + 1;
+        }
+
+        /// Returns a count.
+        ///
+        /// @return 3
+        public static int count() {
+            return 3;
+        }
+
+        /// Returns `factor` times the balance's low bits.
+        ///
+        /// @param factor a factor
+        /// @return the scaled value
+        public float scale(float factor) {
+            return factor * (balance & 0xFF);
+        }
     }
 
     /// The class of the mapped call `step` matches: `level` throws [NumberFormatException], which scripts receive

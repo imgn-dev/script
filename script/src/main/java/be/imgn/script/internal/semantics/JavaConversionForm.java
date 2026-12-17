@@ -7,10 +7,10 @@ import org.jspecify.annotations.Nullable;
 /// A built-in function of `i32` or `f32` that converts between script values and the Java primitives that are not
 /// script types (milestone 3 design 4.5), valid in one position only.
 ///
-/// A **result form** (`i32.fromLong(e)`) converts a Java `long`, `double`, `short`, `byte` or `char` to a script
-/// value; its argument must be directly a Java call or field read of that type (E0255 otherwise). An **argument
-/// form** (`i32.toShort(x)`) converts an `i32` to a Java `short`, `byte` or `char`, a value that only a Java argument
-/// or the value of a Java field assignment accepts (E0250 elsewhere).
+/// A **result form** (`f32.fromDouble(e)`) converts a Java `double`, `short`, `byte` or `char` to a script value;
+/// its argument must be directly a Java call or field read of that type (E0255 otherwise). An **argument form**
+/// (`i32.toShort(x)`) converts an `i32` to a Java `short`, `byte` or `char`, a value that only a Java argument or
+/// the value of a Java field assignment accepts (E0250 elsewhere).
 ///
 /// @param scriptType the built-in type whose function it is, `i32` or `f32`
 /// @param javaType the Java primitive type it converts from (a result form) or to (an argument form)
@@ -19,16 +19,10 @@ import org.jspecify.annotations.Nullable;
 record JavaConversionForm(
         BuiltinType scriptType, JavaPrimitiveType javaType, boolean isResultForm, BuiltinFunction function) {
 
-    /// Every conversion form. `i32.fromLong` traps unless the value fits, `i32.wrapLong` keeps the low 32 bits
-    /// and `f32.fromDouble` rounds to nearest, as Java's casts do; `i32.fromShort`, `i32.fromByte` and
-    /// `i32.fromChar` are exact. `i32.toShort`, `i32.toByte` and `i32.toChar` trap unless the value fits.
+    /// Every conversion form. `f32.fromDouble` rounds to nearest, as Java's cast does; `i32.fromShort`,
+    /// `i32.fromByte` and `i32.fromChar` are exact. `i32.toShort`, `i32.toByte` and `i32.toChar` trap unless the
+    /// value fits.
     private static final List<JavaConversionForm> FORMS = List.of(
-            resultForm(
-                    BuiltinType.I32,
-                    "fromLong",
-                    JavaPrimitiveKind.LONG,
-                    new BuiltinFunction.Helper(CompilerRuntime.JAVA_CONVERSIONS_FROM_LONG)),
-            resultForm(BuiltinType.I32, "wrapLong", JavaPrimitiveKind.LONG, BuiltinFunction.Inline.LONG_LOW_BITS),
             resultForm(
                     BuiltinType.F32,
                     "fromDouble",
@@ -73,7 +67,7 @@ record JavaConversionForm(
         return null;
     }
 
-    /// Returns the form as scripts write it: `i32.fromLong`.
+    /// Returns the form as scripts write it: `f32.fromDouble`.
     String qualifiedName() {
         return scriptType.displayName() + "." + function.name();
     }

@@ -44,16 +44,19 @@ public final class BuiltinTable {
                     "epsilon",
                     Math.ulp(1.0f)));
 
-    /// The functions of each namespace, and the conversion forms and `parse` of `i32`, `i64` and `f32`, by its name and
-    /// the
-    /// function name: every form of each function.
+    /// `i32.wrap(x)`: the low 32 bits of an `i64`, as Java's `(int)` keeps them.
+    private static final BuiltinFunction I32_WRAP = new BuiltinFunction(
+            "wrap", null, List.of(BuiltinType.I64), BuiltinType.I32, false, BuiltinFunction.Inline.LONG_LOW_BITS);
+
+    /// The functions of each namespace, and the conversion forms and `parse` of `i32`, `i64` and `f32` with
+    /// `i32.wrap`, by its name and the function name: every form of each function.
     private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS = Map.of(
             "math",
             formsByName(CompilerRuntime.MATH_FUNCTIONS),
             "random",
             randomFunctions(),
             "i32",
-            functionsOf(BuiltinType.I32, CompilerRuntime.NUMBERS_PARSE_I32),
+            functionsOf(BuiltinType.I32, CompilerRuntime.NUMBERS_PARSE_I32, I32_WRAP),
             "i64",
             functionsOf(BuiltinType.I64, CompilerRuntime.NUMBERS_PARSE_I64),
             "f32",
@@ -203,12 +206,15 @@ public final class BuiltinTable {
     }
 
     /// Returns the functions of the built-in type `type` by name, one form each: its conversion forms (milestone 3
-    /// design 4.5), and `parse`, a call of the support method `parse` that returns an `Option` of `type`
-    /// (milestone 4 design 3.6).
+    /// design 4.5), `parse`, a call of the support method `parse` that returns an `Option` of `type` (milestone 4
+    /// design 3.6), and `others`.
     private static Map<String, List<BuiltinFunction>> functionsOf(
-            BuiltinType type, CompilerRuntime.RuntimeMember parse) {
+            BuiltinType type, CompilerRuntime.RuntimeMember parse, BuiltinFunction... others) {
         var byName = new HashMap<String, List<BuiltinFunction>>();
         for (var function : JavaConversionForm.functionsOf(type)) {
+            byName.put(function.name(), List.of(function));
+        }
+        for (var function : others) {
             byName.put(function.name(), List.of(function));
         }
         var parseFunction = new BuiltinFunction(
@@ -222,22 +228,25 @@ public final class BuiltinTable {
         return Map.copyOf(byName);
     }
 
-    /// Returns the functions of `random` (milestone 2 design 8.1) by name: `range` has an `i32` and an `f32` form,
-    /// chosen by the argument types as for `math`.
+    /// Returns the functions of `random` (milestone 2 design 8.1) by name: `range` has an `i32`, an `i64` and an
+    /// `f32` form, chosen by the argument types as for `math`.
     private static Map<String, List<BuiltinFunction>> randomFunctions() {
         return Map.of(
                 "nextI32",
                 List.of(generatorFunction("nextI32", CompilerRuntime.RANDOM_NEXT_I32)),
+                "nextI64",
+                List.of(generatorFunction("nextI64", CompilerRuntime.RANDOM_NEXT_I64)),
                 "nextF32",
                 List.of(generatorFunction("nextF32", CompilerRuntime.RANDOM_NEXT_F32)),
                 "range",
                 List.of(
                         generatorFunction("range", CompilerRuntime.RANDOM_RANGE_I32),
+                        generatorFunction("range", CompilerRuntime.RANDOM_RANGE_I64),
                         generatorFunction("range", CompilerRuntime.RANDOM_RANGE_F32)));
     }
 
     /// Returns the function `name` of `random`, a call of the generator's method `method`, whose parameters and
-    /// result are `int` (`i32`) or `float` (`f32`).
+    /// result are `int` (`i32`), `long` (`i64`) or `float` (`f32`).
     private static BuiltinFunction generatorFunction(String name, CompilerRuntime.RuntimeMember method) {
         var parameterTypes = new ArrayList<Type>();
         for (var parameter : method.type().parameterList()) {

@@ -406,13 +406,13 @@ public final class Engine {
         /// redefine it.
         ///
         /// @param name the constant's path, such as `maxLevel` or `rules.maxLevel`
-        /// @param type the constant's type: [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL] or
-        ///     [ScriptType#STRING]
-        /// @param value the constant's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-        ///     `Boolean` for `bool`, a `String` for `string`
+        /// @param type the constant's type: [ScriptType#I32], [ScriptType#I64], [ScriptType#F32],
+        ///     [ScriptType#BOOL] or [ScriptType#STRING]
+        /// @param value the constant's value, boxed: an `Integer` for `i32`, a `Long` for `i64`, a `Float` for
+        ///     `f32`, a `Boolean` for `bool`, a `String` for `string`
         /// @return this builder
         /// @throws NullPointerException if an argument is `null`
-        /// @throws IllegalArgumentException if `name` is not a valid path, `type` is not one of those four,
+        /// @throws IllegalArgumentException if `name` is not a valid path, `type` is not one of those five,
         ///     `value` is not of the exact class of `type`, or a string longer than
         ///     65535 bytes in the class file's modified UTF-8
         /// @throws IllegalStateException if this builder defines the path already, or the path is a
@@ -483,14 +483,14 @@ public final class Engine {
         /// and writes its elements in place (`particles[i].hp -= 1`, `for var p in particles { ... }`); none
         /// can assign the host array itself, and no VM can define the path again.
         ///
-        /// The element type is [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL], or the type of a record
-        /// this builder declares or maps as a struct already, whose components are, at any depth, `int`,
-        /// `float`, `boolean` or records of the same kind, none nullable: each scalar of the element is one
-        /// column, an `int[]`, a `float[]` or a `boolean[]` ([HostArray#columns()]). [#build()] checks the
-        /// record's components, and fails with an [IllegalArgumentException] that names the host array and the
-        /// component, unless each is of one of those types: a [String] or class component, a nullable record
-        /// component (an `Option`, whose tag no host array could validate) and a record without components are
-        /// refused.
+        /// The element type is [ScriptType#I32], [ScriptType#I64], [ScriptType#F32], [ScriptType#BOOL], or the
+        /// type of a record this builder declares or maps as a struct already, whose components are, at any
+        /// depth, `int`, `long`, `float`, `boolean` or records of the same kind, none nullable: each scalar of
+        /// the element is one column, an `int[]`, a `long[]`, a `float[]` or a `boolean[]`
+        /// ([HostArray#columns()]). [#build()] checks the record's components, and fails with an
+        /// [IllegalArgumentException] that names the host array and the component, unless each is of one of
+        /// those types: a [String] or class component, a nullable record component (an `Option`, whose tag no
+        /// host array could validate) and a record without components are refused.
         ///
         /// @param name the host array's path, such as `particles` or `world.particles`
         /// @param elementType the type of its elements
@@ -518,19 +518,19 @@ public final class Engine {
         /// `events.player.enteredArea`, and does not conflict with a global definition of the same path. A
         /// path is an event or a namespace of events, never both.
         ///
-        /// Each parameter type is [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL],
-        /// [ScriptType#STRING], the type of a class this builder declares already, or of a record it
-        /// declares or maps as a struct already; none is nullable. An event has no result. Its handlers
-        /// receive its arguments in order.
+        /// Each parameter type is [ScriptType#I32], [ScriptType#I64], [ScriptType#F32], [ScriptType#BOOL],
+        /// [ScriptType#STRING], the type of a class this builder declares already, or of a record it declares
+        /// or maps as a struct already; none is nullable. An event has no result. Its handlers receive its
+        /// arguments in order.
         ///
         /// @param path the event's path, such as `entityHit` or `player.enteredArea`
         /// @param parameterTypes the types of its parameters, in order
         /// @return this builder
         /// @throws NullPointerException if an argument or a parameter type is `null`
-        /// @throws IllegalArgumentException if `path` is not a valid path, or a parameter type is not one
-        ///     of those types, such as [ScriptType#VOID], a nullable type, or the type of a class this
-        ///     builder does not declare yet; [#build()] throws it too if the parameters need more than 252
-        ///     slots, one per value: a struct takes one per field at any depth
+        /// @throws IllegalArgumentException if `path` is not a valid path, or a parameter type is not one of
+        ///     those types, such as [ScriptType#VOID], a nullable type, or the type of a class this builder
+        ///     does not declare yet; [#build()] throws it too if the parameters need more than 252 slots, one
+        ///     per value and two per `i64`: a struct takes one per field at any depth, two for an `i64`
         /// @throws IllegalStateException if this builder declares the event already, or its path is a
         ///     namespace of other events or extends the path of an event of this builder
         /// @since 0.1.0
@@ -585,14 +585,13 @@ public final class Engine {
         /// otherwise make the first use of a class near the end of the stack, where a [StackOverflowError] in
         /// the static initialiser would leave the class unusable for the rest of the process.
         ///
-        /// **Functional interfaces.** A public interface of a package its module exports to every
-        /// module, with a single abstract method whose parameter and result types each map to a script type
-        /// (`int`, `float`, `boolean`, `String`, a declared class, a record declared or mapped as a struct,
-        /// and `void` for no result), is a host functional interface: scripts pass functions where it is
-        /// expected, which Java receives as objects implementing it. Each call of such an object enters the VM
-        /// whose script passed it, as a call of an entry point of [Vm#function(String, String, Class)] does:
-        /// on the thread that VM is confined to only, never concurrently with another call into it (see
-        /// [Vm]).
+        /// **Functional interfaces.** A public interface of a package its module exports to every module, with
+        /// a single abstract method whose parameter and result types each map to a script type (`int`, `long`,
+        /// `float`, `boolean`, `String`, a declared class, a record declared or mapped as a struct, and `void`
+        /// for no result), is a host functional interface: scripts pass functions where it is expected, which
+        /// Java receives as objects implementing it. Each call of such an object enters the VM whose script
+        /// passed it, as a call of an entry point of [Vm#function(String, String, Class)] does: on the thread
+        /// that VM is confined to only, never concurrently with another call into it (see [Vm]).
         ///
         /// @param type the class to declare
         /// @param configuration configures the declaration
@@ -662,10 +661,10 @@ public final class Engine {
         /// itself, is a record class without type parameters, is declared once on the builder (as a class, as a
         /// struct or by [#mapRecord(Class, String)]), names each component as a script can name a field (an
         /// identifier of ASCII letters, digits and `_` that is not a keyword: no `$`), and has components of
-        /// these types only: `int` (`i32`), `float` (`f32`), `boolean` (`bool`), [String] (`string`, or
-        /// `string?` when nullable), a declared class or enum (`T`, or `T?` when nullable), or a record
-        /// declared or mapped as a struct (`S`, or `Option<S>` when nullable). A component is nullable as the
-        /// result of a declared class's method is: by a JSpecify annotation on its type, else by the
+        /// these types only: `int` (`i32`), `long` (`i64`), `float` (`f32`), `boolean` (`bool`), [String]
+        /// (`string`, or `string?` when nullable), a declared class or enum (`T`, or `T?` when nullable), or a
+        /// record declared or mapped as a struct (`S`, or `Option<S>` when nullable). A component is nullable
+        /// as the result of a declared class's method is: by a JSpecify annotation on its type, else by the
         /// null-marked scope of its record. The struct must not contain itself, and must have at most 127
         /// values and nest types at most 32 levels deep, as a script's struct.
         ///

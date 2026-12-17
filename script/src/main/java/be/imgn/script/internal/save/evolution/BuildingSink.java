@@ -461,6 +461,11 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
     }
 
     @Override
+    public void hostColumn(String name, long[] values) {
+        // Known from the first decoding.
+    }
+
+    @Override
     public void hostColumn(String name, float[] values) {
         // Known from the first decoding.
     }

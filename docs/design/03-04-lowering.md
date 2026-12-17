@@ -198,7 +198,7 @@ loop { let $1 = n; let $2 = Q.parse(s); let $3 = match $2 { ... }; if !($1 < $3)
 
 So a mapped call, a `match` over one and a loop may stand in any operand position, and a long loop inside a value
 block with a pending operand is compiled on-stack like any other. The spiller is static and keeps no state; a hidden
-local may hold a Java `long` or `double` (a Java call's result passed directly to a Java parameter), which takes two
+local may hold an `i64` or a Java `double` (a Java call's result passed directly to a Java parameter), which takes two
 slots. `SpillingTest` has one case per evaluation point, observing through side effects that each spilled call runs
 exactly as often as the original, and `LoweringInvariantTest` walks lowered modules as the emitter evaluates them
 (`StackDepthWalker`) to check that no needy node has anything pending under it.

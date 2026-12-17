@@ -90,11 +90,11 @@ class HostFunctionsTest {
 
     @Test
     void typesWithoutAScriptTypeAreRejected() {
-        assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(long.class)))
+        assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(double.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("host function 'f' cannot take a parameter of the Java type long (parameter 1): only int, "
-                        + "float, boolean, String, the classes declared on the engine, the records declared or mapped "
-                        + "as structs and, as a return type, void map to script types");
+                .hasMessage("host function 'f' cannot take a parameter of the Java type double (parameter 1): only "
+                        + "int, long, float, boolean, String, the classes declared on the engine, the records declared "
+                        + "or mapped as structs and, as a return type, void map to script types");
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(Object.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("java.lang.Object (parameter 1)");
@@ -104,6 +104,9 @@ class HostFunctionsTest {
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.constant(double.class, 1.0)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("cannot return the Java type double");
+        assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.constant(Long.class, 1L)))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("host function 'f' cannot return the Java type java.lang.Long: ");
         assertThat(definitions()).isEmpty();
     }
 
@@ -123,9 +126,9 @@ class HostFunctionsTest {
                 .hasMessage("cannot use java.lang.String as a host interface: it is not an interface");
         assertThatThrownBy(() -> vm.defineFunction("f", Supplier.class, () -> "erased"))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("host function 'f' cannot return the Java type java.lang.Object: only int, float, boolean, "
-                        + "String, the classes declared on the engine, the records declared or mapped as structs and, "
-                        + "as a return type, void map to script types");
+                .hasMessage("host function 'f' cannot return the Java type java.lang.Object: only int, long, float, "
+                        + "boolean, String, the classes declared on the engine, the records declared or mapped as "
+                        + "structs and, as a return type, void map to script types");
         assertThat(definitions()).isEmpty();
     }
 
@@ -440,7 +443,7 @@ class HostFunctionsTest {
                 .isExactlyInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> builder.defineConstant("x", ScriptType.F32, 1))
                 .isExactlyInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> builder.defineFunction("x", MethodHandles.identity(long.class)))
+        assertThatThrownBy(() -> builder.defineFunction("x", MethodHandles.identity(double.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> builder.defineFunction("x", Hidden.class, () -> 1))
                 .isExactlyInstanceOf(IllegalArgumentException.class);

@@ -411,7 +411,7 @@ included; no collection is left pinned or lent, so the next call from the host m
 ### 9.7 Host arrays
 
 A host may declare an `Array` whose elements live in its own primitive arrays (10.10). To scripts it is a global
-`Array<T>` (11.1) of `i32`, `f32`, `bool` or a struct of those, whose length the host sets:
+`Array<T>` (11.1) of `i32`, `i64`, `f32`, `bool` or a struct of those, whose length the host sets:
 
 - its elements are places, read and written in place: `particles[i].hp -= 1;`, `for var p in particles { ... }`;
 - the name itself cannot be assigned, with `=` or a compound assignment (`'particles' is a host array: its elements

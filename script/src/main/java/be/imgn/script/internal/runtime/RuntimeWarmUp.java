@@ -654,7 +654,7 @@ final class RuntimeWarmUp {
                 print(held.next() + WarmUpTarget.twice(2));
             }
             print(WarmUpTarget.NAME);
-            print(i32.fromLong(WarmUpTarget.widen(3)) + i32.wrapLong(WarmUpTarget.widen(4)));
+            print(i32(WarmUpTarget.widen(3)) + i32.wrap(WarmUpTarget.widen(4)));
             print(f32.fromDouble(WarmUpTarget.halve(1)));
             print(i32.fromShort(WarmUpTarget.echoShort(i32.toShort(5))));
             print(i32.fromByte(WarmUpTarget.echoByte(i32.toByte(6))));
@@ -2191,32 +2191,38 @@ final class RuntimeWarmUp {
 
     /// Calls each checked conversion with a value that fits and with one that does not, which traps.
     private static void warmUpJavaConversions(List<Object> results) {
-        results.add(JavaConversions.fromLong(results.size()));
         results.add(JavaConversions.toShort(results.size()));
         results.add(JavaConversions.toByte(1));
         results.add(JavaConversions.toChar(1));
-        addOrTrapKind(results, () -> JavaConversions.fromLong(Long.MAX_VALUE));
         addOrTrapKind(results, () -> JavaConversions.toShort(Integer.MAX_VALUE));
         addOrTrapKind(results, () -> JavaConversions.toByte(Integer.MIN_VALUE));
         addOrTrapKind(results, () -> JavaConversions.toChar(-1));
     }
 
     /// Calls every method of the random generator on every path: seeding, bounded draws that take the rejection
-    /// loop of Lemire's method, the full range of `i32`, and each trap.
+    /// loop of Lemire's method, the full ranges of `i32` and `i64`, and each trap.
     private static void warmUpRandom(List<Object> results) {
         var random = new DeterministicRandom(RANDOM_SEED);
         // A draw over 2³¹ + 1 values is drawn again with a probability of almost 1/2, so some of these redraw.
         for (var draw = 0; draw < REDRAWING_DRAWS; draw++) {
             results.add(random.rangeI32(-1, Integer.MAX_VALUE));
         }
+        // A draw over 2⁶³ + 1 values is drawn again with a probability of almost 1/2 too.
+        for (var draw = 0; draw < REDRAWING_DRAWS; draw++) {
+            results.add(random.rangeI64(-1, Long.MAX_VALUE));
+        }
         random.seed(RANDOM_SEED);
         results.add(random.nextI32(Integer.MAX_VALUE));
         results.add(random.nextF32());
         results.add(random.rangeI32(Integer.MIN_VALUE, Integer.MAX_VALUE));
+        results.add(random.nextI64(Long.MAX_VALUE));
+        results.add(random.rangeI64(Long.MIN_VALUE, Long.MAX_VALUE));
         results.add(random.rangeF32(-1, 1));
         results.add(random.rangeF32(1, 1));
         addOrTrapKind(results, () -> random.nextI32(0));
         addOrTrapKind(results, () -> random.rangeI32(1, 0));
+        addOrTrapKind(results, () -> random.nextI64(0));
+        addOrTrapKind(results, () -> random.rangeI64(1, 0));
         addOrTrapKind(results, () -> random.rangeF32(Float.NaN, 1));
     }
 

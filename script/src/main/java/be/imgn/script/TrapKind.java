@@ -54,19 +54,18 @@ public enum TrapKind {
     /// @since 0.1.0
     JAVA_RETURNED_NULL("java returned null"),
 
-    /// A function of `random` was called with an argument outside its domain: `random.nextI32(bound)` with
-    /// `bound <= 0`, the `i32` form of `random.range(min, max)` with `min > max`, or its `f32` form unless
-    /// `min <= max` and `max - min` is finite (so never with a NaN). The host's [VmRandom] throws an
-    /// [IllegalArgumentException] instead. Also `Array.filled(n, v)` or `List.filled(n, v)` with a negative length
-    /// `n`, and `math.pow` on an `i64` with a negative exponent.
+    /// A function of `random` was called with an argument outside its domain: `random.nextI32(bound)` or
+    /// `random.nextI64(bound)` with `bound <= 0`, the `i32` or `i64` form of `random.range(min, max)` with
+    /// `min > max`, or its `f32` form unless `min <= max` and `max - min` is finite (so never with a NaN). The
+    /// host's [VmRandom] throws an [IllegalArgumentException] instead. Also `Array.filled(n, v)` or
+    /// `List.filled(n, v)` with a negative length `n`, and `math.pow` on an `i64` with a negative exponent.
     ///
     /// @since 0.1.0
     INVALID_ARGUMENT("invalid argument"),
 
     /// A checked conversion was given a value that does not fit: `i32(x)` of an `i64` outside the range of `i32`,
-    /// `i64(x)` of an `f32` that is NaN, infinite or outside the range of `i64`, `i32.fromLong` of a `long`
-    /// outside the range of `i32`, or `i32.toShort`, `i32.toByte` or `i32.toChar` of an `i32` outside the range of
-    /// a Java `short`, `byte` or `char`.
+    /// `i64(x)` of an `f32` that is NaN, infinite or outside the range of `i64`, or `i32.toShort`, `i32.toByte`
+    /// or `i32.toChar` of an `i32` outside the range of a Java `short`, `byte` or `char`.
     ///
     /// @since 0.1.0
     CONVERSION_OUT_OF_RANGE("conversion out of range"),

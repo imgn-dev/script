@@ -224,6 +224,11 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
     }
 
     @Override
+    public void hostColumn(String name, long[] values) {
+        hostColumns.add(new SaveSkeleton.HostColumn(name, values));
+    }
+
+    @Override
     public void hostColumn(String name, float[] values) {
         hostColumns.add(new SaveSkeleton.HostColumn(name, values));
     }

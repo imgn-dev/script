@@ -9,7 +9,7 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 | `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9); an exception other than a trap thrown by the host's event trap listener during a raise from a script (M6, 12.5) | M2, M3, M4, M6 |
 | `java returned null`                    | `null` returned by a host function for a `string` (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a `null` record, or a `null` component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1) | M2, M3, M4 |
 | `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2); a coroutine waiting for its own handle (M10, 13.4); `math.pow` on an `i64` with a negative exponent (14.3) | M2, M5, M10, after M10 |
-| `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5); `i32(x)` of an `i64` outside the range of `i32`, and `i64(x)` of an `f32` that is NaN, infinite or outside the range of `i64` (6.8) | M3, after M10 |
+| `conversion out of range`               | `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5); `i32(x)` of an `i64` outside the range of `i32`, and `i64(x)` of an `f32` that is NaN, infinite or outside the range of `i64` (6.8) | M3, after M10 |
 | `key not found`                         | `map[key]` read, or updated with `op=` or through a field, for an absent key (9.3) | M5 |
 | `collection modified during iteration`  | a change of the length of a collection a `for var` loop pins, or its replacement (9.6), or of a collection `removeWhere` or `sortBy` is calling its function for (M6, 9.3) | M5, M6 |
 | `collection is borrowed`                | a change to a lent collection, or a `for var` loop over it (9.6) | M5 |
@@ -85,15 +85,15 @@ runs and the counts stay exact. The equality and text form of deeply nested data
 The default keeps a thread stack of 1 MB safe; a host whose threads have smaller stacks lowers it (the rule is in
 `ResourceLimits`).
 
-**VM size**, in a metered engine, bounds the live data of the VM: a change that would take it past the maximum the
-host set traps before it is made, so the data never exceeds the maximum, not even within a call, and a save of the VM is
+**VM size**, in a metered engine, bounds the live data of the VM: a change that would take it past the maximum the host
+set traps before it is made, so the data never exceeds the maximum, not even within a call, and a save of the VM is
 never larger than it allows. The size is a model of what the data takes, the same on every machine: each collection 64
-bytes, 24 per column of its elements and a row per element (1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per
-reference, 21 more per map entry); each string 48 bytes and 2 per UTF-16 unit, once per variable, element or capture
-that holds it; each function value with captures 96 bytes and 8 per capture; *(M10)* each live coroutine 96 bytes and
-4 or 8 per frame variable and result value (13.5); each variable its width. A collection or a function value counts
-once however many places hold it, from its creation until nothing holds it, so a call's temporaries count too while
-they live. Between calls the size depends on the state alone; the host reads it with `vm.size()`.
+bytes, 24 per column of its elements and a row per element (1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per `i64`
+or reference, 21 more per map entry); each string 48 bytes and 2 per UTF-16 unit, once per variable, element or capture
+that holds it; each function value with captures 96 bytes and 8 per capture; *(M10)* each live coroutine 96 bytes and 4
+or 8 per frame variable and result value (13.5); each variable its width. A collection or a function value counts once
+however many places hold it, from its creation until nothing holds it, so a call's temporaries count too while they
+live. Between calls the size depends on the state alone; the host reads it with `vm.size()`.
 
 **Allocation budget**, in a metered engine, bounds the bytes a call from the host allocates, whether its data lives
 on or not: each allocation is charged before it is made, by a model the same on every machine (a string 48 bytes and 2

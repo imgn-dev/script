@@ -14,10 +14,6 @@ import java.util.function.Predicate;
 /// after its call shape is pre-linked.
 public final class HostFunctions {
 
-    /// The rule of the mapping of a host function's types, for messages.
-    private static final String MAPPED_TYPES = "only int, float, boolean, String, the classes declared on the "
-            + "engine, the records declared or mapped as structs and, as a return type, void map to script types";
-
     private HostFunctions() {}
 
     /// Returns the script signature of the host function `path` implemented by a handle of type `type`, on an engine
@@ -51,13 +47,13 @@ public final class HostFunctions {
             if (!mapped.test(parameterClass)) {
                 throw new IllegalArgumentException("host function '" + path + "' cannot take a parameter of the Java "
                         + "type " + parameterClass.getTypeName() + " (parameter " + (index + 1) + "): "
-                        + MAPPED_TYPES);
+                        + HostTypes.MAPPED_TYPES);
             }
         }
         var returnClass = type.returnType();
         if (!mapped.test(returnClass)) {
             throw new IllegalArgumentException("host function '" + path + "' cannot return the Java type "
-                    + returnClass.getTypeName() + ": " + MAPPED_TYPES);
+                    + returnClass.getTypeName() + ": " + HostTypes.MAPPED_TYPES);
         }
     }
 

@@ -19,15 +19,17 @@ import java.util.function.Predicate;
 /// passes them.
 public final class HostEvents {
 
-    /// The most parameter slots an event may have, each parameter taking one per scalar, and at least one: the
+    /// The most parameter slots an event may have, each parameter taking one per scalar, two for
+    /// an `i64`, and at least one: the
     /// JVM allows 255 in a method handle's call, the handle included, and a host's raise, a host entry, has an
     /// exception handler that takes the throwable and the pin stack's depth before the arguments (plan
     /// amendment 93). The dispatcher's `invokeExact` of a handler takes the function value before them, one
     /// slot less.
     public static final int MAXIMUM_SLOTS = 252;
 
-    private static final String PARAMETER_RULE = "an event's parameters are of the types i32, f32, bool and string, "
-            + "of the classes declared on the engine, and of the records declared or mapped as structs, none nullable";
+    private static final String PARAMETER_RULE = "an event's parameters are of the types i32, i64, f32, bool and "
+            + "string, of the classes declared on the engine, and of the records declared or mapped as structs, none "
+            + "nullable";
 
     private HostEvents() {}
 
@@ -67,7 +69,7 @@ public final class HostEvents {
             types.add(type);
             var javaClass = ApiAccess.factory().javaClassOf(parameterType);
             javaTypes.add(javaClass != null ? javaClass : HostTypes.toClass(parameterType));
-            slots += Math.max(1, layouts.layoutOf(type).scalarCount());
+            slots += Math.max(1, layouts.layoutOf(type).slotCount());
         }
         if (slots > MAXIMUM_SLOTS) {
             throw new IllegalArgumentException(

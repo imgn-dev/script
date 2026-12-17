@@ -23,9 +23,9 @@ import java.util.function.Predicate;
 public final class HostArrays {
 
     /// The rule of the element types of host arrays, for messages.
-    private static final String ELEMENT_RULE = "a host array's elements are i32, f32 or bool, or records declared "
-            + "or mapped as structs whose components are, at any depth, int, float, boolean or such records, none "
-            + "nullable";
+    private static final String ELEMENT_RULE = "a host array's elements are i32, i64, f32 or bool, or records "
+            + "declared or mapped as structs whose components are, at any depth, int, long, float, boolean or such "
+            + "records, none nullable";
 
     /// The name of the only column of a host array of a scalar element type.
     private static final String SCALAR_COLUMN_NAME = "value";
@@ -39,18 +39,21 @@ public final class HostArrays {
     private static final Map<Character, Class<?>> ARRAY_CLASSES = Map.of(
             ColumnShape.BOOL_CODE, boolean[].class,
             ColumnShape.INT_CODE, int[].class,
+            ColumnShape.LONG_CODE, long[].class,
             ColumnShape.FLOAT_CODE, float[].class);
 
     private HostArrays() {}
 
     /// Checks that `elementType` can be the element type of a host array when a builder declares it, before its
-    /// records' structs exist: [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL], or the type of a record that
-    /// `isStructRecord` accepts, not nullable. [#signatureOf] checks the record's components once they are known.
+    /// records' structs exist: [ScriptType#I32], [ScriptType#I64], [ScriptType#F32], [ScriptType#BOOL], or the type
+    /// of a record that `isStructRecord` accepts, not nullable. [#signatureOf] checks the record's components once
+    /// they are known.
     ///
     /// @throws IllegalArgumentException if it cannot be
     public static void checkDeclaredType(String name, ScriptType elementType, Predicate<Class<?>> isStructRecord) {
         var javaClass = ApiAccess.factory().javaClassOf(elementType);
         var scalar = elementType.equals(ScriptType.I32)
+                || elementType.equals(ScriptType.I64)
                 || elementType.equals(ScriptType.F32)
                 || elementType.equals(ScriptType.BOOL);
         var structRecord = javaClass != null && !elementType.isNullable() && isStructRecord.test(javaClass);
@@ -64,8 +67,8 @@ public final class HostArrays {
     /// records are `classes`, after checking each component of a record element type at any depth.
     ///
     /// @throws IllegalArgumentException naming the component if one cannot be in a host array: one of another type
-    ///     than `int`, `float`, `boolean` or a record of the same kind, a nullable record (which would be an
-    ///     `Option` with a tag), or a record without components
+    ///     than `int`, `long`, `float`, `boolean` or a record of the same kind, a nullable record (which would be
+    ///     an `Option` with a tag), or a record without components
     public static HostArraySignature signatureOf(String name, ScriptType elementType, JavaClasses classes) {
         var type = HostTypes.toType(elementType, classes);
         if (!(type instanceof StructType struct)) {
@@ -104,7 +107,10 @@ public final class HostArrays {
     }
 
     private static boolean isColumnType(Type type) {
-        return type == BuiltinType.I32 || type == BuiltinType.F32 || type == BuiltinType.BOOL;
+        return type == BuiltinType.I32
+                || type == BuiltinType.I64
+                || type == BuiltinType.F32
+                || type == BuiltinType.BOOL;
     }
 
     private static IllegalArgumentException refused(String name, String path, String what) {

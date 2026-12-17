@@ -445,11 +445,14 @@ class ClassDeclarationTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(FIXTURES + "$Named has no public method or constructor named 'new'");
 
-        var id = Monster.class.getMethod("id");
-        var expected = "cannot map exceptions of " + id + ": it returns a Java long, which is not a script type and "
-                + "can only be converted from the call itself; map a method returning int or float instead";
-        assertConfigurationFails(monster -> monster.mapException("id", ArithmeticException.class), expected);
-        assertConfigurationFails(monster -> monster.mapException(id, ArithmeticException.class), expected);
+        var weight = Monster.class.getMethod("weight");
+        var expected = "cannot map exceptions of " + weight + ": it returns a Java double, which is not a script type "
+                + "and can only be converted from the call itself; map a method returning int, long or float instead";
+        assertConfigurationFails(monster -> monster.mapException("weight", ArithmeticException.class), expected);
+        assertConfigurationFails(monster -> monster.mapException(weight, ArithmeticException.class), expected);
+        assertThatCode(() -> Engine.builder()
+                        .declareClass(Monster.class, monster -> monster.mapException("id", ArithmeticException.class)))
+                .doesNotThrowAnyException();
 
         var field = Monster.class.getField("MAXIMUM_HEALTH");
         assertConfigurationFails(

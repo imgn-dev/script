@@ -1,0 +1,2 @@
+// The `i64` form of `random.range(min, max)` traps if `min > max`.
+print(random.range(6i64, 1i64)); // expect trap: invalid argument

@@ -18,10 +18,11 @@ Engine.builder()
 
 The path follows the rules of global paths (11.1) in a separate namespace, reached in scripts through `events`:
 `events.entityHit`, `events.player.enteredArea`. A path is an event or a namespace of events, never both. The parameter
-types are those of a host function's parameters: `i32`, `f32`, `bool`, `string`, declared classes and records declared
-or mapped as structs, all non-null, in at most 252 parameter slots (one per value, at least one per parameter). An
-event has no result: it notifies, it does not ask. Events are shared by every VM of the engine and fixed; scripts do not
-declare events (a module that wants to notify others exports a function, or a list of function values).
+types are those of a host function's parameters: `i32`, `i64`, `f32`, `bool`, `string`, declared classes and records
+declared or mapped as structs, all non-null, in at most 252 parameter slots (one per value, two for an `i64`, at least
+one per parameter). An event has no result: it notifies, it does not ask. Events are shared by every VM of the engine
+and fixed; scripts do not declare events (a module that wants to notify others exports a function, or a list of function
+values).
 
 ### 12.2 Declared handlers
 

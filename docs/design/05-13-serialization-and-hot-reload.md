@@ -61,7 +61,7 @@ code back to life and let a shared save inject code into the game (5.13.13). So:
 | VM state                                               | In the save                                                   |
 |--------------------------------------------------------|---------------------------------------------------------------|
 | installed modules (names, positions) and their variables, published ones included | each cell's value, by declared type |
-| writable host variables of **script-value types** (`i32`, `f32`, `bool`, `string`, their nullable forms, record-mapped structs without Java-typed fields) | path, type, value |
+| writable host variables of **script-value types** (`i32`, `i64`, `f32`, `bool`, `string`, their nullable forms, record-mapped structs without Java-typed fields) | path, type, value |
 | writable host variables of declared Java types, or of structs with Java-typed fields | path and type only: **bindings**; the host's current value stays, name and type are checked |
 | host read-only variables, constants, host functions, permissions, trap listener, print sink | no: host bindings and configuration, declared again by the host (C2) |
 | engine definitions, declared classes, events, structs  | no: engine configuration; events and types appear in the schema by name |
@@ -281,8 +281,8 @@ schema index of the event, the event's index, the number of its active subscript
 dispatch order (by owner position, then in subscription order), declared handlers excluded.
 
 **The `GENERATOR` section** holds the PCG32 state, 8 bytes (5.14). **The `HOST_ARRAYS` section** holds a count, then,
-for each host array the engine opted in, sorted by name: its name, its length, its column count, then each column's
-name (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`) and its `length` entries.
+for each host array the engine opted in, sorted by name: its name, its length, its column count, then each column's name
+(`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`, 18 `i64`) and its `length` entries.
 
 **The `COROUTINES` section** holds the scheduler's clock (8 bytes, a `double`) and tick (8 bytes), then each entry, as
 many as `SCHEMA` counts (none in version 1, whose files read as a VM without coroutines, clock and tick 0): a status
@@ -603,13 +603,14 @@ public Builder saveHostArray(String name)                                       
   declared ones do. Captures, and frozen copies VM state holds (5.12), are VM data: their Java objects are saved at
   their paths (`ui.onClick.<capture target>`). A Java proxy of a script function stored back into VM state has no
   codec, and saving fails with its path (W1).
-- **K8. Host arrays.** A host array's contents are the host's and are not saved unless the engine opts the array in
-  with `saveHostArray(name)` (the name of a declared host array): save then writes its length and each column by name.
-  Restore requires the VM's host array to be **bound** to arrays long enough for the saved length, which the host
-  binds before `restore`; it copies the columns in (phase 2) and sets the length. A column of the save that the
-  current element type lacks or whose kind changed, a saved array the engine no longer declares or opts in, and arrays
-  too short are `HostArrayMismatch`; a current column the save lacks keeps the contents the host bound. A restore that
-  fails after phase 2 leaves the host's arrays overwritten; the host discards them with the VM.
+- **K8. Host arrays.** A host array's contents are the host's and are not saved unless the engine opts the array in with
+  `saveHostArray(name)` (the name of a declared host array): save then writes its length and each column by name.
+  Restore requires the VM's host array to be **bound** to arrays long enough for the saved length, which the host binds
+  before `restore`; it copies the columns in (phase 2) and sets the length. A saved `int[]` column fills a current
+  `long[]` column of its name, widened (X3); a column of the save that the current element type lacks or whose kind
+  otherwise changed, a saved array the engine no longer declares or opts in, and arrays too short are
+  `HostArrayMismatch`; a current column the save lacks keeps the contents the host bound. A restore that fails after
+  phase 2 leaves the host's arrays overwritten; the host discards them with the VM.
 
 #### 5.13.8 Schema evolution
 
@@ -666,7 +667,7 @@ the default):
 | publication             | from the code                      | from the code; a reload checks importers (HR3) | from the code; importers checked | from the code |
 | Java class or codec     | —                                  | `CodecMissing`: fail; replace        | a value of another class: `ValueRejected` | codecs go by name (K1) |
 | enum constant           | —                                  | `EnumConstantMissing`: fail; replace | —                                     | as removed                             |
-| host array (opt-in)     | the host's contents stay           | `HostArrayMismatch`: fail; drop      | a column's kind: `HostArrayMismatch`  | columns match by name                  |
+| host array (opt-in)     | the host's contents stay           | `HostArrayMismatch`: fail; drop      | a column's kind: `HostArrayMismatch`, but `i32` to `i64` widens | columns match by name                  |
 
 - **X6.** A mismatch is asked **once per schema element** (one `FieldMissing` for `combat.Damage.crit`, however many
   values hold it); value-level mismatches (`ValueRejected`; `FunctionMissing` once per identity; `CodecMissing` and
@@ -727,12 +728,12 @@ resolutions it accepts:
 | `HostArrayMismatch`       | an opted-in host array cannot be restored                        | drop                                | `host array 'a': <reason>`                                      |
 | `CoroutineChanged`        | a coroutine function saved coroutines run does not bind (B8)     | cancel; reset (`was edited` only)   | `coroutine 'm.f' <reason>`                                    |
 
-- **X9. Host values.** `replace` and `convert` work on **scalar host values** only, as `vm.call` boxes them (design
-  2): `Integer`, `Float`, `Boolean`, `String`, an object of a Java type, `null` for a nullable type. Structs,
+- **X9. Host values.** `replace` and `convert` work on **scalar host values** only, as `vm.call` boxes them (design 2):
+  `Integer`, `Long`, `Float`, `Boolean`, `String`, an object of a Java type, `null` for a nullable type. Structs,
   record-mapped ones included, sum types and collections are not accepted: the host rebuilds compound state with
   `reset`, or with an exported function it calls after the restore. A converter runs once per value; it receives the
-  saved value as a host value and must return one of the current type (`the converter returned a value that is not
-  an f32`).
+  saved value as a host value and must return one of the current type (`the converter returned a value that is not an
+  f32`).
 - **X10.** The hook runs on the VM's thread, in phase 1, before anything in the VM changes; it may not call the VM
   (SP3). An answer the mismatch does not accept counts as `fail`, and the message says so on its line (`(not accepted:
   rename("hp") is no answer to it)`, `(not accepted: rebind("combat", "heal") names a function of another type)`). An

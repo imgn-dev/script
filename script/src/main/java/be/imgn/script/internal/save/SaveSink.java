@@ -76,6 +76,9 @@ public interface SaveSink extends SequenceListener {
     /// Receives the `i32` column `name` of the host array begun last.
     default void hostColumn(String name, int[] values) {}
 
+    /// Receives the `i64` column `name` of the host array begun last.
+    default void hostColumn(String name, long[] values) {}
+
     /// Receives the `f32` column `name` of the host array begun last.
     default void hostColumn(String name, float[] values) {}
 

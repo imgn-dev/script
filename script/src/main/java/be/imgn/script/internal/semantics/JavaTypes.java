@@ -7,17 +7,18 @@ import java.util.Map;
 /// The script types of the values that cross the boundary with Java (milestone 3 design 2.4, 4.4, 5.1): what a
 /// script sees of a Java result or field, and what it may pass as a Java argument.
 ///
-/// Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`, `void` is unit, and the other
-/// primitives are [JavaPrimitiveType]s. A reference type is nullable (`T?`) when its nullness says so. A record
-/// declared or mapped as a struct is its struct, or an `Option` of it when nullable (milestone 4 design 8.2).
+/// Java `int`, `long`, `float`, `boolean` and `String` are `i32`, `i64`, `f32`, `bool` and `string`, `void` is
+/// unit, and the other primitives are [JavaPrimitiveType]s. A reference type is nullable (`T?`) when its nullness
+/// says so. A record declared or mapped as a struct is its struct, or an `Option` of it when nullable (milestone 4
+/// design 8.2).
 public final class JavaTypes {
 
     private static final Map<Class<?>, Type> PRIMITIVE_TYPES = Map.of(
             int.class, BuiltinType.I32,
+            long.class, BuiltinType.I64,
             float.class, BuiltinType.F32,
             boolean.class, BuiltinType.BOOL,
             void.class, BuiltinType.UNIT,
-            long.class, new JavaPrimitiveType(JavaPrimitiveKind.LONG),
             double.class, new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE),
             short.class, new JavaPrimitiveType(JavaPrimitiveKind.SHORT),
             byte.class, new JavaPrimitiveType(JavaPrimitiveKind.BYTE),

@@ -15,7 +15,7 @@ at the call, as for `declareClass`; the records are checked at `build()` (`Struc
 unit loaders' unnamed modules, not forbidden), a record class, no type parameters, component names that are field
 names a script can write (an identifier, `Lexer.isIdentifier`, that is not a keyword: no `$`, whose linkage names
 would otherwise collide, `b$c` with the field `c` of `b`), not declared as a class nor declared or mapped twice; the
-mapping's target struct; the component types (`int`, `float`, `boolean`, `String`, a declared
+mapping's target struct; the component types (`int`, `long`, `float`, `boolean`, `String`, a declared
 class or enum, or a record declared or mapped as a struct); no containment cycle; depth, then scalar count (the limits
 of script structs); last, a mapping's components against the struct's fields, in name, order and type. A component is
 nullable by a JSpecify annotation on its type, else by the null-marked scope of its accessor

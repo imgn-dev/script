@@ -1,5 +1,7 @@
 package be.imgn.script.internal.save.evolution;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.HostColumn;
 import be.imgn.script.Mismatch;
 import be.imgn.script.internal.save.SlotProvider;
@@ -10,9 +12,9 @@ import org.jspecify.annotations.Nullable;
 
 /// Matches the saved host arrays to the engine's (milestone 7 design K8, 9.2): each must be declared, opted in to
 /// saves, and bound to arrays at least as long as its saved length, and each saved column must be a column of the
-/// current element type, of the same kind; otherwise a [Mismatch.HostArrayMismatch], which `drop` answers by
-/// leaving the host's contents. Checked before any value is built, so that a restore never writes past the
-/// arrays the host bound.
+/// current element type, of the same kind or an `i32` column where the current one is `i64`, whose values widen;
+/// otherwise a [Mismatch.HostArrayMismatch], which `drop` answers by leaving the host's contents. Checked before
+/// any value is built, so that a restore never writes past the arrays the host bound.
 final class HostArrayMatching {
 
     private static final Set<Answer.Kind> DROP = Set.of(Answer.Kind.DROP);
@@ -31,12 +33,16 @@ final class HostArrayMatching {
     List<DetachedState.HostArrayValues> match() {
         var kept = new ArrayList<DetachedState.HostArrayValues>();
         for (var saved : skeleton.hostArrays()) {
-            var reason = reasonOf(saved, provider.hostArray(saved.name()));
+            var current = provider.hostArray(saved.name());
+            var reason = reasonOf(saved, current);
             if (reason == null) {
+                var currentColumns = requireNonNull(current).columns();
                 var columns = new ArrayList<DetachedState.HostColumnValues>();
-                saved.columns()
-                        .forEach(column ->
-                                columns.add(new DetachedState.HostColumnValues(column.name(), column.values())));
+                for (var column : saved.columns()) {
+                    var currentColumn = requireNonNull(columnNamed(currentColumns, column.name()));
+                    columns.add(new DetachedState.HostColumnValues(
+                            column.name(), valuesFor(column.values(), currentColumn.arrayClass())));
+                }
                 kept.add(new DetachedState.HostArrayValues(saved.name(), saved.length(), columns));
             } else {
                 log.ask(new Mismatch.HostArrayMismatch(saved.name(), reason), DROP);
@@ -66,11 +72,30 @@ final class HostArrayMatching {
             if (currentColumn == null) {
                 return "the current element type has no column '" + column.name() + "'";
             }
-            if (currentColumn.arrayClass() != column.values().getClass()) {
+            if (!isRestorable(column.values().getClass(), currentColumn.arrayClass())) {
                 return "column '" + column.name() + "' is now of another kind";
             }
         }
         return null;
+    }
+
+    /// Returns whether a saved column of `savedClass` restores into a column of `currentClass`: one of the same
+    /// kind, or an `i32` column into an `i64` one, which widens each value, as a saved `i32` value does.
+    private static boolean isRestorable(Class<?> savedClass, Class<?> currentClass) {
+        return savedClass == currentClass || (savedClass == int[].class && currentClass == long[].class);
+    }
+
+    /// Returns the saved `values` as the column of `currentClass` holds them: widened from `int` to `long`, or as
+    /// they are.
+    private static Object valuesFor(Object values, Class<?> currentClass) {
+        if (values instanceof int[] ints && currentClass == long[].class) {
+            var longs = new long[ints.length];
+            for (var index = 0; index < ints.length; index++) {
+                longs[index] = ints[index];
+            }
+            return longs;
+        }
+        return values;
     }
 
     private static @Nullable HostColumn columnNamed(List<HostColumn> columns, String name) {

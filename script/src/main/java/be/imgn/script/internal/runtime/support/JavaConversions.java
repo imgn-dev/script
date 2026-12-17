@@ -1,22 +1,11 @@
 package be.imgn.script.internal.runtime.support;
 
-/// The checked conversions between `i32` and the Java primitives that are not script types (milestone 3 design 4.5,
-/// 7.6): `i32.fromLong` takes a Java `long` result, and `i32.toShort`, `i32.toByte` and `i32.toChar` give a Java
-/// argument. Each traps with `conversion out of range` unless the value fits; the conversions that cannot fail are
-/// JVM instructions, emitted inline. The JIT inlines these.
+/// The checked conversions from `i32` to the Java primitives that are not script types (milestone 3 design 4.5,
+/// 7.6): `i32.toShort`, `i32.toByte` and `i32.toChar` give a Java argument. Each traps with
+/// `conversion out of range` unless the value fits. The JIT inlines these.
 public final class JavaConversions {
 
     private JavaConversions() {}
-
-    /// Returns `value` as an `i32`.
-    ///
-    /// @throws be.imgn.script.ScriptTrap of kind `conversion out of range` unless `i32.min <= value <= i32.max`
-    public static int fromLong(long value) {
-        if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
-            throw Traps.conversionOutOfRange();
-        }
-        return (int) value;
-    }
 
     /// Returns `value` as a Java `short`.
     ///

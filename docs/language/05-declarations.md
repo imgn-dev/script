@@ -15,12 +15,12 @@ var speed: f32 = 2.5;
 var name = "Ada";             // string
 ```
 
-With a type annotation, the initialiser must be assignable to that type (4.4). The types that can be written are
-`i32`, `f32`, `bool`, `string`, the Java classes the engine declares, by their script names, and `T?` for a declared
-class or `string` *(M3)*; *(M4)* the structs and sum types of the module and the engine's struct types (5.4, 5.5,
-10.9), `vec2`, `vec3`, `vec4` and `quat` (14.4), and `Option<T>` and `Result<T, E>` (5.6); *(M5)* `Array<T>`,
-`List<T>` and `Map<K, V>` (9); *(M6)* function types and `Subscription` (4.1), and the exported types of imported
-modules, written with their module (`combat.Damage`) or by the name `from` imports (11.3):
+With a type annotation, the initialiser must be assignable to that type (4.4). The types that can be written are `i32`,
+`i64`, `f32`, `bool`, `string`, the Java classes the engine declares, by their script names, and `T?` for a declared
+class or `string` *(M3)*; *(M4)* the structs and sum types of the module and the engine's struct types (5.4, 5.5, 10.9),
+`vec2`, `vec3`, `vec4` and `quat` (14.4), and `Option<T>` and `Result<T, E>` (5.6); *(M5)* `Array<T>`, `List<T>` and
+`Map<K, V>` (9); *(M6)* function types and `Subscription` (4.1), and the exported types of imported modules, written
+with their module (`combat.Damage`) or by the name `from` imports (11.3):
 
 ```
 let leader: Entity = new Hero("Aria");     // a Hero is an Entity
@@ -101,7 +101,7 @@ functions and `random` included) are not constant. *(M4)* Constant expressions a
   constant expressions, `null` included as the value of a nullable field;
 - a variant of a sum type whose values are constant expressions, a unit variant, `None`, and `Some`, `Ok` and `Err` of
   a constant expression (`Ok()` included);
-- a field of a constant struct (`origin.x`) whose type is a struct, `i32`, `f32`, `bool` or `string`; a field of
+- a field of a constant struct (`origin.x`) whose type is a struct, `i32`, `i64`, `f32`, `bool` or `string`; a field of
   another type (`string?`, a Java class) is constant only as a value copied into a construction.
 - *(M5)* the empty literals `[]` and `[:]`, of the type expected where they stand (`const none: Map<string, i32> =
   [:];`); a literal with elements and `filled` are not constant (`collection literals with elements are not
@@ -149,7 +149,7 @@ compile error, and so is more than 1 MiB of string work (strings built and compa
 one module.
 
 *(M4)* A constant of a struct or sum type has no storage either: each use compiles to the constant values of its
-fields. The global constants the host defines are scalar (`i32`, `f32`, `bool` or `string`, 11.1).
+fields. The global constants the host defines are scalar (`i32`, `i64`, `f32`, `bool` or `string`, 11.1).
 
 Because the code that uses a constant folds its value, the value is part of the constant's signature ([design
 5.9](../design/05-09-redefinition.md)): redefining a global constant with another value is a signature change, handled
@@ -257,7 +257,7 @@ error. It is visible in the whole module, before and after its declaration, like
 unless it is exported (5.3): *(M6)* `export struct` lets importing modules name it (`combat.Damage`), and `export global
 struct` also publishes it (11.1).
 
-**Field types.** A field may have any type that can be written except `()`: `i32`, `f32`, `bool`, `string`,
+**Field types.** A field may have any type that can be written except `()`: `i32`, `i64`, `f32`, `bool`, `string`,
 `string?`, a declared Java class or its nullable form, another struct, a sum type, `Option`, `Result`, a vector type,
 *(M5)* a collection (`items: List<Item> = []`, 9), or *(M6)* a function type or a `Subscription` (4.1). A field of a
 reference type holds a reference, copied with the struct: the Java object or string itself is shared, as it is between
@@ -352,8 +352,8 @@ formed by `Some(v)`:
   (`'Node' contains itself through 'next' (Option<Node>)`). *(M5)* A collection holds its elements in a storage of its
   own and may be empty, so a type may contain itself through one: `struct Node { value: i32, children: List<Node> }`
   is valid recursive data.
-- A value holds at most **127 scalar values**: each `i32`, `f32`, `bool` and reference field counts one, a field of a
-  struct type counts the values of that struct, and a sum type counts one for its tag plus the values its variants
+- A value holds at most **127 scalar values**: each `i32`, `i64`, `f32`, `bool` and reference field counts one, a field
+  of a struct type counts the values of that struct, and a sum type counts one for its tag plus the values its variants
   need, variants sharing the slots of one kind. A `vec3` field counts three. *(M5)* A collection field counts one,
   whatever its contents.
 - Types nest at most **32 levels** deep, counted through structs, sum types, `Option` and `Result`, and *(M5)* through

@@ -42,12 +42,15 @@ class HostArrayTest {
     void theColumnsOfAScalarElementTypeAreOneValueColumn() {
         var engine = metering.builder()
                 .declareHostArray("counts", ScriptType.I32)
+                .declareHostArray("handles", ScriptType.I64)
                 .declareHostArray("speeds", ScriptType.F32)
                 .declareHostArray("flags", ScriptType.BOOL)
                 .build();
         var vm = engine.newVm(printed::add);
 
         assertThat(vm.hostArray("counts").columns()).containsExactly(new HostColumn("value", int[].class));
+        assertThat(vm.hostArray("handles").columns()).containsExactly(new HostColumn("value", long[].class));
+        assertThat(vm.hostArray("handles").elementType()).isEqualTo(ScriptType.I64);
         assertThat(vm.hostArray("speeds").columns()).containsExactly(new HostColumn("value", float[].class));
         assertThat(vm.hostArray("flags").columns()).containsExactly(new HostColumn("value", boolean[].class));
         assertThat(vm.hostArray("counts").elementType()).isEqualTo(ScriptType.I32);

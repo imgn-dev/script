@@ -280,7 +280,7 @@ public record DeclarationOptions(
             return new IllegalArgumentException("cannot map exceptions of " + method + ": it returns a Java "
                     + method.getReturnType().getName()
                     + ", which is not a script type and can only be converted from the call itself; map a method"
-                    + " returning int or float instead");
+                    + " returning int, long or float instead");
         }
     }
 }

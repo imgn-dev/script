@@ -128,12 +128,12 @@ final class FunctionBinder {
         }
     }
 
-    /// Returns how many parameter slots parameters of `types` take: the scalars of each type's layout, and one for a
-    /// type with an error, which has no layout.
+    /// Returns how many parameter slots parameters of `types` take: the JVM slots of the scalars of each type's
+    /// layout, two for an `i64` and one for any other, and one for a type with an error, which has no layout.
     static int parameterSlots(BindingContext context, List<Type> types) {
         var slots = 0;
         for (var type : types) {
-            slots += type.isError() ? 1 : context.layouts().layoutOf(type).scalarCount();
+            slots += type.isError() ? 1 : context.layouts().layoutOf(type).slotCount();
         }
         return slots;
     }

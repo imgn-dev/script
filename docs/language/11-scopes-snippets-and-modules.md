@@ -17,13 +17,14 @@ Definitions made on the engine are shared by every VM of the engine, and a VM ca
 classes the engine declares (10.1) are engine definitions too, each at the one-segment path of its script name, *(M4)*
 and so are its struct types (10.9): no other definition can take that path or extend it (`Monster.x`).
 
-The types of constants are `i32`, `f32`, `bool` and `string`. Variables may also have a declared Java class type, its
-nullable form, or `string?` *(M3)*, or *(M4)* the type of a record declared or mapped as a struct (10.9), which scripts
-see as that struct; a variable of a nullable type may hold `null`, the others never do. *(M5)* No global variable has a
-collection type: the host shares bulk data through host arrays (10.10), and module variables published into the global
-scope are not host variables (below). The parameter and return types of host functions are `i32`, `f32`, `bool`, `string`, *(M3)* declared
-Java classes and *(M4)* records declared or mapped as structs, all non-null: a Java method type says nothing about
-`null`, so a host function never takes or returns a nullable value, and its records are plain structs, never `Option`s.
+The types of constants are `i32`, `i64`, `f32`, `bool` and `string`. Variables may also have a declared Java class type,
+its nullable form, or `string?` *(M3)*, or *(M4)* the type of a record declared or mapped as a struct (10.9), which
+scripts see as that struct; a variable of a nullable type may hold `null`, the others never do. *(M5)* No global
+variable has a collection type: the host shares bulk data through host arrays (10.10), and module variables published
+into the global scope are not host variables (below). The parameter and return types of host functions are `i32`, `i64`,
+`f32`, `bool`, `string`, *(M3)* declared Java classes and *(M4)* records declared or mapped as structs, all non-null: a
+Java method type says nothing about `null`, so a host function never takes or returns a nullable value, and its records
+are plain structs, never `Option`s.
 
 **Paths and namespaces.** A definition's name is a **path**: one or more identifiers separated by `.`, such as `gold`,
 `character.current.MOD` or `dice.roll`. No segment may be a keyword or `_`, and the first may not be a predeclared name
@@ -110,8 +111,8 @@ export global struct Wave { size: i32, delay: f32 }
 | a variable       | read it; never assign it or change it in place     | reads it with `vm.variable(path)` (a)      |
 | a struct or enum | name, construct and match it, as an imported type  | —                                          |
 
-(a) When its type is one a host variable can have (`i32`, `f32`, `bool`, `string` and the declared classes, nullable
-or not); setting it throws `IllegalStateException`, and `vm.variable` refuses other types.
+(a) When its type is one a host variable can have (`i32`, `i64`, `f32`, `bool`, `string` and the declared classes,
+nullable or not); setting it throws `IllegalStateException`, and `vm.variable` refuses other types.
 
 **Owners.** Every global path has one **owner**: the engine, the host, or the module that published it, and only its
 owner defines, redefines or assigns it. Another module assigning a published variable is a compile error (`cannot
@@ -132,14 +133,14 @@ result never depends on the order of the list (`'spawnWave' is published by modu
 
 **Replacement.** A module replaces a function another definer owns only with the host's permission,
 `vm.permitReplacement(path, moduleName)`, given before the module is compiled, for a function the host defined in this
-VM or a module published (never an engine definition). The permitted module publishes `export global fn` at that
-path; its function has the same type as the one it replaces (`'roll' can be replaced only by a function of type
-'fn(i32) -> i32'`), and, for a host function, takes and returns only types a host function can (`i32`, `f32`,
-`bool`, `string`, declared classes and structs with a primary record). When its initialiser returns, the module owns
-the path, and every call through it, from code compiled before or after, and every value taken through it (6.11)
-runs the new function. The previous owner's own code still calls its function by name. Only functions can be
-replaced: other modules' code depends on the types and state of variables and types. A path the host defined is not a
-value, even after a module replaced it. The host can never define a path again once a module owns it.
+VM or a module published (never an engine definition). The permitted module publishes `export global fn` at that path;
+its function has the same type as the one it replaces (`'roll' can be replaced only by a function of type 'fn(i32) ->
+i32'`), and, for a host function, takes and returns only types a host function can (`i32`, `i64`, `f32`, `bool`,
+`string`, declared classes and structs with a primary record). When its initialiser returns, the module owns the path,
+and every call through it, from code compiled before or after, and every value taken through it (6.11) runs the new
+function. The previous owner's own code still calls its function by name. Only functions can be replaced: other modules'
+code depends on the types and state of variables and types. A path the host defined is not a value, even after a module
+replaced it. The host can never define a path again once a module owns it.
 
 ### 11.2 Snippets *(M2, console M9)*
 
@@ -170,12 +171,13 @@ gold += 100     // error: expected ';', found end of file
 
 **Result.** The host states the type of result it expects:
 
-- a type: `i32`, `f32`, `bool` or `string`, *(M3)* a declared Java class or the nullable form of one or of `string`, or
-  *(M4)* a record declared or mapped as a struct (10.9), whose struct the snippet produces and which the host receives
-  as a new instance of that record class. The snippet must end with a trailing expression of a type assignable to it
-  (4.4), which gives its result. Another type is a compile error at the trailing expression (`the snippet must produce a
-  value of type 'bool' but produces 'i32'`), and a snippet without a trailing expression, or whose trailing expression
-  has no value (a call of `print`), is one at the end of its text (`... but produces no value`).
+- a type: `i32`, `i64`, `f32`, `bool` or `string`, *(M3)* a declared Java class or the nullable form of one or of
+  `string`, or *(M4)* a record declared or mapped as a struct (10.9), whose struct the snippet produces and which the
+  host receives as a new instance of that record class. The snippet must end with a trailing expression of a type
+  assignable to it (4.4), which gives its result. Another type is a compile error at the trailing expression (`the
+  snippet must produce a value of type 'bool' but produces 'i32'`), and a snippet without a trailing expression, or
+  whose trailing expression has no value (a call of `print`), is one at the end of its text (`... but produces no
+  value`).
 - no value (`void`): the snippet is a block used as a statement, so its trailing expression must be a call, a block,
   an `if` or *(M4)* a `match`, and its value is discarded (6.6, 7).
 - no stated type: a trailing expression with a value gives the result, whatever its type; otherwise, and for a trailing

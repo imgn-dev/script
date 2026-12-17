@@ -267,20 +267,19 @@ the VM nor a predeclared name. For a path such as `characters.current.MOD`, the 
 
 ### E0202
 
-`operator '+' cannot be applied to 'i32' and 'f32'`: a binary operator used on operand types it does not accept.
-There are no implicit conversions. On Java references, only `==` and `!=` apply: between two declared class types of
-which one is assignable to the other (identity), between `string?` and `string` or `string?` (content), and between
-a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opaque values and `name == null` for a
-`name` that cannot be null are this error ([language 6.3](language/06-expressions.md)). On a struct or an enum, `==`
-and `!=` compare two values of one type, and the other operators apply only as the operands' types define them
-(operator definitions): `money * money` without a definition of `*` for two `Money` values is this error. Two
-collections of one type compare with `==` and `!=` element by element, as do structs and sum types holding them, but
-only when every element type has `==`: `[a] == [b]` on opaque Java values, `[1] == [1.0]`, a `List<i32>` compared
-with an `Array<i32>`, and `list < other` are this error. A function value and a `Subscription` have no `==`, so
-neither have the collections, structs and sum types holding one (`[s] == [s]`). A compound assignment `a op= b` is
-also this error when the operator's result does not have `a`'s type. So is a range pattern whose bounds have different
-types, or are not `i32`, `f32` or `string`: `operator '..' cannot be applied to 'i32' and 'f32'` (`'..='` for an
-inclusive range).
+`operator '+' cannot be applied to 'i32' and 'f32'`: a binary operator used on operand types it does not accept. There
+are no implicit conversions. On Java references, only `==` and `!=` apply: between two declared class types of which one
+is assignable to the other (identity), between `string?` and `string` or `string?` (content), and between a nullable
+value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opaque values and `name == null` for a `name` that
+cannot be null are this error ([language 6.3](language/06-expressions.md)). On a struct or an enum, `==` and `!=`
+compare two values of one type, and the other operators apply only as the operands' types define them (operator
+definitions): `money * money` without a definition of `*` for two `Money` values is this error. Two collections of one
+type compare with `==` and `!=` element by element, as do structs and sum types holding them, but only when every
+element type has `==`: `[a] == [b]` on opaque Java values, `[1] == [1.0]`, a `List<i32>` compared with an `Array<i32>`,
+and `list < other` are this error. A function value and a `Subscription` have no `==`, so neither have the collections,
+structs and sum types holding one (`[s] == [s]`). A compound assignment `a op= b` is also this error when the operator's
+result does not have `a`'s type. So is a range pattern whose bounds have different types, or are not `i32`, `i64`, `f32`
+or `string`: `operator '..' cannot be applied to 'i32' and 'f32'` (`'..='` for an inclusive range).
 
 ### E0203
 
@@ -295,13 +294,13 @@ with positional fields (`'Shape.Rectangle' expects 2 arguments but got 1`).
 
 ### E0205
 
-`cannot print a value of type '()'`: `print` takes an `i32`, `f32`, `bool` or `string`; `()` is the type of no value,
-such as the result of a call of `print` or of a function without a result. A Java object, a `string?` and `null` have
-no text form either (`cannot print a value of type 'Hero?'`), nor have `Option` and `Result` values. A struct or a sum
-type has a text form only when it declares `fn toString(self) -> string`, which `print` calls. A collection has a
+`cannot print a value of type '()'`: `print` takes an `i32`, `i64`, `f32`, `bool` or `string`; `()` is the type of no
+value, such as the result of a call of `print` or of a function without a result. A Java object, a `string?` and `null`
+have no text form either (`cannot print a value of type 'Hero?'`), nor have `Option` and `Result` values. A struct or a
+sum type has a text form only when it declares `fn toString(self) -> string`, which `print` calls. A collection has a
 text form when each of its element types has one, `string?` included (a `null` element is written `null`): a
-`List<Option<i32>>`, a map whose keys are a struct without `toString`, and an `Array<Hero>` are this error, and so is
-a struct holding a collection that declares no `toString`. A function value and a `Subscription` have no text form.
+`List<Option<i32>>`, a map whose keys are a struct without `toString`, and an `Array<Hero>` are this error, and so is a
+struct holding a collection that declares no `toString`. A function value and a `Subscription` have no text form.
 
 ```
 print(print(1));
@@ -483,8 +482,8 @@ variable, wherever it is declared; a call from top-level code is checked by E023
 
 `the initialiser of constant 'limit' is not a constant expression`: a `const` is initialised with literals, other
 constants, and operators applied to them; not with variables or calls. Constructions of structs from constant
-expressions, and fields of struct constants, are constant too; methods, and `==` between two structs, are not. A
-field of a struct constant is a constant expression on its own when its type is a struct, `i32`, `f32`, `bool` or
+expressions, and fields of struct constants, are constant too; methods, and `==` between two structs, are not. A field
+of a struct constant is a constant expression on its own when its type is a struct, `i32`, `i64`, `f32`, `bool` or
 `string`; a field of another type (`string?`, a Java class) is constant only as a value copied into a construction.
 
 The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
@@ -519,12 +518,12 @@ string, a struct or any other value has nothing to iterate.
 
 ### E0229
 
-`unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `f32`, `bool`,
+`unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `i64`, `f32`, `bool`,
 `string`, `vec2`, `vec3`, `vec4`, `quat`, `Option<T>`, `Result<T, E>`, the structs and sum types of the module, and the
 struct types and Java classes the engine declares, by their script names; a type of the module hides an engine type of
 the same name. `new` names a Java class: `new Monstr()` is this error, and so is `new Position(...)` for a record the
-engine maps to a struct, which is no class to scripts. Patterns name types too: a type pattern names a declared class
-or `string`, so `Point p` for a struct or `Position p` for a mapped record is this error, as are `Point { .. }` and
+engine maps to a struct, which is no class to scripts. Patterns name types too: a type pattern names a declared class or
+`string`, so `Point p` for a struct or `Position p` for a mapped record is this error, as are `Point { .. }` and
 `Monstr.NORTH` when no such struct or type exists.
 
 ### E0230
@@ -587,14 +586,16 @@ evaluated, so it may divide by zero.
 ### E0234
 
 `function 'wide' needs 256 parameter slots, the limit is 255`: the JVM's limit on a method's parameters. A parameter
-takes one slot per value of its type: one for `i32` or a Java class, and one per value a struct holds.
+takes one slot per value of its type: one for `i32` or a Java class, two for `i64`, and one per value a struct holds,
+two for each `i64` among them.
 
-What another module or the host calls has a lower limit, which the message names:
-`function 'wide' needs 252 parameter slots, the limit is 251 for an exported function`, since the host calls an
-exported function, a published one included, through a host entry whose handlers take four slots of a call with a
-result; and `function 'Pair.wide' needs 254 parameter slots, the limit is 253 for a method of an exported type`, since
-an importer calls a method through a call site that passes the method handle too. A function value is limited the
-same way, by E0258.
+What another module or the host calls has a lower limit, which the message names: `function 'wide' needs 252 parameter
+slots, the limit is 251 for an exported function`, since the host calls an exported function, a published one included,
+through a host entry whose handlers take four slots of a call with a result, and five of one returning an `i64`, whose
+result takes two: `function 'wide' needs 251 parameter slots, the limit is 250 for an exported function returning an
+i64`; and `function 'Pair.wide' needs 254 parameter slots, the limit is 253 for a method of an exported type`, since an
+importer calls a method through a call site that passes the method handle too. A function value is limited the same way,
+by E0258.
 
 ### E0235
 
@@ -709,17 +710,17 @@ overloads.meet(new Hero("Aria"));
 
 ### E0245
 
-`a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'`: a Java method or field gives
-a `long`, `double`, `short`, `byte` or `char`, which scripts can only use where it is converted at once: as the
-argument of a result form (`i32.fromLong(counter.asLong())`), directly as an argument of a Java call or the value of
-a Java field assignment whose type accepts it (`numbers.total = JavaNumbers.sum(1, 2);`, also when Java would widen
-it without loss, as a `short` to an `int` parameter), or as a statement whose value is discarded. The message names
-the conversion forms of the Java type. A compound assignment of such a field (`numbers.total += 1;`) is reported
-too, since its operator applies to the field's value: assign the converted value instead
-(`numbers.total = i32.fromLong(numbers.total) + 1;`).
+`a Java 'double' is not a script type; convert it with 'f32.fromDouble'`: a Java method or field gives a `double`,
+`short`, `byte` or `char`, which scripts can only use where it is converted at once: as the argument of a result form
+(`f32.fromDouble(stats.ratio())`), directly as an argument of a Java call or the value of a Java field assignment whose
+type accepts it (`numbers.ratio = JavaNumbers.quotient(1, 2);`, also when Java would widen it without loss, as a
+`short` to an `int` parameter), or as a statement whose value is discarded. The message names the conversion forms of
+the Java type. A compound assignment of such a field (`numbers.ratio *= 2.0;`) is reported too, since its operator
+applies to the field's value: assign the converted value instead (`numbers.ratio = f32.fromDouble(numbers.ratio) *
+2.0;`). A Java `long` is an `i64`, never reported here.
 
 ```
-let n = counter.asLong();
+let ratio = stats.ratio();
 ```
 
 ### E0247
@@ -812,14 +813,14 @@ let target = null;      // write: let target: Monster? = null;
 
 ### E0255
 
-`'i32.fromLong' is a result form and needs a Java call or field read of type 'long' as its argument`: a result form
-(`i32.fromLong`, `i32.wrapLong`, `f32.fromDouble`, `i32.fromShort`, `i32.fromByte`, `i32.fromChar`) converts the
-value of a Java method or field of the Java type it names, and its argument must be that call or field read itself,
-not a script value nor any other expression.
+`'f32.fromDouble' is a result form and needs a Java call or field read of type 'double' as its argument`: a result form
+(`f32.fromDouble`, `i32.fromShort`, `i32.fromByte`, `i32.fromChar`) converts the value of a Java method or field of the
+Java type it names, and its argument must be that call or field read itself, not a script value nor any other
+expression.
 
 ```
-let count = 5;
-print(i32.fromLong(count));
+let ratio = 1.5;
+print(f32.fromDouble(ratio));
 ```
 
 ### E0256
@@ -1324,26 +1325,26 @@ let less: fn(i32, i32) -> bool = fn(a) => a < 0;
 
 ### E0292
 
-`a function of type 'fn(i32) -> i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'`: a function
-value or a lambda stands where a declared Java interface is expected, and the interface is not a host functional
-interface the function maps to. The reason ends the message:
+`a function of type 'fn(f32) -> f32' cannot be passed as 'DoubleUnaryOperator': its method takes 'double'`: a
+function value or a lambda stands where a declared Java interface is expected, and the interface is not a host
+functional interface the function maps to. The reason ends the message:
 
-- `its method takes 'long'` or `its method returns 'X'`: its single abstract method has a parameter or a result of a
-  type no script type maps to exactly (`int`, `float`, `boolean`, `String`, a declared class, a declared struct's
-  record and `void` map).
+- `its method takes 'double'` or `its method returns 'X'`: its single abstract method has a parameter or a result of
+  a type no script type maps to exactly (`int`, `long`, `float`, `boolean`, `String`, a declared class, a declared
+  struct's record and `void` map).
 - `its method takes 'Object', which the engine does not declare`: the same, for a class the engine does not declare;
   a generic interface is seen after erasure, so `Predicate<Monster>` takes an `Object`.
 - `it is not a functional interface the host can implement`: it has more or fewer than one abstract method, or it is
   not public in a package exported to every module, which `MethodHandleProxies` needs.
-- `its method takes 244 parameters, the limit is 243`: Java calls the function through a chain of method handles
-  that the JVM's limit of 255 slots bounds.
+- `its method's parameters take 244 slots, the limit is 243`: Java calls the function through a chain of method
+  handles that the JVM's limit of 255 slots bounds; a `long` parameter takes two slots, any other one.
 
 A function whose type is not the mapped type of an interface that maps is E0210, naming the mapped type. Reported at
 the argument, the assigned value or the initialiser.
 
 ```
-fn twice(n: i32) -> i32 { return n * 2; }
-Callbacks.refuseLong(twice);
+fn twice(n: f32) -> f32 { return n * 2.0; }
+Callbacks.refuseDouble(twice);
 ```
 
 ### E0293

@@ -95,6 +95,31 @@ public final class DeterministicRandom {
         return min + bounded(valueCount);
     }
 
+    /// Implements `random.nextI64(bound)`: uniform in `0..bound` (exclusive), from two outputs per attempt. Traps
+    /// with `invalid argument` if `bound <= 0`.
+    public long nextI64(long bound) {
+        if (bound <= 0) {
+            throw Traps.invalidArgument();
+        }
+        return bounded64(bound);
+    }
+
+    /// Implements the `i64` form of `random.range(min, max)`: uniform in `min..=max` (inclusive), from two outputs
+    /// per attempt. Traps with `invalid argument` if `min > max`. The full range of `i64` is two outputs as they
+    /// are.
+    public long rangeI64(long min, long max) {
+        if (min > max) {
+            throw Traps.invalidArgument();
+        }
+        // The number of values, unsigned: 0 when the range covers all 2⁶⁴ of them.
+        var valueCount = max - min + 1;
+        if (valueCount == 0) {
+            return next64();
+        }
+        // The offset is below 2⁶⁴, so adding it with `long` arithmetic, which wraps, lands in `min..=max`.
+        return min + bounded64(valueCount);
+    }
+
     /// Implements the `f32` form of `random.range(min, max)`: `min + (max - min) * nextF32()` in `f32` arithmetic,
     /// which rounding can lift above `max`, so at most `max`. Traps with `invalid argument` unless `min <= max` and
     /// `max - min` is finite.
@@ -130,6 +155,29 @@ public final class DeterministicRandom {
     /// then read as unsigned.
     private long nextTimes(long bound) {
         return Integer.toUnsignedLong(next()) * bound;
+    }
+
+    /// Returns a value uniform in `0..bound` (exclusive), as an unsigned `long`, for an unsigned `bound` in
+    /// `1..2⁶⁴−1`, with Lemire's method on 128-bit products, as [#bounded(long)] does on 64-bit ones: the high half
+    /// of [#next64()] times `bound` is uniform once the products whose low half falls below `(2⁶⁴ − bound) mod
+    /// bound` are drawn again.
+    private long bounded64(long bound) {
+        var value = next64();
+        var low = value * bound;
+        if (Long.compareUnsigned(low, bound) < 0) {
+            var threshold = Long.remainderUnsigned(-bound, bound);
+            while (Long.compareUnsigned(low, threshold) < 0) {
+                value = next64();
+                low = value * bound;
+            }
+        }
+        return Math.unsignedMultiplyHigh(value, bound);
+    }
+
+    /// Returns 64 bits from two outputs: the first gives the high half, the second the low half.
+    private long next64() {
+        var high = (long) next() << Integer.SIZE;
+        return high | Integer.toUnsignedLong(next());
     }
 
     /// Advances the state by one linear congruential step and returns the output of the old state (PCG's

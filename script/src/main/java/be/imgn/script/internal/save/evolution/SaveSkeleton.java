@@ -355,6 +355,6 @@ final class SaveSkeleton {
     /// A column of a saved host array.
     ///
     /// @param name its name
-    /// @param values its values: an `int[]`, a `float[]` or a `boolean[]`
+    /// @param values its values: an `int[]`, a `long[]`, a `float[]` or a `boolean[]`
     record HostColumn(String name, Object values) {}
 }

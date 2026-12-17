@@ -1,0 +1,12 @@
+// A Java 'long', from a method or a field, static or not, is an 'i64' over its whole range; 'i32(x)' converts it
+// exactly and 'i32.wrap(x)' keeps its low 32 bits, as Java's cast does.
+print(JavaNumbers.sum(i64.max, 0i64)); // expect: 9223372036854775807
+print(i32.wrap(JavaNumbers.sum(41i64, 1i64))); // expect: 42
+print(i32.wrap(JavaNumbers.sum(i64(i32.max), 1i64))); // expect: -2147483648
+let numbers = new JavaNumbers();
+numbers.total = JavaNumbers.sum(i64(i32.max), i64(i32.max));
+print(numbers.total); // expect: 4294967294
+print(i32.wrap(numbers.total)); // expect: -2
+JavaNumbers.ticks = i64.min;
+print(JavaNumbers.ticks); // expect: -9223372036854775808
+print(i32(numbers.totalPlus(-4294967290i64))); // expect: 4

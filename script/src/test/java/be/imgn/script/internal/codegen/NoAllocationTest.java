@@ -412,19 +412,22 @@ class NoAllocationTest {
     /// 100,000 calls of a function of collection code (element reads and writes on lists of structs and sum types,
     /// `for var` over a list and a host array, live and snapshot loops, the loan of a pinned list, map lookups and
     /// updates by `i32`, `string` and struct keys, `get` returning `Option`s, and a `swapRemove` then an `add` at a
-    /// steady capacity) allocate less than 1 KiB too (milestone 5 design 2.5), as do 100,000 raises from Java,
-    /// then as many from a script, of an event with ten declared handlers (milestone 6 design 9.6); and 100,000
-    /// records passed to Java allocate what 100,000 records built by Java do, within 1 KiB. So do the function
-    /// code of milestone 6 (design 2.2, 4.3, 6.6 and 9.7): 100,000 calls of a function passing capturing lambdas
-    /// to a helper that calls them, calling direct lambdas, a lambda where it is written and named, capture-free
-    /// and stored function values; of a function sorting, searching and removing with `sortBy`, `sort`,
-    /// `indexWhere`, `find`, `any` and `removeWhere`, inlined and called by name, at a steady capacity; of a
-    /// function calling another module's functions; and 100,000 raises from Java of an event with ten
-    /// subscriptions, six of them capturing lambdas, each allocate less than 1 KiB. A capturing lambda that is
-    /// stored allocates its value and its capture arrays, what Java allocates for as many values of its layout,
-    /// within 1 KiB. The calls of a VM that watches an unchanged `i32` or `List<f32>`, compared after each call,
-    /// allocate less than 1 KiB too, and so do the ticks that resume 1,000 coroutines waiting for the next tick in
-    /// a loop, 100,000 resumes in all (milestone 10 design 4.3). Measured by [AllocationProbe] in a JVM of its own.
+    /// steady capacity) allocate less than 1 KiB too (milestone 5 design 2.5), as do 100,000 raises from Java, then
+    /// as many from a script, of an event with ten declared handlers (milestone 6 design 9.6); and 100,000 records
+    /// passed to Java allocate what 100,000 records built by Java do, within 1 KiB. So do the function code of
+    /// milestone 6 (design 2.2, 4.3, 6.6 and 9.7): 100,000 calls of a function passing capturing lambdas to a
+    /// helper that calls them, calling direct lambdas, a lambda where it is written and named, capture-free and
+    /// stored function values; of a function sorting, searching and removing with `sortBy`, `sort`, `indexWhere`,
+    /// `find`, `any` and `removeWhere`, inlined and called by name, at a steady capacity; of a function calling
+    /// another module's functions; and 100,000 raises from Java of an event with ten subscriptions, six of them
+    /// capturing lambdas, each allocate less than 1 KiB. A capturing lambda that is stored allocates its value and
+    /// its capture arrays, what Java allocates for as many values of its layout, within 1 KiB. The calls of a VM
+    /// that watches an unchanged `i32` or `List<f32>`, compared after each call, allocate less than 1 KiB too, and
+    /// so do the ticks that resume 1,000 coroutines waiting for the next tick in a loop, 100,000 resumes in all
+    /// (milestone 10 design 4.3). 100,000 crossings of the host boundary with `i64` values, each calling declared
+    /// methods returning `long`, `int` and `float`, a host function, an exported function, an event, a host
+    /// variable, a snippet and a host array, all unboxed, allocate less than 1 KiB too. Measured by
+    /// [AllocationProbe] in a JVM of its own.
     @ParameterizedTest
     @ValueSource(strings = {"-XX:+DoEscapeAnalysis", "-XX:-DoEscapeAnalysis"})
     void warmedUpCodeAllocatesOnlyTheRecordsItPassesToJava(String escapeAnalysis, @TempDir Path directory)
@@ -447,6 +450,7 @@ class NoAllocationTest {
         assertThat(bytesOf(measured, AllocationProbe.WATCHED_INT)).isLessThan(ONE_KIB);
         assertThat(bytesOf(measured, AllocationProbe.WATCHED_LIST)).isLessThan(ONE_KIB);
         assertThat(bytesOf(measured, AllocationProbe.TICKS)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.I64_BOUNDARY)).isLessThan(ONE_KIB);
     }
 
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.

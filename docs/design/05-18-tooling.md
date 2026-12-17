@@ -49,7 +49,7 @@ otherwise the value as script source would construct it.
 
 | Value | Text |
 |-------|------|
-| `i32`, `f32`, `bool`, vectors, `quat` | as 6.10: `3`, `0.1`, `NaN`, `true`, `vec3(1.0, 2.0, 3.0)` |
+| `i32`, `i64`, `f32`, `bool`, vectors, `quat` | as 6.10: `3`, `0.1`, `NaN`, `true`, `vec3(1.0, 2.0, 3.0)` (an `i64` without its suffix) |
 | `string` | quoted and escaped, as a string element in 6.10: `"a\tb"` |
 | struct | `Point { x: 1, y: 2 }`, fields in declaration order; a declared `toString` is not called |
 | sum type, `Option`, `Result` | the variant as its construction: `Some(3)`, `None`, `Ok(1)`, `Shape.Circle { radius: 1.0 }` |
