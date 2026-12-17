@@ -1,6 +1,6 @@
-// `math.abs(i32.min)` has no `i32` value: it wraps to `i32.min`, like `-i32.min`.
+// `math.abs(i32.min)` does not fit in an `i32`: it traps, as `-i32.min` does.
 {
     let n = i32.min;
-    print(math.abs(n)); // expect: -2147483648
-    print(math.abs(n) == -n); // expect: true
+    print(math.abs(n + 1)); // expect: 2147483647
+    print(math.abs(n)); // expect trap: integer overflow
 }

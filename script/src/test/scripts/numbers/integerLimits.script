@@ -1,4 +1,8 @@
-// `i32.min` and `i32.max` are the limits of the type, and arithmetic wraps past them.
+// `i32.min` and `i32.max` are the limits of the type: arithmetic past them traps, and the wrapping forms go round.
 print(i32.min); // expect: -2147483648
 print(i32.max); // expect: 2147483647
-print(i32.max + 1 == i32.min); // expect: true
+print(math.wrappingAdd(i32.max, 1) == i32.min); // expect: true
+{
+    let top = i32.max;
+    print(top + 1); // expect trap: integer overflow
+}

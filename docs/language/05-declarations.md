@@ -134,10 +134,11 @@ const height = up.y;                        // 1.0
 const none: Option<i32> = None;
 ```
 
-A constant means exactly what its expression would mean at run time (wrapping `i32`, IEEE `f32`, the text forms of
-6.10). `&&` and `||` short-circuit: the right operand of `false && ...` is checked but not evaluated, so
-`false && 1 / 0 == 0` is the constant `false`. An `i32` division or remainder by zero that is evaluated is a compile
-error, since a constant has no run time at which to trap. Ordinary expressions are not folded: `print(1 / 0);` traps.
+A constant means exactly what its expression would mean at run time (integer arithmetic that traps on overflow, IEEE
+`f32`, the text forms of 6.10). `&&` and `||` short-circuit: the right operand of `false && ...` is checked but not
+evaluated, so `false && 1 / 0 == 0` is the constant `false`. An integer division or remainder by zero, or an overflow
+(`i32.max + 1`, E0297), that is evaluated is a compile error, since a constant has no run time at which to trap.
+Ordinary expressions are not folded: `print(1 / 0);` traps.
 
 A top-level constant is visible in every function, and in top-level code only after its declaration (section 2), so
 constants cannot depend on each other in a cycle; *(M4)* a constant may construct a struct and so use the defaults of

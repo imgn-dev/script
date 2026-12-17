@@ -11,8 +11,11 @@ lambda's method (`update$lambda$2`) shows as its enclosing function followed by 
 initialiser>.<lambda>`, `on entityHit.<lambda>`), and a declared handler's (`on$entityHit$1`) as `on entityHit`; both
 belong to the module whose source contains them, wherever the value travelled. The frames of the engine's adapter and
 event bridge units are not script frames (5.3). Integer division and remainder compile to calls of small runtime helpers
-(`IntegerArithmetic.divide(int, int)`) that test for zero and trap before dividing; the JIT inlines them, the trap is
-precise, and the JVM's own `ArithmeticException` never occurs. `Strings.substring` checks its bounds the same way and
+(`IntegerArithmetic.divide(int, int)`) that test for zero and overflow and trap before dividing; the JIT inlines them,
+the trap is precise, and the JVM's own `ArithmeticException` never reaches a script. The `i32` `+`, `-`, `*` and unary
+`-` call `IntegerArithmetic.add` and the others, which use the JDK's exact arithmetic (`Math.addExact`), a JIT
+intrinsic that costs an overflow check on the common path, and turn its `ArithmeticException` into `integer overflow`;
+the emitter marks the operator's line before the call, so the trap names it. `Strings.substring` checks its bounds the same way and
 traps with `index out of bounds` (M1), and `DeterministicRandom` its arguments, trapping with `invalid argument` (M2).
 
 **Host entries (M2).** Every way the host enters script code goes through one **host entry** wrapper (`HostEntry.wrap`):

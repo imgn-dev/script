@@ -14,9 +14,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// Folds constant expressions of the bound tree to their values (design 3.2), with exactly the run-time
-/// semantics: wrapping `i32` arithmetic, `i64` arithmetic that fails where it would trap, IEEE `f32` arithmetic in
-/// Java `float`, and short-circuit `&&` and `||`, whose right operand is checked for constness but not evaluated
-/// when the left one decides.
+/// semantics: `i32` and `i64` arithmetic that fails where it would trap, IEEE `f32` arithmetic in Java `float`, and
+/// short-circuit `&&` and `||`, whose right operand is checked for constness but not evaluated when the left one
+/// decides.
 ///
 /// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and
 /// operators; from milestone 4 (design 1.8), also of constructions of structs whose values are constant
@@ -339,7 +339,13 @@ final class ConstantFolder {
     private Object evaluateUnary(BoundExpression.Unary unary) {
         var operand = evaluate(unary.operand());
         return switch (unary.operator()) {
-            case I32_NEGATE -> -(int) operand;
+            case I32_NEGATE -> {
+                var value = (int) operand;
+                if (value == Integer.MIN_VALUE) {
+                    throw new FoldingFailure(Reason.INTEGER_OVERFLOW, unary.span(), 0);
+                }
+                yield -value;
+            }
             case I64_NEGATE -> {
                 var value = (long) operand;
                 if (value == Long.MIN_VALUE) {
@@ -495,19 +501,25 @@ final class ConstantFolder {
         return (boolean) evaluate(binary.right());
     }
 
+    /// Folds an `i32` operator, failing where the run time traps: on a zero divisor, and on an exact result that does
+    /// not fit, which it computes in `long`, where none of these operations overflows.
     private static int integerArithmetic(BoundExpression.Binary binary, int left, int right) {
         var operator = binary.operator();
         var dividing = operator == BoundBinaryOperator.I32_DIVIDE || operator == BoundBinaryOperator.I32_REMAINDER;
         if (dividing && right == 0) {
             throw new FoldingFailure(Reason.DIVISION_BY_ZERO, binary.operatorSpan(), 0);
         }
-        return switch (operator) {
-            case I32_ADD -> left + right;
-            case I32_SUBTRACT -> left - right;
-            case I32_MULTIPLY -> left * right;
-            case I32_DIVIDE -> left / right;
-            default -> left % right;
+        var exact = switch (operator) {
+            case I32_ADD -> (long) left + right;
+            case I32_SUBTRACT -> (long) left - right;
+            case I32_MULTIPLY -> (long) left * right;
+            case I32_DIVIDE -> (long) left / right;
+            default -> (long) left % right;
         };
+        if (!LongArithmetic.fitsI32(exact)) {
+            throw new FoldingFailure(Reason.INTEGER_OVERFLOW, binary.span(), 0);
+        }
+        return (int) exact;
     }
 
     /// Folds an `i64` arithmetic operator or comparison.
@@ -653,7 +665,7 @@ final class ConstantFolder {
         COLLECTION_LITERAL,
         /// It divides an `i32` or an `i64` by zero.
         DIVISION_BY_ZERO,
-        /// Its `i64` arithmetic overflows, which traps at run time.
+        /// Its `i32` or `i64` arithmetic overflows, which traps at run time.
         INTEGER_OVERFLOW,
         /// It converts a value to an integer type that cannot hold it, which traps at run time.
         CONVERSION_OUT_OF_RANGE,

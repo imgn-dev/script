@@ -93,6 +93,7 @@ descriptor:
 | `EventRegistry.snapshot()`, `size`, `activeValue`, `enter`, `trapped`, `leave`, `finish` (`CompilerRuntime.eventBridgeMembers()`) | the dispatch of the event bridge unit (5.12), **which only that unit may call**: a module's class that references one is rejected | M6 |
 | `LongArithmetic.add`, `subtract`, `multiply`, `negate`, `divide`, `remainder` (each `(JJ)J` or `(J)J`), `toI32(J)I`, `fromF32(F)J`; `I64Cell.get()J`, `set(J)V`; `TextForms.of(J)String`; `Numbers.parseI64(ReturnRegisters, String)I`; `ReturnRegisters.setLong(IJ)V`, `getLong(I)J`; `ColumnStorage.longColumn(I)[J`, `setLongKey(IJ)V`; `MapStorage.longColumn(I)[J`; `FunctionValue.longCapture(I)J`, `initLong(IJ)V`; `CoroutineFrame.longSlot(I)J`, `storeLong(IJ)V`, `finishLong(J)V`, `takeResultLong()J`; the `i64` forms of the `math` functions | `i64` ([language 6.2](../language/06-expressions.md)): its trapping arithmetic and conversions, and the `long` counterpart of each member that holds or moves an `int` scalar (cells, text form, parsing, registers, columns, sort keys, captures, coroutine slots and results); `create` takes the count of the result's `long` scalars | after M10 |
 | `DeterministicRandom.nextI64(J)J`, `rangeI64(JJ)J` | the `i64` forms of `random` ([language 14.5](../language/14-standard-library.md)) | after M10 |
+| `IntegerArithmetic.add`, `subtract`, `multiply` (each `(II)I`), `negate(I)I` | the `i32` `+`, `-`, `*` and unary `-`, which trap on overflow ([language 6.2](../language/06-expressions.md)); the wrapping forms of `math` compile to the plain `iadd`, `isub`, `imul`, `ineg` and their `long` counterparts, and call nothing | after M10 |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
 
 In milestone 0 the list holds exactly what M0's code uses: the types `Object`, `String`, `MethodHandles$Lookup` and
@@ -121,11 +122,12 @@ moved to it from `CoroutineFrame`; `start` returns it instead of the frame, and 
 cross-module start links the start method `f$start` through the same call sites. The `i64` type, after the milestones,
 adds the support classes `LongArithmetic` and `I64Cell` and the members of its row, and admits `laload` and `lastore` on
 columns; at the host boundary it adds the `i64` random draws and removes `JavaConversions.fromLong`, since a Java `long`
-is an `i64`. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter unit holds one static
-method (5.12). `Storage`, the sealed base of the two storage classes, is not listed: generated code names only the final
-classes, as owners and in descriptors. Nor are the runtime classes behind them (`Columns`, `RuntimeHooks`, `VmCounts`).
-The column arrays are admitted by the row "arrays of any of these, and of primitives". The other rows are added by the
-milestones that need them. Every addition to the list is a reviewed change to `CompilerRuntime` and to this table.
+is an `i64`. Trapping on `i32` overflow, after the milestones, adds the `IntegerArithmetic` members of its row. No unit
+generates a constructor, so `Object.<init>` is not listed either: an adapter unit holds one static method (5.12).
+`Storage`, the sealed base of the two storage classes, is not listed: generated code names only the final classes, as
+owners and in descriptors. Nor are the runtime classes behind them (`Columns`, `RuntimeHooks`, `VmCounts`). The column
+arrays are admitted by the row "arrays of any of these, and of primitives". The other rows are added by the milestones
+that need them. Every addition to the list is a reviewed change to `CompilerRuntime` and to this table.
 Scripts can never obtain a `Class`, `Lookup` or `MethodHandle`, and can never name any class of this list unless the
 host also declared it.
 

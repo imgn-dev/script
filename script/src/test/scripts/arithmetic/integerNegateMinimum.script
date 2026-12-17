@@ -1,1 +1,6 @@
-print(-(-2147483648)); // expect: -2147483648
+// `-i32.min` does not fit in an `i32`: the negation traps, as `-i64.min` does.
+{
+    let low = i32.min;
+    print(-(low + 1)); // expect: 2147483647
+    print(-low); // expect trap: integer overflow
+}

@@ -86,7 +86,9 @@ expected type the `Option` it forms, against the same limits.
 in source order, then the defaults in declaration order, a cycle reported once on its member resolved first. A
 constant construction folds to a `CompoundConstant` (a type and one value per scalar), which each use of the constant
 or default copies with its own span; the folding budget is charged the scalars of each construction and field read
-folded.
+folded. Integer arithmetic folds as it runs: an `i32` result is computed in `long` and an `i64` one with
+`LongArithmetic`'s predicates, and one that does not fit is E0297, as a negated literal or pattern whose value does not
+exist (`-0x80000000`, `-i32.min`) is. The wrapping forms of `math` are calls, so they are not folded.
 
 **Expected types.** `None`, `Ok` and `Err`, and `Some(null)`, take their type from the position they stand in
 ([language 5.6](../language/05-declarations.md)): a written type of a `let`, `var` or `const`, a parameter of a

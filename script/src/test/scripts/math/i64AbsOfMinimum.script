@@ -1,4 +1,4 @@
-// `math.abs(i64.min)` does not fit in an `i64`: it traps, where `math.abs(i32.min)` wraps.
+// `math.abs(i64.min)` does not fit in an `i64`: it traps, as `math.abs(i32.min)` does.
 {
     let low = i64.min;
     print(math.abs(low + 1i64)); // expect: 9223372036854775807

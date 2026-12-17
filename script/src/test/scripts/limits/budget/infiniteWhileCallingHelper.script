@@ -1,7 +1,7 @@
 // An endless loop calling a small helper traps: the helper folds into the loop's weight, so each chunk charges
 // its calls too.
 // setup: limits executionBudget=10000
-fn step(n: i32) -> i32 { return n * 3 + 1; }
+fn step(n: i32) -> i32 { return math.wrappingAdd(math.wrappingMul(n, 3), 1); }
 var value = 0;
 while true { // expect trap: execution budget exceeded (limit 10000 steps)
     value = step(value);

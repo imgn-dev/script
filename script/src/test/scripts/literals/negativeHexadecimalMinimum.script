@@ -1,0 +1,2 @@
+// `0x80000000` is `i32.min`, whose negation does not fit: the negative literal is a constant expression that traps.
+print(-0x80000000); // expect error E0297: this constant expression traps with 'integer overflow'

@@ -12,6 +12,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.BuiltinTable;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionMember;
 import be.imgn.script.internal.semantics.CollectionType;
@@ -277,8 +278,7 @@ final class ElementPlaces {
                 LENGTH_NAME, BuiltinType.I32, statements, CollectionLowering.lengthOf(storage, span), span);
         var option = (OptionType) change.type();
         var results = collections.optionResults(option, statements, span);
-        var last = new BoundExpression.Binary(
-                BoundBinaryOperator.I32_SUBTRACT, length, RuntimeCalls.integer(1, span), BuiltinType.I32, span, span);
+        var last = difference(length, RuntimeCalls.integer(1, span), span);
         var removal = new ArrayList<BoundStatement>();
         var index = CollectionLowering.hidden(LENGTH_NAME, BuiltinType.I32, removal, last, span);
         var noOwners = Collections.<@Nullable LocalVariable>nCopies(results.size(), null);
@@ -329,8 +329,7 @@ final class ElementPlaces {
         var replacement = new ArrayList<BoundStatement>();
         write(new Holder.Element(storage, slot, columns), map.valueType(), value, replacement, span);
         var insertion = new ArrayList<BoundStatement>();
-        var reserved = new BoundExpression.Binary(
-                BoundBinaryOperator.I32_SUBTRACT, RuntimeCalls.integer(-1, span), slot, BuiltinType.I32, span, span);
+        var reserved = difference(RuntimeCalls.integer(-1, span), slot, span);
         var entry = CollectionLowering.hidden(INDEX_NAME, BuiltinType.I32, insertion, reserved, span);
         writeFresh(new Holder.Element(storage, entry, columns), value, insertion, span);
         insertion.add(RuntimeCalls.statement(
@@ -720,6 +719,12 @@ final class ElementPlaces {
         if (statement != null) {
             statements.add(statement);
         }
+    }
+
+    /// Returns `left - right` for an index or entry this lowering computes, whose difference always fits: the
+    /// wrapping subtraction, a plain `isub` rather than the trapping operator.
+    private static BoundExpression difference(BoundExpression left, BoundExpression right, SourceSpan span) {
+        return new BoundExpression.BuiltinCall(BuiltinTable.wrappingI32("wrappingSub"), List.of(left, right), span);
     }
 
     /// Finds a [BoundExpression.PlaceValue] in a bound value.

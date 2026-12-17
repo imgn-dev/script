@@ -80,7 +80,7 @@ On the benchmarks that pit a script against the same algorithm in Java, most scr
 time ([M4](../../../../docs/milestones/04-data-types/benchmarks.md),
 [M5](../../../../docs/milestones/05-collections/benchmarks.md), M6):
 
-- **At Java's speed or faster:** arithmetic, vectors and structs, which are scalars on the stack and never
+- **At Java's speed or faster:** `f32` arithmetic, vectors and structs, which are scalars on the stack and never
   allocate; loops over lists of structs and over host arrays (an n-body simulation of 1,000 bodies: 0.98 of Java);
   `match`; calls between modules; dispatch of events; sorting a list by a key (0.64 of `ArrayList.sort` of records);
   sorting numbers (0.99 of `Arrays.sort`).
@@ -93,6 +93,11 @@ entry, where a Java `HashMap<Integer, Integer>` allocates a node and two boxes.
 
 ## What costs more
 
+- **Overflow checks** on integer `+`, `-` and `*` cost little on their own (a call through a handle stays at 3.8 ns),
+  but keep the JIT from unrolling and vectorising a loop of arithmetic as it would without them: a loop summing a list
+  of 1,000 `i32` takes 1.3 times as long, `fib(20)` 1.17 times, and a loop of 1,000 calls of small arithmetic helpers
+  3 times. The wrapping forms (`math.wrappingAdd` and the others) cost what Java's operators cost, for a hash or a
+  generator that is meant to go round.
 - **Metering** makes scripts about 1.2 times slower on average, and adds about 2.7 ns per call from the game; see
   [limits](limits.md#what-limits-cost). A game that runs only its own scripts leaves it off.
 - **Timing** adds about 45 ns per call from the game and 34 ns per event handler: on in development builds, off in

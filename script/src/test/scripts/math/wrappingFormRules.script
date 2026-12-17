@@ -1,0 +1,7 @@
+// The wrapping forms take two operands, or one for `wrappingNeg`, of one integer type, and are not values.
+{
+    let n = 1;
+    let mixed = math.wrappingAdd(n, 2i64); // expect error E0238: no form of 'math.wrappingAdd' accepts ('i32', 'i64')
+    let real = math.wrappingMul(1.5, 2.0); // expect error E0238: no form of 'math.wrappingMul' accepts ('f32', 'f32')
+    let f = math.wrappingSub; // expect error E0207: 'math.wrappingSub' is a function and must be called; to use it as a value, wrap it in a lambda
+}

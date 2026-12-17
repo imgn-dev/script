@@ -1,5 +1,5 @@
 // The constants of the built-in types and of `math` are constant expressions.
-const range = i32.max - i32.min;
+const range = i32.max + i32.min;
 const almostOne = 1.0 - f32.epsilon;
 const limit = f32(i32.max);
 print(range); // expect: -1

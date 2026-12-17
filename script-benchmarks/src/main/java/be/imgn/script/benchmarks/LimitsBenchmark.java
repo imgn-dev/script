@@ -64,7 +64,7 @@ public class LimitsBenchmark {
                 var hash = 1;
                 var i = 0;
                 while i < n {
-                    hash = hash * 31 + i;
+                    hash = math.wrappingAdd(math.wrappingMul(hash, 31), i);
                     i += 1;
                 }
                 return hash;

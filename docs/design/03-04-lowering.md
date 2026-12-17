@@ -9,9 +9,11 @@ M1's stage is `internal.lowering.Lowerer`, between the checker and the emitter. 
 - `while c body` into a loop node with an optional condition, a body and a step, without a condition when `c` is a
   constant expression with the value `true` (so the emitter emits no test and binds no unreachable exit label);
 - `for i in a..b` into a block that stores `a` in the loop variable and `b` in a hidden local (evaluated once, left to
-  right) and a loop with the condition `i < end` and the step `i = i + 1`; `for i in a..=b` into a guard `i <= end`
-  tested once and a loop without condition whose step leaves when `i == end` before incrementing, so `i32.max` is
-  never exceeded. The synthesised code carries the `for` header's span and line;
+  right) and a loop with the condition `i < end` and the step `i = math.wrappingAdd(i, 1)`; `for i in a..=b` into a
+  guard `i <= end` tested once and a loop without condition whose step leaves when `i == end` before incrementing, so
+  `i32.max` is never exceeded. The step never overflows, so it is the wrapping addition, a plain `iadd`, rather than
+  the trapping operator; `ElementPlaces` computes the last index and a reserved slot (`length - 1`, `-1 - slot`) with
+  the wrapping subtraction for the same reason. The synthesised code carries the `for` header's span and line;
 - `x op= e` into `x = x op e`, keeping the operator's span so that a trap reports its line; *(M3)* for a Java field,
   `r.f op= e` into a block that stores the receiver `r` in a hidden local and assigns `receiver.f = receiver.f op e`,
   so the receiver is evaluated once, and `Type.f op= e` into a read and a write of the static field;

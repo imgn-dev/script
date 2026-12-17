@@ -1,1 +1,7 @@
-print(-2147483648 / -1); // expect: -2147483648
+// `i32.min / -1` does not fit in an `i32`: the division traps.
+{
+    let low = i32.min;
+    let minusOne = -1;
+    print(low / 1); // expect: -2147483648
+    print(low / minusOne); // expect trap: integer overflow
+}

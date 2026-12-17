@@ -11,21 +11,29 @@ import java.util.Map;
 /// Emits arithmetic (`docs/language/06-expressions.md` 6.2), the bitwise operators (design 6.1) and string
 /// concatenation.
 ///
-/// Most operators map to one JVM instruction, whose semantics are the language's: `iadd` wraps, `fdiv` follows
-/// IEEE 754. `i32` division and remainder call runtime helpers that trap on a zero divisor, and every `i64` operator
-/// calls a [be.imgn.script.internal.runtime.support.LongArithmetic] helper that traps on overflow too; string
-/// concatenation calls the runtime helper that is the allocation point for strings.
+/// The `f32` operators and the bitwise ones map to one JVM instruction, whose semantics are the language's: `fdiv`
+/// follows IEEE 754, `ishl` masks its count. Every `i32` and `i64` arithmetic operator calls a runtime helper that
+/// traps where the exact result does not fit, and on a zero divisor
+/// ([be.imgn.script.internal.runtime.support.IntegerArithmetic],
+/// [be.imgn.script.internal.runtime.support.LongArithmetic]); string concatenation calls the runtime helper that is
+/// the allocation point for strings. The wrapping forms of `math` (`math.wrappingAdd`) compile to the plain
+/// instruction instead (`ExpressionEmitter`).
 final class ArithmeticEmitter {
 
     private static final Map<BoundBinaryOperator, Opcode> SINGLE_INSTRUCTION_OPERATORS = singleInstructionOperators();
 
-    /// The `i64` operators, each a call of the helper that traps where the exact result does not fit.
-    private static final Map<BoundBinaryOperator, CompilerRuntime.RuntimeMember> LONG_OPERATORS = Map.of(
-            BoundBinaryOperator.I64_ADD, CompilerRuntime.LONG_ADD,
-            BoundBinaryOperator.I64_SUBTRACT, CompilerRuntime.LONG_SUBTRACT,
-            BoundBinaryOperator.I64_MULTIPLY, CompilerRuntime.LONG_MULTIPLY,
-            BoundBinaryOperator.I64_DIVIDE, CompilerRuntime.LONG_DIVIDE,
-            BoundBinaryOperator.I64_REMAINDER, CompilerRuntime.LONG_REMAINDER);
+    /// The integer operators, each a call of the helper that traps where the exact result does not fit.
+    private static final Map<BoundBinaryOperator, CompilerRuntime.RuntimeMember> TRAPPING_OPERATORS = Map.ofEntries(
+            Map.entry(BoundBinaryOperator.I32_ADD, CompilerRuntime.INTEGER_ADD),
+            Map.entry(BoundBinaryOperator.I32_SUBTRACT, CompilerRuntime.INTEGER_SUBTRACT),
+            Map.entry(BoundBinaryOperator.I32_MULTIPLY, CompilerRuntime.INTEGER_MULTIPLY),
+            Map.entry(BoundBinaryOperator.I32_DIVIDE, CompilerRuntime.INTEGER_DIVIDE),
+            Map.entry(BoundBinaryOperator.I32_REMAINDER, CompilerRuntime.INTEGER_REMAINDER),
+            Map.entry(BoundBinaryOperator.I64_ADD, CompilerRuntime.LONG_ADD),
+            Map.entry(BoundBinaryOperator.I64_SUBTRACT, CompilerRuntime.LONG_SUBTRACT),
+            Map.entry(BoundBinaryOperator.I64_MULTIPLY, CompilerRuntime.LONG_MULTIPLY),
+            Map.entry(BoundBinaryOperator.I64_DIVIDE, CompilerRuntime.LONG_DIVIDE),
+            Map.entry(BoundBinaryOperator.I64_REMAINDER, CompilerRuntime.LONG_REMAINDER));
 
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
@@ -37,9 +45,7 @@ final class ArithmeticEmitter {
 
     static boolean handles(BoundBinaryOperator operator) {
         return SINGLE_INSTRUCTION_OPERATORS.containsKey(operator)
-                || operator == BoundBinaryOperator.I32_DIVIDE
-                || operator == BoundBinaryOperator.I32_REMAINDER
-                || LONG_OPERATORS.containsKey(operator)
+                || TRAPPING_OPERATORS.containsKey(operator)
                 || operator == BoundBinaryOperator.STRING_CONCATENATE;
     }
 
@@ -52,25 +58,26 @@ final class ArithmeticEmitter {
             context.code().with(OperatorInstruction.of(opcode));
             return;
         }
-        var longHelper = LONG_OPERATORS.get(binary.operator());
-        if (longHelper != null) {
-            emitTrappingHelper(binary, longHelper);
+        var helper = TRAPPING_OPERATORS.get(binary.operator());
+        if (helper != null) {
+            emitTrappingHelper(binary, helper);
             return;
         }
-        switch (binary.operator()) {
-            case I32_DIVIDE -> emitTrappingHelper(binary, CompilerRuntime.INTEGER_DIVIDE);
-            case I32_REMAINDER -> emitTrappingHelper(binary, CompilerRuntime.INTEGER_REMAINDER);
-            case STRING_CONCATENATE -> RuntimeReferences.invokeRuntime(context, CompilerRuntime.STRINGS_CONCAT);
-            default -> throw new IllegalArgumentException("not an arithmetic operator: " + binary.operator());
+        if (binary.operator() != BoundBinaryOperator.STRING_CONCATENATE) {
+            throw new IllegalArgumentException("not an arithmetic operator: " + binary.operator());
         }
+        RuntimeReferences.invokeRuntime(context, CompilerRuntime.STRINGS_CONCAT);
     }
 
     /// Emits `-` and `~`; `~x` is `x ^ -1`.
     void emitPrefix(BoundExpression.Unary unary) {
         expressions.emit(unary.operand());
         switch (unary.operator()) {
-            case I32_NEGATE -> context.code().ineg();
             case F32_NEGATE -> context.code().fneg();
+            case I32_NEGATE -> {
+                context.markLine(unary.operatorSpan());
+                RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.INTEGER_NEGATE);
+            }
             case I64_NEGATE -> {
                 context.markLine(unary.operatorSpan());
                 RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.LONG_NEGATE);
@@ -88,9 +95,6 @@ final class ArithmeticEmitter {
 
     private static Map<BoundBinaryOperator, Opcode> singleInstructionOperators() {
         var operators = new EnumMap<BoundBinaryOperator, Opcode>(BoundBinaryOperator.class);
-        operators.put(BoundBinaryOperator.I32_ADD, Opcode.IADD);
-        operators.put(BoundBinaryOperator.I32_SUBTRACT, Opcode.ISUB);
-        operators.put(BoundBinaryOperator.I32_MULTIPLY, Opcode.IMUL);
         operators.put(BoundBinaryOperator.F32_ADD, Opcode.FADD);
         operators.put(BoundBinaryOperator.F32_SUBTRACT, Opcode.FSUB);
         operators.put(BoundBinaryOperator.F32_MULTIPLY, Opcode.FMUL);

@@ -75,6 +75,10 @@ export fn roll() -> i32 {
 Java code the game declares is outside this promise: a host function that reads the clock, or iterates a `HashSet`,
 brings its own nondeterminism.
 
+Being the same everywhere is not enough to be right, so integer arithmetic that overflows traps instead of going round:
+a counter that silently went negative would replay its bug identically on every machine. Where going round is meant,
+as in a hash, `math.wrappingAdd` and its siblings say so ([basics](basics.md)).
+
 ## Can several threads use the scripts?
 
 The engine is immutable and thread-safe: it compiles on any thread, and makes any number of VMs. A VM is confined to

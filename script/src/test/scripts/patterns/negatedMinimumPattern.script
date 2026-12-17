@@ -1,0 +1,8 @@
+// `-i32.min` does not fit in an `i32`, as in an expression, so it is not a pattern.
+fn describe(n: i32) -> string {
+    return match n {
+        -i32.min => "overflow", // expect error E0297: this constant expression traps with 'integer overflow'
+        -i32.max => "minus max",
+        _ => "other",
+    };
+}

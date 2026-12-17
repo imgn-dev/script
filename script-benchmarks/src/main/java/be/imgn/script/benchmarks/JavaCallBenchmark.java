@@ -14,7 +14,7 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
 /// Loops of 1000 steps in which a script calls members of Java classes declared on the engine, each against the same
-/// loop in Java: an instance getter and setter (`cell.set(cell.get() * 31 + i)`), a static method
+/// loop in Java: an instance getter and setter (`cell.get() * 31 + i`, wrapping), a static method
 /// (`total = Mixer.mix(total, i)`), and a static method whose exception is mapped to a result, on its normal path
 /// (`if let Ok(next) = Mixer.checkedMix(total, i) { total = next; }`, against a `try`/`catch` in Java).
 @State(Scope.Benchmark)
@@ -33,7 +33,7 @@ public class JavaCallBenchmark {
             export fn getterAndSetter(cell: Cell, steps: i32) -> i32 {
                 cell.set(0);
                 for i in 0..steps {
-                    cell.set(cell.get() * 31 + i);
+                    cell.set(math.wrappingAdd(math.wrappingMul(cell.get(), 31), i));
                 }
                 return cell.get();
             }

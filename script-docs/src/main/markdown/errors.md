@@ -101,7 +101,8 @@ compiler does not let the caller ignore. The traps a script meets most are these
 
 | Trap | Cause | Instead |
 |---|---|---|
-| `integer division by zero` | `/` or `%` of an `i32` by zero | test the divisor |
+| `integer division by zero` | `/` or `%` of an integer by zero | test the divisor |
+| `integer overflow` | `+`, `-`, `*` or unary `-` of integers whose result does not fit, `i32.max + 1` | a wider type, `i64`, or a wrapping form, `math.wrappingAdd`, where going round is meant |
 | `index out of bounds` | `list[i]`, `substring` outside the range | `list.get(i)` |
 | `key not found` | `map[key]` for an absent key | `map.get(key)`, `map.contains(key)` |
 | `collection modified during iteration` | a collection grows or shrinks in its `for var` | change it after the loop |

@@ -1,0 +1,11 @@
+// A constant `i32` expression that would trap at run time is an error, as an `i64` one is: a constant has no run
+// time at which to trap.
+const MAX = 2147483647;
+const SUM = MAX + 1; // expect error E0297: this constant expression traps with 'integer overflow'
+const DIFFERENCE = i32.min - 1; // expect error E0297: this constant expression traps with 'integer overflow'
+const PRODUCT = MAX * 2; // expect error E0297: this constant expression traps with 'integer overflow'
+const NEGATION = -i32.min; // expect error E0297: this constant expression traps with 'integer overflow'
+const QUOTIENT = i32.min / -1; // expect error E0297: this constant expression traps with 'integer overflow'
+const REST = i32.min % -1;
+const ZERO = 0;
+const RATIO = 10 / ZERO; // expect error E0233: division by zero in a constant expression

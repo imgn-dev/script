@@ -118,7 +118,12 @@ final class ValuePatternBinder {
             return value;
         }
         return switch (value) {
-            // Negation wraps, as in expressions: `-i32.min` is `i32.min`.
+            case Integer integer
+            when integer == Integer.MIN_VALUE -> {
+                // As in expressions, where the negation traps.
+                context.report(DiagnosticCode.CONSTANT_TRAPS, constant.span(), TrapKind.INTEGER_OVERFLOW.description());
+                yield null;
+            }
             case Integer integer -> -integer;
             case Long integer
             when integer == Long.MIN_VALUE -> {

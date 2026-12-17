@@ -31,10 +31,10 @@ class MeteringAuditTest {
             struct Point { x: i32, y: i32 }
             fn work(k: i32) -> i32 {
                 var total = k;
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                return total;
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                return total & 1023;
             }
             fn down(n: i32) -> i32 {
                 if n > 0 {

@@ -3,12 +3,12 @@
 // setup: limits executionBudget=500
 var total = 0;
 fn work(k: i32) {
-    total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-    total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-    total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-    total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-    total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-    total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
+    total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total / 3) % 1000 * (k % 5) + (total ^ k) % 1000);
+    total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total / 3) % 1000 * (k % 5) + (total ^ k) % 1000);
+    total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total / 3) % 1000 * (k % 5) + (total ^ k) % 1000);
+    total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total / 3) % 1000 * (k % 5) + (total ^ k) % 1000);
+    total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total / 3) % 1000 * (k % 5) + (total ^ k) % 1000);
+    total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total / 3) % 1000 * (k % 5) + (total ^ k) % 1000);
 }
 fn score(k: i32) {
     match k {

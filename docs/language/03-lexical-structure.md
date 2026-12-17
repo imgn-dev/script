@@ -53,10 +53,10 @@ string-literal  = '"' , { string-character | escape | interpolation } , '"' ;
 
 - An **integer literal** has type `i32`. Its value must fit in 32 bits: decimal literals must be at most
   `2147483647`, except that `-2147483648` is accepted as the negation of a literal; hexadecimal and binary literals may
-  use all 32 bits (`0xFFFFFFFF` is `-1`, and negating it gives `1`). A literal out of range is a compile error.
-  Underscores separate digits: they may not start or end a digit group or follow each other (`1__0`, `1_`, `0x_FF` are
-  malformed). Leading zeros are allowed and do not mean octal (`007` is `7`). The prefixes are lower case (`0X1F` is
-  malformed).
+  use all 32 bits (`0xFFFFFFFF` is `-1`, and negating it gives `1`; `0x80000000` is `i32.min`, so `-0x80000000`
+  overflows, E0297). A literal out of range is a compile error. Underscores separate digits: they may not start or end
+  a digit group or follow each other (`1__0`, `1_`, `0x_FF` are malformed). Leading zeros are allowed and do not mean
+  octal (`007` is `7`). The prefixes are lower case (`0X1F` is malformed).
 - An **`i64` literal** is a decimal integer literal followed directly by the suffix `i64`, and has type `i64`:
   `5_000_000_000i64`, `0i64`. Its value must be at most `9223372036854775807` (`i64.max`), except that
   `-9223372036854775808i64` is accepted as the negation of a literal (`i64.min`); a literal out of range is a compile

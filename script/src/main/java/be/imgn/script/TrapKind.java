@@ -181,9 +181,10 @@ public enum TrapKind {
     /// @since 0.1.0
     TOO_MANY_COROUTINES("too many coroutines"),
 
-    /// An `i64` operation whose exact result does not fit in 64 bits: `+`, `-`, `*`, unary `-`, `i64.min / -1`,
-    /// `math.abs(i64.min)`, `math.pow`, or a `math.mulDiv`, `math.mulDivRound` or `math.mulDivCeil` whose quotient
-    /// does not fit. The `i32` operations wrap instead, and never raise it.
+    /// An `i32` or `i64` operation whose exact result does not fit in its type: `+`, `-`, `*`, unary `-`, their
+    /// compound assignments, `i32.min / -1`, `i64.min / -1`, `math.abs` of the minimum, `math.pow`, or a
+    /// `math.mulDiv`, `math.mulDivRound` or `math.mulDivCeil` whose quotient does not fit. The wrapping forms of
+    /// `math` (`math.wrappingAdd` and the others) never raise it.
     ///
     /// @since 0.1.0
     INTEGER_OVERFLOW("integer overflow");

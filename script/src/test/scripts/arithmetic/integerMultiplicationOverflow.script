@@ -1,0 +1,7 @@
+// `i32` multiplication traps when the exact product does not fit, even when its low 32 bits look right.
+{
+    let half = 65536;
+    print(half * 32767); // expect: 2147418112
+    print(-half * 32768); // expect: -2147483648
+    print(half * half); // expect trap: integer overflow
+}

@@ -48,11 +48,23 @@ public final class BuiltinTable {
     private static final BuiltinFunction I32_WRAP = new BuiltinFunction(
             "wrap", null, List.of(BuiltinType.I64), BuiltinType.I32, false, BuiltinFunction.Inline.LONG_LOW_BITS);
 
+    /// `math.wrappingAdd`, `wrappingSub`, `wrappingMul` and `wrappingNeg`, an `i32` and an `i64` form of each, which
+    /// never trap: each compiles to the JVM's instruction, which keeps the low bits of the exact result.
+    private static final List<BuiltinFunction> WRAPPING_FUNCTIONS = List.of(
+            wrapping("wrappingAdd", BuiltinType.I32, 2, BuiltinFunction.Inline.INT_WRAPPING_ADD),
+            wrapping("wrappingSub", BuiltinType.I32, 2, BuiltinFunction.Inline.INT_WRAPPING_SUBTRACT),
+            wrapping("wrappingMul", BuiltinType.I32, 2, BuiltinFunction.Inline.INT_WRAPPING_MULTIPLY),
+            wrapping("wrappingNeg", BuiltinType.I32, 1, BuiltinFunction.Inline.INT_WRAPPING_NEGATE),
+            wrapping("wrappingAdd", BuiltinType.I64, 2, BuiltinFunction.Inline.LONG_WRAPPING_ADD),
+            wrapping("wrappingSub", BuiltinType.I64, 2, BuiltinFunction.Inline.LONG_WRAPPING_SUBTRACT),
+            wrapping("wrappingMul", BuiltinType.I64, 2, BuiltinFunction.Inline.LONG_WRAPPING_MULTIPLY),
+            wrapping("wrappingNeg", BuiltinType.I64, 1, BuiltinFunction.Inline.LONG_WRAPPING_NEGATE));
+
     /// The functions of each namespace, and the conversion forms and `parse` of `i32`, `i64` and `f32` with
     /// `i32.wrap`, by its name and the function name: every form of each function.
     private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS = Map.of(
             "math",
-            formsByName(CompilerRuntime.MATH_FUNCTIONS),
+            mathFunctions(),
             "random",
             randomFunctions(),
             "i32",
@@ -181,6 +193,34 @@ public final class BuiltinTable {
         return NAMESPACE_FUNCTIONS.getOrDefault(namespace, Map.of()).keySet().stream()
                 .sorted()
                 .toList();
+    }
+
+    /// Returns the `i32` form of the wrapping function `name` of `math` (`wrappingAdd`, `wrappingSub`,
+    /// `wrappingMul`, `wrappingNeg`). The lowering uses it for the `i32` arithmetic it generates whose result
+    /// cannot overflow, such as the step of a range loop, so that it compiles to the plain instruction.
+    public static BuiltinFunction wrappingI32(String name) {
+        for (var function : WRAPPING_FUNCTIONS) {
+            if (function.name().equals(name) && function.resultType() == BuiltinType.I32) {
+                return function;
+            }
+        }
+        throw new IllegalArgumentException("not a wrapping function: " + name);
+    }
+
+    private static BuiltinFunction wrapping(
+            String name, BuiltinType type, int arity, BuiltinFunction.Inline instruction) {
+        return new BuiltinFunction(name, null, Collections.nCopies(arity, type), type, false, instruction);
+    }
+
+    /// Returns the functions of `math` by name: the helpers of the deterministic math, and the wrapping forms.
+    private static Map<String, List<BuiltinFunction>> mathFunctions() {
+        var byName = new HashMap<String, List<BuiltinFunction>>(formsByName(CompilerRuntime.MATH_FUNCTIONS));
+        for (var function : WRAPPING_FUNCTIONS) {
+            var forms = new ArrayList<>(byName.getOrDefault(function.name(), List.of()));
+            forms.add(function);
+            byName.put(function.name(), List.copyOf(forms));
+        }
+        return Map.copyOf(byName);
     }
 
     /// Groups the forms of the functions of a namespace, static helpers on `int` and `float`, by name.

@@ -173,6 +173,16 @@ public final class CompilerRuntime {
             MethodTypeDesc.of(CD_String, CD_String.arrayType(), CD_String.arrayType()),
             MemberKind.STATIC_METHOD);
 
+    /// The `i32` operations that trap: `+`, `-`, `*` and unary `-` on overflow, `/` and `%` on a zero divisor and
+    /// `/` on overflow.
+    public static final RuntimeMember INTEGER_ADD = integerArithmetic("add", CD_int, CD_int, CD_int);
+
+    public static final RuntimeMember INTEGER_SUBTRACT = integerArithmetic("subtract", CD_int, CD_int, CD_int);
+
+    public static final RuntimeMember INTEGER_MULTIPLY = integerArithmetic("multiply", CD_int, CD_int, CD_int);
+
+    public static final RuntimeMember INTEGER_NEGATE = integerArithmetic("negate", CD_int, CD_int);
+
     public static final RuntimeMember INTEGER_DIVIDE = new RuntimeMember(
             INTEGER_ARITHMETIC, "divide", MethodTypeDesc.of(CD_int, CD_int, CD_int), MemberKind.STATIC_METHOD);
 
@@ -1138,6 +1148,10 @@ public final class CompilerRuntime {
                             TEXT_FORMS_QUOTED,
                             TEXT_FORMS_LIST,
                             TEXT_FORMS_MAP,
+                            INTEGER_ADD,
+                            INTEGER_SUBTRACT,
+                            INTEGER_MULTIPLY,
+                            INTEGER_NEGATE,
                             INTEGER_DIVIDE,
                             INTEGER_REMAINDER,
                             LONG_ADD,
@@ -1459,6 +1473,12 @@ public final class CompilerRuntime {
     private static RuntimeMember math(String name, ClassDesc result, ClassDesc... parameters) {
         return new RuntimeMember(
                 DETERMINISTIC_MATH, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the `IntegerArithmetic` method `name`, of this result and these parameter types.
+    private static RuntimeMember integerArithmetic(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(
+                INTEGER_ARITHMETIC, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
     }
 
     /// Returns the `LongArithmetic` method `name`, of this result and these parameter types.

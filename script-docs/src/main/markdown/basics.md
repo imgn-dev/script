@@ -35,9 +35,10 @@ print(i32(price)); // expect: 9
 print("Price: " + string(price)); // expect: Price: 9.5
 ```
 
-`i32(...)` truncates toward zero. Arithmetic is the same on every machine, bit for bit: `i32` wraps on overflow
-instead of failing, `/` truncates, and an `f32` division by zero gives an infinity. An `i32` division by zero is a
-trap, a fault that ends the call ([errors](errors.md#traps)):
+`i32(...)` truncates toward zero. Arithmetic is the same on every machine, bit for bit: `/` truncates, and an `f32`
+division by zero gives an infinity. An integer result too large for its type, or an integer division by zero, is a
+trap, a fault that ends the call ([errors](errors.md#traps)), rather than a number that silently went round and would
+be wrong the same way on every machine:
 
 ```script trap
 let arrows = 30;
@@ -46,8 +47,20 @@ print(arrows / 4); // expect: 7
 print(arrows / archers); // expect trap: integer division by zero
 ```
 
+Where going round is what you want, as in a hash, say so with `math.wrappingAdd`, `wrappingSub`, `wrappingMul` and
+`wrappingNeg`, which never trap and cost what the operator costs:
+
+```script
+var hash = 17;
+for code in [3, 1, 4] {
+    hash = math.wrappingAdd(math.wrappingMul(hash, 31), code);
+}
+print(hash); // expect: 509365
+print(math.wrappingAdd(i32.max, 1)); // expect: -2147483648
+```
+
 When 32 bits are too few, for money in cents, scores or tick counts, `i64` is a 64-bit integer, written with the
-suffix `i64`. It never mixes with `i32` either, and its arithmetic traps on overflow instead of wrapping:
+suffix `i64`. It never mixes with `i32` either, and its arithmetic traps on overflow too:
 
 ```script trap
 let gold = 3_000_000_000i64;

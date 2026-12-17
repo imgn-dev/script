@@ -35,7 +35,7 @@ values: wrap one in a lambda (6.11). Every function returns the same bits on eve
 
 | Function                        | Types                          | Definition and guaranteed precision                                    |
 |---------------------------------|--------------------------------|------------------------------------------------------------------------|
-| `abs(x)`                        | `i32`, `i64`, `f32`            | `i32`: `abs(i32.min)` is `i32.min` (wraps); `i64`: `abs(i64.min)` traps with `integer overflow`; `f32`: clears the sign bit. Exact |
+| `abs(x)`                        | `i32`, `i64`, `f32`            | `i32`, `i64`: `abs(i32.min)` and `abs(i64.min)` trap with `integer overflow`, as `-x` does (6.2); `f32`: clears the sign bit. Exact |
 | `min(a, b)`, `max(a, b)`        | `i32`, `i64`, `f32`            | `f32`: NaN if either is NaN; `-0.0 < 0.0`. Exact                        |
 | `clamp(x, low, high)`           | `i32`, `i64`, `f32`            | `max(low, min(x, high))`, so `low` wins if `low > high`. Exact          |
 | `sign(x)`                       | `i32`, `i64`, `f32`            | −1, 0, 1 (`f32`: keeps the sign of zero, NaN gives NaN). Exact          |
@@ -48,6 +48,8 @@ values: wrap one in a lambda (6.11). Every function returns the same bits on eve
 | `mulDiv(a, b, c)`               | `i64`                          | `a * b / c` from the exact 128-bit product, truncated toward zero        |
 | `mulDivRound(a, b, c)`          | `i64`                          | the same, rounded to the nearest integer, halves toward positive infinity: `mulDivRound(5i64, 1i64, 2i64)` is 3, `mulDivRound(-5i64, 1i64, 2i64)` is -2 |
 | `mulDivCeil(a, b, c)`           | `i64`                          | the same, rounded toward positive infinity                              |
+| `wrappingAdd(a, b)`, `wrappingSub(a, b)`, `wrappingMul(a, b)` | `i32`, `i64` | `a + b`, `a - b`, `a * b` in two's complement: the low 32 or 64 bits of the exact result, never a trap (6.2). Exact |
+| `wrappingNeg(a)`                | `i32`, `i64`                   | `-a` in two's complement: `wrappingNeg(i32.min)` is `i32.min`, never a trap. Exact |
 | `pi`, `tau`                     | `f32` constants                | the `f32` nearest to π and 2π                                           |
 
 The form of a function defined on several types is chosen by the argument types; mixing `i32`, `i64` and `f32` arguments

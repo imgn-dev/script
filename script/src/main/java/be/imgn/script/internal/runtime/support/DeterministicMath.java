@@ -19,8 +19,13 @@ public final class DeterministicMath {
         return Float.isFinite(x);
     }
 
-    /// `math.abs(x)` on `i32`: `abs(i32.min)` wraps to `i32.min`.
+    /// `math.abs(x)` on `i32`.
+    ///
+    /// @throws be.imgn.script.ScriptTrap `integer overflow` for `i32.min`, whose magnitude does not fit
     public static int abs(int x) {
+        if (x == Integer.MIN_VALUE) {
+            throw Traps.integerOverflow();
+        }
         return Math.abs(x);
     }
 

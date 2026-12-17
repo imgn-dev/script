@@ -1,7 +1,7 @@
 package be.imgn.script.internal.runtime.support;
 
-/// The `i64` operations that can trap (`docs/language/06-expressions.md` 6.2, 6.8): unlike `i32` arithmetic, which
-/// wraps, `i64` arithmetic traps with `integer overflow` when the exact result does not fit in 64 bits. Generated
+/// The `i64` operations that can trap (`docs/language/06-expressions.md` 6.2, 6.8): as `i32` arithmetic does, `i64`
+/// arithmetic traps with `integer overflow` when the exact result does not fit in 64 bits. Generated
 /// code calls these for every `+ - * / %`, unary `-` and checked conversion of an `i64`; the JIT inlines them, and
 /// none allocates. The compiler's constant folding decides with the same predicates
 /// ([#additionOverflows(long, long, long)] and the others), so it gives the same results.

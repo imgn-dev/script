@@ -36,6 +36,7 @@ class JavaCallBytecodeTest {
     private static final String BOX = PREFIX + "Box";
     private static final String SHAPE = PREFIX + "Shape";
     private static final String BOUNDARY = "be/imgn/script/internal/runtime/support/JavaBoundary";
+    private static final String ADD = "INVOKESTATIC be/imgn/script/internal/runtime/support/IntegerArithmetic.add(II)I";
 
     private static final String RECORD_PREFIX = "be/imgn/script/internal/codegen/RecordFixtures$";
     private static final String SURVEY = RECORD_PREFIX + "Survey";
@@ -72,7 +73,10 @@ class JavaCallBytecodeTest {
                         "INVOKEINTERFACE " + SHAPE + ".area()I",
                         "INVOKESTATIC interface " + SHAPE + ".square(I)L" + SHAPE + ";",
                         "INVOKEINTERFACE " + SHAPE + ".area()I",
-                        "INVOKESTATIC " + BOX + ".of(I)L" + BOX + ";");
+                        ADD,
+                        "INVOKESTATIC " + BOX + ".of(I)L" + BOX + ";",
+                        ADD,
+                        ADD);
         assertThat(fieldInstructions(code))
                 .containsExactly(
                         "GETFIELD " + BOX + ".size:I", "GETFIELD " + BOX + ".size:I", "GETSTATIC " + BOX + ".MAX:I");

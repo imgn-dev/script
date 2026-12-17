@@ -55,6 +55,22 @@ public record BuiltinFunction(
         DOUBLE_TO_NEAREST_F32,
         /// `i32.fromShort(e)`, `i32.fromByte(e)` and `i32.fromChar(e)`: nothing, since the JVM already holds a Java
         /// `short`, `byte` or `char` as an `int`.
-        INT_UNCHANGED
+        INT_UNCHANGED,
+        /// `math.wrappingAdd(a, b)` on `i32`: `iadd`, which keeps the low 32 bits of the sum.
+        INT_WRAPPING_ADD,
+        /// `math.wrappingSub(a, b)` on `i32`: `isub`.
+        INT_WRAPPING_SUBTRACT,
+        /// `math.wrappingMul(a, b)` on `i32`: `imul`.
+        INT_WRAPPING_MULTIPLY,
+        /// `math.wrappingNeg(a)` on `i32`: `ineg`, which leaves `i32.min` as it is.
+        INT_WRAPPING_NEGATE,
+        /// `math.wrappingAdd(a, b)` on `i64`: `ladd`, which keeps the low 64 bits of the sum.
+        LONG_WRAPPING_ADD,
+        /// `math.wrappingSub(a, b)` on `i64`: `lsub`.
+        LONG_WRAPPING_SUBTRACT,
+        /// `math.wrappingMul(a, b)` on `i64`: `lmul`.
+        LONG_WRAPPING_MULTIPLY,
+        /// `math.wrappingNeg(a)` on `i64`: `lneg`, which leaves `i64.min` as it is.
+        LONG_WRAPPING_NEGATE
     }
 }

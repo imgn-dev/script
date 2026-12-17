@@ -29,13 +29,15 @@ class ConstantFolderTest {
             value = {
                 "6 * 7 ~ 42",
                 "1 - 2 ~ -1",
-                "2147483647 + 1 ~ -2147483648",
-                "2147483647 * 2 ~ -2",
+                "2147483646 + 1 ~ 2147483647",
+                "-2147483647 - 1 ~ -2147483648",
+                "1073741823 * 2 ~ 2147483646",
+                "-1073741824 * 2 ~ -2147483648",
                 "-7 / 2 ~ -3",
                 "-7 % 2 ~ -1",
-                "(-2147483647 - 1) / -1 ~ -2147483648",
+                "(-2147483647 - 1) / 1 ~ -2147483648",
                 "(-2147483647 - 1) % -1 ~ 0",
-                "-(-2147483647 - 1) ~ -2147483648",
+                "-(-2147483647) ~ 2147483647",
                 "1 < 2 ~ true",
                 "2 <= 1 ~ false",
                 "2 > 1 ~ true",
@@ -87,7 +89,7 @@ class ConstantFolderTest {
                 "string(1.0 / 0.0) ~ Infinity",
                 "string(12) + string(false) ~ 12false",
                 "string(\"s\") ~ s",
-                "i32.max + 1 == i32.min ~ true",
+                "i32.max - 1 + 1 == i32.max ~ true",
                 "f32.epsilon ~ 1.1920929E-7",
                 "\"a${1 + 1}b${true}${0.5}\" ~ a2btrue0.5",
                 "\"${\"x\" + \"y\"}\" ~ xy"
@@ -105,6 +107,12 @@ class ConstantFolderTest {
             quoteCharacter = '|',
             value = {
                 "1 / (2 - 2) ~ E0233",
+                "2147483647 + 1 ~ E0297",
+                "-2147483647 - 2 ~ E0297",
+                "2147483647 * 2 ~ E0297",
+                "(-2147483647 - 1) / -1 ~ E0297",
+                "-(-2147483647 - 1) ~ E0297",
+                "i32.max + 1 == i32.min ~ E0297",
                 "true && 1 / 0 == 0 ~ E0233",
                 "false || 1 % 0 == 0 ~ E0233",
                 "false && missing ~ E0201",
@@ -120,7 +128,7 @@ class ConstantFolderTest {
 
     @Test
     void eachConstantIsFoldedOnce() {
-        var source = new StringBuilder("const a0 = 1;\n");
+        var source = new StringBuilder("const a0 = 0;\n");
         for (var index = 1; index < 5_000; index++) {
             source.append("const a")
                     .append(index)

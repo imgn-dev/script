@@ -1400,13 +1400,14 @@ let mask = 6i64 & 3i64;
 ### E0297
 
 `this constant expression traps with 'integer overflow'`: a `const` initialiser, or a constant pattern such as
-`-i64.min`, computes a value the run time would trap on: an `i64` operation whose exact result does not fit
-(`integer overflow`), or a conversion to an integer type that cannot hold the value (`conversion out of range`:
-`i32(5000000000i64)`, `i64(f32.nan)`). A constant has no run time at which to trap, so it has no value. A division
-by zero is E0233.
+`-i32.min`, `-0x80000000` or `-i64.min`, computes a value the run time would trap on: an `i32` or `i64` operation
+whose exact result does not fit in its type (`integer overflow`: `i32.max + 1`, `i32.min / -1`), or a conversion to an
+integer type that cannot hold the value (`conversion out of range`: `i32(5000000000i64)`, `i64(f32.nan)`). A constant
+has no run time at which to trap, so it has no value. A division by zero is E0233. Where going round is meant, a
+wrapping form of `math` says so, at run time: `math.wrappingAdd(i32.max, 1)` is `i32.min` (6.2).
 
 ```
-const NEXT = i64.max + 1i64;
+const NEXT = i32.max + 1;
 ```
 
 ### E0298

@@ -653,11 +653,11 @@ public final class ClassInitialisationProbe {
                 return words.length + counts.length + copy.length + gone + at;
             }
             fn work(k: i32) -> i32 {
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                return total;
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                return total & 1023;
             }
             // warm-up: metered-entry
             export fn down(n: i32) -> i32 {
@@ -1202,7 +1202,6 @@ public final class ClassInitialisationProbe {
     private static void integers(List<Object> results, int i, int j) {
         results.add(TextForms.of(i));
         results.add(TextForms.of(i < j));
-        results.add(DeterministicMath.abs(i));
         results.add(DeterministicMath.sign(i));
         results.add(DeterministicMath.min(i, j));
         results.add(DeterministicMath.max(i, j));
@@ -1210,6 +1209,15 @@ public final class ClassInitialisationProbe {
         try {
             results.add(IntegerArithmetic.divide(i, j));
             results.add(IntegerArithmetic.remainder(i, j));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(DeterministicMath.abs(i));
+            results.add(IntegerArithmetic.negate(i));
+            results.add(IntegerArithmetic.add(i, j));
+            results.add(IntegerArithmetic.subtract(i, j));
+            results.add(IntegerArithmetic.multiply(i, j));
         } catch (ScriptTrap trap) {
             results.add(trap.kind());
         }

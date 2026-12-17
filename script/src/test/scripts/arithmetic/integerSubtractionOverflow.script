@@ -1,0 +1,7 @@
+// `i32` subtraction traps when the difference does not fit.
+{
+    let low = i32.min;
+    print(low - 0); // expect: -2147483648
+    print(-1 - i32.max); // expect: -2147483648
+    print(low - 1); // expect trap: integer overflow
+}

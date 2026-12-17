@@ -1,0 +1,18 @@
+// A hash that must go round, as Java's `h * 31 + v` does, is written with the wrapping forms.
+fn hash(values: List<i32>) -> i32 {
+    var h = 17;
+    for v in values {
+        h = math.wrappingAdd(math.wrappingMul(h, 31), v);
+    }
+    return h;
+}
+fn hash64(values: List<i64>) -> i64 {
+    var h = 17i64;
+    for v in values {
+        h = math.wrappingAdd(math.wrappingMul(h, 31i64), v);
+    }
+    return h;
+}
+print(hash([1, 2, 3])); // expect: 507473
+print(hash([i32.max, -5, 1000000])); // expect: -2145978317
+print(hash64([i64.max, -5i64, 1000000i64])); // expect: -9223372036853270477

@@ -19,10 +19,12 @@ print(i32.max); // expect: 2147483647
 print(f32.parse("0.75") == Some(0.75)); // expect: true
 ```
 
-`math` has `abs`, `min`, `max`, `clamp` and `sign` for `i32`, `i64` and `f32`, and for `f32` `floor`, `ceil`, `trunc`,
-`round`, `sqrt`, `pow`, `exp`, `log`, `lerp`, the trigonometric functions (`sin`, `cos`, `tan`, `asin`, `acos`,
-`atan`, `atan2`), `hypot`, and the constants `pi` and `tau`. `math.round`, `floor` and `ceil` return an `f32`:
-`i32(...)` turns the result into an integer. Angles are in radians. Arguments are all of one type, never mixed:
+`math` has `abs`, `min`, `max`, `clamp` and `sign` for `i32`, `i64` and `f32`, the wrapping forms `wrappingAdd`,
+`wrappingSub`, `wrappingMul` and `wrappingNeg` for `i32` and `i64`, and for `f32` `floor`, `ceil`, `trunc`, `round`,
+`sqrt`, `pow`, `exp`, `log`, `lerp`, the trigonometric functions (`sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
+`atan2`), `hypot`, and the constants `pi` and `tau`. `math.abs(i32.min)` traps, as `-i32.min` does, and the wrapping
+forms never trap ([basics](basics.md)). `math.round`, `floor` and `ceil` return an `f32`: `i32(...)` turns the
+result into an integer. Angles are in radians. Arguments are all of one type, never mixed:
 
 ```script invalid
 let level = 3;

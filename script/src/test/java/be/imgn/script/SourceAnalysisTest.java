@@ -283,6 +283,25 @@ class SourceAnalysisTest {
         assertHost(analysis, "f32 }", SymbolInfo.Kind.BUILTIN, "f32", "f32");
     }
 
+    /// The wrapping forms of `math` are completed and described as the other functions of `math` are.
+    @Test
+    void theWrappingFormsOfMathAreCompletedAndDescribed() {
+        var text = """
+                fn f() {
+                    let h = math.wrappingAdd(1, 2);
+                    print(math.zz);
+                }
+                """;
+        var analysis = analyze("wrapping.script", text);
+
+        assertThat(analysis.diagnostics()).extracting(Diagnostic::code).containsExactly("E0230");
+        assertThat(membersAt(analysis, text, "math.zz"))
+                .contains("math.wrappingAdd", "math.wrappingSub", "math.wrappingMul", "math.wrappingNeg");
+        assertThat(symbolAt(analysis, text, "wrappingAdd(", 0))
+                .extracting(SymbolInfo::kind, SymbolInfo::name)
+                .containsExactly(SymbolInfo.Kind.BUILTIN, "math.wrappingAdd");
+    }
+
     @Test
     void aPositionOnWhitespaceAPunctuationOrAnUnresolvedNameHasNoSymbol() {
         var text = "let a = missing + 1;\n";

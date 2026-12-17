@@ -1,4 +1,4 @@
-// `-i64.min` does not fit in an `i64`: the negation traps, where `-i32.min` wraps.
+// `-i64.min` does not fit in an `i64`: the negation traps, as `-i32.min` does.
 {
     let low = i64.min;
     print(-(low + 1i64)); // expect: 9223372036854775807

@@ -1,3 +1,4 @@
-// Negation applies to the literal's 32-bit value and wraps.
-print(-0x80000000); // expect: -2147483648
+// Negation applies to the literal's 32-bit value, as `i32` negation does.
 print(-0xFFFFFFFF); // expect: 1
+print(-0x7FFFFFFF); // expect: -2147483647
+print(-0b1); // expect: -1

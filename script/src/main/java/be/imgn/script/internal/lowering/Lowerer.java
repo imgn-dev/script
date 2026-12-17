@@ -660,7 +660,8 @@ public final class Lowerer {
     /// `for i in a..b` stores `a` in the loop variable and `b` in a hidden variable, both evaluated once, left to
     /// right; then it loops while `i < end`, with the step `i = i + 1`. `for i in a..=b` tests `i <= end` once,
     /// before a loop without condition whose step leaves the loop when `i == end`, before the increment, so that
-    /// `i` never passes `i32.max`. All this code has the span of the `for`: it is attributed to the header's line.
+    /// `i` never passes `i32.max`. So the step never overflows: it is the wrapping addition, a plain `iadd`, rather
+    /// than the trapping operator. All this code has the span of the `for`: it is attributed to the header's line.
     private BoundStatement lowerFor(BoundStatement.For forLoop) {
         var span = forLoop.span();
         var variable = forLoop.variable();
@@ -681,10 +682,11 @@ public final class Lowerer {
         if (coroutine != null) {
             coroutine.exitBlock();
         }
-        var increment = new BoundStatement.Assignment(
-                variable,
-                operation(BoundBinaryOperator.I32_ADD, variable, new BoundExpression.IntegerLiteral(1, span), span),
+        var step = new BoundExpression.BuiltinCall(
+                BuiltinTable.wrappingI32("wrappingAdd"),
+                List.of(new BoundExpression.LocalRead(variable, span), new BoundExpression.IntegerLiteral(1, span)),
                 span);
+        var increment = new BoundStatement.Assignment(variable, step, span);
         var start = lowerExpression(forLoop.start());
         var endBound = lowerExpression(forLoop.end());
         if (!completes(start) || !completes(endBound)) {
@@ -733,12 +735,11 @@ public final class Lowerer {
         return frames.close(frame, lowerExpression(condition));
     }
 
-    /// Returns `variable operator right`: an `i32` comparison of the `for` lowering, or its increment.
+    /// Returns `variable operator right`: an `i32` comparison of the `for` lowering.
     private static BoundExpression operation(
             BoundBinaryOperator operator, LocalVariable variable, BoundExpression right, SourceSpan span) {
-        var type = operator == BoundBinaryOperator.I32_ADD ? BuiltinType.I32 : BuiltinType.BOOL;
         return new BoundExpression.Binary(
-                operator, new BoundExpression.LocalRead(variable, span), right, type, span, span);
+                operator, new BoundExpression.LocalRead(variable, span), right, BuiltinType.BOOL, span, span);
     }
 
     /// Lowers the head of `condition`; a pattern match is lowered with its `if` by [MatchLowering].

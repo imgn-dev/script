@@ -1,0 +1,14 @@
+// Folded `i32` arithmetic gives the run time's results up to the limits of the type.
+const MAX = 2147483647;
+const SUM = MAX - 1 + 1;
+const DIFFERENCE = -MAX - 1;
+const PRODUCT = -65536 * 32768;
+const NEGATION = -(i32.min + 1);
+const QUOTIENT = i32.min / 1;
+const REST = i32.min % -1;
+print(SUM); // expect: 2147483647
+print(DIFFERENCE); // expect: -2147483648
+print(PRODUCT); // expect: -2147483648
+print(NEGATION); // expect: 2147483647
+print(QUOTIENT); // expect: -2147483648
+print(REST); // expect: 0

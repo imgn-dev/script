@@ -111,8 +111,8 @@ Patterns nest: `Some(Hit { damage: 1..=10, .. })`.
 - **Literals.** The literals of 3.3 (`-2147483648` included) and the numeric constants `i32.min`, `i32.max`, `i64.min`,
   `i64.max`, `f32.nan`, `f32.infinity`, `f32.max`, `f32.min`, `f32.minPositive` and `f32.epsilon` (14.2), negated or
   not, are patterns. A string literal pattern cannot contain `${...}`. Other named constants, of the script or of the
-  host, are not patterns. A negated pattern whose value does not exist is a compile error: `-i64.min` would overflow
-  (E0297).
+  host, are not patterns. A negated pattern whose value does not exist is a compile error: `-i32.min`, `-0x80000000` and `-i64.min`
+  would overflow (E0297).
 - **Ranges.** Both bounds have the same type, `i32`, `i64`, `f32` or `string` (otherwise `operator '..' cannot be
   applied to 'i32' and 'f32'`), and the range must contain a value: `5..5`, `5..=4`, `"b".."a"` and a range with a NaN
   bound are compile errors (`this range matches no value`).

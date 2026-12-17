@@ -12,6 +12,12 @@ scope-end label is always bound, even after code that cannot complete, since the
 an unbound label. Slots are allocated in stack order and reused after their block ends; every M1 value takes one
 slot, and a compound local one per scalar, each with its own entry (`p$x`, 4.1).
 
+The integer operators that can trap, the `i32` and `i64` `+ - * / %` and unary `-`, are each an `invokestatic` of
+`IntegerArithmetic` or `LongArithmetic` after a line entry at the operator (`ArithmeticEmitter`), so that a trap names
+the operator's line; the JIT inlines the helpers, and those of `i32` use the intrinsic `Math.addExact` and its
+siblings. The wrapping forms of `math` are the bare `iadd`, `isub`, `imul`, `ineg` and their `long` counterparts
+(`ExpressionEmitter.emitInline`). Shifts and bitwise operators are single instructions.
+
 Mapping of the script types to the JVM:
 
 | Script type          | JVM representation                                                    |

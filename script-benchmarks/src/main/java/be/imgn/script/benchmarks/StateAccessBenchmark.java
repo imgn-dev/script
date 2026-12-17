@@ -13,7 +13,7 @@ import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
-/// A loop of 1000 steps that reads and writes one `i32` at each step (`counter = counter * 31 + i`), kept in a
+/// A loop of 1000 steps that reads and writes one `i32` at each step (`counter * 31 + i`, wrapping), kept in a
 /// module variable, a global variable or a local of a script function, against the same loop in Java on a field
 /// and on a local.
 @State(Scope.Benchmark)
@@ -34,7 +34,7 @@ public class StateAccessBenchmark {
             export fn moduleVariable(steps: i32) -> i32 {
                 counter = 0;
                 for i in 0..steps {
-                    counter = counter * 31 + i;
+                    counter = math.wrappingAdd(math.wrappingMul(counter, 31), i);
                 }
                 return counter;
             }
@@ -42,7 +42,7 @@ public class StateAccessBenchmark {
             export fn globalVariable(steps: i32) -> i32 {
                 game.counter = 0;
                 for i in 0..steps {
-                    game.counter = game.counter * 31 + i;
+                    game.counter = math.wrappingAdd(math.wrappingMul(game.counter, 31), i);
                 }
                 return game.counter;
             }
@@ -50,7 +50,7 @@ public class StateAccessBenchmark {
             export fn local(steps: i32) -> i32 {
                 var counter = 0;
                 for i in 0..steps {
-                    counter = counter * 31 + i;
+                    counter = math.wrappingAdd(math.wrappingMul(counter, 31), i);
                 }
                 return counter;
             }

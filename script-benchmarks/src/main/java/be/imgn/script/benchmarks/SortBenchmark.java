@@ -56,7 +56,7 @@ public class SortBenchmark {
                 var made: List<Target> = [];
                 var seed = 12345;
                 for i in 0..10000 {
-                    seed = seed * 1664525 + 1013904223;
+                    seed = math.wrappingAdd(math.wrappingMul(seed, 1664525), 1013904223);
                     made.add(Target { id: i, distance: f32(seed >>> 8), angle: 0.0 });
                 }
                 return made;
@@ -66,7 +66,7 @@ public class SortBenchmark {
                 var made = Array.filled(10000, 0);
                 var seed = 42;
                 for var value in made {
-                    seed = seed * 1664525 + 1013904223;
+                    seed = math.wrappingAdd(math.wrappingMul(seed, 1664525), 1013904223);
                     value = seed >>> 8;
                 }
                 return made;

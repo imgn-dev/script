@@ -37,23 +37,31 @@ Bitwise operators bind tighter than comparisons, unlike C, so `flags & mask == 0
 
 `+ - * / %` take two operands of the same numeric type and return that type. Unary `-` negates.
 
-**`i32`:** two's complement, wrapping on overflow in every operation, including `-i32.min` and `i32.min / -1` (both
-`i32.min`). `/` truncates toward zero; `%` has the sign of the dividend. Division or remainder by zero **traps**
-with `integer division by zero`.
+**`i32` and `i64`:** 32-bit and 64-bit two's complement, under one rule: when the exact result of `+`, `-`, `*`, unary
+`-` or `/` does not fit in the type, the operation **traps** with `integer overflow`. That covers `i32.max + 1`,
+`-i32.min`, `i32.min / -1`, and their `i64` counterparts; `i32.min % -1` and `i64.min % -1i64` are `0`, which fits.
+The compound assignments (`+=`, `-=`, `*=`, `/=`, 7) follow the rule of their operator. `/` truncates toward zero;
+`%` has the sign of the dividend. Division or remainder by zero **traps** with `integer division by zero`. The result,
+and whether it traps, is the same on every machine. Overflow is not silent because a silent wrap keeps a
+deterministic simulation reproducible but wrong: a counter that goes round to a large negative value replays
+identically on every machine, and the bug it hides replays with it.
 
-**`i64`:** 64-bit two's complement. Unlike `i32`, `i64` arithmetic never wraps: when the exact result of `+`, `-`,
-`*`, unary `-` or `/` does not fit in 64 bits, the operation **traps** with `integer overflow`. That covers
-`i64.max + 1i64`, `-i64.min` and `i64.min / -1i64`; `i64.min % -1i64` is `0`, which fits. `/` truncates toward zero
-and `%` has the sign of the dividend, as for `i32`, and division or remainder by zero traps with `integer division by
-zero`. The result is the same on every machine. An `i64` never mixes with another number: `total + 1` with an `i64`
-`total` is a compile error (E0295) that names the conversion to write, here `total + i64(1)` or `total + 1i64`.
+Where going round is what is wanted, as in a hash or a linear congruential generator, the wrapping forms of `math`
+say so (14.3): `math.wrappingAdd(a, b)`, `wrappingSub`, `wrappingMul` and `wrappingNeg(a)`, each for `i32` and for
+`i64`, give the low 32 or 64 bits of the exact result and never trap, so `math.wrappingAdd(i32.max, 1)` is `i32.min`
+and `math.wrappingNeg(i32.min)` is `i32.min`. They cost what the operator costs. `i32.wrap(x)` keeps the low 32 bits
+of an `i64` (6.8).
+
+An `i64` never mixes with another number: `total + 1` with an `i64` `total` is a compile error (E0295) that names the
+conversion to write, here `total + i64(1)` or `total + 1i64`.
 
 **`f32`:** IEEE 754 binary32 with round-to-nearest-even, no fused multiply-add, and no extended precision, so every
 operation is bit-identical on every machine. Division by zero gives an infinity or NaN and does not trap. `%` is the
 truncating remainder (the sign of the dividend, like C `fmodf`).
 
 The bitwise operators `& | ^ ~` and the shifts `<< >> >>>` take `i32` *(M1)*, and not `i64` (E0296). Shift counts are
-masked to their low 5 bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
+masked to their low 5 bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical. A shift never traps: `<<` discards
+the bits shifted out of the top, so `1 << 31` is `i32.min` and `0x40000000 << 2` is `0`.
 
 ### 6.3 Comparison and equality *(M0, string ordering M1, collections M5)*
 

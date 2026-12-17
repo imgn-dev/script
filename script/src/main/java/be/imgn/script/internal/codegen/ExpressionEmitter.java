@@ -8,6 +8,8 @@ import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.constant.ConstantDescs;
 import java.util.List;
 import java.util.Objects;
@@ -317,7 +319,7 @@ final class ExpressionEmitter {
         }
     }
 
-    /// Emits the instructions of a built-in compiled inline, its operand on the stack. A switch expression, which
+    /// Emits the instructions of a built-in compiled inline, its operands on the stack. A switch expression, which
     /// the compiler checks covers every constant, gives the code builder back.
     private void emitInline(BuiltinFunction.Inline inline) {
         var code = context.code();
@@ -330,6 +332,30 @@ final class ExpressionEmitter {
             case DOUBLE_TO_NEAREST_F32 -> code.d2f();
             // A short, byte or char is already an int on the stack.
             case INT_UNCHANGED -> code;
+            case INT_WRAPPING_ADD,
+                    INT_WRAPPING_SUBTRACT,
+                    INT_WRAPPING_MULTIPLY,
+                    INT_WRAPPING_NEGATE,
+                    LONG_WRAPPING_ADD,
+                    LONG_WRAPPING_SUBTRACT,
+                    LONG_WRAPPING_MULTIPLY,
+                    LONG_WRAPPING_NEGATE -> code.with(OperatorInstruction.of(wrappingInstruction(inline)));
+        };
+    }
+
+    /// Returns the instruction of a wrapping form of `math`: the JVM's integer instructions keep the low bits of the
+    /// exact result, which is the wrapping result.
+    private static Opcode wrappingInstruction(BuiltinFunction.Inline inline) {
+        return switch (inline) {
+            case INT_WRAPPING_ADD -> Opcode.IADD;
+            case INT_WRAPPING_SUBTRACT -> Opcode.ISUB;
+            case INT_WRAPPING_MULTIPLY -> Opcode.IMUL;
+            case INT_WRAPPING_NEGATE -> Opcode.INEG;
+            case LONG_WRAPPING_ADD -> Opcode.LADD;
+            case LONG_WRAPPING_SUBTRACT -> Opcode.LSUB;
+            case LONG_WRAPPING_MULTIPLY -> Opcode.LMUL;
+            case LONG_WRAPPING_NEGATE -> Opcode.LNEG;
+            default -> throw new IllegalArgumentException("not a wrapping form: " + inline);
         };
     }
 

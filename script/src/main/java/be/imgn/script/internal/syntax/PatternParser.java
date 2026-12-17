@@ -1,5 +1,6 @@
 package be.imgn.script.internal.syntax;
 
+import be.imgn.script.TrapKind;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.Pattern.AlternativePattern;
 import be.imgn.script.internal.syntax.Pattern.BindingPattern;
@@ -314,9 +315,20 @@ final class PatternParser {
         if (literal.kind() != TokenKind.INTEGER_LITERAL) {
             return new WildcardPattern(minus.span());
         }
-        // Hexadecimal and binary literals carry their 32-bit value; negation wraps, as in expressions.
-        var negatedValue = (int) -literal.integerValue();
-        return new LiteralPattern(negatedValue, minus.span().to(literal.span()));
+        return negatedInteger(minus, literal);
+    }
+
+    /// Returns the pattern of the `i32` literal `literal` negated by `minus`. Hexadecimal and binary literals carry
+    /// their 32-bit value, which the minus negates as in expressions: `-0x80000000` negates `i32.min`, which would
+    /// trap, and is reported.
+    private Pattern negatedInteger(Token minus, Token literal) {
+        var negatedValue = -literal.integerValue();
+        var span = minus.span().to(literal.span());
+        if (negatedValue != (int) negatedValue) {
+            tokens.report(DiagnosticCode.CONSTANT_TRAPS, span, TrapKind.INTEGER_OVERFLOW.description());
+            return new WildcardPattern(span);
+        }
+        return new LiteralPattern((int) negatedValue, span);
     }
 
     private Pattern parseIntegerLiteral() {

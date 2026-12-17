@@ -1,0 +1,15 @@
+// The wrapping forms of `math` never trap: each gives the low 32 or 64 bits of the exact result, in two's
+// complement, where the operator would trap.
+print(math.wrappingAdd(2, 3)); // expect: 5
+print(math.wrappingAdd(i32.max, 1)); // expect: -2147483648
+print(math.wrappingSub(i32.min, 1)); // expect: 2147483647
+print(math.wrappingMul(i32.max, 2)); // expect: -2
+print(math.wrappingMul(65536, 65536)); // expect: 0
+print(math.wrappingNeg(5)); // expect: -5
+print(math.wrappingNeg(i32.min)); // expect: -2147483648
+print(math.wrappingAdd(2i64, 3i64)); // expect: 5
+print(math.wrappingAdd(i64.max, 1i64)); // expect: -9223372036854775808
+print(math.wrappingSub(i64.min, 1i64)); // expect: 9223372036854775807
+print(math.wrappingMul(i64.max, 2i64)); // expect: -2
+print(math.wrappingMul(4294967296i64, 4294967296i64)); // expect: 0
+print(math.wrappingNeg(i64.min)); // expect: -9223372036854775808

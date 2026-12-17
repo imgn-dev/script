@@ -185,7 +185,7 @@ Design the language yourself. Keep it small, familiar to someone who knows a C-f
 
 ### Numbers
 
-- `i32` arithmetic wraps on overflow (two's complement), identically everywhere. Integer division or remainder by zero is a runtime trap (see "Runtime errors and resource limits").
+- Integer arithmetic traps on overflow, identically everywhere; explicit wrapping functions give two's complement results where wrapping is wanted. Integer division or remainder by zero is a runtime trap (see "Runtime errors and resource limits").
 - `f32` follows IEEE 754 single precision, including infinities and NaN; division by zero does not trap. Define equality and ordering on NaN explicitly, including inside `match` and as map keys.
 - Conversions between `i32` and `f32` are explicit in both directions, since either can lose information.
 - Mathematical functions (trigonometry, powers, square roots, and so on) must return bit-identical results on every machine. Build them on `StrictMath` or on your own implementations, never on methods whose results the JVM is allowed to vary by platform, and state the precision each function guarantees.

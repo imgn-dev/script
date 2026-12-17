@@ -14,12 +14,12 @@ var n = 0;
 while true { // expect trap: execution budget exceeded (limit 40 steps)
     n += 1;
     print(n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
-    count = count * 31 + n * 7 + (count / 3) * (n % 5) + (count ^ n) * 13 + (count + n) * (count - n);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
+    count = math.wrappingAdd(math.wrappingMul(count, 31), n * 7 + (count / 3) % 1000 * (n % 5) + (count ^ n) % 1000);
 }

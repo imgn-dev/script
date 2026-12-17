@@ -1,0 +1,7 @@
+// `0x80000000` is `i32.min`, whose negation does not fit: `-0x80000000` is not a pattern.
+fn describe(n: i32) -> string {
+    return match n {
+        -0x80000000 => "overflow", // expect error E0297: this constant expression traps with 'integer overflow'
+        _ => "other",
+    };
+}

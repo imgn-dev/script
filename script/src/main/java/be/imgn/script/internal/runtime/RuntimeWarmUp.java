@@ -830,11 +830,11 @@ final class RuntimeWarmUp {
                 return words.length + counts.length + copy.length + gone + at;
             }
             fn work(k: i32) -> i32 {
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                total = total * 31 + k * 7 + (total / 3) * (k % 5) + (total ^ k) * 13 + (total + k) * (total - k);
-                return total;
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                total = math.wrappingAdd(math.wrappingMul(total, 31), k * 7 + (total ^ k) % 1000 * (k % 5));
+                return total & 1023;
             }
             // warm-up: metered-entry
             export fn down(n: i32) -> i32 {
@@ -2235,6 +2235,21 @@ final class RuntimeWarmUp {
         results.add(Floats.identical(Float.NaN, Float.NaN));
     }
 
+    /// Calls each `i32` operation that generated code calls, with operands that fit and with operands that trap.
+    private static void warmUpIntegerMath(List<Object> results, int i) {
+        results.add(IntegerArithmetic.add(i, i));
+        results.add(IntegerArithmetic.subtract(i, i));
+        results.add(IntegerArithmetic.multiply(i, i));
+        results.add(IntegerArithmetic.negate(i));
+        addOrTrapKind(results, () -> IntegerArithmetic.add(Integer.MAX_VALUE, i));
+        addOrTrapKind(results, () -> IntegerArithmetic.subtract(Integer.MIN_VALUE, i));
+        addOrTrapKind(results, () -> IntegerArithmetic.multiply(Integer.MAX_VALUE, i + 1));
+        addOrTrapKind(results, () -> IntegerArithmetic.negate(Integer.MIN_VALUE));
+        addOrTrapKind(results, () -> IntegerArithmetic.divide(Integer.MIN_VALUE, -1));
+        results.add(IntegerArithmetic.remainder(Integer.MIN_VALUE, -1));
+        addOrTrapKind(results, () -> DeterministicMath.abs(Integer.MIN_VALUE));
+    }
+
     /// Calls each `i64` operation that generated code calls, with operands that fit and with operands that trap.
     private static void warmUpLongMath(List<Object> results, long l) {
         results.add(LongArithmetic.add(l, l));
@@ -2329,6 +2344,7 @@ final class RuntimeWarmUp {
         warmUpStrings(results);
         results.add(IntegerArithmetic.divide(2, 1));
         results.add(IntegerArithmetic.remainder(2, 1));
+        warmUpIntegerMath(results, results.size());
         warmUpFloats(results);
         warmUpMath(results, results.size(), 1f / results.size());
         warmUpLongMath(results, results.size());

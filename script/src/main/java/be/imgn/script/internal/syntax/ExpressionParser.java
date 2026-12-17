@@ -2,6 +2,7 @@ package be.imgn.script.internal.syntax;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.TrapKind;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.Expression.BinaryExpression;
 import be.imgn.script.internal.syntax.Expression.BlockExpression;
@@ -339,9 +340,15 @@ final class ExpressionParser {
             // The magnitude 9223372036854775808 is carried as Long.MIN_VALUE, which negation leaves as it is.
             return new LongLiteral(-literal.integerValue(), minus.span().to(literal.span()));
         }
-        // Hexadecimal and binary literals carry their 32-bit value; negation wraps, as i32 arithmetic does.
-        var negatedValue = (int) -literal.integerValue();
-        return new IntegerLiteral(negatedValue, minus.span().to(literal.span()));
+        // Hexadecimal and binary literals carry their 32-bit value, which the minus negates as `i32` arithmetic
+        // does: `-0x80000000` negates `i32.min`, which would trap.
+        var negatedValue = -literal.integerValue();
+        var span = minus.span().to(literal.span());
+        if (negatedValue != (int) negatedValue) {
+            tokens.report(DiagnosticCode.CONSTANT_TRAPS, span, TrapKind.INTEGER_OVERFLOW.description());
+            return new ErrorExpression(span);
+        }
+        return new IntegerLiteral((int) negatedValue, span);
     }
 
     private Expression parseMemberAccess(Expression receiver) {

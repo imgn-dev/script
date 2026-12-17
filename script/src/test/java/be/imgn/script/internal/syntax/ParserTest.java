@@ -84,7 +84,7 @@ class ParserTest {
             value = {
                 "-2147483648 ~ -2147483648",
                 "- 2147483648 ~ -2147483648",
-                "-0x80000000 ~ -2147483648",
+                "-0x7FFFFFFF ~ -2147483647",
                 "-0xFFFFFFFF ~ 1",
                 "-5 ~ -5"
             })
@@ -147,6 +147,15 @@ class ParserTest {
         parse("print(-(2147483648));\nprint(x - 2147483648);");
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0104", "E0104");
+    }
+
+    /// A hexadecimal literal holds its 32-bit value, so `0x80000000` is `i32.min`, whose negation does not fit: the
+    /// negative literal is reported as a constant expression that traps.
+    @Test
+    void aNegativeHexadecimalLiteralOfTheMinimumOverflows() {
+        parse("print(-0x80000000);\nprint(-0b10000000000000000000000000000000);");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0297", "E0297");
     }
 
     @Test

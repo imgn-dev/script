@@ -1,1 +1,8 @@
-print(-2147483648 % -1); // expect: 0
+// `i32.min % -1` is 0: the remainder fits even though the quotient does not.
+{
+    let low = i32.min;
+    let minusOne = -1;
+    print(low % minusOne); // expect: 0
+    print(i32.max % minusOne); // expect: 0
+    print(-2147483648 % -1); // expect: 0
+}
