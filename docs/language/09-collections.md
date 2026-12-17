@@ -438,7 +438,9 @@ elements.
   decides only when an allocation happens, never a result. *(M8)* In a metered engine, a storage's capacity follows
   its length instead, so that what it holds stays within what its allocation budget charged (15): a copy allocates
   the capacity its length needs, a removal that leaves a quarter of the capacity used halves it, and `clear` drops
-  any storage of more than 256 bytes; a sort's shared scratch is kept only up to 4,096 elements.
+  any storage of more than 256 bytes; a sort's shared scratch is kept only up to 4,096 elements. A map addition or
+  removal that moves the length across a power of two (8, 16, 32...) also charges the new index it builds, 8 bytes
+  per entry of the new power of two, so adding and removing one key there back and forth pays for every index.
 - *(M7)* **Saves.** A collection is saved with the VM as its length and its elements, a map as its entries in insertion
   order, each storage once however many variables, elements and captures share it, so a restored VM shares and copies
   exactly as the saved one did ([design 5.13](../design/05-13-serialization-and-hot-reload.md)). Capacities and removed
@@ -455,10 +457,10 @@ elements.
   keys are kept with the storage, made at its first use and grown with it, and the order a sort computes is kept per
   element layout, grown to the longest list sorted, so the first sort of a longer list allocates. Their speed, measured
   by the milestone 6 benchmarks ([benchmarks](../milestones/06-modules-functions-events/benchmarks.md)): `sortBy` over
-  10,000 structs is faster than `ArrayList.sort` of Java records; `removeWhere` of half of 10,000 structs takes about
-  3.4 times as long as a hand-written compaction of Java arrays, since it moves each kept element column by column
-  through the runtime; and `sort()` of an `Array<i32>`, a stable merge sort, about twice as long as `Arrays.sort` of an
-  `int[]`.
+  10,000 structs is faster than `ArrayList.sort` of Java records; `removeWhere` of half of 10,000 structs, with the
+  refill that follows it, takes about 1.8 times as long as a hand-written compaction of Java arrays (milestone 10
+  [benchmarks](../milestones/10-coroutines/benchmarks.md), after the milestone); and `sort()` of an `Array<i32>` about
+  as long as `Arrays.sort` of an `int[]` (milestone 9).
 - *(M8)* **Runtime work under limits.** In a metered engine (15), what a collection's members do in proportion to
   its length is charged to the execution budget before they start, one step per 16 elements (counting each field of
   a struct element): `filled`, a literal and a copy charge their elements, `insert` and the removals the elements they
@@ -468,7 +470,12 @@ elements.
   live keys alone, rebuilding it in insertion order each time its length crosses a power of two (8, 16, 32...),
   which is charged too, so a lookup probes the same slots and costs the same after removals, a save and restore or a
   reload as in the map built afresh from its entries, on every machine ([design
-  4.2](../design/04-data-layout.md)). An unmetered engine charges nothing and keeps the faster layout of M5.
+  4.2](../design/04-data-layout.md)). A removal costs a few slots of the index whatever the order the keys are
+  removed in, sequential keys oldest first included; only keys chosen to collide make it move, and be charged, as
+  many slots as the colliding keys inserted after it. Rebuilding the index, when the length crosses a power of two
+  either way, or copying the map takes time in proportion to its length whatever the keys, so no key
+  set makes a map do more work than its charges cover. An unmetered engine charges nothing and keeps the faster
+  layout of M5.
 - **Maximum length.** A collection holds at most `2147483639` elements (`Integer.MAX_VALUE - 8`, the largest array
   the JVM allocates), a map at most 2^29 entries; going beyond traps with `collection too large`. Long before that,
   an allocation the JVM's heap cannot satisfy reaches the host as an `OutOfMemoryError`. *(M8)* A metered engine's

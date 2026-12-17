@@ -3,6 +3,7 @@ package be.imgn.script.internal.save.evolution;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.ModuleIndex;
 import be.imgn.script.internal.save.SaveFormat;
 import be.imgn.script.internal.save.SlotProvider;
@@ -24,7 +25,7 @@ final class RestoredCoroutines {
     private final Layouts layouts;
     private final Decisions decisions;
     private final SaveSkeleton skeleton;
-    private final @Nullable CoroutineFrame[] frames;
+    private final @Nullable CoroutineHandle[] handles;
 
     /// The first slot of each frame variable's scalars in the frame's arrays of each kind, by current function.
     /// Looked up only.
@@ -41,32 +42,38 @@ final class RestoredCoroutines {
         this.layouts = layouts;
         this.decisions = decisions;
         this.skeleton = skeleton;
-        this.frames = new CoroutineFrame[skeleton.coroutines().size()];
+        this.handles = new CoroutineHandle[skeleton.coroutines().size()];
     }
 
-    /// Returns the coroutine of the entry `entry`, made the first time.
-    CoroutineFrame frame(int entry) {
-        var frame = frames[entry];
-        if (frame == null) {
-            frame = make(entry);
-            frames[entry] = frame;
+    /// Returns the handle of the coroutine of the entry `entry`, made the first time.
+    CoroutineHandle handle(int entry) {
+        var handle = handles[entry];
+        if (handle == null) {
+            handle = make(entry);
+            handles[entry] = handle;
         }
-        return frame;
+        return handle;
     }
 
-    private CoroutineFrame make(int entry) {
+    /// Returns the frame of the coroutine of the entry `entry`, one that goes on, restarts or holds a result.
+    private CoroutineFrame frame(int entry) {
+        return Objects.requireNonNull(handle(entry).frame(), "a coroutine with a frame");
+    }
+
+    private CoroutineHandle make(int entry) {
         return switch (matching.outcome(entry)) {
-            case CoroutineMatching.FINISHED -> provider.endedCoroutine(true, matching.owned(entry));
-            case CoroutineMatching.CANCELLED -> provider.endedCoroutine(false, false);
+            case CoroutineMatching.FINISHED -> provider.endedCoroutine(true);
+            case CoroutineMatching.CANCELLED -> provider.endedCoroutine(false);
             case CoroutineMatching.RESULT -> {
                 var frame = bound(entry, ModuleIndex.NONE, true);
                 frame.restoreFinished(true);
-                yield frame;
+                yield frame.handle();
             }
             default -> {
                 var position = matching.saved(entry).startingModule();
                 var name = Objects.requireNonNull(decisions.moduleNames()[position], "a kept starting module");
-                yield bound(entry, provider.moduleIndex(name), matching.owned(entry));
+                yield bound(entry, provider.moduleIndex(name), matching.owned(entry))
+                        .handle();
             }
         };
     }
@@ -154,7 +161,7 @@ final class RestoredCoroutines {
     /// clock, the tick and those coroutines, in entry order, which is their start order.
     DetachedState.Coroutines finish() {
         var live = new ArrayList<CoroutineFrame>();
-        for (var entry = 0; entry < frames.length; entry++) {
+        for (var entry = 0; entry < handles.length; entry++) {
             var outcome = matching.outcome(entry);
             if (outcome != CoroutineMatching.SUSPENDED && outcome != CoroutineMatching.RESET) {
                 continue;
@@ -175,7 +182,7 @@ final class RestoredCoroutines {
                         kind,
                         saved.deadline(),
                         saved.suspendedTick(),
-                        joined < 0 ? null : frame(joined),
+                        joined < 0 ? null : handle(joined),
                         matching.owns(entry));
             }
             live.add(frame);

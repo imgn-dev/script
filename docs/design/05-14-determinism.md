@@ -66,10 +66,11 @@
   state, never of the JIT, a capacity or the history that led to the state, so a budget or a depth limit traps at the
   same point on every JVM and after a save and restore or a reload. Runtime work charges by lengths, never capacities
   (5.7). A metered map's index is the one inserting its live keys in entry order into an empty index of `2 ×
-  cap(length)` slots builds: an insertion that changes `cap(length)` rebuilds it, a removal deletes its key's slot by
-  backward shift (Knuth's Algorithm R) instead of leaving a tombstone, and a restore rebuilds it, so a lookup probes the
-  same slots, and is charged the same, whatever insertions and removals came before (4.2). An unmetered map keeps its
-  capacity-sized index with tombstones: nothing observable depends on it. `MapLayoutTest` compares the index after each
-  operation with a fresh build; `DeterminismTest` compares every charge of the suite's limit files and a file per
-  directory in-process, in an interpreted child JVM (`-Xint`), with a save and restore before each snippet and with a
+  cap(length)` slots builds, each cluster ordered by first slot and then by entry number (Robin Hood hashing), which
+  makes the layout a function of the keys and their order alone: an insertion that changes `cap(length)` rebuilds it,
+  a removal deletes its key's slot by backward shift instead of leaving a tombstone, and a restore rebuilds it, so a
+  lookup probes the same slots, and is charged the same, whatever insertions and removals came before (4.2). An
+  unmetered map keeps its capacity-sized index with tombstones: nothing observable depends on it. `MapLayoutTest`
+  compares the index after each operation with a fresh build; `DeterminismTest` compares every charge of the suite's
+  limit files and a file per directory in-process, in an interpreted child JVM (`-Xint`), with a save and restore before each snippet and with a
   reload before the snippets.

@@ -7,8 +7,6 @@ import be.imgn.script.internal.save.ScalarSource;
 import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
@@ -33,9 +31,6 @@ import org.jspecify.annotations.Nullable;
 /// its last comparison, and references past it are cleared, so it never keeps what a former value held
 /// reachable, an old installation's function values included.
 public final class ValueCapture implements ValueVisitor {
-
-    /// The elements of [#references], compared by identity.
-    private static final VarHandle REFERENCES = MethodHandles.arrayElementVarHandle(Object[].class);
 
     /// The positions a new capture has room for before its buffers grow.
     private static final int INITIAL_CAPACITY = 4;
@@ -265,9 +260,15 @@ public final class ValueCapture implements ValueVisitor {
         if (references[index] instanceof String text) {
             return current instanceof String other && text.equals(other);
         }
-        // Identity, which a compare-and-set that writes back the value it expects tests without changing anything:
-        // a Java object, a function value or a subscription is the same only as itself, whatever its class's equals.
-        return REFERENCES.compareAndSet(references, index, current, current);
+        return isSameObject(references[index], current);
+    }
+
+    /// Returns whether `first` and `second` are the same object. Identity, not `equals`, is the sameness wanted: a
+    /// Java object, a function value or a subscription is the same only as itself, and a host class's `equals`
+    /// called here would run host code at the end of host calls and miss a replacement by an equal object.
+    @SuppressWarnings("ReferenceEquality")
+    private static boolean isSameObject(@Nullable Object first, @Nullable Object second) {
+        return first == second;
     }
 
     /// The storages one comparison met, each numbered once, in the order met, with the type it was met as: an

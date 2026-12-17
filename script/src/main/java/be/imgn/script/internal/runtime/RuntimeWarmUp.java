@@ -20,6 +20,7 @@ import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.CoroutineStarter;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
@@ -1198,12 +1199,13 @@ final class RuntimeWarmUp {
         frame.storeInt(0, 1);
         frame.storeFloat(0, HALF_SECOND);
         frame.storeReference(0, MODULE_NAME);
-        results.add(starter.start(frame).done());
+        var handle = starter.start(frame);
+        results.add(handle.done());
         // The borrow checker's assertion at a suspension, which code compiled with it calls.
         BorrowChecks.checkSuspension(frame, 1);
         runtime.advance(1);
-        frame.cancel();
-        results.add(frame.done());
+        handle.cancel();
+        results.add(handle.done());
         warmUpJoins(runtime, results);
     }
 
@@ -1498,7 +1500,7 @@ final class RuntimeWarmUp {
     static int resumeWarmJoiner(@Nullable FunctionValue value, CoroutineFrame frame) {
         var sum = 0f;
         for (var index = 0; index < JOINED_CHILDREN; index++) {
-            var child = (CoroutineFrame) requireNonNull(frame.referenceSlot(index));
+            var child = (CoroutineHandle) requireNonNull(frame.referenceSlot(index));
             if (!frame.join(index + 1, child, true)) {
                 return CoroutineFrame.SUSPENDED;
             }

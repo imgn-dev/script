@@ -93,6 +93,9 @@ public final class VmRuntime {
     /// (milestone 6 design 6.8).
     private static final long NO_INSTALLATION = 0;
 
+    /// Why a VM is unusable once a throwable cut short the undoing of a failed installation.
+    private static final String UNDOING_FAILED = "this VM failed to undo a failed installation; create a new VM";
+
     private final EngineState engineState;
     private final VmServices services;
     private final DeterministicRandom random;
@@ -797,24 +800,42 @@ public final class VmRuntime {
             installed = true;
         } finally {
             if (!installed) {
-                // The slots go before the name, so that no installation of the same name can exist while a value
-                // of this one still calls its code.
-                var slots = FunctionConstants.slotsOf(moduleName, compiled.linkage(), linkageTable);
-                events.cancelInstallation(installation, slots);
-                scheduler.cancelInstallation(slots, links.moduleIndex());
-                FunctionConstants.retire(moduleName, compiled.linkage(), linkageTable);
-                keepRetired(slots, schema);
-                adjustSize(-cellBytes(module));
-                releaseCells(VmRoots.cellsOf(module));
-                globals.removeDependant(moduleName, dependencies);
-                globals.releasePublications(moduleName);
-                modulesByName.remove(moduleName);
-                snippets.purgeModule(moduleName);
-                if (meter != null && entryState.nesting() == 0) {
-                    // What the initialiser's trap left unreleased is garbage now, which only a walk leaves out
-                    // (milestone 8 design VS2); a failure during a call keeps the size until the next recount.
-                    entryState.settle();
-                }
+                undoInstallation(module, compiled, linkageTable, installation);
+            }
+        }
+    }
+
+    /// Undoes the installation of `module`, numbered `installation`, which `compiled` defined with the linkage
+    /// `linkageTable`, after its initialiser or a later step failed. A throwable that cuts the undoing short leaves
+    /// a half-installed module, its subscriptions or coroutines possibly live: the VM is unusable then, as after a
+    /// failed rollback.
+    private void undoInstallation(
+            InstalledModule module, CompilationResult compiled, List<Object> linkageTable, long installation) {
+        var moduleName = module.name();
+        var undone = false;
+        try {
+            // The slots go before the name, so that no installation of the same name can exist while a value of
+            // this one still calls its code.
+            var slots = FunctionConstants.slotsOf(moduleName, compiled.linkage(), linkageTable);
+            events.cancelInstallation(installation, slots);
+            scheduler.cancelInstallation(slots, module.links().moduleIndex());
+            FunctionConstants.retire(moduleName, compiled.linkage(), linkageTable);
+            keepRetired(slots, Objects.requireNonNull(compiled.stateSchema(), "stateSchema"));
+            adjustSize(-cellBytes(module));
+            releaseCells(VmRoots.cellsOf(module));
+            globals.removeDependant(moduleName, compiled.dependencies());
+            globals.releasePublications(moduleName);
+            modulesByName.remove(moduleName);
+            snippets.purgeModule(moduleName);
+            if (meter != null && entryState.nesting() == 0) {
+                // What the initialiser's trap left unreleased is garbage now, which only a walk leaves out
+                // (milestone 8 design VS2); a failure during a call keeps the size until the next recount.
+                entryState.settle();
+            }
+            undone = true;
+        } finally {
+            if (!undone) {
+                entryState.markFailed(UNDOING_FAILED);
             }
         }
     }

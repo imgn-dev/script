@@ -64,9 +64,14 @@ public final class RuntimeHooks {
     /// cascade short.
     public static final String CASCADE = "cascade";
 
-    /// Reached twice in each end of a coroutine (milestone 10 design 3.3): before the coroutine's status changes,
-    /// and after, so that a test fails an end halfway.
+    /// Reached at each step of the end of a coroutine (milestone 10 design 3.3): as it begins, then, in each run of
+    /// its steps, after its status changed, after its waiters and child were taken and after its frame was
+    /// released, so that a test fails an end at any step.
     public static final String COROUTINE_END = "coroutine end";
+
+    /// Reached in a coroutine's start once its first run suspended, before the coroutine joins the list (milestone
+    /// 10 design 4.1).
+    public static final String COROUTINE_START = "coroutine start";
 
     /// Reached for the work of a save, a restore and the round trip of a reload (milestone 7 design 4.3, FMT5,
     /// 5.13 "Bounded cost"), so that a test bounds that work by the size of the save rather than by the time it
@@ -75,6 +80,16 @@ public final class RuntimeHooks {
     /// or the saved state controls otherwise: a character of a string read, written, hashed, compared or copied,
     /// an element read or written, an entry checked, a step of a walk.
     public static final String SAVE_WORK = "save work";
+
+    /// Reached once by each build of a metered map's index from its live entries (milestone 8 design EB5), with the
+    /// slots and entries its passes visit as units, [#reach(String, long)], so that a test bounds that work by the
+    /// steps the build is charged rather than by the time it takes.
+    public static final String MAP_INDEX_WORK = "map index work";
+
+    /// Reached by each allocation of a map's index or of the scratch a metered map's index build lists its entries
+    /// in, with the bytes of the array as units, [#reach(String, long)], so that a test compares them with what the
+    /// allocation budget is charged.
+    public static final String MAP_INDEX_ALLOCATION = "map index allocation";
 
     /// The hook of each thread that installed one; `null` while none is installed, which is always the case in
     /// production. Written only under the class's lock; [#reach(String)] reads it without the lock, which is safe:

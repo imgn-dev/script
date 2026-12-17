@@ -1,7 +1,7 @@
 package be.imgn.script.internal.inspect;
 
 import be.imgn.script.internal.runtime.FunctionIdentity;
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Scheduler;
 import be.imgn.script.internal.runtime.support.Storage;
@@ -318,14 +318,14 @@ public final class InspectionText implements ValueVisitor {
             case BoundExpression.FunctionConstant constant -> "fn " + constantFunctionName(constant);
             case Subscription subscription ->
                 subscription.isCancelled() ? "subscription cancelled" : "subscription " + subscription.eventPath();
-            case CoroutineFrame coroutine -> coroutineText(coroutine);
+            case CoroutineHandle coroutine -> coroutineText(coroutine);
             default -> "<" + javaClassName(type, value) + ">";
         };
     }
 
     /// Returns the text of a coroutine handle (milestone 10 design 2.5): its function, which a coroutine that
     /// ended before a save was taken no longer has once restored.
-    private static String coroutineText(CoroutineFrame coroutine) {
+    private static String coroutineText(CoroutineHandle coroutine) {
         return Scheduler.isEndedShell(coroutine)
                 ? "<coroutine ended>"
                 : "<coroutine " + functionName(coroutine.resumeSlot().identity()) + ">";

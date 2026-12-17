@@ -52,7 +52,7 @@ class CoroutineBytecodeTest {
         var start = method("walk$start");
 
         assertThat(start.methodTypeSymbol().descriptorString())
-                .isEqualTo("(" + SUPPORT + "CoroutineStarter;IF)" + SUPPORT + "CoroutineFrame;");
+                .isEqualTo("(" + SUPPORT + "CoroutineStarter;IF)" + SUPPORT + "CoroutineHandle;");
         assertThat(start.flags().has(AccessFlag.PRIVATE)).isTrue();
         assertThat(start.flags().has(AccessFlag.STATIC)).isTrue();
         assertThat(start.findAttribute(Attributes.methodParameters())

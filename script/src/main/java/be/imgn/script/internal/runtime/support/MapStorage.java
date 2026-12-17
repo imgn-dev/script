@@ -24,12 +24,15 @@ import org.jspecify.annotations.Nullable;
 /// **The index of a metered map** (milestone 8 design EB5) is a function of its live keys, so that its probes,
 /// and their charges, are the same before and after a save and a restore: it has `2 × cap(length)` slots
 /// ([#cap(int)]), whatever the capacity, and is rebuilt from the live entries in entry order when `cap(length)`
-/// changes, a rebuild charged `3 × cap(length) / 16` steps; a removal deletes its key's slot by backward shift
-/// (Knuth's Algorithm R), which leaves the index as if the key had never been inserted, instead of a tombstone.
-/// So the index is always the one inserting the live keys in entry order into an empty index of that size
-/// builds, which is what a restore builds. The metered twins ([#appendEntryMetered()],
-/// [#removeEntryMetered(int)]) keep it so; the other methods size it by the mode, through one null test of the
-/// meter next to the allocation.
+/// changes, a rebuild charged `3 × cap(length) / 16` steps. Each cluster keeps its entries ordered by first slot,
+/// then by entry number (Robin Hood hashing): an insertion takes its place in that order and moves the later
+/// entries of the cluster one slot on, and a removal deletes its key's slot by backward shift, moving back the
+/// later entries up to one at its first slot, which leaves the index as if the key had never been inserted,
+/// instead of a tombstone. So the index is always the one inserting the live keys in entry order into an empty
+/// index of that size builds, which is what a restore builds; and a removal moves only the entries after it that
+/// lie past their first slot, not the rest of a cluster that sequential keys make long. The metered twins
+/// ([#appendEntryMetered()], [#removeEntryMetered(int)]) keep it so; the other methods size it by the mode,
+/// through one null test of the meter next to the allocation.
 ///
 /// Every method follows R8's order: it allocates everything before it changes anything, and a new entry's columns
 /// are written by generated code before the call that publishes it. Entries beyond the entry count, and removed
@@ -63,6 +66,10 @@ public final class MapStorage extends Storage {
     /// The units of work a metered map's index rebuild costs per entry of `cap(length)`: its two slots per entry,
     /// and the hash each reads (milestone 8 design EB5).
     private static final long REBUILD_UNITS_PER_SLOT = 3;
+
+    /// The passes over its slots of a metered map's index build ([#indexEntriesInOrder(int[])]): zeroing them,
+    /// finding the wrapped entries, turning counts into positions, and emptying them.
+    private static final int SLOT_PASSES = 4;
 
     private Columns columns;
     private int[] hashes;
@@ -146,9 +153,16 @@ public final class MapStorage extends Storage {
         return size;
     }
 
+    /// Returns the bytes of an `int[]` of `length` elements, as the allocation budget charges an array: an index
+    /// of `length` slots, or the scratch of a build of `length` entries.
+    private static long arrayBytes(int length) {
+        return Meter.ARRAY_BYTES + (long) Meter.INT_BYTES * length;
+    }
+
     /// Returns an index of `size` slots, every slot empty.
     private static int[] emptyIndexOf(int size) {
         RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+        RuntimeHooks.reach(RuntimeHooks.MAP_INDEX_ALLOCATION, arrayBytes(size));
         var slots = new int[size];
         Arrays.fill(slots, EMPTY_SLOT);
         return slots;
@@ -330,7 +344,7 @@ public final class MapStorage extends Storage {
     @Override
     MapStorage unretainedCopy() {
         if (shape().meter() != null) {
-            return compactedCopy(cap(length));
+            return compactedCopy(cap(length), entryOrder(length));
         }
         var copiedColumns = Columns.allocate(shape(), capacity);
         var copy = new MapStorage(shape(), copiedColumns, capacity, emptyIndexOf(index.length), 1);
@@ -345,12 +359,12 @@ public final class MapStorage extends Storage {
 
     /// Returns a metered VM's copy of this map with `copiedCapacity` entries, at least the length (milestone 8
     /// design AL1): the live entries in order, without the removed ones, and the index of `2 × cap(length)` slots
-    /// they build (EB5).
-    private MapStorage compactedCopy(int copiedCapacity) {
+    /// they build (EB5), which lists its entries in `order`, at least the length.
+    private MapStorage compactedCopy(int copiedCapacity, int[] order) {
         var copy = new MapStorage(
                 shape(), Columns.allocate(shape(), copiedCapacity), copiedCapacity, emptyIndex(cap(length)), 1);
         copyLiveEntriesInto(copy);
-        copy.indexEntries();
+        copy.indexEntriesInOrder(order);
         return copy;
     }
 
@@ -398,9 +412,11 @@ public final class MapStorage extends Storage {
     }
 
     /// Moves the live entries down over the removed ones, keeping their order, and rebuilds the index, of
-    /// `2 × cap(length)` slots for a metered map. Only the new index is allocated, before anything changes (R8).
+    /// `2 × cap(length)` slots for a metered map, whose old index, as long, serves as the build's scratch. Only the
+    /// new index is allocated, before anything changes (R8).
     private void compact() {
         var rebuilt = shape().meter() == null ? emptyIndex(capacity) : emptyIndex(cap(length));
+        var order = shape().meter() == null ? null : index;
         var live = 0;
         for (var entry = 0; entry < entryCount; entry++) {
             if (!removed[entry]) {
@@ -416,7 +432,11 @@ public final class MapStorage extends Storage {
         Arrays.fill(removed, 0, entryCount, false);
         entryCount = live;
         index = rebuilt;
-        indexEntries();
+        if (order == null) {
+            indexEntries();
+        } else {
+            indexEntriesInOrder(order);
+        }
     }
 
     /// Replaces the entries and the index with new ones of the next capacity: 8 when smaller, otherwise twice the
@@ -448,14 +468,106 @@ public final class MapStorage extends Storage {
         }
     }
 
-    /// Writes the slot of each live entry into the index, which is empty: removed entries need no tombstone in a
-    /// new index.
+    /// Writes the slot of each live entry into an unmetered map's index, which is empty, in entry order: removed
+    /// entries need no tombstone in a new index.
     private void indexEntries() {
         for (var entry = 0; entry < entryCount; entry++) {
             if (!removed[entry]) {
                 index[freeSlot(hashes[entry])] = entry;
             }
         }
+    }
+
+    /// Returns the scratch [#indexEntriesInOrder(int[])] lists the `live` entries of a copy in, which its creation's
+    /// charge covers; a map that replaces its own index lends the old one as the scratch instead.
+    private static int[] entryOrder(int live) {
+        RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+        RuntimeHooks.reach(RuntimeHooks.MAP_INDEX_ALLOCATION, arrayBytes(live));
+        return new int[live];
+    }
+
+    /// Writes the slot of each live entry into a metered map's index, which is new, as inserting them in entry order
+    /// with [#insertInOrder(int)] places them (milestone 8 design EB5), in time linear in the index's size and the
+    /// entries whatever the keys, so that the work stays within the `3 × cap / 16` steps a rebuild is charged:
+    /// inserting them one by one walks a cluster once per entry, quadratic in the length for keys chosen to
+    /// collide. It counts the live entries of each first slot in the index, finds how many entries the clusters
+    /// that reach the last slot wrap into the first ones ([#wrappedEntries()]), lists the live entries in `order`
+    /// (the map's old index, or [#entryOrder(int)] for a copy: at least one place per live entry, its contents
+    /// overwritten) grouped by first slot and in entry order within one,
+    /// and lays them out from the slot after the wrapped ones, each at its first slot or right after the one
+    /// before.
+    private void indexEntriesInOrder(int[] order) {
+        Arrays.fill(index, 0);
+        for (var entry = 0; entry < entryCount; entry++) {
+            if (!removed[entry]) {
+                index[firstSlot(hashes[entry])]++;
+            }
+        }
+        var wrapped = wrappedEntries();
+        var live = 0;
+        for (var slot = 0; slot < index.length; slot++) {
+            var count = index[slot];
+            index[slot] = live;
+            live += count;
+        }
+        for (var entry = 0; entry < entryCount; entry++) {
+            if (!removed[entry]) {
+                order[index[firstSlot(hashes[entry])]++] = entry;
+            }
+        }
+        Arrays.fill(index, EMPTY_SLOT);
+        var next = wrapped;
+        for (var position = 0; position < live; position++) {
+            var entry = order[position];
+            var slot = Math.max(firstSlot(hashes[entry]), next);
+            index[slot & (index.length - 1)] = entry;
+            next = slot + 1;
+        }
+        RuntimeHooks.reach(RuntimeHooks.MAP_INDEX_WORK, (long) SLOT_PASSES * index.length + 2L * entryCount + live);
+    }
+
+    /// Returns how many entries the clusters that reach the last slot of a metered map's index place in its first
+    /// slots, the index holding the number of live entries of each first slot: laid out from slot 0 without
+    /// wrapping, each first slot's entries from that slot or right after the ones before, the entries end that
+    /// many slots past the last. The true layout has an empty slot, since the index has at least twice as many
+    /// slots as entries; from there on, the layout from slot 0 is the true one, so what passes the last slot is
+    /// too.
+    private int wrappedEntries() {
+        var next = 0;
+        for (var slot = 0; slot < index.length; slot++) {
+            var count = index[slot];
+            if (count > 0) {
+                next = Math.max(slot, next) + count;
+            }
+        }
+        return Math.max(0, next - index.length);
+    }
+
+    /// Writes the slot of `entry`, newer than every entry the index holds, into a metered map's index (milestone 8
+    /// design EB5), so that each cluster keeps its entries ordered by first slot, and by entry number for one first
+    /// slot (Robin Hood hashing with linear probing): it passes every entry that is as far from its first slot as
+    /// `entry` would be there, or farther, takes the slot of the first one that is nearer, or the empty slot that
+    /// ends the cluster, and moves each later entry of the cluster one slot on. It touches the slots from the
+    /// first one `entry` probes to the empty one, those the lookup that found the key absent probed.
+    private void insertInOrder(int entry) {
+        var slot = firstSlot(hashes[entry]);
+        var distance = 0;
+        while (index[slot] != EMPTY_SLOT && distanceFromFirstSlot(slot) >= distance) {
+            slot = nextSlot(slot);
+            distance++;
+        }
+        var moving = entry;
+        while (moving != EMPTY_SLOT) {
+            var displaced = index[slot];
+            index[slot] = moving;
+            moving = displaced;
+            slot = nextSlot(slot);
+        }
+    }
+
+    /// Returns how many slots the entry at `slot`, a taken slot, lies after the first slot its key probes.
+    private int distanceFromFirstSlot(int slot) {
+        return (slot - firstSlot(hashes[index[slot]])) & (index.length - 1);
     }
 
     /// Returns the first empty slot a key of hash `hash` probes; there always is one, since the index has at
@@ -471,21 +583,24 @@ public final class MapStorage extends Storage {
     /// Publishes the first `count` entries of a map a load built (milestone 7 design V9, plan refinement 5): their
     /// columns and hashes written, and `loadedIndex`, from [#loadingIndex(int)] for this map's capacity, holding
     /// the slot of each, as [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] wrote it. A metered map
-    /// then rebuilds its index at `2 × cap(count)` slots, in entry order (milestone 8 design EB5). For the
-    /// runtime.
+    /// then rebuilds its index at `2 × cap(count)` slots, in entry order (milestone 8 design EB5), with
+    /// `loadedIndex` as the build's scratch. For the runtime.
     ///
     /// @throws IllegalArgumentException if `count` is above the capacity or the index is not of the capacity's size
     public void publishLoadedEntries(int[] loadedIndex, int count) {
         if (count > capacity || loadedIndex.length != indexSize(capacity)) {
             throw new IllegalArgumentException("a loaded index that does not fit the map's capacity");
         }
-        var metered = shape().meter() != null;
-        index = metered ? emptyIndex(cap(count)) : loadedIndex;
+        if (shape().meter() == null) {
+            index = loadedIndex;
+            entryCount = count;
+            length = count;
+            return;
+        }
+        index = emptyIndex(cap(count));
         entryCount = count;
         length = count;
-        if (metered) {
-            indexEntries();
-        }
+        indexEntriesInOrder(loadedIndex);
     }
 
     /// Publishes the entry generated code wrote at entry [#entryCount()], after [#reserveEntry(int)]: its index
@@ -514,9 +629,11 @@ public final class MapStorage extends Storage {
     }
 
     /// The metered twin of [#appendEntry()] (milestone 8 design MT6, VS2, EB5): when the new length changes
-    /// `cap(length)`, charges the index's rebuild; adds the new entry's row and strings, its key's and its value's,
-    /// to the VM's size; traps with `execution budget exceeded` or `vm size exceeded` before the entry is published
-    /// if they do not fit; then rebuilds the index if its size changes, and publishes the entry.
+    /// `cap(length)`, charges the index's rebuild, its work and the bytes of the new index; adds the new entry's
+    /// row and strings, its key's and its value's, to the VM's size; traps with `execution budget exceeded`,
+    /// `allocation budget exceeded` or `vm size exceeded` before the entry is published if they do not fit; then
+    /// rebuilds the index if its size changes, the old index serving as the build's scratch, and publishes the
+    /// entry in its cluster's order.
     public void appendEntryMetered() {
         var rebuilds = cap(length + 1) != cap(length);
         var meter = meter();
@@ -525,7 +642,7 @@ public final class MapStorage extends Storage {
             if (rebuilds) {
                 meter.chargeWork(REBUILD_UNITS_PER_SLOT * cap(length + 1));
             }
-            meter.allocate(rowsBytes(Meter.ROWS_PER_ADDITION));
+            meter.allocate(rowsBytes(Meter.ROWS_PER_ADDITION) + (rebuilds ? rebuiltIndexBytes(length + 1) : 0));
             meter.grow(entryBytes(entryCount));
         } catch (ScriptTrap trap) {
             // No reader and no release would reach the entry beyond the entry count: the trap changes nothing.
@@ -534,16 +651,20 @@ public final class MapStorage extends Storage {
             throw trap;
         }
         if (rebuilds) {
+            var old = index;
             index = emptyIndex(cap(length + 1));
-            indexEntries();
+            indexEntriesInOrder(old);
         }
-        appendEntry();
+        insertInOrder(entryCount);
+        entryCount++;
+        length++;
     }
 
-    /// The metered twin of [#removeEntry(int)] (milestone 8 design EB5): charges the work on the index, then
-    /// removes the entry, deleting its slot by backward shift, or rebuilding the index when the new length changes
-    /// `cap(length)`, and takes the entry's row and strings from the VM's size. The shift moves up to the rest of
-    /// the slot's cluster, which it charges: the lookup that found the entry charged the probes up to its slot.
+    /// The metered twin of [#removeEntry(int)] (milestone 8 design EB5): charges the work on the index, and the
+    /// bytes of a new index when the new length changes `cap(length)`, then removes the entry, deleting its slot by
+    /// backward shift, or rebuilding the index, the old one serving as the build's scratch, and takes the entry's
+    /// row and strings from the VM's size. The shift moves the entries after the slot that do not lie at their
+    /// first slot, which it charges: the lookup that found the entry charged the probes up to its slot.
     public void removeEntryMetered(int entry) {
         requireUnpinned();
         if (entry < 0) {
@@ -553,26 +674,35 @@ public final class MapStorage extends Storage {
         var bytes = entryBytes(entry);
         var slot = slotOf(entry);
         var rebuilds = cap(length - 1) != cap(length);
-        meter.chargeWork(rebuilds ? REBUILD_UNITS_PER_SLOT * cap(length - 1) : clusterAfter(slot));
-        meter.allocate(rowsBytes(Meter.ROWS_PER_REMOVAL));
+        meter.chargeWork(rebuilds ? REBUILD_UNITS_PER_SLOT * cap(length - 1) : shiftedAfter(slot));
+        meter.allocate(rowsBytes(Meter.ROWS_PER_REMOVAL) + (rebuilds ? rebuiltIndexBytes(length - 1) : 0));
         var rebuilt = rebuilds ? emptyIndex(cap(length - 1)) : null;
         removeEntry(entry);
         if (rebuilt == null) {
             deleteSlot(slot);
         } else {
+            var old = index;
             index = rebuilt;
-            indexEntries();
+            indexEntriesInOrder(old);
         }
         meter.shrink(bytes);
         shrinkIfSparse();
     }
 
+    /// Returns the bytes of the index a metered map of `newLength` entries has, `2 × cap(newLength)` slots, which
+    /// the addition or the removal that makes it rebuild charges to the allocation budget (milestone 8 design AL2):
+    /// a function of the length alone, so that a restored VM is charged as the never-saved one.
+    private static long rebuiltIndexBytes(int newLength) {
+        return arrayBytes(indexSize(cap(newLength)));
+    }
+
     /// Compacts a metered VM's map into entries of half the capacity when a removal left at most a quarter of it
     /// used, above the first capacity (milestone 8 design AL1): its live entries in order, and the index they build
-    /// (EB5); the removals that led here prepaid the allocation (AL3).
+    /// (EB5), its old index serving as the build's scratch; the removals that led here prepaid the allocation
+    /// (AL3).
     private void shrinkIfSparse() {
         if (capacity > FIRST_CAPACITY && length <= capacity / SPARSE_FRACTION) {
-            var shrunk = compactedCopy(capacity / GROWTH_FACTOR);
+            var shrunk = compactedCopy(capacity / GROWTH_FACTOR, index);
             columns = shrunk.columns;
             hashes = shrunk.hashes;
             removed = shrunk.removed;
@@ -591,28 +721,29 @@ public final class MapStorage extends Storage {
         return slot;
     }
 
-    /// Returns how many slots after `slot` are taken before the next empty one.
-    private int clusterAfter(int slot) {
-        var taken = 0;
-        for (var next = nextSlot(slot); index[next] != EMPTY_SLOT; next = nextSlot(next)) {
-            taken++;
+    /// Returns how many entries follow `slot` in its cluster without lying at their first slot: those
+    /// [#deleteSlot(int)] moves back once `slot` is emptied.
+    private int shiftedAfter(int slot) {
+        var shifted = 0;
+        var next = nextSlot(slot);
+        while (index[next] != EMPTY_SLOT && distanceFromFirstSlot(next) > 0) {
+            shifted++;
+            next = nextSlot(next);
         }
-        return taken;
+        return shifted;
     }
 
-    /// Empties `hole`, the slot of a removed entry, by backward shift (Knuth's Algorithm R, *The Art of Computer
-    /// Programming* vol. 3, 6.4): each later entry of the cluster whose first slot does not lie cyclically after
-    /// the hole moves into it, and its own slot becomes the hole, until an empty slot ends the cluster. The index
-    /// is then the one its other keys build when inserted in the same order.
+    /// Empties `hole`, the slot of a removed entry of a metered map, by backward shift (Robin Hood deletion): each
+    /// later entry of the cluster moves back one slot, until an empty slot or an entry at its first slot, which no
+    /// later entry passed. The order [#insertInOrder(int)] keeps holds, so the index is the one its other keys
+    /// build when inserted in entry order.
     private void deleteSlot(int hole) {
-        var mask = index.length - 1;
         var empty = hole;
-        for (var slot = nextSlot(hole); index[slot] != EMPTY_SLOT; slot = nextSlot(slot)) {
-            var entry = index[slot];
-            if (((slot - firstSlot(hashes[entry])) & mask) >= ((slot - empty) & mask)) {
-                index[empty] = entry;
-                empty = slot;
-            }
+        var next = nextSlot(hole);
+        while (index[next] != EMPTY_SLOT && distanceFromFirstSlot(next) > 0) {
+            index[empty] = index[next];
+            empty = next;
+            next = nextSlot(next);
         }
         index[empty] = EMPTY_SLOT;
     }

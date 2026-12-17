@@ -66,7 +66,7 @@ final class HostEntryState {
     private long sizeBeforeExclusive;
     private boolean countsDirty;
 
-    /// What rebuilds the scheduler's per-module counts of live coroutines, which [#recount()] runs.
+    /// What repairs the scheduler's coroutines and rebuilds its per-module counts, which [#recount()] runs first.
     private final Runnable recountCoroutines;
     private int nesting;
 
@@ -319,12 +319,12 @@ final class HostEntryState {
 
     /// Recounts the counts from the VM's roots, dirty or not: what a restore does once the restored state is
     /// attached, since the objects it built hold the counts of new objects (milestone 7 design V8). In a metered
-    /// VM, the walk sets the VM's size too (milestone 8 design VS5). The scheduler's per-module counts of live
-    /// coroutines are rebuilt from its list, since a throwable that leaves an end halfway leaves them off by one
-    /// (milestone 10 design 3.3).
+    /// VM, the walk sets the VM's size too (milestone 8 design VS5). First, the scheduler repairs its coroutines
+    /// and rebuilds its per-module counts of live coroutines from its list, since a throwable may leave an end
+    /// halfway (milestone 10 design 3.3): the walk then counts the state the repair left.
     void recount() {
-        var walked = VmCounts.recount(roots.get());
         recountCoroutines.run();
+        var walked = VmCounts.recount(roots.get());
         countsDirty = false;
         if (meter != null) {
             meter.resetSize(walked);

@@ -22,6 +22,7 @@ import be.imgn.script.internal.runtime.support.BorrowChecks;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.CoroutineStarter;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
@@ -107,6 +108,7 @@ public final class CompilerRuntime {
     public static final ClassDesc EVENT_SUBSCRIBER = describe(EventSubscriber.class);
     public static final ClassDesc SUBSCRIPTION = describe(Subscription.class);
     public static final ClassDesc COROUTINE_FRAME = describe(CoroutineFrame.class);
+    public static final ClassDesc COROUTINE_HANDLE = describe(CoroutineHandle.class);
     public static final ClassDesc COROUTINE_STARTER = describe(CoroutineStarter.class);
 
     /// The type of a trap, which only the event bridge unit names: the catch type of its one handler (milestone
@@ -686,7 +688,7 @@ public final class CompilerRuntime {
     public static final RuntimeMember COROUTINE_STARTER_START = new RuntimeMember(
             COROUTINE_STARTER,
             "start",
-            MethodTypeDesc.of(COROUTINE_FRAME, COROUTINE_FRAME),
+            MethodTypeDesc.of(COROUTINE_HANDLE, COROUTINE_FRAME),
             MemberKind.INSTANCE_METHOD);
 
     /// The state a resume method goes on from, which its prologue's `tableswitch` reads (milestone 10 design 4.3).
@@ -728,7 +730,7 @@ public final class CompilerRuntime {
     public static final RuntimeMember COROUTINE_FRAME_JOIN = new RuntimeMember(
             COROUTINE_FRAME,
             "join",
-            MethodTypeDesc.of(CD_boolean, CD_int, COROUTINE_FRAME, CD_boolean),
+            MethodTypeDesc.of(CD_boolean, CD_int, COROUTINE_HANDLE, CD_boolean),
             MemberKind.INSTANCE_METHOD);
 
     /// The stores of a coroutine's result by a `return` (milestone 10 design 4.6), by the kind of its first scalar,
@@ -758,11 +760,11 @@ public final class CompilerRuntime {
             new RuntimeMember(COROUTINE_FRAME, "endJoin", MethodTypeDesc.of(CD_void), MemberKind.INSTANCE_METHOD);
 
     /// The members of a `Coroutine` handle (milestone 10 design 2.5): `c.done` and `c.cancel()`.
-    public static final RuntimeMember COROUTINE_FRAME_DONE =
-            new RuntimeMember(COROUTINE_FRAME, "done", MethodTypeDesc.of(CD_boolean), MemberKind.INSTANCE_METHOD);
+    public static final RuntimeMember COROUTINE_HANDLE_DONE =
+            new RuntimeMember(COROUTINE_HANDLE, "done", MethodTypeDesc.of(CD_boolean), MemberKind.INSTANCE_METHOD);
 
-    public static final RuntimeMember COROUTINE_FRAME_CANCEL =
-            new RuntimeMember(COROUTINE_FRAME, "cancel", MethodTypeDesc.of(CD_void), MemberKind.INSTANCE_METHOD);
+    public static final RuntimeMember COROUTINE_HANDLE_CANCEL =
+            new RuntimeMember(COROUTINE_HANDLE, "cancel", MethodTypeDesc.of(CD_void), MemberKind.INSTANCE_METHOD);
 
     /// The borrow checker's assertion at a suspension that the coroutine's call left nothing on the pin stack
     /// (milestone 10 design 4.3), which only code compiled with it calls.
@@ -1218,8 +1220,8 @@ public final class CompilerRuntime {
                             COROUTINE_FRAME_TAKE_RESULT_FLOAT,
                             COROUTINE_FRAME_TAKE_RESULT_REFERENCE,
                             COROUTINE_FRAME_END_JOIN,
-                            COROUTINE_FRAME_DONE,
-                            COROUTINE_FRAME_CANCEL,
+                            COROUTINE_HANDLE_DONE,
+                            COROUTINE_HANDLE_CANCEL,
                             BORROW_CHECKS_CHECK_SUSPENSION),
                     MATH_FUNCTIONS.stream())
             .toList();
@@ -1320,6 +1322,7 @@ public final class CompilerRuntime {
             EventSubscriber.class,
             Subscription.class,
             CoroutineFrame.class,
+            CoroutineHandle.class,
             CoroutineStarter.class,
             MethodHandle.class);
 

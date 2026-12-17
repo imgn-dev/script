@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
@@ -138,8 +139,8 @@ public final class RestoreSlots implements SlotProvider {
     }
 
     @Override
-    public CoroutineFrame endedCoroutine(boolean finished, boolean withResult) {
-        return runtime.scheduler().endedCoroutine(finished, withResult);
+    public CoroutineHandle endedCoroutine(boolean finished) {
+        return runtime.scheduler().endedCoroutine(finished);
     }
 
     /// Links `slot`, if it is a new one of a module a reload keeps, from its module's function table: no unit

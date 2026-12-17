@@ -4,6 +4,7 @@ import be.imgn.script.HostColumn;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
@@ -87,8 +88,8 @@ public interface SlotProvider {
             int resultReferences,
             boolean keepsResult);
 
-    /// Returns a coroutine that ended, finished if `finished` (holding a result if `withResult`), else cancelled.
-    CoroutineFrame endedCoroutine(boolean finished, boolean withResult);
+    /// Returns the handle of a coroutine that ended, finished if `finished`, else cancelled, which keeps no frame.
+    CoroutineHandle endedCoroutine(boolean finished);
 
     /// Returns what the VM defines at the global path `path`, as a saved host variable sees it.
     HostVariable hostVariable(String path);

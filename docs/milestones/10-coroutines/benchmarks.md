@@ -95,3 +95,33 @@ The other rows slower than milestone 9, all within noise: `CallOverhead.script` 
 
 Design 9 sets no bound on a resume against the Java state machine: at 13.4 ns per resume, a tick of 2,000 coroutines
 costs 27 µs, 0.16% of a 60 Hz frame.
+
+## After the milestone
+
+`removeWhere` (plan, after the milestone, note 6), measured on 2026-12-17 with the method above: before, the jars
+of `3ab5462`; after, the change, both sets built with `-Pfast`, one run each, the rows in one invocation per set.
+Load average 1.2 to 1.7.
+
+| Benchmark | Unit | Before | After | After / before | Allocation before / after |
+|-----------|------|-------:|------:|---------------:|--------------------------:|
+| `RemoveWhere.scriptInlined` | µs | 64.42 ± 1.06 | 33.20 ± 0.09 | 0.515 | none / none |
+| `RemoveWhere.javaColumns` (Java) | µs | 18.21 ± 0.14 | 18.11 ± 0.26 | 0.995 | none / none |
+| `RemoveWhere.scriptInlined` / `javaColumns` | | 3.54 | **1.83** | | |
+| `Sort.scriptSortInts` | µs | 330.5 ± 8.8 | 330.7 ± 4.1 | 1.001 | 2.3 / 2.3 |
+| `Sort.scriptSortBy` | µs | 1,815 ± 27 | 1,805 ± 26 | 0.994 | 13 / 13 |
+| `List.scriptSwapRemove` | µs | 42.94 ± 0.27 | 42.93 ± 0.25 | 1.000 | none / none |
+| `List.scriptAddStructs` | µs | 44.84 ± 0.34 | 44.74 ± 1.10 | 0.998 | 395,488 / 395,488 |
+| `StructArray.scriptSmallLoops` | µs | 6.721 ± 0.182 | 7.095 ± 0.037 | 1.056 | none / none |
+| `Lambda.scriptScoped` | µs | 5.409 ± 0.021 | 5.444 ± 0.050 | 1.006 | none / none |
+
+`removeWhere` meets its threshold of 2.0 times Java (1.25 of milestone 6 stays missed). Diagnosis, from JFR
+execution samples of `scriptInlined` on the before jars: the predicate was already inlined into pass 1 (a lambda
+literal argument, milestone 6 design 4.2), and no time went to function values, pins or loans; a quarter of the time
+went to `markForRemoval`'s read, change and write of the `long` word holding the element's mark bit, which each next
+element's mark waited for, and 44% to `removeMarked`, whose `swapEntries` visited the five column kinds at each kept
+element; the refill's `add` calls took the remaining fifth. The marks are now a `boolean` per element, written with
+one store, and the compaction runs one tight loop per column from the first marked element, copying in primitive
+columns and exchanging in reference columns (pass 1 fell from about 22 to 2 µs, the compaction from about 28 to 14
+µs). The runtime methods keep their signatures, so the generated code, the unmetered digests and the metered charges
+are unchanged. `StructArray.scriptSmallLoops`, which calls neither, read 1.056; run again, before then after, it
+read 7.064 ± 0.438 and 6.952 ± 0.215 µs, within noise.

@@ -5,6 +5,7 @@ import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
@@ -270,57 +271,84 @@ public final class VmInvariants {
         }
     }
 
-    /// Checks the coroutines of `runtime` (milestone 10 design 3.3, 4.1): each one a root, a storage, a capture or a
-    /// coroutine's slots or result reach, and each one the scheduler lists, if it ended, references no waiter, no
-    /// joined coroutine and no slot array, and keeps result arrays only while it holds its result.
+    /// Checks the coroutines of `runtime` (milestone 10 design 3.3, 4.1): each one a root, a storage, a capture or
+    /// a coroutine's slots or result reach, and each one the scheduler lists, has a handle in step with its frame,
+    /// and, if it ended, keeps its frame only while it holds a result its owner can take: a frame without waiters,
+    /// joined coroutine or slot arrays, which keeps result arrays only while it holds its result. An end whose own
+    /// retry a second throwable cut short is pending until the repair at the next outermost host entry: nothing is
+    /// checked then.
     static void checkEndedCoroutines(VmRuntime runtime) {
+        if (runtime.entryState().countsDirty() && runtime.scheduler().endPending()) {
+            return;
+        }
         var violations = new ArrayList<String>();
-        var pending = new ArrayDeque<CoroutineFrame>(runtime.scheduler().liveCoroutines());
-        for (var root : runtime.countRoots()) {
-            if (root.value() instanceof CoroutineFrame frame) {
-                pending.add(frame);
-            }
-        }
-        for (var found : VmCounts.count(runtime.countRoots())) {
-            collectCoroutines(found.object(), pending);
-        }
-        var seen = Collections.newSetFromMap(new IdentityHashMap<CoroutineFrame, Boolean>());
+        var pending = rootCoroutines(runtime);
+        var seen = Collections.newSetFromMap(new IdentityHashMap<CoroutineHandle, Boolean>());
         while (!pending.isEmpty()) {
-            var frame = pending.poll();
-            if (!seen.add(frame)) {
-                continue;
-            }
-            for (var value : frame.referencedValues()) {
-                if (value instanceof CoroutineFrame other) {
-                    pending.add(other);
-                } else if (value instanceof Counted counted) {
-                    collectCoroutines(counted, pending);
-                }
-            }
-            var joined = frame.joined();
-            if (joined != null) {
-                pending.add(joined);
-            }
-            if (frame.done()) {
-                checkEnded(frame, violations);
+            var handle = pending.poll();
+            if (seen.add(handle)) {
+                checkHandle(handle, pending, violations);
             }
         }
         failOn(violations);
     }
 
-    /// Checks the per-module counts of live coroutines of `runtime` (milestone 10 design 7.2): unless the counts
-    /// are dirty, which the next outermost host entry's recount rebuilds, each module index's count is the number
-    /// of live coroutines the scheduler lists that it started.
+    /// Checks `handle` and its frame, if it has one, and adds to `pending` the coroutines the frame references.
+    private static void checkHandle(
+            CoroutineHandle handle, ArrayDeque<CoroutineHandle> pending, List<String> violations) {
+        var frame = handle.frame();
+        if (frame == null) {
+            if (!handle.done()) {
+                violations.add(handle.resumeSlot().identity() + " lives without a frame");
+            }
+            return;
+        }
+        if (frame.handle() != handle || frame.done() != handle.done()) {
+            violations.add(handle.resumeSlot().identity() + " has a handle out of step with its frame");
+        }
+        for (var value : frame.referencedValues()) {
+            if (value instanceof CoroutineHandle other) {
+                pending.add(other);
+            } else if (value instanceof Counted counted) {
+                collectCoroutines(counted, pending);
+            }
+        }
+        var joined = frame.joined();
+        if (joined != null) {
+            pending.add(joined);
+        }
+        if (frame.done()) {
+            checkEnded(frame, violations);
+        }
+    }
+
+    /// Checks the coroutines and their per-module counts of `runtime` (milestone 10 design 3.3, 7.2): unless the
+    /// counts are dirty, which the next outermost host entry's recount repairs and rebuilds, no end is pending, no
+    /// start is on the stack of first runs, no listed coroutine is running, every one that waits for a join
+    /// references the coroutine it joined, and each module index's count is the number of live coroutines the
+    /// scheduler lists that it started.
     static void checkCoroutineCounts(VmRuntime runtime) {
         if (runtime.entryState().countsDirty()) {
             return;
         }
         var scheduler = runtime.scheduler();
+        var violations = new ArrayList<String>();
+        if (scheduler.endPending()) {
+            violations.add("an end of a coroutine is pending between calls");
+        }
+        if (scheduler.firstRunDepth() != 0) {
+            violations.add(scheduler.firstRunDepth() + " starts are on the stack of first runs between calls");
+        }
         var live = new HashMap<Integer, Integer>();
         for (var frame : scheduler.liveCoroutines()) {
             live.merge(frame.startingModule(), 1, Integer::sum);
+            var name = frame.resumeSlot().identity().toString();
+            if (!frame.isSuspended()) {
+                violations.add(name + " is running between calls");
+            } else if (frame.waitKind() == CoroutineFrame.WAIT_JOIN && frame.joined() == null) {
+                violations.add(name + " waits for a join to no coroutine");
+            }
         }
-        var violations = new ArrayList<String>();
         for (var index = 0; index <= runtime.faults().lastIndex(); index++) {
             var expected = live.getOrDefault(index, 0);
             if (scheduler.counts().count(index) != expected) {
@@ -332,6 +360,11 @@ public final class VmInvariants {
         failOn(violations);
     }
 
+    /// Returns whether `vm` is unusable.
+    public static boolean failed(Vm vm) {
+        return ApiAccess.factory().runtimeOf(vm).entryState().failed();
+    }
+
     /// Returns the count of live coroutines the module `module` of `vm` started, as its scheduler keeps it.
     public static int coroutineCount(Vm vm, String module) {
         var runtime = ApiAccess.factory().runtimeOf(vm);
@@ -341,6 +374,9 @@ public final class VmInvariants {
 
     private static void checkEnded(CoroutineFrame frame, List<String> violations) {
         var name = frame.resumeSlot().identity() + " (ended)";
+        if (!frame.holdsResult()) {
+            violations.add(name + " keeps its frame without holding its result");
+        }
         if (frame.holdsWaiterList()) {
             violations.add(name + " still lists waiters");
         }
@@ -355,20 +391,38 @@ public final class VmInvariants {
         }
     }
 
-    private static void collectCoroutines(Counted object, ArrayDeque<CoroutineFrame> pending) {
+    /// Returns the coroutines the scheduler of `runtime` lists, those its roots hold, and those its counted objects
+    /// hold.
+    private static ArrayDeque<CoroutineHandle> rootCoroutines(VmRuntime runtime) {
+        var pending = new ArrayDeque<CoroutineHandle>();
+        for (var frame : runtime.scheduler().liveCoroutines()) {
+            pending.add(frame.handle());
+        }
+        for (var root : runtime.countRoots()) {
+            if (root.value() instanceof CoroutineHandle handle) {
+                pending.add(handle);
+            }
+        }
+        for (var found : VmCounts.count(runtime.countRoots())) {
+            collectCoroutines(found.object(), pending);
+        }
+        return pending;
+    }
+
+    private static void collectCoroutines(Counted object, ArrayDeque<CoroutineHandle> pending) {
         if (object instanceof Storage storage) {
             for (var index = 0; index < storage.shape().referenceColumns(); index++) {
                 var column = storage.referenceColumn(index);
                 for (var entry = 0; entry < storage.entryCount(); entry++) {
-                    if (storage.isLive(entry) && column[entry] instanceof CoroutineFrame frame) {
-                        pending.add(frame);
+                    if (storage.isLive(entry) && column[entry] instanceof CoroutineHandle handle) {
+                        pending.add(handle);
                     }
                 }
             }
         } else if (object instanceof FunctionValue value && !value.isScoped() && !value.isPopped()) {
             for (var index = 0; index < value.slot().layout().referenceCount(); index++) {
-                if (value.referenceCapture(index) instanceof CoroutineFrame frame) {
-                    pending.add(frame);
+                if (value.referenceCapture(index) instanceof CoroutineHandle handle) {
+                    pending.add(handle);
                 }
             }
         }

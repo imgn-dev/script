@@ -667,7 +667,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
                         ? context.fillers().emptyStorage((CollectionType) leaf.current())
                         : objects[reference - 1];
             case SUBSCRIPTION -> objects[reference];
-            case COROUTINE -> context.coroutines().frame(reference);
+            case COROUTINE -> context.coroutines().handle(reference);
             default -> functionOf(leaf.current(), reference);
         };
     }

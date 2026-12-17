@@ -51,7 +51,7 @@ final class JvmTypes {
             case OpaqueType(var opaqueClass) -> describe(opaqueClass);
             case CountedType counted -> countedDescriptorOf(counted);
             case SubscriptionType _ -> CompilerRuntime.SUBSCRIPTION;
-            case CoroutineType _ -> CompilerRuntime.COROUTINE_FRAME;
+            case CoroutineType _ -> CompilerRuntime.COROUTINE_HANDLE;
             case JavaPrimitiveType(var kind) -> describe(kind.javaClass());
             case NullType _ -> ConstantDescs.CD_Object;
             case NeverType _ -> ConstantDescs.CD_void;

@@ -7,8 +7,10 @@ import be.imgn.script.Engine;
 import be.imgn.script.Source;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -16,8 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /// What an ended coroutine keeps (milestone 10 design 4.1): a handle may outlive its coroutine for as long as the
-/// script likes, while the VM size counts it as 8 bytes, so the coroutine keeps no array of its frame, and keeps
-/// its result only while its owner can still take it. A rolled-back end gets its arrays back.
+/// script likes, while the VM size counts it as 8 bytes, so the handle drops its coroutine's frame, its run state,
+/// at the end, and keeps it only while it holds a result its owner can still take. A rolled-back end gives the
+/// handle its frame back.
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class EndedCoroutineTest {
 
@@ -36,10 +39,10 @@ class EndedCoroutineTest {
     private final List<String> printed = new ArrayList<>();
 
     /// The review's probe: coroutines with a large frame, each ending inside its `start`, kept by handles in a
-    /// list. Each ended one keeps no slot array, so the heap it keeps is the constant its handle's 8 bytes stand
-    /// for; a suspended one of the same function has its full frame.
+    /// list. Each ended one keeps no frame, so the heap it keeps is its handle's, a constant; a suspended one of
+    /// the same function has its full frame.
     @Test
-    void anEndedCoroutineKeepsNoSlotArrays() {
+    void anEndedHandleKeepsNoFrame() {
         var vm = Engine.builder().metering(true).build().newVm(printed::add);
         vm.load(Source.of("m.script", probeModule()));
         vm.call("m", "fill", 1);
@@ -50,21 +53,75 @@ class EndedCoroutineTest {
         var handles = (ColumnStorage) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "hs"));
         var column = handles.referenceColumn(0);
         for (var index = 0; index < handles.length(); index++) {
-            var frame = (CoroutineFrame) Objects.requireNonNull(column[index]);
-            assertThat(frame.done()).isTrue();
-            assertThat(frame.slotArraysLength()).isZero();
-            assertThat(frame.hasResultArrays()).isFalse();
+            var handle = (CoroutineHandle) Objects.requireNonNull(column[index]);
+            assertThat(handle.done()).isTrue();
+            assertThat(handle.isFinished()).isTrue();
+            assertThat(handle.frame()).isNull();
         }
         assertThat(vm.size() - empty).isLessThan(16L * STARTED);
         VmInvariants.check(vm);
         vm.call("m", "keepOne");
-        var suspended = (CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "kept"));
-        assertThat(suspended.slotArraysLength()).isGreaterThanOrEqualTo(VARIABLES);
+        var suspended = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "kept"));
+        assertThat(Objects.requireNonNull(suspended.frame()).slotArraysLength()).isGreaterThanOrEqualTo(VARIABLES);
         VmInvariants.check(vm);
     }
 
-    /// An owned child that finished keeps its result arrays, and only those, until its owner takes the result:
-    /// here its owner's starting module is disabled, so the result waits; enabled, the owner takes it.
+    /// A handle keeps its function's resume slot, its frame and how its coroutine ended, nothing more: two
+    /// references and an `int`, so that an ended handle, without its frame, is 24 bytes of heap with compressed
+    /// references, its header included (design 14).
+    @Test
+    void aHandleHoldsTwoReferencesAndAnInt() {
+        var fields = Arrays.stream(CoroutineHandle.class.getDeclaredFields())
+                .filter(field -> !Modifier.isStatic(field.getModifiers()))
+                .map(field -> field.getType().getSimpleName() + " " + field.getName())
+                .toList();
+
+        assertThat(fields).containsExactlyInAnyOrder("FunctionSlot resumeSlot", "CoroutineFrame frame", "int status");
+    }
+
+    /// Handles whose coroutines ended without frames still answer joins: `wait handle;` on one that finished goes
+    /// on at once, on one that was cancelled ends the waiter as cancelled; `cancel()` on either changes nothing.
+    @Test
+    void anEndedHandleAnswersJoinsWithoutItsFrame() {
+        var vm = Engine.builder().build().newVm(printed::add);
+        vm.load(Source.of("m.script", """
+                coroutine fn quick() {}
+                coroutine fn slow() { wait next; }
+                coroutine fn joiner(a: Coroutine, b: Coroutine) {
+                    wait next;
+                    wait a;
+                    print("after a");
+                    wait b;
+                    print("after b");
+                }
+                var a = start quick();
+                var b = start slow();
+                var w = start joiner(a, b);
+                export fn stop() { b.cancel(); a.cancel(); b.cancel(); }
+                """));
+        vm.call("m", "stop");
+        var a = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "a"));
+        var b = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "b"));
+        var w = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "w"));
+
+        assertThat(a.isFinished()).isTrue();
+        assertThat(a.frame()).isNull();
+        assertThat(b.done()).isTrue();
+        assertThat(b.isFinished()).isFalse();
+        assertThat(b.frame()).isNull();
+        VmInvariants.check(vm);
+        vm.advance(FRAME);
+
+        assertThat(printed).containsExactly("after a");
+        assertThat(w.done()).isTrue();
+        assertThat(w.isFinished()).isFalse();
+        assertThat(w.frame()).isNull();
+        VmInvariants.check(vm);
+    }
+
+    /// An owned child that finished keeps its frame, with its result arrays and no slot arrays, until its owner
+    /// takes the result: here its owner's starting module is disabled, so the result waits; enabled, the owner
+    /// takes it, and the child's handle drops the frame.
     @Test
     void anEndedChildKeepsItsResultUntilItsOwnerTakesIt() {
         var vm = Engine.builder().build().newVm(printed::add);
@@ -86,21 +143,25 @@ class EndedCoroutineTest {
         vm.disableModule("game");
         vm.advance(FRAME);
         vm.advance(FRAME);
-        var parent = (CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "game", "handle"));
-        var child = Objects.requireNonNull(parent.joined());
+        var parent = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "game", "handle"));
+        var child =
+                Objects.requireNonNull(Objects.requireNonNull(parent.frame()).joined());
+        var childFrame = Objects.requireNonNull(child.frame());
 
         assertThat(child.isFinished()).isTrue();
-        assertThat(child.holdsResult()).isTrue();
-        assertThat(child.hasResultArrays()).isTrue();
-        assertThat(child.slotArraysLength()).isZero();
+        assertThat(childFrame.holdsResult()).isTrue();
+        assertThat(childFrame.hasResultArrays()).isTrue();
+        assertThat(childFrame.slotArraysLength()).isZero();
         VmInvariants.check(vm);
         vm.enableModule("game");
         vm.advance(FRAME);
 
         assertThat(printed).containsExactly("3");
-        assertThat(child.holdsResult()).isFalse();
-        assertThat(child.hasResultArrays()).isFalse();
+        assertThat(childFrame.holdsResult()).isFalse();
+        assertThat(childFrame.hasResultArrays()).isFalse();
+        assertThat(child.frame()).isNull();
         assertThat(parent.done()).isTrue();
+        assertThat(parent.frame()).isNull();
         VmInvariants.check(vm);
     }
 
@@ -129,8 +190,10 @@ class EndedCoroutineTest {
         var waiting = vm.size();
         vm.advance(FRAME);
         vm.advance(FRAME);
-        var parent = (CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "game", "handle"));
-        var child = Objects.requireNonNull(parent.joined());
+        var parent = Objects.requireNonNull(
+                ((CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "game", "handle"))).frame());
+        var child =
+                Objects.requireNonNull(Objects.requireNonNull(parent.joined()).frame());
 
         assertThat(child.holdsResult()).isTrue();
         VmInvariants.check(vm);
@@ -144,8 +207,8 @@ class EndedCoroutineTest {
         VmInvariants.check(vm);
     }
 
-    /// A cancel inside a transaction that rolls back gives the coroutine its slots back, with their values: it
-    /// resumes as if it had never ended, and so does one whose end a rolled-back tick made.
+    /// A cancel inside a transaction that rolls back gives the handle its frame back, with its slots and their
+    /// values: the coroutine resumes as if it had never ended, and so does one whose end a rolled-back tick made.
     @Test
     void aRolledBackEndGetsItsSlotsBack() {
         var vm = Engine.builder().build().newVm(printed::add);
@@ -158,23 +221,25 @@ class EndedCoroutineTest {
                 var second = start steps(20, [1]);
                 export fn stop() { first.cancel(); }
                 """));
-        var first = (CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "first"));
-        var second = (CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "second"));
-        var slots = first.slotArraysLength();
+        var first = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "first"));
+        var second = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "second"));
+        var firstFrame = Objects.requireNonNull(first.frame());
+        var slots = firstFrame.slotArraysLength();
 
         rollBack(vm, () -> vm.call("m", "stop"));
         assertThat(first.done()).isFalse();
-        assertThat(first.slotArraysLength()).isEqualTo(slots);
+        assertThat(first.frame()).isSameAs(firstFrame);
+        assertThat(firstFrame.slotArraysLength()).isEqualTo(slots);
         VmInvariants.check(vm);
         rollBack(vm, () -> vm.advance(FRAME));
         assertThat(second.done()).isFalse();
-        assertThat(second.slotArraysLength()).isEqualTo(slots);
+        assertThat(Objects.requireNonNull(second.frame()).slotArraysLength()).isEqualTo(slots);
         VmInvariants.check(vm);
         vm.advance(FRAME);
 
         assertThat(printed).containsExactly("12", "21", "12", "21");
-        assertThat(first.slotArraysLength()).isZero();
-        assertThat(second.slotArraysLength()).isZero();
+        assertThat(first.frame()).isNull();
+        assertThat(second.frame()).isNull();
         VmInvariants.check(vm);
     }
 

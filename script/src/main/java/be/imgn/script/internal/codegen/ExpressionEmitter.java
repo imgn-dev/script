@@ -234,8 +234,8 @@ final class ExpressionEmitter {
         emit(call.operand());
         context.markLine(call.span());
         var member = call.member() == BoundExpression.CoroutineMember.DONE
-                ? CompilerRuntime.COROUTINE_FRAME_DONE
-                : CompilerRuntime.COROUTINE_FRAME_CANCEL;
+                ? CompilerRuntime.COROUTINE_HANDLE_DONE
+                : CompilerRuntime.COROUTINE_HANDLE_CANCEL;
         RuntimeReferences.invokeVirtual(context.code(), member);
     }
 

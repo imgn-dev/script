@@ -2,7 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.InstalledModule.State;
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.save.CodecTable;
@@ -127,8 +127,12 @@ final class VmSaveView implements VmStateView {
     }
 
     @Override
-    public List<CoroutineFrame> liveCoroutines() {
-        return runtime.scheduler().liveCoroutines();
+    public List<CoroutineHandle> liveCoroutines() {
+        var handles = new ArrayList<CoroutineHandle>();
+        for (var frame : runtime.scheduler().liveCoroutines()) {
+            handles.add(frame.handle());
+        }
+        return handles;
     }
 
     @Override

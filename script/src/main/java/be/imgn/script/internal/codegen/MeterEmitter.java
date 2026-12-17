@@ -82,7 +82,7 @@ final class MeterEmitter {
     /// may be a frozen copy a Java callback kept or a restore loaded. A coroutine's handle counts nothing either:
     /// the scheduler counts its frame (milestone 10 design 7.2).
     static boolean mayCountInSize(ClassDesc valueClass) {
-        return !valueClass.equals(CompilerRuntime.SUBSCRIPTION) && !valueClass.equals(CompilerRuntime.COROUTINE_FRAME);
+        return !valueClass.equals(CompilerRuntime.SUBSCRIPTION) && !valueClass.equals(CompilerRuntime.COROUTINE_HANDLE);
     }
 
     /// The chunks of a loop (design EB2): `left` counts the iterations left in the current chunk, `chunk` holds its

@@ -71,10 +71,10 @@ package be.imgn.script;
 /// @param maxVmSize the bytes of live script data the VM may hold at any moment ([Vm#size()]), in a model of
 ///     what the data takes: a write that would pass it traps with [TrapKind#VM_SIZE_EXCEEDED] and changes
 ///     nothing, so that a script grows neither the VM nor its save without bound. The model counts a handle,
-///     a `Coroutine` or a `Subscription`, as the 8 bytes of the place that holds it, whatever it refers to: an
-///     ended coroutine a handle keeps alive weighs about 138.5 bytes of heap, about 17 times what the size
-///     counts for it (a cancelled subscription about 8 times), so the heap a script holds through handles is
-///     bounded by a constant factor of this size, not by the size itself
+///     a `Coroutine` or a `Subscription`, as the 8 bytes of the place that holds it, whatever it refers to: a
+///     handle of an ended coroutine weighs 24 bytes of heap, 3 times what the size counts for it (a cancelled
+///     subscription about 8 times), so the heap a script holds through handles is bounded by a constant factor
+///     of this size, not by the size itself
 /// @since 0.1.0
 public record ResourceLimits(
         long executionBudget,

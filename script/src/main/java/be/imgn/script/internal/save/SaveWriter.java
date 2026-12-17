@@ -4,6 +4,7 @@ import be.imgn.script.internal.layout.ColumnLayout;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Scheduler;
@@ -212,10 +213,10 @@ public final class SaveWriter {
     private void walkCoroutines() {
         var entries = coroutines.entries();
         for (var index = 0; index < entries.size(); index++) {
-            var frame = entries.get(index);
-            var entry = entryOf(frame, index);
+            var entry = entryOf(entries.get(index), index);
             coroutineEntries.add(entry);
-            var joined = frame.joined();
+            var frame = entry.frame();
+            var joined = frame == null ? null : frame.joined();
             if (entry.status() == SaveFormat.COROUTINE_SUSPENDED && joined != null) {
                 coroutines.note(joined);
             }
@@ -227,15 +228,16 @@ public final class SaveWriter {
         schema.setCoroutineCount(entries.size());
     }
 
-    /// Returns what `COROUTINES` writes of `frame`, its entry `index`.
+    /// Returns what `COROUTINES` writes of the coroutine of `handle`, its entry `index`.
     ///
     /// @throws IllegalStateException if its state breaks an invariant only a runtime bug breaks
-    private CoroutineEntry entryOf(CoroutineFrame frame, int index) {
-        var path = "coroutine " + frame.resumeSlot().displayText() + "#" + index;
-        if (frame.isSuspended()) {
+    private CoroutineEntry entryOf(CoroutineHandle handle, int index) {
+        var path = "coroutine " + handle.resumeSlot().displayText() + "#" + index;
+        var frame = handle.frame();
+        if (frame != null && frame.isSuspended()) {
             return suspendedEntry(frame, path);
         }
-        if (frame.isFinished() && frame.holdsResult() && !Scheduler.isEndedShell(frame)) {
+        if (frame != null && frame.isFinished() && frame.holdsResult() && !Scheduler.isEndedShell(handle)) {
             var function = schema.coroutineIndex(frame.resumeSlot().identity());
             var type = schema.coroutine(function).type();
             if (type.hasResult() && layouts.layoutOf(type.resultType()).scalarCount() > 0) {
@@ -246,8 +248,8 @@ public final class SaveWriter {
                 return new CoroutineEntry(frame, SaveFormat.COROUTINE_RESULT, function, 0, root);
             }
         }
-        var status = frame.isFinished() ? SaveFormat.COROUTINE_FINISHED : SaveFormat.COROUTINE_ENDED;
-        return new CoroutineEntry(frame, status, 0, 0, null);
+        var status = handle.isFinished() ? SaveFormat.COROUTINE_FINISHED : SaveFormat.COROUTINE_ENDED;
+        return new CoroutineEntry(null, status, 0, 0, null);
     }
 
     /// Returns what `COROUTINES` writes of `frame`, a suspended coroutine that `path` names.
@@ -301,7 +303,7 @@ public final class SaveWriter {
         for (var entry : coroutineEntries) {
             output.writeByte(entry.status());
             if (entry.status() == SaveFormat.COROUTINE_SUSPENDED) {
-                var frame = entry.frame();
+                var frame = Objects.requireNonNull(entry.frame());
                 output.writeCount(entry.function());
                 output.writeCount(entry.startingModule());
                 output.writeCount(frame.state());
@@ -477,9 +479,10 @@ public final class SaveWriter {
     }
 
     /// What `COROUTINES` writes of one entry: its status, its function's entry index, and the root of its live set
-    /// or its result; for a suspended one, its starting module's position and its state.
+    /// or its result; for a suspended one, its frame, `null` for an ended one, its starting module's position and
+    /// its state.
     private record CoroutineEntry(
-            CoroutineFrame frame,
+            @Nullable CoroutineFrame frame,
             int status,
             int function,
             int startingModule,

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.VmInvariants;
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import java.util.ArrayList;
 import java.util.List;
@@ -153,6 +153,44 @@ class CoroutineFaultTest {
         assertThat(printed).containsExactly("steady");
         assertThat(vm.faultCount("lib")).isEqualTo(1);
         assertThat(vm.faultCount("m")).isEqualTo(1);
+        assertThat(liveCoroutines(vm)).isZero();
+        VmInvariants.check(vm);
+    }
+
+    /// A `start` whose first run traps leaves nothing on the scheduler's stack of first runs, whether a host call
+    /// or a coroutine in a tick runs it: a host that catches the traps of thousands of such starts holds no ended
+    /// coroutine for them.
+    @Test
+    void aStartThatTrapsLeavesNothingOnTheStackOfFirstRuns() {
+        var vm = newVm(Engine.builder().build());
+        vm.load(Source.of("m.script", """
+                coroutine fn boom(z: i32) {
+                    print("${1 / z}");
+                    wait next;
+                }
+                coroutine fn starter() {
+                    wait next;
+                    start boom(0);
+                }
+                export fn bad() { start boom(0); }
+                export fn many() {
+                    for i in 0..5 {
+                        start starter();
+                    }
+                }
+                """));
+
+        for (var call = 0; call < 2000; call++) {
+            assertThatThrownBy(() -> vm.call("m", "bad")).isInstanceOf(ScriptTrap.class);
+        }
+        assertThat(firstRunDepth(vm)).isZero();
+        VmInvariants.check(vm);
+        for (var tick = 0; tick < 10; tick++) {
+            vm.call("m", "many");
+            assertThatThrownBy(() -> vm.advance(FRAME)).isInstanceOf(ScriptTrap.class);
+        }
+
+        assertThat(firstRunDepth(vm)).isZero();
         assertThat(liveCoroutines(vm)).isZero();
         VmInvariants.check(vm);
     }
@@ -309,14 +347,14 @@ class CoroutineFaultTest {
                 start last(x);
                 start last(x);
                 """));
-        var x = (CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "x"));
+        var x = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "x"));
 
         withErrorAt(
                 RuntimeHooks.ALLOCATION,
                 () -> assertThatThrownBy(() -> vm.advance(FRAME)).isInstanceOf(InjectedError.class));
 
         assertThat(x.done()).isTrue();
-        assertThat(x.holdsWaiterList()).isFalse();
+        assertThat(x.frame()).isNull();
         vm.advance(FRAME);
         assertThat(printed).containsExactly("last", "last");
         assertThat(liveCoroutines(vm)).isZero();
@@ -325,7 +363,7 @@ class CoroutineFaultTest {
 
     /// The review's other case: an `Error` cuts the cascade of a cancel short, here while releasing what the second
     /// waiter of the cancelled coroutine holds. No coroutine that ended references a waiter or a child; the waiters
-    /// left uncancelled are cancelled at the next tick, through their joins to a coroutine that did not finish.
+    /// left uncancelled are cancelled by the repair at the next host entry, the tick's.
     @Test
     void anErrorCuttingACascadeShortLeavesNoWaiterOnAnEndedCoroutine() {
         var vm = newVm(Engine.builder().build());
@@ -347,20 +385,18 @@ class CoroutineFaultTest {
                 let ww = start joiner(w1);
                 export fn stop() { p.cancel(); }
                 """));
-        var frames = new ArrayList<CoroutineFrame>();
+        var handles = new ArrayList<CoroutineHandle>();
         for (var name : List.of("p", "w1", "w2", "ww")) {
-            frames.add((CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", name)));
+            handles.add((CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", name)));
         }
 
         withErrorAt(
                 RuntimeHooks.CASCADE,
                 () -> assertThatThrownBy(() -> vm.call("m", "stop")).isInstanceOf(InjectedError.class));
 
-        for (var frame : frames) {
-            if (frame.done()) {
-                assertThat(frame.holdsWaiterList()).isFalse();
-                assertThat(frame.joined()).isNull();
-                assertThat(frame.slotArraysLength()).isZero();
+        for (var handle : handles) {
+            if (handle.done()) {
+                assertThat(handle.frame()).isNull();
             }
         }
         vm.advance(FRAME);
@@ -370,10 +406,10 @@ class CoroutineFaultTest {
     }
 
     /// An `Error` cutting the cascade of an owner's cancel short before it reaches the owner's child leaves the
-    /// child live and unowned (design 3.3): the ended owner references it no more, and the child runs on, here to
-    /// its end, dropping its result, which no one can take, so that the VM size does not keep it.
+    /// child live and disowned (design 3.3): the ended owner references it no more, and the repair at the next host
+    /// entry cancels it, so that neither its result nor its bytes stay.
     @Test
-    void anErrorCuttingACascadeShortLeavesTheOwnedChildLiveAndUnowned() {
+    void anErrorCuttingACascadeShortLeavesTheOwnedChildToTheRepair() {
         var vm = newVm(Engine.builder().metering(true).build());
         vm.load(Source.of("m.script", """
                 coroutine fn child() -> i32 {
@@ -387,14 +423,14 @@ class CoroutineFaultTest {
                 let o = start owner();
                 export fn stop() { o.cancel(); }
                 """));
-        var owner = (CoroutineFrame) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "o"));
+        var owner = (CoroutineHandle) Objects.requireNonNull(VmInvariants.moduleVariable(vm, "m", "o"));
 
         withErrorAt(
                 RuntimeHooks.CASCADE,
                 () -> assertThatThrownBy(() -> vm.call("m", "stop")).isInstanceOf(InjectedError.class));
 
         assertThat(owner.done()).isTrue();
-        assertThat(owner.joined()).isNull();
+        assertThat(owner.frame()).isNull();
         assertThat(liveCoroutines(vm)).isEqualTo(1);
         VmInvariants.check(vm);
         vm.advance(FRAME);
@@ -450,6 +486,10 @@ class CoroutineFaultTest {
     }
 
     /// Runs `action` with a hook that throws an [InjectedError] at the first time the thread reaches `point`.
+    private static int firstRunDepth(Vm vm) {
+        return ApiAccess.factory().runtimeOf(vm).scheduler().firstRunDepth();
+    }
+
     private static void withErrorAt(String point, Runnable action) {
         withErrorAtReach(point, 1, action);
     }

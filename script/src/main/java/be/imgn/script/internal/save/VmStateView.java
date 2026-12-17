@@ -2,7 +2,7 @@ package be.imgn.script.internal.save;
 
 import be.imgn.script.HostColumn;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Subscription;
@@ -55,8 +55,8 @@ public interface VmStateView {
     /// Returns the number of ticks so far.
     long ticks();
 
-    /// Returns the live coroutines, in start order (milestone 10 design 6.1).
-    List<CoroutineFrame> liveCoroutines();
+    /// Returns the handles of the live coroutines, in start order (milestone 10 design 6.1).
+    List<CoroutineHandle> liveCoroutines();
 
     /// An installed module.
     ///

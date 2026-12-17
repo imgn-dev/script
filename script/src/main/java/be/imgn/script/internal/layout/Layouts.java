@@ -3,7 +3,7 @@ package be.imgn.script.internal.layout;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.runtime.support.ColumnStorage;
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Subscription;
@@ -68,7 +68,7 @@ public final class Layouts {
     private static final ClassDesc SUBSCRIPTION = describe(Subscription.class);
 
     /// The JVM class of a `Coroutine` handle's only scalar (milestone 10 design 2.5).
-    private static final ClassDesc COROUTINE_FRAME = describe(CoroutineFrame.class);
+    private static final ClassDesc COROUTINE_HANDLE = describe(CoroutineHandle.class);
 
     /// The layouts computed so far. Only looked up, never iterated, so its order does not matter.
     private final Map<Type, Layout> layouts = new HashMap<>();
@@ -147,7 +147,7 @@ public final class Layouts {
     /// Returns the JVM class of a handle of type `type`: a subscription's (milestone 6 design 9.3) or a coroutine's
     /// (milestone 10 design 2.5).
     private static ClassDesc handleClassOf(Type type) {
-        return type == SubscriptionType.SUBSCRIPTION ? SUBSCRIPTION : COROUTINE_FRAME;
+        return type == SubscriptionType.SUBSCRIPTION ? SUBSCRIPTION : COROUTINE_HANDLE;
     }
 
     private Layout structLayout(StructType struct) {

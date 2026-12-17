@@ -123,9 +123,9 @@ gives each module a share of the budget, as an event raised by the host does (12
 own share. A module whose share is spent has its other coroutines wait for the next tick, which gives fresh shares. A
 coroutine's frame counts in the VM size while it lives: 96 bytes, and 4 or 8 bytes per variable kept across a
 suspension and per value of its result; the values of a result a child holds for its waiter count until the waiter
-takes them. An ended coroutine counts only as its handles do, 8 bytes each, although one that a handle keeps alive
-takes about 138 bytes of memory (a known limit): the memory that handles hold is bounded by about 17 times the VM size,
-not by the VM size itself. A module can have at most `maxCoroutines` live coroutines it started; a `start`
+takes them. An ended coroutine counts only as its handles do, 8 bytes each: a handle keeps none of
+its frame once the coroutine ended, only 24 bytes of memory, so the memory that handles hold is bounded by about 3
+times the VM size. A module can have at most `maxCoroutines` live coroutines it started; a `start`
 past it traps `too many coroutines`, before anything changes, as does a `start` whose frame does not fit the allocation
 budget or the VM size.
 

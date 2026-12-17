@@ -28,20 +28,16 @@ public final class ColumnStorage extends Storage {
     /// A metered VM's list shrinks once at most this fraction of its capacity is used (milestone 8 design AL1).
     private static final int SPARSE_FRACTION = 4;
 
-    /// The shift that gives the word of [#marks] holding an index's mark: a `long` holds 2^6 marks.
-    private static final int WORD_SHIFT = 6;
-
-    /// The number of marks a word of [#marks] holds.
-    private static final int MARKS_PER_WORD = 1 << WORD_SHIFT;
-
     private Columns columns;
     private int length;
     private int capacity;
 
-    /// The marks of `removeWhere` (milestone 6 design 4.2): bit `i` is set when element `i` is to be removed. Made
-    /// at the storage's first `removeWhere`, for its capacity, and made again for a larger capacity; never copied
-    /// by a detach and never saved. Only [#removeMarked()] reads it, after a pass that wrote every index's mark.
-    private long @Nullable [] marks;
+    /// The marks of `removeWhere` (milestone 6 design 4.2): entry `i` is set when element `i` is to be removed, one
+    /// `boolean` each rather than a bit, so that the first pass writes each with one store, not a read, change and
+    /// write of a word that the next element's mark waits for. Made at the storage's first `removeWhere`, for its
+    /// capacity, and made again for a larger capacity; never copied by a detach and never saved. Only
+    /// [#removeMarked()] reads it, after a pass that wrote every index's mark.
+    private boolean @Nullable [] marks;
 
     /// The keys of `sortBy` of the kind its last pass wrote (design 4.2), made as [#marks] is: the `i32` keys,
     /// the `f32` keys, or the `string` keys, which [#sortByKeys(boolean)] clears once it is done.
@@ -535,38 +531,37 @@ public final class ColumnStorage extends Storage {
     /// abandoned pass survives. The marks are made at the first call, for the capacity, and again when the
     /// capacity grew past them: an allocation point, before the mark changes.
     public void markForRemoval(int index, boolean removed) {
-        var words = marks;
-        if (words == null || (long) words.length * MARKS_PER_WORD < length) {
+        var marked = marks;
+        if (marked == null || marked.length < length) {
             RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
-            words = new long[(scratchLength() + MARKS_PER_WORD - 1) >>> WORD_SHIFT];
-            marks = words;
+            marked = new boolean[scratchLength()];
+            marks = marked;
         }
-        var word = index >>> WORD_SHIFT;
-        var bit = 1L << index;
-        words[word] = removed ? words[word] | bit : words[word] & ~bit;
+        marked[index] = removed;
     }
 
     /// Removes the elements whose mark is set, keeping the order of the others, and returns how many it removed
-    /// (milestone 6 design 4.2, step 6): runs no script code. Each kept element moves down over the removed ones
-    /// before it, which move up; then the length becomes the number kept, and only then are the counted objects of
-    /// the removed elements released (R6) and their entries made neutral, so that an `Error` in a release leaves
-    /// counts too high, never too low (R8). Traps, before any change, if the storage is pinned or lent.
+    /// (milestone 6 design 4.2, step 6): runs no script code. From the first marked element, each column moves
+    /// its kept elements down over the removed ones ([Columns#compactUnmarked(boolean[], int, int)]), a reference
+    /// column moving the removed ones up; then the length becomes the number kept, and only then are the counted
+    /// objects of the removed elements released (R6) and their entries made neutral, so that an `Error` in a
+    /// release leaves counts too high, never too low (R8). Traps, before any change, if the storage is pinned or
+    /// lent.
     public int removeMarked() {
         requireUnpinned();
-        var words = marks;
+        var marked = marks;
         var oldLength = length;
-        if (words == null || oldLength == 0) {
+        if (marked == null) {
             return 0;
         }
-        var kept = 0;
-        for (var index = 0; index < oldLength; index++) {
-            if ((words[index >>> WORD_SHIFT] & (1L << index)) == 0) {
-                if (kept != index) {
-                    columns.swapEntries(kept, index);
-                }
-                kept++;
-            }
+        var first = 0;
+        while (first < oldLength && !marked[first]) {
+            first++;
         }
+        if (first == oldLength) {
+            return 0;
+        }
+        var kept = columns.compactUnmarked(marked, first, oldLength);
         var meter = shape().meter();
         if (meter != null) {
             meter.shrink(entriesBytes(kept, oldLength));
@@ -582,21 +577,21 @@ public final class ColumnStorage extends Storage {
     /// the storage is known to be unpinned, then shrinks the columns if they became sparse (AL1).
     public int removeMarkedMetered() {
         requireUnpinned();
-        var words = marks;
-        if (words != null && length > 0) {
+        var marked = marks;
+        if (marked != null && length > 0) {
             meter().chargeWork((long) length * shape().columnCount());
-            meter().allocate(rowsBytes((long) Meter.ROWS_PER_REMOVAL * markedCount(words)));
+            meter().allocate(rowsBytes((long) Meter.ROWS_PER_REMOVAL * markedCount(marked)));
         }
         var removed = removeMarked();
         shrinkIfSparse();
         return removed;
     }
 
-    /// Returns how many of the elements are marked in `words`.
-    private int markedCount(long[] words) {
+    /// Returns how many of the elements `marked` marks.
+    private int markedCount(boolean[] marked) {
         var count = 0;
         for (var index = 0; index < length; index++) {
-            if ((words[index >>> WORD_SHIFT] & (1L << index)) != 0) {
+            if (marked[index]) {
                 count++;
             }
         }

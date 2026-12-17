@@ -224,23 +224,37 @@ or the call that cancelled), each accounted to its own module (7.1).
   arrays for empty ones the scheduler shares, and only then releases what the frame held; the waiters and the child
   it took go to the scheduler's work lists, never back to the frame. A non-owned coroutine's result is released when
   it finishes, since no one can take it, and an owned child whose owner ended no longer keeps it. A held result's
-  scalars stay in the VM size until the owner takes or releases them (7.2). A handle to an ended coroutine is then a
-  small constant object, about 128 bytes of heap with compressed references: the VM size does not count it apart, the
-  8 bytes of each place that holds a handle standing for it (a known limit, 14).
+  scalars stay in the VM size until the owner takes or releases them (7.2). The handle drops the ended frame, keeping it
+  only while it holds a result its owner can take (4.1), so a handle to an ended coroutine is a constant object of 24
+  bytes of heap with compressed references: the VM size does not count it apart, the 8 bytes of each place that holds
+  a handle standing for it (14).
 - **Errors.** A JVM `Error` that leaves a resume, a `start` or a tick's walk (out of memory, or a stack overflow the
   host entry turns into `call depth exceeded`) still ends the frame as trapped: the scheduler marks it in a `finally`
   and restores the tick's state (the walk's position, the compaction, its dispatch record), so no frame stays
   "running"; its JVM locals' counts are lost, which the host entry's dirty flag and the recount already handle (design
-  4.3, "Traps and errors"). An `Error` that leaves a tick or a cascade drops the scheduler's work lists:
-  the frames that ended keep nothing of them, as above; a waiter left over still joins a frame that ended, which the
-  next tick resumes, as a satisfied join, if it finished, and otherwise treats as cancelled (it is a waiter whose
-  callee faulted), the save keeping the distinction (status 3, 6.1); an owned child left over runs on unowned, its
-  result dropped when it finishes. An end frees the coroutine's count and VM size only once its status changed, so an
-  `Error` inside an end leaves the count of its starting module exact or one too high, never past the cap; the
-  recount that follows a non-ordinary throwable at the next outermost host entry rebuilds the per-module counts from
-  the live coroutines (O(live)), as it rebuilds holders and the VM size. Nothing else the scheduler keeps can drift:
-  the next sequence number only grows (gaps are harmless, a restore renumbers), the tick's queues, flags and dispatch
-  record are reset in `finally` blocks, and a journal's marks are numbered per journal.
+  4.3, "Traps and errors"). An `Error` that leaves a tick drops its list of finished
+  coroutines: their waiters keep satisfied joins, which the next tick resumes. One that leaves a cascade keeps the
+  list of coroutines to cancel, which the repair below runs. A waiter that an `Error` in the middle of an end keeps
+  from either list still joins a frame that ended, which the next tick resumes, as a satisfied join, if it finished,
+  and otherwise treats as cancelled (it is a waiter whose callee faulted), the save keeping the distinction (status 3,
+  6.1); an owned child kept from the list the same way runs on unowned, its result dropped when it finishes.
+  **An end that began is completed.** It is the scheduler's pending end from its start, before its first hook point;
+  its first step marks the coroutine ended; taking its waiters and child, releasing its frame and freeing its count
+  and VM size (once, while it is the scheduler's pending end) follow, each skipped by a second run once done. A
+  throwable inside the steps runs them once more before it goes on; if that fails too, the end stays pending. The
+  recount that follows a non-ordinary throwable at the next outermost host entry first **repairs** the coroutines: it
+  completes a pending end, ends as trapped a coroutine whose start a throwable left neither ended nor listed (a stack
+  of first runs records the starts that run: a start leaves it when it returns, or when a throwable leaves it and its
+  coroutine ended or its end is pending, so an ordinary trap of a first run leaves nothing there) and a listed
+  coroutine found running, each taken off the stack only once its end returned, the stack emptied only once every one
+  is ended, runs the cancellations left queued, then rebuilds the per-module counts from the live coroutines
+  (O(live)), before the walk rebuilds holders and the VM size. A throwable inside the repair leaves its remaining work
+  for the repair at the next host entry. So between calls no coroutine runs, no end is pending, the stack of first
+  runs is empty, and every join references its coroutine (`VmInvariants`). A throwable that cuts short the undoing of
+  a failed installation leaves the VM unusable, as a failed rollback does. Nothing else the scheduler keeps drifts:
+  the next sequence number only grows (gaps are harmless, a restore renumbers), the tick's queue, the flags and the
+  dispatch record are reset in `finally` blocks, the repair runs the cancellation list, and a journal's marks are
+  numbered per journal.
 
 A trap inside a coroutine ends that coroutine only: in a tick it is reported as a handler's trap is (fault count of the
 trapping code's module, M8's trap policy and blocking, the first trap thrown by `advance` at the end); inside `start`
@@ -252,7 +266,7 @@ trapping code's module, M8's trap policy and blocking, the first trap thrown by 
 
 A coroutine function `f(p1, p2) -> T` of module `m` compiles to two static methods of the module's class:
 
-- **`f$start`**, the **start method**, `(CoroutineStarter, P...) CoroutineFrame`, `P...` the parameters' scalarised
+- **`f$start`**, the **start method**, `(CoroutineStarter, P...) CoroutineHandle`, `P...` the parameters' scalarised
   types, public when `f` is exported (plan amendment 1). It is what script code calls for `start f(...)` and `wait
   f(...)`: directly in its own module, and through the script call site of an exported function from another module
   (M6), so imports and cross-module call sites treat it unchanged. It has **no slot** of its own (plan amendment 2):
@@ -263,7 +277,7 @@ A coroutine function `f(p1, p2) -> T` of module `m` compiles to two static metho
   pinned storage copied, as any store does: R1, F11 rule 5), and calls `starter.start(frame)`, which runs the resume
   method once and, if it suspended, appends the frame to the list and only then gives it its **start sequence
   number**, so list order and sequence order are equal by construction (a coroutine started by another before that
-  one first suspends is numbered before it); it returns the frame.
+  one first suspends is numbered before it); it returns the frame's **handle**, which the script keeps.
 - **`f$$resume`**, the **resume method**, `(CoroutineFrame) int`, the state machine: it returns `SUSPENDED` or
   `FINISHED`. Its slot is the **resume slot**, identity `m.f` of schema kind 4 (6.1), the identity saved frames name
   and M9 times. Its `SlotTarget` is built by the named-method factory, which wraps a method that does not take the
@@ -273,7 +287,7 @@ A coroutine function `f(p1, p2) -> T` of module `m` compiles to two static metho
   `slot.target().invokeExact((FunctionValue) null, frame)`.
 
 An exported coroutine function gets **no host bridge** (`HostBridges.isBridged` returns `false` for it): its start
-method returns a `CoroutineFrame`, which has no `ScriptType`, and hosts do not start coroutines directly (3.1).
+method returns a `CoroutineHandle`, which has no `ScriptType`, and hosts do not start coroutines directly (3.1).
 
 `CoroutineFrame` (`internal.runtime.support`, allowlisted methods only) holds: its slot; an `int[]`, a `float[]` and an
 `Object[]` of frame variables, laid out by a `CaptureLayout` (each allocated only when non-empty, as a function value's
@@ -281,11 +295,16 @@ captures); the **state index**; the wait (kind, deadline or awaited frame, suspe
 (running, suspended, finished, cancelled, trapped), the cancellation flag; the **starting module**'s index (the
 module of the code that ran `start`, 7.2); the waiters (an array, usually empty); the
 result scalars (three small arrays laid out by the result type's layout, allocated only for a non-unit result); and its
-start sequence number (given when it joins the list, 4.1). It is **not** a `Counted` object: a handle is an identity reference with no count, and a frame
+start sequence number (given when it joins the list, 4.1). It is the coroutine's **run state**, which the resume method works on directly; the script's `Coroutine` handle is a
+separate object, a `CoroutineHandle` (`internal.runtime.support`, allowlisted methods only), which the frame makes
+with itself and keeps in step: the resume slot, which names the function for inspection and saves, how the coroutine
+ended, and the frame. Neither is a `Counted` object: a handle is an identity reference with no count, and a frame
 can reach itself (its local holds its own handle), which counting forbids (4.3, "no counted object reaches itself").
-Its frame variables are counted references while it is suspended (4.3). Once it ended, it keeps its slot, scheduler,
-status and numbers, and its result arrays only while it holds its result: about 128 bytes of heap, which the 8 bytes of
-a handle stand for in the VM size (3.3; a known limit, 14).
+Its frame variables are counted references while it is suspended (4.3). At its end the handle drops the frame,
+unless it holds a result its owner can take, and then drops it once the owner took or released the result; a
+rollback that undoes the end gives it back (7.4). So an ended handle is 24 bytes of heap, two references and an
+`int`, which the 8 bytes of each place that holds it stand for in the VM size (3.3, 14). A restore rebuilds a
+coroutine the save names no function of (statuses 0 and 3, 6.1) as a handle alone, without a frame.
 
 ### 4.2 Frame variables
 
@@ -364,6 +383,10 @@ static int f$$resume(CoroutineFrame frame) {
   over a `wait` leaves the method, as a return does; this is documented in 5.3's Debugging section.
 - **Code size.** A suspension costs about 6 bytes per live scalar twice (spill and reload) plus 20; `CodeSizeEstimate`
   counts it, and a resume method over the JVM's limit is reported by the existing module size check (E0209, `ModuleSizeCheck`).
+- **Handles.** Generated code works on the frame, which the resume method receives and the start method creates;
+  it meets a handle only as a value: what `starter.start(frame)` returns, what `c.done` and `c.cancel()` read, and
+  what `frame.join(k, handle, owned)` takes. So the separate handle adds no indirection to a resume, a spill or a
+  reload, only one 24-byte object per `start` (14).
 - **Calls.** Calls inside a coroutine are ordinary calls; struct results come back through the return registers as
   today, since nothing runs between a call and its register reads (4.1's rule): a `wait` is never inside a call.
 
@@ -604,7 +627,11 @@ touches no coroutine keeps only the clock, the tick and the next sequence number
 - **Rollback**, in the order `Transaction` uses for cells (release what is held now, then write back): it cancels the
   coroutines started inside the action without cascading (their waiters are journalled frames, restored below) and
   releases their frames; for each journalled frame, releases what the frame holds now, then writes the journalled
-  contents back (the journal's retains becoming the frame's); then puts back the list, clock, tick and counts.
+  contents back (the journal's retains becoming the frame's); then puts back the list, clock, tick and counts, and
+  forgets the work an `Error` inside the action left for the repair (a pending end, the stack of first runs, the
+  cancellations queued): the journal opened without any, and the coroutines that work concerned are as they were
+  before it began, so the recount that follows the rollback of a dirty transaction finds nothing to repair. An
+  `Error` that cuts the rollback short leaves the VM unusable (TX8).
 - **Commit** releases the journal's retains.
 
 `VmRoots` gains the scheduler (its live frames and the ended frames with a held result reachable from them), so the
@@ -712,11 +739,15 @@ recount, the save, the reload journal and the transaction read one enumeration (
 
 ## 14. Known limits
 
-- **An ended coroutine kept by a handle weighs more than the VM size counts.** The VM size counts a handle as the 8
-  bytes of the place that holds it, whatever it refers to, but an ended coroutine a handle keeps alive weighs about
-  138.5 bytes of heap (measured in the second implementation review), about 17 times its 8 bytes; a
-  handle in a one-element list weighs 2.3 times what the VM size counts for it, and a cancelled subscription 8.3 times.
-  The heap a script can hold this way is therefore bounded by about 17 times `maxVmSize`, a constant factor, not by
-  `maxVmSize` itself. The fix not taken: moving the run state (slot arrays, wait, waiters, result) into a separate
-  object that the end drops, which would leave an ended coroutine a shell of about 24 to 32 bytes, at the cost of an
-  indirection on every resume and every slot access of the generated code.
+- **A handle to an ended coroutine weighs three times what the VM size counts.** The VM size counts a handle as the
+  8 bytes of the place that holds it, whatever it refers to. An ended coroutine a handle keeps alive weighed about
+  138.5 bytes of heap in the second implementation review, about 17 times those 8 bytes; since the handle became a
+  separate object that drops the frame at the end (4.1; plan, "After the milestone", note 4), it weighs 24 bytes,
+  measured as the review did: 200,000 coroutines ending inside their `start`, their handles kept in a script list,
+  against the same list holding one handle 200,000 times, take 24.0 bytes per handle more (128.0 before the change,
+  the list's own 5.2 bytes per element left out). That is 3 times the 8 bytes counted, between a handle in a
+  one-element list (2.3 times) and a cancelled subscription (8.3 times), so the VM size's charge of a handle stays as
+  it is: charging the handle's own bytes would need a count per handle, which an identity reference copied freely
+  does not have, for a factor that no longer stands out among the handles. The cost is one more object per `start`,
+  24 bytes of allocation (`CoroutineBenchmark.startWithoutSuspending` and `startSuspendResume` 184 to 208 bytes per
+  operation), the frames themselves unchanged in size.

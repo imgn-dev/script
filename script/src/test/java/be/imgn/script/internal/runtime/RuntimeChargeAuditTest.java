@@ -157,11 +157,11 @@ class RuntimeChargeAuditTest {
         treatments.put("ColumnStorage.removeLast()V", Treatment.bounded(oneElement));
         treatments.put(
                 "MapStorage.appendEntry()V",
-                Treatment.charged("the index's rebuild, 3 × cap / 16; its probe for a free slot ends where the"
-                        + " charged probe of the lookup before it ended"));
+                Treatment.charged("the index's rebuild, 3 × cap / 16; its walk to the entry's place and the shift"
+                        + " after it end where the charged probe of the lookup before it ended"));
         treatments.put(
                 "MapStorage.removeEntry(I)V",
-                Treatment.charged("the rest of the entry's cluster, or the index's rebuild, before changing it"));
+                Treatment.charged("the entries its backward shift moves, or the index's rebuild, before changing it"));
         var prepaid = "neutralises elements each prepaid by the operation that added it";
         treatments.put("ColumnStorage.clear()V", Treatment.bounded(prepaid));
         treatments.put("MapStorage.clear()V", Treatment.bounded(prepaid));
@@ -213,9 +213,9 @@ class RuntimeChargeAuditTest {
         treatments.put(
                 "CoroutineStarter.create(LFunctionSlot;III)LCoroutineFrame;",
                 Treatment.bounded("the frame variables of the coroutine's function and the scalars of its result, as"
-                        + " many as its source declares"));
+                        + " many as its source declares, and its handle"));
         treatments.put(
-                "CoroutineFrame.join(ILCoroutineFrame;Z)Z",
+                "CoroutineFrame.join(ILCoroutineHandle;Z)Z",
                 Treatment.bounded("amortised growth of the joined coroutine's waiters, purged of ended ones as they"
                         + " grow, and of the scheduler's list of waiters a tick sorts, charged by the tick (5.12)"));
         var resultScalars = "the scalars of the coroutine's result, as many as its source's result type has";
@@ -227,11 +227,11 @@ class RuntimeChargeAuditTest {
         }
         treatments.put("CoroutineFrame.endJoin()V", Treatment.bounded(resultScalars));
         treatments.put(
-                "CoroutineFrame.cancel()V",
+                "CoroutineHandle.cancel()V",
                 Treatment.bounded(
                         "clears the frame variables of the coroutine's function, as many as its source declares"));
         treatments.put(
-                "CoroutineStarter.start(LCoroutineFrame;)LCoroutineFrame;",
+                "CoroutineStarter.start(LCoroutineFrame;)LCoroutineHandle;",
                 Treatment.bounded("amortised growth of the scheduler's list of live coroutines (AL1)"));
         var journalled = "the journal's copy of the frame before its first change in a transaction (milestone 10"
                 + " design 7.4): the frame variables of the coroutine's function, as many as its source declares";

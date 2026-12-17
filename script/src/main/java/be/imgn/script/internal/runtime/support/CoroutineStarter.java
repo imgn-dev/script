@@ -35,10 +35,10 @@ public final class CoroutineStarter {
         return scheduler.create(resumeSlot, moduleIndex, resultInts, resultFloats, resultReferences, owning);
     }
 
-    /// Runs `frame` until its first suspension or its end, and returns it: the handle `start` yields.
+    /// Runs `frame` until its first suspension or its end, and returns its handle: what `start` yields.
     ///
     /// @throws be.imgn.script.ScriptTrap what its first run throws, the coroutine then ended
-    public CoroutineFrame start(CoroutineFrame frame) {
+    public CoroutineHandle start(CoroutineFrame frame) {
         return scheduler.start(frame);
     }
 }

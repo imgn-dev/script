@@ -26,11 +26,16 @@ a substring or an interpolation, the operand's for `trim` and a text form, the s
 `contains` and `indexOf`), a creation or a copy `length × columns`, a shift the elements it moves, a sort `n ×
 ceil(log2 n)` comparisons weighted by its longest string key, `removeWhere`'s finishing pass, `subscribe` and `cancel`
 the registry's entries, and a map lookup `probes / 16` once it has probed 16 slots, as it ends. A metered map's index
-has `2 × cap(length)` slots, is rebuilt in entry order (charged `3 × cap / 16`) when `cap(length)` changes and deletes
-a removed key's slot by backward shift, so its probes, and their charges, depend only on its live keys (4.2, 5.14). The
-charges are in the metered entry points a metered compile calls (the `Metered` suffix, the meter last), never in the
-unmetered ones. **Call depth** (milestone 8 design 5) counts **units** of 128 bytes of interpreted stack: each metered
-entry adds its depth weight, `ceil((8 × (L + S) + 160) / 128)` units for its own frame (`FrameSizeEstimate`, from the
+has `2 × cap(length)` slots, is rebuilt in entry order (charged `3 × cap / 16`) when `cap(length)` changes, keeps each
+cluster ordered by first slot and entry number, and deletes a removed key's slot by backward shift, charged the entries
+it moves, so its probes, and their charges, depend only on its live keys, and a removal moves only the entries after it
+that lie past their first slot (4.2, 5.14); every build of a metered map's index from its entries (a rebuild, a
+compaction, a copy, the layout a restore publishes) takes time linear in its slots and entries whatever the keys, so
+keys chosen to collide cannot make it outrun its charge, even when the length crosses a power of two back and forth
+(4.2). The charges are in the metered entry points a metered compile calls (the `Metered` suffix, the meter last),
+never in the unmetered ones. **Call depth** (milestone 8 design 5) counts **units** of 128 bytes of interpreted stack:
+each metered entry adds its depth weight, `ceil((8 × (L + S) + 160) / 128)` units for its own frame
+(`FrameSizeEstimate`, from the
 lowered code: its parameters, locals, temporaries and deepest operand stack) and for each frame of the deepest chain of
 folded calls below it, plus 3 units if it can be reached through a function value, a slot or a call site
 (`MeteringPlan`); each host entry adds 12 (`HostEntryState.enterMetered`), each event dispatch and each tick 10
@@ -57,7 +62,11 @@ its deep size once per reference to it, as a string does, and an active subscrip
 (milestone 8 design 6) is charged by `Meter.allocate` before each allocation, at the same twins and runtime methods, in
 the byte rows of `Meter`'s model; `Meter.checkCollectionLength` and `checkStringLength` compare lengths in `long` with
 `ResourceLimits.maxCollectionLength` and `maxStringLength` before anything is built; a metered VM's storages follow the
-capacity policy of 4.2, which keeps what they allocate within what was charged. A creation or a copy of a storage also
+capacity policy of 4.2, which keeps what they allocate within what was charged. A metered map's addition or removal
+that moves the length across a power of two also charges the new index it allocates, `16 + 8 × cap(length)` bytes,
+before anything changes, a function of the length alone; the build lists the entries in the old index, so only a
+copy, whose creation charge covers it, allocates a scratch for it; and the rows each addition and removal charges prepay the compactions and shrinks, whose
+triggers depend on the capacity and so cannot be charged where they happen without depending on history. A creation or a copy of a storage also
 charges its objects (the storage, its `Columns` and its arrays of columns), 128 bytes beyond the model's header
 (`Meter.STORAGE_OBJECT_BYTES`), which the VM size leaves out. Allocation is charged at the runtime library's allocation
 points, which are the **only** places script code creates strings, collection storage, function values and

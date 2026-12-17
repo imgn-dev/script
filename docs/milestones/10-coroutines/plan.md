@@ -517,3 +517,143 @@ example); `docs/MILESTONES.md` is the orchestrator's.
     recount a count is at worst one too high, never past the cap. `RuntimeHooks.COROUTINE_END` is reached before and
     after the status write; `VmInvariants` compares the counts with the live list whenever the counts are not dirty.
     Nothing else the scheduler keeps incrementally needs rebuilding (design 3.3).
+
+## After the milestone
+
+1. **Watched objects compared by identity, plainly.** `ValueCapture.isStoredAt` tested identity with a
+   compare-and-set that wrote back the value it expected, since Error Prone's `ReferenceEquality` rejects `==` on two
+   `Object` operands. It now calls `isSameObject`, a one-line `==` whose `@SuppressWarnings("ReferenceEquality")` is
+   the only suppression in main code, on the owner's decision; the `VarHandle` is gone.
+2. **The README's examples run in the build.** `ReadmeExamplesTest` (`script-examples`) extracts each fenced `java`
+   block of the root `README.md`, compiles it at test time as the body of a method of a class whose nested `System`
+   stands for `java.lang.System`, so that the example is compiled unchanged and its output captured, runs it and
+   checks what it prints; the coroutine example gets the VM of the embedding example. The README has no other code
+   example but the build command.
+3. **Coroutines repaired after an error** (design 3.3). An end is a sequence of steps that a second run skips once
+   done: the status write first, then the waiters and the owned child taken, the frame released, and the count and
+   VM size freed once, while the coroutine is the scheduler's pending end. A throwable inside the steps has them run
+   once more; if that fails too, the end stays pending. `HostEntryState.recount`, which follows a non-ordinary
+   throwable at the next outermost host entry, first runs `Scheduler.recountCoroutines`, whose repair completes a
+   pending end, ends as trapped every coroutine a throwable left in its start (a stack of first runs that only a
+   return pops) or running in the list, runs the cancellations left queued (`runCancellations` no longer drops its
+   list), and then rebuilds the counts; the walk runs after it. A resume marks its coroutine running inside its
+   `try`. A throwable that cuts short the undoing of a failed installation (`VmRuntime.undoInstallation`) leaves the
+   VM unusable. `VmInvariants`: between calls, no end pending, no listed coroutine running, every join referencing
+   its coroutine. `CoroutineRepairTest` injects an `Error`, once and twice in a row, at every reach of the end's,
+   the cascade's and the start's hook points (`COROUTINE_END`, `CASCADE`, `COROUTINE_START`) inside a cancel, a tick
+   and a `start`, then ticks to quiescence, `cancelCoroutines`, a save and restore, with the invariants throughout.
+4. **A small handle for ended coroutines** (design 4.1, 4.3, 14; option B of the S1 fix). The `Coroutine` handle is
+   a separate class, `CoroutineHandle`: the resume slot, how the coroutine ended, and the `CoroutineFrame`, the run
+   state, which the resume method keeps working on directly. The start method creates the frame and returns the
+   handle (`(CoroutineStarter, P...)CoroutineHandle`); `done()` and `cancel()` moved to the handle and `join` takes
+   one (design 5.4 lists the allowlist changes). The frame makes its handle and keeps it in step at every change of
+   its status: the handle drops the frame at the end, unless it holds a result its owner can take, and then once the
+   owner took or released it; a rollback that undoes an end gives it back. A restore rebuilds a coroutine the save
+   names no function of as a handle without a frame. Saves are byte-identical (goldens unchanged); the digests of
+   the 105 classes of the coroutine script tests were regenerated, as the start method's descriptor changed.
+   Measured: an ended handle keeps 24.0 bytes of heap (128.0 before, the review's 138.5 with its own probe); a
+   `start` allocates 208 bytes instead of 184. `CoroutineBenchmark` before and after, the campaign's settings:
+   `startWithoutSuspending` 34.35 ± 2.68 and 34.33 ± 0.35 ns, `startSuspendResume` 57.86 ± 0.68 and 61.62 ± 0.56
+   ns, `tick` 28,016 ± 1,211 and 26,815 ± 557 ns (within noise). The VM size still counts a handle as 8 bytes, now
+   a factor of 3 (design 14). `EndedCoroutineTest` checks that an ended handle keeps no frame, that a held result
+   still reaches its owner and then leaves with the frame, that ended handles answer joins and `cancel()` without
+   their frames, and that the handle has two references and an `int`; `VmInvariants` checks each handle against its
+   frame.
+5. **Linear removal from metered maps** (design 4.2, 5.7, 5.14; milestone 9's review, implementation round 2).
+   Verified cause: an `i32` key is its own hash, so sequential keys fill one cluster of a metered map's index, each
+   at its first slot; the backward shift of Knuth's Algorithm R cannot stop before the cluster's end, since in a
+   first-come layout a later entry may still belong before the hole, so each removal of the oldest key scanned, and
+   was charged, the rest of the cluster. The metered index keeps each cluster ordered by first slot, then by entry
+   number (Robin Hood hashing with linear probing): an insertion takes its place in that order and moves the later
+   entries of the cluster one slot on, touching the slots its lookup probed; a removal moves the later entries back
+   until an empty slot or one at its first slot, and is charged the entries it moves. The layout is still the one
+   inserting the live keys in entry order builds, which is what a restore builds, so charges stay a function of the
+   state; lookups, the hash, the save format and the unmetered path are unchanged (no digest, golden, suite
+   expectation or `RuntimeChargeAuditTest` bound changed; two treatment texts were reworded). Work of removing
+   every key oldest first (lookup probes plus charged steps), 50k, 100k and 200k keys: 78,205,067, 294,113,969 and
+   967,771,925 before (2.9, 11.4 and 37.4 s), 112,274, 224,561 and 449,136 after (under 50 ms). Keys chosen to
+   collide make one cluster, whose oldest key's removal moves, and is charged, every later one: `n² / 32` steps for
+   `n` keys removed oldest first, no more than before. Not changed: a rebuild when the length crosses a power of two
+   is charged `3 × cap / 16` steps but walks every cluster, `n² / 2` slots for `n` colliding keys (2^14 such keys:
+   about 180 ms per rebuild against about 4,600 steps), in either layout. `MapLayoutTest` compares the index with a
+   fresh build whose clusters are sorted, counts the work of removing 20,000 and 40,000 keys oldest first, newest
+   first and scattered (at most 4 per key, and at most 2.5 times as much for twice the keys), and checks the charge
+   of removing 1,000 colliding keys.
+6. **`removeWhere` at 1.83 times Java** (design 4.2; milestone 9's benchmarks, 3.51). Diagnosed with JFR on
+   `RemoveWhereBenchmark.scriptInlined`: the predicate is already inlined (a lambda literal argument), so neither a
+   call through a function value nor pin or loan bookkeeping costs anything; the time went to `markForRemoval`'s
+   read, change and write of a shared `long` word per element (a quarter) and to `removeMarked`'s `swapEntries`,
+   which visited every column kind at each kept element (44%). The marks are a `boolean` per element, written with
+   one store, and `Columns.compactUnmarked` compacts from the first marked element with one loop per column, copying
+   in primitive columns and exchanging in reference columns, which keep the removed elements' counted objects until
+   their release. Signatures, generated code, unmetered digests and metered charges unchanged; no inlining of
+   function values was needed, so no other member changed. 64.42 to 33.20 µs against Java's 18.1 (3.54 to 1.83;
+   milestone 6's 1.25 stays missed); the other collection rows within noise (benchmarks, after the milestone).
+   `ColumnStorageTest`'s tests of `removeMarked` (every column kind kept in order, each removed object released
+   once, the metered size) cover the new compaction.
+7. **Map index builds within their charge** (design 4.2, 5.7; found while fixing note 5). Every build of a metered
+   map's index from its entries inserted them one by one, walking a cluster once per entry: for keys chosen to
+   collide, `n² / 2` slots against the `3 × cap / 16` steps a rebuild is charged, and a script could repeat it at
+   will by adding and removing one key where the length crosses a power of two. `indexEntriesInOrder` now builds
+   the same layout in time linear in the index's slots and the entries: it counts the live entries of each first
+   slot in the new index, finds how many entries the clusters reaching the last slot wrap into the first ones (laid
+   out from slot 0 without wrapping, the layout joins the true one at an empty slot, which the index always has),
+   lists the entries grouped by first slot, in entry order within one, in a scratch `int[]` of the length (allocated
+   with the new index, before anything changes, R8), and lays them out from the slot after the wrapped ones. The
+   layout, the charges and the save format are unchanged (no `limits/` expectation, golden or `RuntimeChargeAuditTest`
+   bound changed), so a never-saved VM and a restored one are charged alike. The ping-pong stays: the index's size
+   is a function of the length (EB5), and the unmetered map's index, which never shrinks, keeps a size that depends
+   on history, so no hysteresis fits; each crossing now costs work in proportion to its charge. Measured with the
+   new `RuntimeHooks.MAP_INDEX_WORK` hook (the slots and entries a build visits), four add-and-remove crossings over
+   2^10, 2^12 and 2^14 colliding keys, charged 2,304, 9,216 and 36,864 steps: 4,222,976, 67,223,552 and
+   1,074,200,576 units before (114 to 1,821 units per charged unit, growing with the length), 122,912, 491,552 and
+   1,966,112 after (3.33 at every size); one crossing over 2^14 colliding keys takes about 0.18 ms instead of 180 ms.
+   The other index-wide operations: growth keeps the index (nothing to build); a rebuild at a power of two, a
+   compaction when the entries are full, a shrink into half the capacity, a copy-on-write copy (`detach`, charged
+   its entries' columns) and the layout a restore publishes all used the quadratic build and now use the linear one,
+   each charged in proportion (a copy about 5.5 units per charged unit, removals with their rebuilds and shrinks
+   about 1.03); `clear` makes an index of 16 slots; the restore's own load index, which finds repeated keys, is
+   charged to the restore's probe budget (milestone 7 V9), linear in the save's size; maps have no `removeWhere`.
+   Not changed: the allocation budget is prepaid by rows per addition and removal (milestone 8 AL3), so the index a
+   crossing allocates, `8 × cap` bytes, and the build's scratch, `4 × length`, are charged a few rows per crossing.
+   `MapLayoutTest` counts the work against the steps for the crossings, for four copies and for removing every key
+   newest first, at the three sizes.
+8. **Failed starts leave the stack of first runs** (design 3.3, 7.4; review of notes 3 and 4: B1, S2, M4). A start
+   whose first run trapped stayed on the scheduler's stack of first runs, which only a return popped, so the traps
+   a host catches piled up ended frames for the life of the VM. A start now leaves the stack in a `finally` when its
+   coroutine ended or its end is pending, keeping only one a throwable left neither ended nor listed, for the
+   repair. The repair takes a coroutine off the stack only once its end returned and empties the stack only once
+   all ended, and an end is the pending end before its first hook point, so an `Error` inside the repair leaves its
+   work for the next one instead of orphaning a coroutine. The new transaction cases found that a rollback kept the
+   cancellations an `Error` inside the action had queued, which the rollback's repair then ran against the restored
+   coroutines: a rollback, and a restore, now forget the pending end, the stack of first runs and the queue.
+   `VmInvariants` checks the stack is empty between calls. `CoroutineRepairTest`'s matrix is {cancel, tick,
+   `start`} × {plain, in a transaction} × {end, cascade, start hook points} × reaches 1 to 14 × {once, twice,
+   twice and once more in the repair at the next host entry}, 756 cases, a transaction's rollback restoring its
+   coroutines exactly; with an `Error` in a transaction's rollback, the VM is unusable; an `Error` at each of the
+   hook points a reload and a restore reach while they apply `cancel` answers (allocation, save work and the
+   reload's switch: the answers are decided in the matching, so no coroutine hook point is reached) leaves a VM
+   rolled back, empty or unusable, then consistent; a reload keeps the ended handles of a list.
+   `CoroutineFaultTest` starts 2,000 trapping coroutines from host calls and 50 from ticks.
+9. **Map index allocation charged** (design 4.2, 5.7; note 7's open point, confirmed by review). An addition or a
+   removal that moves a metered map's length across a power of two allocated a new index, `16 + 8 × cap` bytes, and
+   a build scratch of `16 + 4 × length`, but charged the allocation budget only its 4 or 2 rows, the prepayment of
+   milestone 8 AL3, which a script defeats by adding and removing one key at the boundary. Such an addition or
+   removal now also charges the new index's bytes (`rebuiltIndexBytes`, a function of the new length alone, so a
+   never-saved VM and a restored one are charged alike) before anything changes: a refused charge traps with
+   `allocation budget exceeded` and leaves the map as it was. The scratch is gone rather than charged: a map that
+   replaces its index lists the entries in the old one, as long as the length or longer (a crossing, a compaction
+   when the entries are full, a shrink, and a restore, which lends its load index), and only a copy allocates a
+   scratch, which its creation charge, three rows per row of `cap(length)`, covers. A VM-wide reusable scratch
+   would have needed growing before each build and keeping across them; the old index needs neither. Compactions
+   and shrinks stay prepaid by the rows of additions and removals: their triggers depend on the capacity, which a
+   restore does not keep, so charging them where they happen would make the charge depend on history. The
+   restore's own build is a host operation, outside any share: it charges nothing, as before. Four add-and-remove
+   crossings after a warm-up round over 2^10, 2^12 and 2^14 keys allocate 131,328, 524,544 and 2,097,408 bytes of
+   index and scratch (the new `RuntimeHooks.MAP_INDEX_ALLOCATION` hook) against 696 bytes charged before; 98,432,
+   393,344 and 1,572,992 bytes against 99,128, 394,040 and 1,573,688 charged after. No recorded expectation changed
+   (`limits/` suite files, goldens, `RuntimeChargeAuditTest` bounds, unmetered digests); the metered map benchmarks
+   were not rerun, as only an operation at a power of two charges more. `MapLayoutTest` checks the charge against
+   the bytes for the crossings, for copies, for a compaction and for removing every key; `MapIndexAllocationTest`
+   traps an addition and a removal at 1,024 entries on a budget of 2,048 bytes, then checks the map unchanged and
+   `VmInvariants`.

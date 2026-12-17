@@ -133,3 +133,42 @@ Not probed: errors injected at `start` and inside `cancelInstallation`, whose cl
 to 803) stops on any `Error`, older than this milestone.
 
 The fix was not reviewed again, as at the milestone 8 gates.
+
+## Review of the fixes after the milestone
+
+One reviewer, fresh context, one round with probes on the follow-up commits (plan, "After the milestone", notes 1 to
+7): the small handle for ended coroutines, the repair of coroutines after an error, the metered map index, the
+`removeWhere` compaction, the identity comparison of watched objects and the README test. 1 blocker, 2 should fix,
+1 minor; all fixed (notes 8 and 9). The fixes were not reviewed again.
+
+| Id  | Finding | Resolution |
+|-----|---------|------------|
+| B1  | A `start` whose first run trapped never left the scheduler's stack of first runs, so ordinary traps piled up for the life of the VM, holding ended frames no limit counted. | A start leaves the stack on every exit; `VmInvariants` requires it empty between calls (note 8). |
+| S2  | An `Error` during the repair itself could orphan a coroutine whose start was cut short; it was later resumed and left holder counts and the VM size wrong. | The end is pending before its first hook point and the repair clears a stack entry only after that end returns; the injected-error matrix (756 cases) includes errors during the repair (note 8). |
+| S3  | A map add or remove crossing a power of two allocated a new index and a build scratch but was charged a few rows. | The new index is charged before anything changes; the scratch is no longer allocated (note 9). |
+| M4  | No test pinned what an `Error` during a transaction's rollback does. | Tested: the VM is unusable, as TX8 says (note 8). |
+
+The transaction cases added for S2 and M4 exposed one more defect, fixed with them: a rollback kept the cancellations
+an `Error` inside the transaction had queued, and the repair then cancelled coroutines the rollback had restored.
+
+Found sound: a restored VM equal to the never-saved one byte for byte over six randomised seeds with handles in
+lists, maps, struct fields and lambda captures (about 60 restores and 115 rolled-back transactions each); the map
+index, iteration order and lookups against an independent reference over 336,000 checks, with charges identical
+across more than 100 restores; `removeWhere` against a reference over 693 runs per mode; the single suppression in
+main code and the README test.
+
+Not probed: errors during a restore's or reload's cancel answers and disabled modules under the repair (tests were
+added for the first afterwards, note 8); equality of `removeWhere`'s metered charges with the code before the fix.
+
+## Open after the fixes
+
+- `CopyOnWrite.script` is slower than in milestone 8 and varies by fork; the cause is unconfirmed (it needs `perf`).
+- `removeWhere` is 1.83 times the Java loop: within milestone 9's 2.0, over milestone 6's 1.25.
+- Ten unchanged watches add about 218 ns to a host call, over milestone 9's limit of 104 ns.
+- A tick over 2,000 suspended coroutines is 34 times a hand-written Java state machine (no threshold was set).
+- Adding and removing one key at a power-of-two size of a metered map rebuilds its index each time; each rebuild is
+  charged in full, in steps and in bytes.
+- No test raises a real out-of-memory error; every error test injects one at a hook point. The injected-error matrix
+  cannot make a rollback's own repair throw, since that repair has nothing left to do.
+- The benchmark thresholds missed in milestones 4 to 8 (their `benchmarks.md`) were not revisited.
+- The fixes of the last review round of each phase were not reviewed again.

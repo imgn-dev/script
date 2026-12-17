@@ -30,11 +30,11 @@ final class MethodDescriptors {
     }
 
     /// Returns the type of the static method `function` compiles to; for a coroutine function, its start method
-    /// (milestone 10 design 4.1): `(CoroutineStarter, P...)CoroutineFrame`, its parameters scalarised.
+    /// (milestone 10 design 4.1): `(CoroutineStarter, P...)CoroutineHandle`, its parameters scalarised.
     MethodTypeDesc of(FunctionSymbol function) {
         if (function.coroutine()) {
             return MethodTypeDesc.of(
-                    CompilerRuntime.COROUTINE_FRAME,
+                    CompilerRuntime.COROUTINE_HANDLE,
                     scalarClassesOf(List.of(CompilerRuntime.COROUTINE_STARTER), function.parameterTypes()));
         }
         return MethodTypeDesc.of(

@@ -1,6 +1,6 @@
 package be.imgn.script.internal.save;
 
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -76,7 +76,7 @@ final class ReferenceCollector implements SequenceSink {
 
     private void noteCoroutines(ScalarSource source, int slot, int[] entries, LeafPath path) {
         for (var entry : entries) {
-            if (!(source.referenceAt(slot, entry) instanceof CoroutineFrame coroutine)) {
+            if (!(source.referenceAt(slot, entry) instanceof CoroutineHandle coroutine)) {
                 throw ValueEncoder.unexpectedNull(path.of(entry));
             }
             coroutines.note(coroutine);

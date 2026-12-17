@@ -241,16 +241,35 @@ before any array is allocated.
 - *(M8)* **The metered index** (milestone 8 design EB5). In a metered VM the index depends on the live keys alone, so
   that what a lookup probes, and is charged, does not depend on the map's capacity or history: it has `2 × cap(length)`
   slots, `cap(n)` being the smallest of 8, 16, 32... at least `n`, and holds the live entries as inserting them in
-  entry order into an empty index places them. `appendEntryMetered` and `removeEntryMetered` rebuild it in entry order
-  (`indexEntries`) whenever the length changes `cap(length)`, charging `3 × cap / 16` steps first; otherwise a
-  removal empties its slot and moves each later entry of the cluster that may move back into the hole (Knuth's
-  algorithm R, `deleteSlot`), so it leaves no tombstone, after charging the rest of the cluster. Growth keeps the
-  index, compaction and `clear` rebuild it at `cap(length)`, a copy sizes it by its own length, and a restore builds
-  it from the loaded entries the same way. `$find$n` counts its probes in a local and charges them once it leaves the
-  loop, `probes / 16` steps when there are at least 16 (the constant part is charged with the calling code), and each
-  string key it compares. An unmetered map keeps the layout above,
-  whose index grows with the capacity and keeps tombstones. `MapLayoutTest` compares the index with a fresh build after
-  every change of random sequences.
+  entry order into an empty index places them, each cluster ordered by first slot and then by entry number (Robin
+  Hood hashing with linear probing): an insertion (`insertInOrder`) passes the entries no nearer their first slot
+  than it would be, takes the slot of the first nearer one or the empty slot ending the cluster, and moves the later
+  entries of the cluster one slot on, touching the slots the lookup before it probed. `appendEntryMetered` and
+  `removeEntryMetered` rebuild it in entry order whenever the length changes `cap(length)`, charging `3 × cap / 16`
+  steps first; otherwise a removal empties its slot and moves each later entry back one slot until an empty slot or
+  an entry at its first slot (`deleteSlot`), so it leaves no tombstone, after charging the entries it moves. Every
+  build of the index from the entries (`indexEntriesInOrder`: a rebuild, a compaction, a copy, a restore) takes time
+  linear in its slots and entries whatever the keys, so that it stays within its charge: it counts the live entries
+  of each first slot in the new index, finds how many entries the clusters reaching the last slot wrap into the first
+  ones (laid out from slot 0 without wrapping, the entries end that many slots past the last; since the index keeps
+  an empty slot, that layout joins the true one), lists the entries grouped by first slot in entry order in a
+  scratch at least as long as the length (the map's old index, which the new one replaces; a new array for a copy,
+  whose creation charge covers it), and lays them out from the slot after the wrapped ones, each
+  at its first slot or right after the one before: the layout inserting them one by one builds, without walking a
+  cluster once per entry, which keys chosen to collide make quadratic in the length. The order is why a removal stops
+  at an entry at its first slot: in a first-come layout (Knuth's algorithm R) a later entry may still belong before
+  the hole, so each removal scans to the cluster's end, and
+  sequential `i32` keys, whose hashes are consecutive, fill one long cluster of entries at their first slots, which
+  would make removing them oldest first quadratic in the length. Keys chosen to collide make one cluster whose
+  oldest key's removal moves every later one, which it is charged for. Growth keeps the index, compaction and
+  `clear` rebuild it at `cap(length)`, a copy sizes it by its own length, and a restore builds it from the loaded
+  entries the same way. `$find$n` counts its probes in a local and charges them once it leaves the loop, `probes /
+  16` steps when there are at least 16 (the constant part is charged with the calling code), and each string key it
+  compares. An unmetered map keeps the layout above, whose index grows with the capacity and keeps tombstones.
+  `MapLayoutTest` compares the index with a fresh build after every change of random sequences, and checks that
+  removing every key costs work linear in their number, oldest, newest or scattered first, and that the builds of
+  the index of colliding keys (rebuilds at a power of two back and forth, copies, compactions) stay within a fixed
+  number of units of work per unit their steps charge, counted at the `RuntimeHooks.MAP_INDEX_WORK` hook.
 
 **Why fixed runtime classes, not classes generated per layout.** A generated class with one field per column would
 save one array load per column at a loop's start and none inside the loop. It would need fields, which the audit
@@ -452,9 +471,13 @@ of an abandoned pass survives) or `sortBy`'s **key** (`setIntKey`, `setFloatKey`
 scalar of the element retained for its call; then the pins are undone and runtime code that runs no script code
 finishes: `removeMarked` moves the kept elements down in order and releases the removed ones, and `sortByKeys` sorts.
 So a predicate never sees a half-compacted list, a key function that writes elements changes them but not their
-keys, and a trap in the function removes or moves nothing. The marks (a bit set) and the key arrays are kept by the
+keys, and a trap in the function removes or moves nothing. The marks (a `boolean` per element, so that pass 1 writes
+each with one store rather than a read, change and write of a shared word) and the key arrays are kept by the
 storage, allocated at its first such call with its capacity and grown with it, never copied by a detach; so
-steady-state calls allocate nothing. `sort()` and `sortDescending()` check their place and sort the element column,
+steady-state calls allocate nothing. `removeMarked` compacts from the first marked element, column by column
+(`Columns.compactUnmarked`), one tight loop per column: a primitive column copies its kept entries down, a reference
+column exchanges them with the removed ones, so that the removed elements' counted objects stay reachable until
+their release. `sort()` and `sortDescending()` check their place and sort the element column,
 running no script code. *(M9)* Of an `i32` column, they sort it in place with `Arrays.sort(int[], 0, length)`, then
 reverse it for the descending order: equal `i32`s cannot be told apart, so the result is the stable sort's on every
 JDK. The JDK's sort may allocate a merge buffer for input made of a few long sorted runs, outside any budget; a
@@ -465,12 +488,11 @@ column is then permuted in place, and a `string` key array is cleared after. Its
 are kept by the storage's `ColumnShape`, which each VM resolves per installation: sound because a VM is
 single-threaded and a sort never re-enters another on the same shape. **Speed**, measured against plain Java
 (milestone 6 benchmarks): `sortBy` of structs is faster than `ArrayList.sort` of records (0.64), since it moves no
-objects; `removeWhere` with an inlined predicate takes 3.4 times a hand-written compaction of Java columns, its time
-in the per-element `markForRemoval` call and in `removeMarked`'s `swapEntries`, which swaps every column of each kind
-so that the removed elements' counted objects stay reachable until their release. It misses its thresholds (1.25,
-and 2.0 in M9): copying the kept entries of primitive columns instead of swapping them measured no gain (64.7
-against 64.4 µs, milestone 9 benchmarks), so the swaps stay. `sort()` of an `Array<i32>` takes 0.99 times
-`Arrays.sort` (milestone 9 benchmarks; threshold 1.10).
+objects; `removeWhere` with an inlined predicate, refill included, takes 1.83 times a hand-written compaction of Java
+columns (milestone 10 benchmarks, after the milestone; threshold 2.0 met, 1.25 of M6 missed), the gap in the
+loop per column and the refill's `add` calls; marks of one bit each, read, changed and written per element, and a
+compaction visiting every column at each element would cost 3.5.
+`sort()` of an `Array<i32>` takes 0.99 times `Arrays.sort` (milestone 9 benchmarks; threshold 1.10).
 
 **Later milestones.** Every milestone keeps the register rule (4.1), adding nothing between a call and its register
 reads, releases and pin-stack exits included, and keeps the invariant: whatever it adds that holds a collection is a

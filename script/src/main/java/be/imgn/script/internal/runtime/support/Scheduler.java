@@ -24,10 +24,11 @@ import org.jspecify.annotations.Nullable;
 /// does a join to a coroutine that finished outside a tick. A coroutine that ends without finishing (cancelled or
 /// trapped) cancels its waiters, and a cancelled waiter the child its `wait f(args)` started. Both cascades use
 /// work lists, never recursion; a cancel's runs no script code. A running coroutine, cancelled directly or by a
-/// cascade, is only flagged: it ends at its next suspension or return. An end takes its waiters and its owned
-/// child from the coroutine before anything else, so that an ended coroutine references none of them however a
-/// throwable leaves the scheduler: what the work lists still hold then is dropped, a waiter left joined to an
-/// ended coroutine, which the next tick resumes or cancels, a child left unowned.
+/// cascade, is only flagged: it ends at its next suspension or return. An end that began is completed: a
+/// throwable inside its steps has them run once more, and if that fails too, the end stays pending until the
+/// repair after the throwable ([#recountCoroutines()]), which also ends the coroutines a throwable left running
+/// or in their start, and runs the cancellations left queued; the waiters a tick's queue still held keep
+/// satisfied joins.
 ///
 /// **A tick is a dispatch** (design 7.1): it keeps a record on the VM's [DispatchStack], whose handlers are the
 /// coroutines it resumes. In a metered VM it adds a dispatch's depth, and the tick of an outermost [#tick(float)],
@@ -72,8 +73,8 @@ public final class Scheduler {
     private final ReturnRegisters registers;
     private final @Nullable Meter meter;
 
-    /// The empty slot arrays every ended coroutine shares, so that a handle that outlives its coroutine keeps no
-    /// array of its frame (design 4.1, ended coroutines).
+    /// The empty slot arrays every ended coroutine shares, so that an ended frame, which its handle keeps while it
+    /// holds a result its owner can take, keeps no slot array (design 4.1).
     private final int[] noInts = new int[0];
 
     private final float[] noFloats = new float[0];
@@ -117,6 +118,18 @@ public final class Scheduler {
 
     private int cancelledCount;
     private boolean cascading;
+
+    /// The coroutine whose end began and is not complete, `null` if none: one a throwable left half-ended, until
+    /// the end's own retry or the repair after the throwable completes it, with the status it ends with.
+    private @Nullable CoroutineFrame ending;
+
+    private int endingStatus;
+
+    /// The coroutines whose start runs, innermost last, the first [#firstRunDepth] of them: a start pushes its
+    /// coroutine and pops it when it returns, so that the ones a throwable left stay until the repair.
+    private @Nullable CoroutineFrame[] firstRuns = new CoroutineFrame[0];
+
+    private int firstRunDepth;
 
     /// Whether a transaction or a reload opened a journal that is not closed yet (design 7.4): the one field each
     /// change tests.
@@ -239,8 +252,8 @@ public final class Scheduler {
             var frame = frames[index];
             if (!frame.done()) {
                 bytes += frame.bytes();
-                var child = frame.joined();
-                if (child != null && frame.ownsJoined() && child.holdsResult()) {
+                var child = frame.ownedChild();
+                if (child != null && child.holdsResult()) {
                     bytes += child.resultBytes();
                 }
             }
@@ -299,14 +312,46 @@ public final class Scheduler {
     }
 
     /// Runs `frame`, which [#create] made, until its first suspension or its end, appends it to the list and gives
-    /// it its start sequence number if it suspended, and returns it.
+    /// it its start sequence number if it suspended, and returns its handle. While the start runs, the coroutine is
+    /// on the stack of first runs; it leaves it when the start returns, or when a throwable leaves the start and
+    /// the coroutine has ended or its end is pending. One that a throwable left neither ended nor listed (suspended
+    /// before it was appended) stays there, so that the repair after the throwable ends it as trapped
+    /// ([#repair()]): so between calls, the stack holds only coroutines the repair has to end.
     ///
     /// @throws ScriptTrap what its first run throws, the coroutine then ended as trapped
-    CoroutineFrame start(CoroutineFrame frame) {
-        if (resume(frame)) {
-            append(frame);
+    CoroutineHandle start(CoroutineFrame frame) {
+        var position = pushFirstRun(frame);
+        var started = false;
+        try {
+            if (resume(frame)) {
+                RuntimeHooks.reach(RuntimeHooks.COROUTINE_START);
+                append(frame);
+            }
+            started = true;
+        } finally {
+            if (started || frame.done() || ending == frame) {
+                popFirstRun(position);
+            }
         }
-        return frame;
+        return frame.handle();
+    }
+
+    /// Pushes `frame` on the stack of first runs and returns its position there.
+    private int pushFirstRun(CoroutineFrame frame) {
+        if (firstRunDepth == firstRuns.length) {
+            firstRuns = Arrays.copyOf(firstRuns, Math.max(INITIAL_CAPACITY, 2 * firstRuns.length));
+        }
+        firstRuns[firstRunDepth] = frame;
+        return firstRunDepth++;
+    }
+
+    /// Takes the coroutine at `position` off the stack of first runs, and the stack's top down to the last entry
+    /// left: those of inner starts a throwable left stay for the repair.
+    private void popFirstRun(int position) {
+        firstRuns[position] = null;
+        while (firstRunDepth > 0 && firstRuns[firstRunDepth - 1] == null) {
+            firstRunDepth--;
+        }
     }
 
     /// Advances the clock by `seconds` and runs one tick (design 3.2): resumes once each coroutine that was in the
@@ -413,7 +458,7 @@ public final class Scheduler {
         }
         sortBySequence(waiters);
         for (var waiter : waiters) {
-            if (!waiter.done() && waiter.awaited() == ended && !held(waiter)) {
+            if (!waiter.done() && waiter.awaited() == ended.handle() && !held(waiter)) {
                 waiter.forgetJoin();
                 trap = resumeInTick(waiter, trap);
             }
@@ -586,9 +631,9 @@ public final class Scheduler {
     /// Runs `frame`'s resume method once, and returns whether it suspended; ends it if it returned, was cancelled
     /// meanwhile, or let a throwable out, which then propagates.
     private boolean resume(CoroutineFrame frame) {
-        frame.markRunning(pinStack.depth());
         var returned = false;
         try {
+            frame.markRunning(pinStack.depth());
             var result = resumer.resume(frame.resumeSlot().target(), frame);
             returned = true;
             if (frame.cancelRequested()) {
@@ -615,30 +660,65 @@ public final class Scheduler {
         runCancellations();
     }
 
-    /// Ends `frame` with the status `status` (design 3.3): takes its waiters and its owned child from it, and only
-    /// then releases what it holds, so that once ended it references no waiter, child or slot data, however a
-    /// throwable leaves this method or the scheduler; then frees its slot of its starting module's count and its
-    /// bytes of the VM's size, so that a throwable before leaves the count too high, never past the cap, until the
-    /// recount after the throwable rebuilds it ([#recountCoroutines()]). Its waiters go to the running tick's queue
-    /// if it finished during a tick, else, if it finished, keep waiting, satisfied joins through their own join;
-    /// otherwise they go, with a child that runs, to the coroutines to cancel ([#runCancellations()]), and a child
-    /// that finished releases its result. A waiter or a child that a throwable keeps from being cancelled still
-    /// joins an ended coroutine, which the next tick handles. The list drops `frame` at the next compaction.
+    /// Ends `frame` with the status `status` (design 3.3), through [#completeEnd], whose steps it runs once more if
+    /// a throwable leaves them, before the throwable goes on (a second throwable replacing it); if that fails too,
+    /// the end stays pending, and the repair after the throwable ([#recountCoroutines()]) completes it. So an end
+    /// that began is completed: once ended, a coroutine references no waiter, child or slot data, and its count and
+    /// bytes are freed once.
     private void endQuietly(CoroutineFrame frame, int status) {
+        ending = frame;
+        endingStatus = status;
+        var completed = false;
+        try {
+            RuntimeHooks.reach(RuntimeHooks.COROUTINE_END);
+            completeEnd(frame, status);
+            completed = true;
+        } finally {
+            if (!completed) {
+                completeEnd(frame, status);
+            }
+        }
+    }
+
+    /// Runs the steps of the end of `frame` with the status `status` that are not done yet, each of which a second
+    /// run skips once done: marks it ended, takes its waiters and its owned child from it, has it release its
+    /// frame, and only then frees its slot of its starting module's count and its bytes of the VM's size, once,
+    /// while it is the pending end. Its waiters go to the running tick's queue if it finished during a tick, else,
+    /// if it finished, keep waiting, satisfied joins through their own join; otherwise they go, with a child that
+    /// runs, to the coroutines to cancel ([#runCancellations()]), and a child that finished releases its result. A
+    /// waiter or a child that a throwable keeps from being cancelled still joins an ended coroutine, which the
+    /// next tick handles, or runs on unowned. The list drops `frame` at the next compaction.
+    private void completeEnd(CoroutineFrame frame, int status) {
         recordListChange();
+        if (!frame.done()) {
+            frame.markEnded(status);
+        }
+        RuntimeHooks.reach(RuntimeHooks.COROUTINE_END);
         var waiters = frame.takeLiveWaiters();
-        var child = frame.detach();
+        var child = frame.ownedChild();
         if (child != null && !child.done()) {
             child.disown();
         }
+        frame.detach();
         RuntimeHooks.reach(RuntimeHooks.COROUTINE_END);
-        frame.end(status);
+        frame.releaseFrame();
         RuntimeHooks.reach(RuntimeHooks.COROUTINE_END);
-        counts.deactivated(frame.startingModule());
-        var vmMeter = meter;
-        if (vmMeter != null) {
-            vmMeter.shrink(frame.bytes() - (frame.holdsResult() ? frame.resultBytes() : 0));
+        if (ending == frame) {
+            ending = null;
+            counts.deactivated(frame.startingModule());
+            var vmMeter = meter;
+            if (vmMeter != null) {
+                vmMeter.shrink(frame.bytes() - (frame.holdsResult() ? frame.resultBytes() : 0));
+            }
         }
+        queueDependants(frame, status, waiters, child);
+    }
+
+    /// Queues what the end of `frame` with the status `status` took from it: `child`, its owned child, `null` if
+    /// none, to cancel if it runs, else releasing its result, and `waiters`, its live waiters, `null` if none, to
+    /// resume in the running tick if it finished in one, else to cancel unless it finished.
+    private void queueDependants(
+            CoroutineFrame frame, int status, CoroutineFrame @Nullable [] waiters, @Nullable CoroutineFrame child) {
         if (child != null) {
             if (child.done()) {
                 child.releaseResult();
@@ -658,10 +738,12 @@ public final class Scheduler {
         }
     }
 
-    /// Rebuilds the per-module counts of live coroutines from the list (design 7.2), in O(live): what the recount
-    /// after a throwable that left a host entry does, since one that leaves an end halfway leaves the count of the
-    /// coroutine's starting module off by one. While a journal is open, it records the counts first.
+    /// Repairs the coroutines ([#repair()]), then rebuilds the per-module counts of live coroutines from the list
+    /// (design 7.2), in O(live): what the recount after a throwable that left a host entry does, since one that
+    /// leaves an end halfway may leave the count of the coroutine's starting module off by one. While a journal is
+    /// open, it records the counts first.
     public void recountCoroutines() {
+        repair();
         recordListChange();
         counts.clear();
         for (var index = 0; index < size; index++) {
@@ -669,6 +751,44 @@ public final class Scheduler {
                 counts.activated(frames[index].startingModule());
             }
         }
+    }
+
+    /// Brings every coroutine to a consistent state after a throwable that left a host entry (design 3.3): an end
+    /// that a throwable left pending is completed, a coroutine whose start a throwable left and which has not
+    /// ended is ended as trapped, and a listed coroutine found running, which no resume runs now,
+    /// is ended as trapped, as a resume that let a throwable out ends it; then the cancellations their ends queue
+    /// run. Called between calls only, so no coroutine runs.
+    private void repair() {
+        var pending = ending;
+        if (pending != null) {
+            completeEnd(pending, endingStatus);
+        }
+        for (var index = 0; index < firstRunDepth; index++) {
+            var frame = firstRuns[index];
+            if (frame != null && !frame.done()) {
+                endQuietly(frame, CoroutineFrame.TRAPPED);
+            }
+            firstRuns[index] = null;
+        }
+        firstRunDepth = 0;
+        for (var index = 0; index < size; index++) {
+            if (frames[index].status() == CoroutineFrame.RUNNING) {
+                endQuietly(frames[index], CoroutineFrame.TRAPPED);
+            }
+        }
+        runCancellations();
+    }
+
+    /// Returns how many coroutines the stack of first runs holds: starts that run, and those a throwable left that
+    /// the repair ends; for the checks of tests.
+    public int firstRunDepth() {
+        return firstRunDepth;
+    }
+
+    /// Returns whether an end a throwable left is pending, which the repair after it completes; for the checks of
+    /// tests.
+    public boolean endPending() {
+        return ending != null;
     }
 
     /// Cancels `frame`, unless it has ended: ends it if it is suspended, queueing the cancels of its end's cascade,
@@ -685,9 +805,8 @@ public final class Scheduler {
 
     /// Cancels the coroutines the cascades of ends queued, and those their own ends queue, unless a cascade runs
     /// already, which cancels them. No script code runs, so no cascade starts inside another but through this
-    /// method. A throwable that leaves it drops the queue: the coroutines left in it live on, a waiter joined to a
-    /// coroutine that ended without finishing, which the next tick cancels, an owned child unowned, which runs on
-    /// and drops its result when it finishes.
+    /// method. A throwable that leaves it keeps what is left in the queue, which the repair after it cancels
+    /// ([#repair()]), or the next run of this method, whichever comes first.
     private void runCancellations() {
         if (cascading) {
             return;
@@ -696,20 +815,15 @@ public final class Scheduler {
         try {
             var stack = cancelled;
             while (stack != null && cancelledCount > 0) {
+                RuntimeHooks.reach(RuntimeHooks.CASCADE);
                 var next = stack[--cancelledCount];
                 stack[cancelledCount] = null;
                 if (next != null) {
-                    RuntimeHooks.reach(RuntimeHooks.CASCADE);
                     cancelOne(next);
                 }
                 stack = cancelled;
             }
         } finally {
-            var stack = cancelled;
-            if (stack != null) {
-                Arrays.fill(stack, 0, cancelledCount, null);
-            }
-            cancelledCount = 0;
             cascading = false;
         }
     }
@@ -859,6 +973,21 @@ public final class Scheduler {
         clock = journalClock;
         tick = journalTick;
         nextSequence = journalSequence;
+        clearRepairWork();
+    }
+
+    /// Forgets the work a throwable may have left for the repair: a pending end, the coroutines on the stack of
+    /// first runs and the cancellations queued. What a rollback does, since the journal opened without any and the
+    /// coroutines it rolls back are as they were before that work began, and a restore, whose list replaces them.
+    private void clearRepairWork() {
+        ending = null;
+        Arrays.fill(firstRuns, null);
+        firstRunDepth = 0;
+        var queue = cancelled;
+        if (queue != null) {
+            Arrays.fill(queue, null);
+        }
+        cancelledCount = 0;
     }
 
     /// Returns how many journals the scheduler made: one per open journal that saw a change, none for a
@@ -917,30 +1046,24 @@ public final class Scheduler {
                 this, resumeSlot, startingModule, resultInts, resultFloats, resultReferences, keepsResult);
     }
 
-    /// Returns whether `frame` is one [#endedCoroutine] made: a coroutine without its function, which a save
+    /// Returns whether `handle` is one [#endedCoroutine] made: a coroutine without its function, which a save
     /// writes as ended, finished or not, whatever result its owner is still owed: only a function returning `()`
     /// leaves such a child to an owner.
-    public static boolean isEndedShell(CoroutineFrame frame) {
-        return frame.resumeSlot().identity().equals(ENDED_IDENTITY);
+    public static boolean isEndedShell(CoroutineHandle handle) {
+        return handle.resumeSlot().identity().equals(ENDED_IDENTITY);
     }
 
-    /// Returns a coroutine that ended, finished if `finished`, else cancelled, as a restore rebuilds one a save
-    /// names no function of (statuses 0 and 3, design 6.1): all its handles and its owner can ask of it is whether
-    /// it ended and how, and a finished one has no result to take. Its resume slot is one of no function, which
-    /// nothing links.
-    public CoroutineFrame endedCoroutine(boolean finished, boolean keepsResult) {
+    /// Returns the handle of a coroutine that ended, finished if `finished`, else cancelled, as a restore rebuilds
+    /// one a save names no function of (statuses 0 and 3, design 6.1): all its handles and its owner can ask of it
+    /// is whether it ended and how, and a finished one has no result to take, so it keeps no frame. Its resume
+    /// slot is one of no function, which nothing links.
+    public CoroutineHandle endedCoroutine(boolean finished) {
         var slot = endedSlot;
         if (slot == null) {
             slot = FunctionSlot.unlinked(ENDED_IDENTITY, CaptureLayout.none());
             endedSlot = slot;
         }
-        var frame = new CoroutineFrame(this, slot, ModuleIndex.NONE, 0, 0, 0, keepsResult);
-        if (finished) {
-            frame.restoreFinished(keepsResult);
-        } else {
-            frame.restoreCancelled();
-        }
-        return frame;
+        return CoroutineHandle.ended(slot, finished ? CoroutineFrame.FINISHED_STATUS : CoroutineFrame.CANCELLED);
     }
 
     /// Takes `live`, the suspended coroutines a restore or a reload rebuilt, in start order, as its list, with the
@@ -952,6 +1075,7 @@ public final class Scheduler {
     /// rollback puts the list back and discards them.
     public void restore(double savedClock, long savedTick, List<CoroutineFrame> live) {
         recordListChange();
+        clearRepairWork();
         var open = journal;
         var restored = new CoroutineFrame[Math.max(INITIAL_CAPACITY, live.size())];
         counts.restore(new int[0]);

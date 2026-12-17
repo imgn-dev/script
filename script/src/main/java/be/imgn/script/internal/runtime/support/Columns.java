@@ -193,35 +193,89 @@ final class Columns {
         }
     }
 
-    /// Exchanges entries `first` and `second` of every column: the compaction of `removeWhere` (milestone 6 design
-    /// 4.2), which moves each kept element down over a removed one and the removed one up, so that the counted
-    /// objects of the removed elements stay in the columns, counted, until they are released.
-    void swapEntries(int first, int second) {
+    /// Moves the entries from `first` to `length - 1` that `removed` does not mark down over the marked ones,
+    /// keeping their order, column by column, and returns how many entries are kept: the compaction of
+    /// `removeWhere` (milestone 6 design 4.2), `first` being the first marked entry. A primitive column copies each
+    /// kept entry down, leaving stale values beyond the kept ones for the caller to neutralise; a reference column
+    /// exchanges it with the removed one, so that the counted objects of the removed entries stay in the columns,
+    /// counted, beyond the kept ones until they are released. One tight loop per column, rather than one pass that
+    /// visits every column at each entry, keeps the compaction close to a hand-written one; each loop counts the
+    /// kept entries on the way, and every shape has a column (a struct has a field, and no collection holds `()`).
+    int compactUnmarked(boolean[] removed, int first, int length) {
+        var kept = first;
         for (var column : tags) {
-            var held = column[first];
-            column[first] = column[second];
-            column[second] = held;
+            kept = compactUnmarked(column, removed, first, length);
         }
         for (var column : bools) {
-            var held = column[first];
-            column[first] = column[second];
-            column[second] = held;
+            kept = compactUnmarked(column, removed, first, length);
         }
         for (var column : ints) {
-            var held = column[first];
-            column[first] = column[second];
-            column[second] = held;
+            kept = compactUnmarked(column, removed, first, length);
         }
         for (var column : floats) {
-            var held = column[first];
-            column[first] = column[second];
-            column[second] = held;
+            kept = compactUnmarked(column, removed, first, length);
         }
         for (var column : references) {
-            var held = column[first];
-            column[first] = column[second];
-            column[second] = held;
+            kept = exchangeUnmarked(column, removed, first, length);
         }
+        return kept;
+    }
+
+    /// Copies the entries of `column` from `first` to `length - 1` that `removed` does not mark down over the
+    /// marked ones, in order, and returns how many entries it keeps.
+    private static int compactUnmarked(byte[] column, boolean[] removed, int first, int length) {
+        var kept = first;
+        for (var entry = first; entry < length; entry++) {
+            if (!removed[entry]) {
+                column[kept++] = column[entry];
+            }
+        }
+        return kept;
+    }
+
+    private static int compactUnmarked(boolean[] column, boolean[] removed, int first, int length) {
+        var kept = first;
+        for (var entry = first; entry < length; entry++) {
+            if (!removed[entry]) {
+                column[kept++] = column[entry];
+            }
+        }
+        return kept;
+    }
+
+    private static int compactUnmarked(int[] column, boolean[] removed, int first, int length) {
+        var kept = first;
+        for (var entry = first; entry < length; entry++) {
+            if (!removed[entry]) {
+                column[kept++] = column[entry];
+            }
+        }
+        return kept;
+    }
+
+    private static int compactUnmarked(float[] column, boolean[] removed, int first, int length) {
+        var kept = first;
+        for (var entry = first; entry < length; entry++) {
+            if (!removed[entry]) {
+                column[kept++] = column[entry];
+            }
+        }
+        return kept;
+    }
+
+    /// Exchanges each entry of `column` from `first` to `length - 1` that `removed` does not mark with the first
+    /// marked one before it, so that the kept entries end in order before the removed ones, and returns how many
+    /// entries it keeps.
+    private static int exchangeUnmarked(@Nullable Object[] column, boolean[] removed, int first, int length) {
+        var kept = first;
+        for (var entry = first; entry < length; entry++) {
+            if (!removed[entry]) {
+                var held = column[kept];
+                column[kept++] = column[entry];
+                column[entry] = held;
+            }
+        }
+        return kept;
     }
 
     /// Permutes entries `0` to `length - 1` of every column in place (milestone 6 design 4.2): entry `i` receives

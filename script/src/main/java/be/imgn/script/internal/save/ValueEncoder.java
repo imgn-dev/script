@@ -2,7 +2,7 @@ package be.imgn.script.internal.save;
 
 import static java.util.Objects.requireNonNull;
 
-import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -140,7 +140,7 @@ final class ValueEncoder implements SequenceSink {
 
     private void writeCoroutines(ScalarSource source, int slot, int[] entries) {
         for (var entry : entries) {
-            output.writeCount(coroutines.indexOf((CoroutineFrame) requireNonNull(source.referenceAt(slot, entry))));
+            output.writeCount(coroutines.indexOf((CoroutineHandle) requireNonNull(source.referenceAt(slot, entry))));
         }
     }
 

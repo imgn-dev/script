@@ -6,17 +6,17 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/// A coroutine (milestone 10 design 4.1), and the scripts' `Coroutine` handle of it: the frame variables a
+/// A coroutine's run state (milestone 10 design 4.1), which its resume method works on: the frame variables a
 /// suspension spills and a resume reloads, laid out by the [CaptureLayout] of its resume slot, the state its resume
-/// method goes on from, what it waits for, its status, the coroutines waiting for it, and its result. A handle
-/// is not counted: copies of it refer to the same coroutine, which the VM's [Scheduler], not the handle, holds
-/// while it lives.
+/// method goes on from, what it waits for, its status, the coroutines waiting for it, and its result. The scripts'
+/// `Coroutine` handle of it is its [CoroutineHandle], which it makes and keeps in step with its status; the VM's
+/// [Scheduler] holds it while it lives.
 ///
 /// Generated code calls, as the compiler-runtime allowlist lists them: [#state()] and the slot reads in the resume
 /// method's prologue; the slot stores in a suspension's spill and in the start method; [#suspendNext(int)],
-/// [#suspendFor(int, float)] and [#join(int, CoroutineFrame, boolean)], which record a wait; the `finish` methods
-/// of a `return`, which store the result, and the `takeResult` methods and [#endJoin()] after a `wait f(args)`,
-/// which take the result of the child it joined; and [#done()] and [#cancel()], the handle's members.
+/// [#suspendFor(int, float)] and [#join(int, CoroutineHandle, boolean)], which record a wait; the `finish` methods
+/// of a `return`, which store the result; and the `takeResult` methods and [#endJoin()] after a `wait f(args)`,
+/// which take the result of the child it joined.
 ///
 /// **Journal** (design 7.4). While a transaction is open, every method that changes a coroutine first has the
 /// scheduler record it ([Scheduler#recordChange(CoroutineFrame)]), once per journal: a copy of its state that holds
@@ -30,13 +30,11 @@ import org.jspecify.annotations.Nullable;
 /// around both is a call's. A coroutine started by `start` drops its result when it finishes, since no one can take
 /// it; one a `wait f(args)` started, its waiter's **owned** child, keeps it until its waiter takes it or ends.
 ///
-/// **An ended coroutine** (design 4.1) is what its handles still refer to: it keeps its resume slot, which names
-/// its function for saves and is shared by all its coroutines (a module's replacement retargets it, so it keeps no
-/// old code), its scheduler, its status and numbers, and, only while it holds a result its owner can still take,
-/// its result arrays. Its slot arrays are swapped for empty ones its scheduler shares, and its waiters, the
-/// coroutine it joined and its owned child are forgotten at its end. So it is a constant object of about 128
-/// bytes of heap (with compressed references), however large its function's frame was, which the VM size does not
-/// count: a handle is not counted, and the 8 bytes of each place that holds one stand for it.
+/// **An ended coroutine** (design 4.1) releases what it holds: its slot arrays are swapped for empty ones its
+/// scheduler shares, its result arrays go unless it holds a result its owner can still take, and its waiters, the
+/// coroutine it joined and its owned child are forgotten. Its handle drops it at its end, or once its owner took
+/// or released the result it held, so a handle that outlives it keeps only the handle's 24 bytes of heap, which
+/// the VM size does not count: a handle is not counted, and the 8 bytes of each place that holds one stand for it.
 ///
 /// Used on the VM's thread only. No static initialiser, no lambda, no string concatenation, as everywhere in this
 /// package.
@@ -74,6 +72,9 @@ public final class CoroutineFrame {
     private static final int FIRST_PURGE = 8;
 
     private final Scheduler scheduler;
+
+    /// Its handle, which it keeps in step with its status ([#syncHandle()]).
+    private final CoroutineHandle handle;
 
     /// The resume slot of its coroutine function, whose target is the resume method (design 4.1).
     private final FunctionSlot resumeSlot;
@@ -123,7 +124,7 @@ public final class CoroutineFrame {
 
     /// The coroutine it joined (design 4.5), from the join until it resumes after its end, or, for its owned child,
     /// until it takes the child's result; `null` otherwise.
-    private @Nullable CoroutineFrame awaited;
+    private @Nullable CoroutineHandle awaited;
 
     /// Whether it owns [#awaited]: the child its pending `wait f(args)` started.
     private boolean ownsAwaited;
@@ -160,6 +161,7 @@ public final class CoroutineFrame {
         this.resumeSlot = resumeSlot;
         this.startingModule = startingModule;
         this.keepsResult = keepsResult;
+        handle = new CoroutineHandle(resumeSlot, this);
         var layout = resumeSlot.layout();
         bytes = bytesOf(layout, resultIntCount, resultFloatCount, resultReferenceCount);
         ints = new int[layout.intCount()];
@@ -174,6 +176,7 @@ public final class CoroutineFrame {
     /// a copy of its own, the arrays copied.
     private CoroutineFrame(CoroutineFrame source) {
         scheduler = source.scheduler;
+        handle = source.handle;
         resumeSlot = source.resumeSlot;
         startingModule = source.startingModule;
         bytes = source.bytes;
@@ -247,9 +250,9 @@ public final class CoroutineFrame {
     /// spills and returns [#SUSPENDED]: when `coroutine` ended without finishing, or this coroutine was cancelled
     /// while it ran, it is flagged, so that the scheduler ends it as cancelled at once.
     ///
-    /// @throws be.imgn.script.ScriptTrap `invalid argument`, if `coroutine` is this one
-    public boolean join(int suspendedState, CoroutineFrame coroutine, boolean owned) {
-        if (coroutine == this) {
+    /// @throws be.imgn.script.ScriptTrap `invalid argument`, if `coroutine` is this one's handle
+    public boolean join(int suspendedState, CoroutineHandle coroutine, boolean owned) {
+        if (coroutine == handle) {
             throw Traps.invalidArgument();
         }
         recordChange();
@@ -259,14 +262,15 @@ public final class CoroutineFrame {
             ownsAwaited = owned;
         }
         if (ended && !cancelRequested) {
-            if (coroutine.status == FINISHED_STATUS) {
+            if (coroutine.isFinished()) {
                 return true;
             }
             cancelRequested = true;
         }
         suspend(suspendedState, WAIT_JOIN, 0);
-        if (!ended && !cancelRequested) {
-            coroutine.addWaiter(this);
+        var joined = coroutine.frame();
+        if (!ended && !cancelRequested && joined != null) {
+            joined.addWaiter(this);
         }
         return false;
     }
@@ -391,8 +395,8 @@ public final class CoroutineFrame {
     }
 
     private CoroutineFrame requireOwnedChild() {
-        var child = awaited;
-        if (child == null || !ownsAwaited) {
+        var child = ownedChild();
+        if (child == null) {
             throw new IllegalStateException("no child joined");
         }
         return child;
@@ -432,12 +436,12 @@ public final class CoroutineFrame {
     /// is released, and the child forgotten (design 4.6).
     public void endJoin() {
         recordChange();
-        var child = awaited;
+        var child = ownedChild();
         awaited = null;
-        if (child != null && ownsAwaited) {
+        ownsAwaited = false;
+        if (child != null) {
             child.releaseResult();
         }
-        ownsAwaited = false;
     }
 
     /// Releases what is left of its result, which ended: its counted references lose a holder, and its arrays go.
@@ -455,6 +459,7 @@ public final class CoroutineFrame {
         var held = holdsResult ? resultBytes() : 0;
         holdsResult = false;
         dropResult();
+        syncHandle();
         scheduler.resultReleased(held);
     }
 
@@ -499,10 +504,8 @@ public final class CoroutineFrame {
         return status >= FINISHED_STATUS;
     }
 
-    /// Ends it if it has not ended (`c.cancel()`, design 2.5): a suspended coroutine ends at once, and so do,
-    /// through the cascade of its end, its waiters and its owned child; a running one ends at its next suspension
-    /// or return.
-    public void cancel() {
+    /// Ends it if it has not ended ([CoroutineHandle#cancel()]).
+    void cancel() {
         scheduler.cancel(this);
     }
 
@@ -516,8 +519,8 @@ public final class CoroutineFrame {
         for (var index = 0; index < layout.countedReferenceCount(); index++) {
             addCounted(held, references[layout.countedReference(index)]);
         }
-        var child = awaited;
-        if (child != null && ownsAwaited && child.holdsResult) {
+        var child = ownedChild();
+        if (child != null && child.holdsResult) {
             var childReferences = child.resultReferences;
             if (childReferences != null) {
                 for (var reference : childReferences) {
@@ -598,7 +601,7 @@ public final class CoroutineFrame {
 
     /// Returns the coroutine it joined, `null` if none.
     @Nullable
-    CoroutineFrame awaited() {
+    CoroutineHandle awaited() {
         return awaited;
     }
 
@@ -628,6 +631,11 @@ public final class CoroutineFrame {
         if (!ownsAwaited) {
             awaited = null;
         }
+    }
+
+    /// Returns its handle.
+    public CoroutineHandle handle() {
+        return handle;
     }
 
     /// Adds `waiter` to its waiters, first purging the cancelled ones when the list reached the size at which it
@@ -676,7 +684,7 @@ public final class CoroutineFrame {
         var live = 0;
         for (var index = 0; index < count; index++) {
             var waiter = listed[index];
-            if (waiter != null && !waiter.done() && waiter.awaited == this) {
+            if (waiter != null && !waiter.done() && waiter.awaited == handle) {
                 live++;
             }
         }
@@ -687,7 +695,7 @@ public final class CoroutineFrame {
         var next = 0;
         for (var index = 0; index < count; index++) {
             var waiter = listed[index];
-            if (waiter != null && !waiter.done() && waiter.awaited == this) {
+            if (waiter != null && !waiter.done() && waiter.awaited == handle) {
                 result[next++] = waiter;
             }
         }
@@ -734,21 +742,28 @@ public final class CoroutineFrame {
         return found;
     }
 
-    /// Ends it with the status `endStatus`, releasing the counted references among its frame variables, which a
-    /// suspended frame holds (design 4.3), and swapping its slot arrays for shared empty ones, so that a handle
-    /// that outlives it keeps none. A result it finished with is kept only if it [keeps it][#keepsResult]; any
-    /// other end releases its result and drops its arrays. Its arrays go before anything is released, so that a
-    /// throwable a release lets out leaves it ended without them. The coroutine it joined is forgotten by
-    /// [#detach()], and its waiters by [#takeLiveWaiters()], before it ends.
-    void end(int endStatus) {
+    /// Marks it ended with the status `endStatus`, the first step of its end (design 3.3): from now on it is done,
+    /// and holds a result it finished with if it [keeps it][#keepsResult]. The scheduler then takes its waiters and
+    /// its owned child ([#takeLiveWaiters()], [#detach()]) and has it release its frame ([#releaseFrame()]), steps
+    /// it repeats after a throwable until they are all done.
+    void markEnded(int endStatus) {
         recordChange();
         status = endStatus;
+        holdsResult = keepsResult && endStatus == FINISHED_STATUS;
+        syncHandle();
+    }
+
+    /// Releases what it holds once it is marked ended: the counted references among its frame variables, which a
+    /// suspended frame holds (design 4.3), and its result unless it holds it; its slot arrays are swapped for
+    /// shared empty ones, so that a handle that outlives it keeps none, and its result arrays go unless it holds
+    /// its result. Its arrays go before anything is released, so that a throwable a release lets out leaves it
+    /// without them, and a second call finds nothing left to release.
+    void releaseFrame() {
+        recordChange();
         var held = references;
         dropSlots();
-        var keep = keepsResult && endStatus == FINISHED_STATUS;
-        holdsResult = keep;
-        var result = keep ? null : resultReferences;
-        if (!keep) {
+        var result = holdsResult ? null : resultReferences;
+        if (!holdsResult) {
             dropResult();
         }
         try {
@@ -760,16 +775,30 @@ public final class CoroutineFrame {
         }
     }
 
+    /// Returns the frame of its owned child: the coroutine its pending `wait f(args)` started, `null` if none, or
+    /// if the child ended keeping no frame.
+    @Nullable
+    CoroutineFrame ownedChild() {
+        var child = awaited;
+        return ownsAwaited && child != null ? child.frame() : null;
+    }
+
     /// Forgets the coroutine it joined, as it ends, and returns its owned child, if it had one, which the end's
     /// cascade cancels or whose result it releases; `null` otherwise.
     @Nullable
     CoroutineFrame detach() {
         recordChange();
-        var joined = awaited;
-        var owned = ownsAwaited;
+        var child = ownedChild();
         awaited = null;
         ownsAwaited = false;
-        return owned ? joined : null;
+        return child;
+    }
+
+    /// Brings its handle in step with its status: ended or not, and holding this frame while it lives or holds a
+    /// result its owner can take.
+    private void syncHandle() {
+        var ended = status >= FINISHED_STATUS;
+        handle.set(ended ? status : RUNNING, !ended || holdsResult ? this : null);
     }
 
     /// Has the scheduler record it in its journal before a change, if one is open (design 7.4).
@@ -804,6 +833,7 @@ public final class CoroutineFrame {
     void restore(CoroutineFrame record, boolean release) {
         dropHeld(release);
         copyStateOf(record);
+        syncHandle();
     }
 
     /// Releases the counted references this record, which [#recorded()] made, holds, or only drops them unless
@@ -824,6 +854,7 @@ public final class CoroutineFrame {
         ownsAwaited = false;
         waiters = null;
         waiterCount = 0;
+        syncHandle();
     }
 
     /// Releases the counted references of its slots and its result if `release`, and clears them either way.
@@ -930,7 +961,7 @@ public final class CoroutineFrame {
     }
 
     /// Returns the coroutine it joined, `null` if none.
-    public @Nullable CoroutineFrame joined() {
+    public @Nullable CoroutineHandle joined() {
         return awaited;
     }
 
@@ -969,7 +1000,7 @@ public final class CoroutineFrame {
             int kind,
             double resumesAt,
             long tick,
-            @Nullable CoroutineFrame coroutine,
+            @Nullable CoroutineHandle coroutine,
             boolean owned) {
         state = suspendedState;
         waitKind = kind;
@@ -989,6 +1020,7 @@ public final class CoroutineFrame {
         if (!withResult) {
             dropResult();
         }
+        syncHandle();
     }
 
     /// Makes it cancelled, without slots or result, as a cancelled coroutine is.
@@ -996,6 +1028,7 @@ public final class CoroutineFrame {
         status = CANCELLED;
         dropSlots();
         dropResult();
+        syncHandle();
     }
 
     /// Stores `value` as the `int` scalar `index` of its result.
@@ -1016,7 +1049,8 @@ public final class CoroutineFrame {
     /// Joins it to the waiters of the coroutine it waits for, if it is suspended joining one that has not ended:
     /// what a restored coroutine does as its scheduler takes it, in start order.
     void restoreWaiter() {
-        var joined = awaited;
+        var joinedHandle = awaited;
+        var joined = joinedHandle == null ? null : joinedHandle.frame();
         if (status == WAITING && waitKind == WAIT_JOIN && joined != null && !joined.done()) {
             joined.addWaiter(this);
         }
@@ -1044,7 +1078,10 @@ public final class CoroutineFrame {
         text.append(", cancel ").append(cancelRequested).append(", result ").append(holdsResult);
         var joined = awaited;
         if (joined != null) {
-            text.append(", joins #").append(joined.sequence).append(ownsAwaited ? " owned" : "");
+            var joinedFrame = joined.frame();
+            text.append(", joins #")
+                    .append(joinedFrame == null ? -1 : joinedFrame.sequence)
+                    .append(ownsAwaited ? " owned" : "");
         }
         text.append(", waiters ").append(waiterCount);
         text.append(", slots ").append(Arrays.toString(ints)).append(Arrays.toString(floats));
