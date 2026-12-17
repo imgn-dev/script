@@ -324,7 +324,8 @@ see its struct:
   the struct holds their values. Nothing is allocated.
 - **to Java** (an argument, a field write): a new record is built through its canonical constructor, nested records
   first. This is the one place a struct allocates: one record per struct and nested struct, per crossing. A host that
-  wants to avoid it offers methods with primitive parameters.
+  wants to avoid it offers methods with primitive parameters. Java calls and fields of primitives, `long`s, strings
+  and references allocate nothing.
 
 ```
 let probe = new Probe();

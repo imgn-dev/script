@@ -221,6 +221,17 @@
   transactions, faults, tooling. Every file's end state, its suspended coroutines included, passes the suite's round
   trip of a save. `InspectionTest`, `ConsoleTest`, `SourceAnalysisTest` and `DebuggerTest` cover the tooling (5.18,
   3.8, 5.3).
+- *(after M10)* **Allocation and preparation** (5.20). `NoAllocationTest` asserts every row of 5.20.1 that allocates
+  nothing: besides the rows above, a string passed and returned and string comparisons, orderings, searches and
+  matches; a record a Java method returns; calls in a metered and in a timed engine; a raise of an event of a struct
+  and a call taking its record; and host variables through their typed accessors. `PreparationTest` runs
+  `PreparationProbe` in a JVM of its own: after `Vm.prepare()`, the first call of each kind of host path loads no class
+  (`ClassLoadingMXBean`), code that links nothing allocates no more at its first call than at its second, and the
+  calls after the 128th load none; an unprepared proxy is its control. `AllocatedBytesTest` covers `Vm.allocatedBytes()`
+  (unmetered VMs, calls that charge nothing, determinism across VMs, trapped calls, raises, the module timings' sum, a
+  budget of 0), and the suite's `limits/allocation/zeroBudget.script` and `numberTexts.script` a budget of 0 and the
+  charges of text forms of numbers (`// setup: limits allocationBudget=0`). `PerformanceExamplesTest` measures a
+  prepared frame of the guide's example with `ThreadMXBean` and asserts 0 bytes.
 - **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4), `ParticlesExampleTest` (M5),
   `EventsExampleTest` (M6), `ModsExampleTest` (M8) and `CutsceneExampleTest` (M10) compare the turrets, particles,
   events, mods and cutscene examples' output with their transcripts; the cutscene's test also saves and restores after

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.CompilationException;
 import be.imgn.script.ConsoleResult;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
@@ -11,8 +12,9 @@ import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -32,6 +34,9 @@ public final class VmSnippets {
     private final HostEntryState entryState;
     private final VmSnippetCache cache;
     private final Function<CompilationResult, ScriptClassLoader> unitDefiner;
+
+    /// The slots of the handles the host holds, which [#prepare()] relinks; a dropped handle's slot is collected.
+    private final List<WeakReference<SnippetSlot>> slots = new ArrayList<>();
 
     /// Creates the snippets of a VM whose definitions are `globals` and whose host entries keep `entryState`
     /// consistent, which defines a compiled unit, with its linkage resolved in the VM, with `unitDefiner`.
@@ -209,9 +214,27 @@ public final class VmSnippets {
         return new SnippetSlot(this, key, installed);
     }
 
+    /// Relinks each handle whose snippet a redefinition retired since it was linked (design 5.20), so that its
+    /// next call compiles nothing: the snippet found in a cache or compiled now. A handle whose snippet no longer
+    /// compiles is left as it is, to throw at its next call as it would have.
+    void prepare() {
+        for (var reference : slots) {
+            var slot = reference.get();
+            if (slot != null) {
+                try {
+                    slot.prepare();
+                } catch (CompilationException _) {
+                    // The handle's next call throws it again, where the host expects it.
+                }
+            }
+        }
+    }
+
     private <F> F handleOn(SnippetKey key, InstalledSnippet installed, Class<F> functionalInterface) {
         var slot = newSlot(key, installed);
-        return MethodHandleProxies.asInterfaceInstance(functionalInterface, HostEntry.wrap(slot.invoker(), entryState));
+        slots.removeIf(reference -> reference.refersTo(null));
+        slots.add(new WeakReference<>(slot));
+        return PreparedProxy.prepared(functionalInterface, HostEntry.wrap(slot.invoker(), entryState));
     }
 
     /// Installs a snippet validated against the current definitions, compiled in the scope of `scope`, `null` for

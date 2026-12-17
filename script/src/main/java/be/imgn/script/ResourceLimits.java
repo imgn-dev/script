@@ -44,8 +44,8 @@ package be.imgn.script;
 /// | a handler raising its own event | 16 | 256 |
 /// | a handler whose host function raises its event | 28 | 146 |
 ///
-/// Each component must be positive; [#UNLIMITED] (or [Integer#MAX_VALUE] for an `int` component) means no
-/// limit.
+/// Each component must be positive, but the allocation budget, which may be 0; [#UNLIMITED] (or [Integer#MAX_VALUE]
+/// for an `int` component) means no limit.
 ///
 /// @param executionBudget the steps one call may take: a step is about 256 bytes of straight-line script
 ///     code, or one iteration of a small loop body; a million steps is about 0.3 to 1 ms of tight script code
@@ -55,7 +55,11 @@ package be.imgn.script;
 ///     a recursion deeper than this traps with [TrapKind#CALL_DEPTH_EXCEEDED] before the thread's stack runs out
 /// @param allocationBudget the bytes one call may allocate for script data (strings, collections, function values,
 ///     subscriptions), in a model that charges each allocation before it is made, at least what it allocates: a
-///     call that would pass it traps with [TrapKind#ALLOCATION_BUDGET_EXCEEDED]
+///     call that would pass it traps with [TrapKind#ALLOCATION_BUDGET_EXCEEDED]. Each share has the whole budget:
+///     a call from the host, and in a raise or a tick from the host each module whose handlers or coroutines
+///     run. 0 makes every charge trap: a call, a handler or a coroutine that charges any byte traps before it
+///     allocates, which asserts that a frame allocates no script data ([Vm#allocatedBytes()] counts the bytes
+///     instead)
 /// @param maxCollectionLength the most elements one array, list or map a script creates may hold: an operation
 ///     that would pass it traps with [TrapKind#COLLECTION_TOO_LARGE] before it changes anything
 /// @param maxStringLength the most UTF-16 units of one string a script creates: an operation that would build a
@@ -118,14 +122,14 @@ public record ResourceLimits(
 
     /// Creates limits.
     ///
-    /// @throws IllegalArgumentException if a component is not positive
+    /// @throws IllegalArgumentException if a component is not positive, or the allocation budget is negative
     /// @since 0.1.0
     public ResourceLimits {
         if (executionBudget <= 0) {
             throw new IllegalArgumentException("executionBudget must be positive: " + executionBudget);
         }
-        if (allocationBudget <= 0) {
-            throw new IllegalArgumentException("allocationBudget must be positive: " + allocationBudget);
+        if (allocationBudget < 0) {
+            throw new IllegalArgumentException("allocationBudget must not be negative: " + allocationBudget);
         }
         if (callDepth <= 0) {
             throw new IllegalArgumentException("callDepth must be positive: " + callDepth);
@@ -167,9 +171,9 @@ public record ResourceLimits(
 
     /// Returns these limits with the allocation budget `bytes`.
     ///
-    /// @param bytes the bytes one call may allocate, or [#UNLIMITED]
+    /// @param bytes the bytes one call may allocate, 0 for none, or [#UNLIMITED]
     /// @return the new limits
-    /// @throws IllegalArgumentException if `bytes` is not positive
+    /// @throws IllegalArgumentException if `bytes` is negative
     /// @since 0.1.0
     public ResourceLimits withAllocationBudget(long bytes) {
         return new ResourceLimits(

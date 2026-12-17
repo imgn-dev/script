@@ -41,12 +41,12 @@ subsection instead; the introduction of each is in the file of its first subsect
   - [5.4 The compiler-runtime allowlist *(M0, grows; enforced from M0)*](05-04-compiler-runtime-allowlist.md)
   - [5.5 Calls *(M1, M2, M3, M4, M5, M6, M9)*](05-05-calls.md)
   - [5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M6, M8, M9, M10)*](05-06-traps.md)
-  - [5.7 Resource limits *(M8, M10)*](05-07-resource-limits.md)
+  - [5.7 Resource limits *(M8, M10, after M10)*](05-07-resource-limits.md)
   - [5.8 Modules, global scope, attribution *(M2, M6, M7, M9, M10)*](05-08-modules-and-global-scope.md)
   - [5.9 Incremental definition and redefinition *(M2, M4, M6, M7)*](05-09-redefinition.md)
-  - [5.10 Snippets *(M2, M4, M5, M6, M9)*](05-10-snippets.md)
+  - [5.10 Snippets *(M2, M4, M5, M6, M9, after M10)*](05-10-snippets.md)
   - [5.11 Threading, snapshots and installation *(M2, M4, M5, M6)*](05-11-threading-and-snapshots.md)
-  - [5.12 Function values, events, coroutines *(M6, M7, M8, M10)*](05-12-function-values-events-coroutines.md)
+  - [5.12 Function values, events, coroutines *(M6, M7, M8, M10, after M10)*](05-12-function-values-events-coroutines.md)
   - [5.13 Serialization and hot reload *(M7, M8, M9, M10)*](05-13-serialization-and-hot-reload.md)
     - 5.13.1 Code handling
     - 5.13.2 What is saved, and when
@@ -71,4 +71,9 @@ subsection instead; the introduction of each is in the file of its first subsect
   - [5.17 Host arrays *(M5, M7)*](05-17-host-arrays.md)
   - [5.18 Tooling *(M9, M10)*](05-18-tooling.md)
   - [5.19 Values at the host boundary](05-19-host-values.md)
+  - [5.20 Allocation and preparation *(after M10)*](05-20-allocation-and-preparation.md)
+    - 5.20.1 What allocates
+    - 5.20.2 Counting what scripts allocate
+    - 5.20.3 Measuring the heap
+    - 5.20.4 Preparation
 - [6. Testing *(M0, grows every milestone)*](06-testing.md)

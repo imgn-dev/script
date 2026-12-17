@@ -5,6 +5,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.MutableCallSite;
+import java.lang.invoke.SwitchPoint;
 
 /// What a snippet handle calls (milestone 2 design 6.4): a call site whose target is the installed snippet's method,
 /// guarded by the VM's redefinition switch point. Used on the VM's thread only.
@@ -35,6 +36,9 @@ final class SnippetSlot {
     private final MethodHandle relink;
 
     private InstalledSnippet installed;
+
+    /// The switch point of the redefinitions the slot was last linked under.
+    private SwitchPoint linkedUnder;
 
     /// Creates the slot of a handle on the snippet `key`, targeting `installed`, a valid installation of it.
     SnippetSlot(VmSnippets snippets, SnippetKey key, InstalledSnippet installed) {
@@ -68,8 +72,19 @@ final class SnippetSlot {
         return current.method();
     }
 
+    /// Relinks the slot now if a redefinition invalidated the switch point it was linked under, as its next call
+    /// would (design 5.20), so that the call does not compile.
+    ///
+    /// @throws be.imgn.script.CompilationException if the snippet must be compiled again and no longer compiles
+    void prepare() {
+        if (linkedUnder.hasBeenInvalidated()) {
+            var _ = relinkTarget();
+        }
+    }
+
     private void link(InstalledSnippet target) {
         installed = target;
-        callSite.setTarget(snippets.globals().redefinitionSwitchPoint().guardWithTest(target.method(), relink));
+        linkedUnder = snippets.globals().redefinitionSwitchPoint();
+        callSite.setTarget(linkedUnder.guardWithTest(target.method(), relink));
     }
 }

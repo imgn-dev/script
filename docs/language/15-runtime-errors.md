@@ -139,7 +139,12 @@ per UTF-16 unit; a string built from parts, an interpolation or a text form, 128
 or copied its header, 128 bytes for its objects and three times the row of each element it may hold; four rows per element added, two per element
 removed, eight per `clear`; a function value 96 bytes and 8 per capture; a sort, `sortBy` or `removeWhere` 240 and 48
 per element for its scratch), so `text = text + text` or a list copied in a loop traps long before the memory fills.
-The model prepays a collection's growth, so what a call allocates stays within what it was charged (9.8). The
+The model prepays a collection's growth, so what a call allocates stays within what it was charged (9.8). A budget
+of 0 lets a call charge nothing: each call from the host, and each module whose handlers or coroutines a raise or a
+tick from the host runs, has the whole budget, so a frame held to 0 traps at its first string, collection growth or
+stored lambda. The host reads what its VM was charged with `vm.allocatedBytes()`, a count that only grows and is the
+same on every machine ([design 5.20](../design/05-20-allocation-and-preparation.md) lists what each construct
+allocates on the JVM's heap). The
 **longest collection** and the **longest string** cap lengths: a change that would make a collection longer, or a
 string operation whose result would be longer, traps with `collection too large` or `string too large` before it builds
 anything. Every limit's trap gives the limit in its message, in steps, bytes, elements or units, or as a

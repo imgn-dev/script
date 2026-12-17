@@ -164,6 +164,13 @@ public class Meter {
     /// The bytes the share may still allocate; negative only after an allocation budget trap.
     private long bytes;
 
+    /// The bytes charged to the allocation budget in the shares the meter ran before the running one: with the
+    /// running share's, [#shareStartBytes] less [#bytes], the VM's total, which [#chargedBytes()] returns.
+    private long chargedBefore;
+
+    /// The bytes the running share had left when the meter began or resumed it.
+    private long shareStartBytes;
+
     /// The allocation budget of the running share, which a trap names.
     private long shareAllocationBudget = Long.MAX_VALUE;
 
@@ -413,7 +420,7 @@ public class Meter {
         owner = grantee;
         shareBudget = executionBudget;
         shareAllocationBudget = allocationBudget;
-        bytes = allocationBudget;
+        switchBytes(allocationBudget);
         steps = executionBudget;
     }
 
@@ -421,8 +428,24 @@ public class Meter {
     /// `null` for none: one a dispatch or the listener set aside (design ED1, ED6).
     public void resumeShare(long steps, long bytes, @Nullable String grantee) {
         this.steps = steps;
-        this.bytes = bytes;
+        switchBytes(bytes);
         owner = grantee;
+    }
+
+    /// Makes `left` the bytes the running share may still allocate, after adding what the share the meter leaves
+    /// was charged since it began or resumed to the VM's total.
+    private void switchBytes(long left) {
+        chargedBefore += shareStartBytes - bytes;
+        shareStartBytes = left;
+        bytes = left;
+    }
+
+    /// Returns the bytes charged to the allocation budget in this meter's VM since it was created, every call and
+    /// share together, the charge of an allocation that trapped included: a counter that only grows, which a host
+    /// samples before and after a call (`Vm.allocatedBytes()`). The charges are those of the model of design AL2,
+    /// a function of what the scripts did and never of the heap.
+    public long chargedBytes() {
+        return chargedBefore + (shareStartBytes - bytes);
     }
 
     /// Returns the module the running share was granted to, `null` for none.

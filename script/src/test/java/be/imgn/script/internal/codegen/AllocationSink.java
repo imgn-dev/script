@@ -8,6 +8,9 @@ import org.jspecify.annotations.Nullable;
 /// what a call allocates is the record alone.
 public final class AllocationSink {
 
+    /// The record [#origin()] returns, built once.
+    private static final Position ORIGIN = new Position(0, 0, 0);
+
     private static @Nullable Position kept;
 
     private AllocationSink() {}
@@ -17,6 +20,14 @@ public final class AllocationSink {
     /// @param position the record to keep
     public static void keep(Position position) {
         kept = position;
+    }
+
+    /// Returns the same record at each call, so that what reading it from script code allocates is the crossing's
+    /// own; declared nullable, so that scripts see an `Option` whether the child JVM sees the annotations or not.
+    ///
+    /// @return the origin
+    public static @Nullable Position origin() {
+        return ORIGIN;
     }
 
     /// Returns the record the last call kept, so that a reader of the field exists.

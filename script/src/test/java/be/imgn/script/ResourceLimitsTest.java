@@ -53,7 +53,7 @@ class ResourceLimitsTest {
     void everyLimitMustBePositive() {
         assertNotPositive(limits -> limits.withExecutionBudget(0), "executionBudget must be positive: 0");
         assertNotPositive(limits -> limits.withExecutionBudget(-1), "executionBudget must be positive: -1");
-        assertNotPositive(limits -> limits.withAllocationBudget(0), "allocationBudget must be positive: 0");
+        assertNotPositive(limits -> limits.withAllocationBudget(-1), "allocationBudget must not be negative: -1");
         assertNotPositive(limits -> limits.withCallDepth(0), "callDepth must be positive: 0");
         assertNotPositive(limits -> limits.withMaxCollectionLength(0), "maxCollectionLength must be positive: 0");
         assertNotPositive(limits -> limits.withMaxStringLength(-2), "maxStringLength must be positive: -2");
@@ -61,6 +61,13 @@ class ResourceLimitsTest {
         assertNotPositive(limits -> limits.withMaxSubscriptions(0), "maxSubscriptions must be positive: 0");
         assertNotPositive(limits -> limits.withMaxCoroutines(0), "maxCoroutines must be positive: 0");
         assertThat(new ResourceLimits(1, 1, 1, 1, 1, 1, 1, 1)).isEqualTo(new ResourceLimits(1, 1, 1, 1, 1, 1, 1, 1));
+    }
+
+    /// An allocation budget of 0 is a limit, not a mistake: every call that charges a byte traps.
+    @Test
+    void theAllocationBudgetMayBeZero() {
+        assertThat(ResourceLimits.DEFAULT.withAllocationBudget(0).allocationBudget())
+                .isZero();
     }
 
     private static void assertNotPositive(UnaryOperator<ResourceLimits> change, String message) {

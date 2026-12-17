@@ -60,13 +60,15 @@ value, a callback or an event deep in a script's recursion initialises a class.
 installation each exported function gets a VM-owned `MutableCallSite` targeting its method, which a reload
 retargets (5.13.10), so the host never names a module class and old classes can unload. `vm.function(module, function,
 FunctionalInterface.class)` returns an implementation of a host functional interface whose method calls the function
-with primitives unboxed: `MethodHandleProxies.asInterfaceInstance` over the call site's dynamic invoker wrapped as a
-host entry (5.6), with its result dropped if the interface's method returns `void`; otherwise the interface's method
-type must equal the function's. `vm.call(module, function, arguments...)` is the boxing convenience: it binds the
+with primitives unboxed: a prepared proxy (5.20.4) over the call site's dynamic invoker wrapped as a host entry (5.6),
+with its result dropped if the interface's method returns `void`; otherwise the interface's method type must equal the
+function's. `vm.call(module, function, arguments...)` is the boxing convenience: it binds the
 arguments to the invoker, adapted with `asSpreader` and `asType`, and calls it through a `Supplier` proxy built per
 call; repeated calls should use `vm.function`. A call through a proxy costs about 3.1 ns, against 0.6 ns for a direct
-Java call (milestone 2 benchmarks). The first call of a proxy of a new method type may spin `LambdaForm`s at its
-depth; the `Vm.function` Javadoc tells hosts not to create or first call one deep in a script's recursion.
+Java call (milestone 2 benchmarks). The proxy is prepared as it is made, so its first call links and generates
+nothing; making one may generate a class or two at its depth, and the `Vm.function` Javadoc tells hosts not to make one
+deep in a script's recursion. *(after M10)* The module class is initialised when its call sites are made, so the
+handles on its methods carry no initialisation barrier (5.20.4).
 
 *(M3)* Nullness is not in a JVM type, so the compiler returns each exported function's parameter names and script
 types (`CompilationResult.exportedFunctions()`), and the VM keeps them with its call site. `vm.call` checks each

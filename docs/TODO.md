@@ -11,14 +11,6 @@ the owner's request of 2026-12-17.
    depth exceeded`) cannot be walked with `StackWalker` for one (design 5.6). It needs another way to find the offset
    of a frame, such as recording it in the trap where the generated code throws, which costs bytecode.
 
-## F. Allocation and performance (must)
-
-1. A complete documented list of what allocates: entry-point calls, event raises, handler dispatch, coroutine resume,
-   collection growth, string operations, struct crossings.
-2. Bytes a call allocated, readable from the host in a metered VM, so a test can assert zero.
-3. Warm-up control: prepare an entry point, event or snippet ahead of time, so its first use generates no class.
-4. The cost of metering stated per construct, kept current.
-
 ## J. Delivery (must before the game's release)
 
 1. A release on Maven Central.

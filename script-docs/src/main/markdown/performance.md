@@ -15,6 +15,7 @@ Swarm(Vm vm) {
     vm.load(Source.of("swarm.script", script("swarm.script")));
     vm.call("swarm", "spawn", 100);
     update = vm.function("swarm", "update", Update.class);
+    vm.prepare();
 }
 
 /// Runs the scripts of one frame.
@@ -54,7 +55,8 @@ export fn farthest() -> f32 {
 }
 ```
 
-A call through such a handle costs about 3.8 ns, what a call through any Java interface proxy costs, and passes its
+`vm.prepare()` does ahead of time what the first calls would do in the JDK (see [below](#preparing)). A call through
+such a handle costs about 3.8 ns, what a call through any Java interface proxy costs, and passes its
 arguments and result unboxed: an `i64` as a `long`, like an `i32` as an `int`, so a typed call, raise or snippet
 allocates nothing for its numbers. `vm.call` boxes them, and builds an adapter at each call: it is for set-up and tools,
 not for every frame. A cached snippet handle costs about 5 ns, and `vm.evaluate` of a text seen before about 26 ns.
@@ -73,6 +75,75 @@ not for every frame. A cached snippet handle costs about 5 ns, and `vm.evaluate`
 
 The game state of the last two rows is the benchmarks' realistic one: 5,000 entities and 3,000 map entries, 200 KB
 once saved ([M7](../../../../docs/milestones/07-serialization-hot-reload/benchmarks.md)).
+
+## No allocation per step
+
+A frame whose scripts work on numbers, structs, enums, collections they keep and events allocates nothing on the
+JVM's heap once it has run once, so the garbage collector never sees the scripts. What allocates is what makes
+something new: a string, a collection created, grown or copied, a lambda kept for later, a coroutine started, a
+record handed to Java. The `update` of `swarm.script` above allocates nothing.
+
+| Allocates nothing | Allocates |
+|---|---|
+| a call through a `vm.function` handle of numbers, `i64` included, strings, or structs passed as records | a struct returned to the game or passed to Java: one record per struct |
+| a raise through a `vm.event` handle, with or without records, and each handler it runs | `vm.call`, `vm.value`, `vm.raise`, and handles that convert collections, `Option`s or enums |
+| `vm.advance` and `advanceTick`: resuming and suspending coroutines | `start` of a coroutine: its frame, 184 bytes for a few locals |
+| struct, enum, `Option` and `Result` values, `match` | a string made by `+`, interpolation, `string(...)` or `print` |
+| reading, writing and looping over lists, maps and host arrays; map lookups | a collection created, grown past its capacity, or copied because it is shared |
+| comparing strings, `match` on strings, `contains`, `startsWith`, `indexOf` | a lambda that captures variables and is stored or subscribed |
+| calling a lambda, passing one to `sortBy` or `find` | `subscribe` and `cancel` |
+| calls of Java methods with numbers, strings and objects; host functions | a trap: its exception |
+| `GlobalVariable.getInt`, `setFloat` and the other typed accessors | `GlobalVariable.get` and `set`, which box |
+| snippet handles; timing, metering and unchanged watches | a new snippet: its compilation |
+
+The [design](../../../../docs/design/05-20-allocation-and-preparation.md#5201-what-allocates) has the full table, with
+how much each row allocates; each "nothing" is checked by the project's tests.
+
+### Preparing
+
+The first calls through a handle do one-time work inside the JDK: linking the call, and at the 128th call compiling
+code of its own for the handle, which generates classes. Handles from `vm.function`, `vm.event` and `vm.snippet` do it
+as they are made, without running anything, so take them once, while the game loads. `vm.prepare()` does the rest: it
+prepares `vm.advance` and the resumes of coroutines, relinks snippet handles that a redefinition or a reload made
+stale, and runs once per process the game's conversions, saves and restores. Call it after loading, and again after a
+reload.
+
+Three things stay with the frames, and none allocates more than once:
+
+- **The first run of each instruction** of script code that calls the game, another module or a snippet's constants
+  links it: a few hundred bytes, once, and no class. Run a frame while loading to have the first played frame like the
+  others.
+- **The 128th call** of each script function called from the game, of each event handler, of each coroutine and of
+  each lambda Java calls makes the JDK compile code for it: a class or two, once per function.
+- **The JIT** compiles the game's code and the scripts' as it sees fit.
+
+### Checking it in a test
+
+The JVM counts the bytes each thread allocates. A test warms the frame up, so that the JIT compiles it, then keeps the
+fewest bytes over a few runs:
+
+```java
+var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+// Warm-up: the JIT compiles the frame's code.
+for (var frame = 0; frame < 20_000; frame++) {
+    swarm.frame(0.016f);
+}
+var fewest = Long.MAX_VALUE;
+for (var run = 0; run < 3; run++) {
+    var before = threads.getCurrentThreadAllocatedBytes();
+    for (var frame = 0; frame < 1_000; frame++) {
+        swarm.frame(0.016f);
+    }
+    fewest = Math.min(fewest, threads.getCurrentThreadAllocatedBytes() - before);
+}
+```
+
+where `ThreadMXBean` is `com.sun.management.ThreadMXBean`. For the swarm, `fewest` is 0. The count is per thread, so
+other threads of the test, and the garbage collector, do not disturb it.
+
+A metered engine also counts what its scripts allocate in the model of its allocation budget, the same on every
+machine: `vm.allocatedBytes()` grows by what each call charged, and a frame that charged nothing leaves it as it was.
+A budget of 0 bytes ([limits](limits.md)) makes any charge trap, which a modder's test can use to keep a frame clean.
 
 ## Script code against Java code
 
@@ -98,7 +169,7 @@ entry, where a Java `HashMap<Integer, Integer>` allocates a node and two boxes.
   of 1,000 `i32` takes 1.3 times as long, `fib(20)` 1.17 times, and a loop of 1,000 calls of small arithmetic helpers
   3 times. The wrapping forms (`math.wrappingAdd` and the others) cost what Java's operators cost, for a hash or a
   generator that is meant to go round.
-- **Metering** makes scripts about 1.2 times slower on average, and adds about 2.7 ns per call from the game; see
+- **Metering** makes scripts about 1.2 times slower on average, and adds about 3 ns per call from the game; see
   [limits](limits.md#what-limits-cost). A game that runs only its own scripts leaves it off.
 - **Timing** adds about 45 ns per call from the game and 34 ns per event handler: on in development builds, off in
   release ones ([tooling](tooling.md#a-profiler)).

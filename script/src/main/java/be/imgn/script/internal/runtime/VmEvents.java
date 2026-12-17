@@ -238,7 +238,7 @@ public final class VmEvents {
                 entry = HostCalls.withNullCheck(entry, index, message);
             }
         }
-        return MethodHandleProxies.asInterfaceInstance(functionalInterface, entry);
+        return PreparedProxy.prepared(functionalInterface, method, entry);
     }
 
     /// Raises the event `path` with `arguments`, boxed, through a host entry into the VM (design 9.4).

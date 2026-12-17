@@ -93,7 +93,9 @@ final class FunctionConstants {
     /// Returns a lookup with private access to the module class, whose methods are private unless exported.
     static MethodHandles.Lookup moduleLookup(ScriptClassLoader loader, String moduleName) {
         try {
-            var moduleClass = loader.loadClass(ModuleClassEmitter.classNameOf(moduleName));
+            // Initialised now, which runs nothing since a module class has no static initialiser, so that the handles
+            // of its methods carry no initialisation barrier, which their first call would replace by allocating.
+            var moduleClass = Class.forName(ModuleClassEmitter.classNameOf(moduleName), true, loader);
             return MethodHandles.privateLookupIn(moduleClass, MethodHandles.lookup());
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("generated module class is not loadable: " + moduleName, exception);

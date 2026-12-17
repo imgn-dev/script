@@ -434,8 +434,11 @@ elements.
   loop over a collection held in one place, counting and loans allocate nothing. A non-empty literal and `filled`
   allocate a storage of exactly their length; `add`, `insert` and a map insertion that find their storage full double
   it; a copy allocates a storage of the same capacity (of the length, for a host array); a text form allocates its
-  strings. Removals and `clear` never shrink a storage. Capacity is not part of a value: no member shows it, and it
-  decides only when an allocation happens, never a result. *(M8)* In a metered engine, a storage's capacity follows
+  strings. A string comparison, `match` on strings, `length`, `contains`, `startsWith`, `endsWith` and `indexOf`
+  allocate nothing; `+`, an interpolation, `substring`, `trim` and a text form allocate their result
+  ([design 5.20](../design/05-20-allocation-and-preparation.md) lists every construct). Removals and `clear` never
+  shrink a storage. Capacity is not part of a value: no member shows it, and it decides only when an allocation
+  happens, never a result. *(M8)* In a metered engine, a storage's capacity follows
   its length instead, so that what it holds stays within what its allocation budget charged (15): a copy allocates
   the capacity its length needs, a removal that leaves a quarter of the capacity used halves it, and `clear` drops
   any storage of more than 256 bytes; a sort's shared scratch is kept only up to 4,096 elements. A map addition or

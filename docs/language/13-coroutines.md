@@ -149,7 +149,8 @@ takes them. An ended coroutine counts only as its handles do, 8 bytes each: a ha
 its frame once the coroutine ended, only 24 bytes of memory, so the memory that handles hold is bounded by about 3
 times the VM size. A module can have at most `maxCoroutines` live coroutines it started; a `start`
 past it traps `too many coroutines`, before anything changes, as does a `start` whose frame does not fit the allocation
-budget or the VM size.
+budget or the VM size. A `start` allocates the frame and its arrays (184 bytes for a few locals); a suspension,
+a resume and a tick allocate nothing.
 
 ### 13.6 Saves and changed code
 

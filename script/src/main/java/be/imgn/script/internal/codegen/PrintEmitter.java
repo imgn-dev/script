@@ -34,11 +34,11 @@ final class PrintEmitter {
     private void emitConversionToText(BoundExpression value) {
         var type = value.type();
         if (type == BuiltinType.I32) {
-            RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.TEXT_FORM_OF_I32);
+            RuntimeReferences.invokeRuntime(context, CompilerRuntime.TEXT_FORM_OF_I32);
         } else if (type == BuiltinType.I64) {
-            RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.TEXT_FORM_OF_I64);
+            RuntimeReferences.invokeRuntime(context, CompilerRuntime.TEXT_FORM_OF_I64);
         } else if (type == BuiltinType.F32) {
-            RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.TEXT_FORM_OF_F32);
+            RuntimeReferences.invokeRuntime(context, CompilerRuntime.TEXT_FORM_OF_F32);
         } else if (type == BuiltinType.BOOL) {
             RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.TEXT_FORM_OF_BOOL);
         } else if (type != BuiltinType.STRING) {

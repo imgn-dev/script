@@ -1,4 +1,4 @@
-### 5.7 Resource limits *(M8, M10)*
+### 5.7 Resource limits *(M8, M10, after M10)*
 
 **Metering is an engine setting.** `Engine.Builder.metering(true)` builds an engine whose modules, snippets and
 reloads are compiled with the meter's charges (3.5); the default engine is unmetered, emits exactly the code it
@@ -82,6 +82,15 @@ once per call. `AllocationBoundTest` measures, over adversarial shapes of script
 at most what it was charged plus a fixed allowance per call. The VM-size cap applies to the size of the state the VM
 holds, not to what was ever allocated, so the VM's total follows its live state; counts are exact and a function of
 the VM's state (4.3), so a loaded VM is charged as an uninterrupted one.
+
+*(after M10)* **The count of what was charged.** The meter keeps the bytes charged since the VM was made, through
+every share (`chargedBefore`, `shareStartBytes`, updated as `startShare` and `resumeShare` switch the counter), and
+`Vm.allocatedBytes()` returns it: increasing, deterministic, a trapped call's charges and each reported handler
+trap's 2,048 bytes included; a timed engine's module timings split it. An allocation budget of 0 is accepted, the
+other limits stay positive: each share has the whole budget, so 0 makes any charge trap, the way to hold a frame to
+no script allocation. The text forms of numbers that a conversion, an interpolation or `print` makes go through their
+metered entry points in a metered compile, like every other string. 5.20 lists what each construct allocates on the
+heap, charged or not.
 
 *(M5)* Collections bring three of these limits: the cap on any one collection's length, raised as `collection too
 large`, which an unmetered engine raises only for the maximum length of a JVM array and for maps above 2^29 entries

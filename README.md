@@ -91,6 +91,12 @@ scripts only the members of the game's classes that their declarations expose, a
 function, constant, event, class member and struct scripts reach, with its script types and the description the game
 gave it, from which a game generates the reference for its modders.
 
+A frame of scripts that works on numbers, structs, events and the collections it keeps allocates nothing on the JVM's
+heap, so the garbage collector never sees it. Handles are prepared as they are made, and `vm.prepare()` does the rest
+of the first calls' one-time work while the game loads; a metered VM counts what its scripts allocate,
+`vm.allocatedBytes()`, and an allocation budget of 0 traps at the first byte. The
+[performance](script-docs/src/main/markdown/performance.md#no-allocation-per-step) page shows how a test checks it.
+
 The [examples](script-examples) show complete hosts: global definitions and snippets, declared Java classes, data
 types, collections, events, saves, mods and a cutscene written as coroutines.
 

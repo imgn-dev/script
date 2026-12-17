@@ -585,6 +585,46 @@ public final class Vm {
         return hostArray;
     }
 
+    /// Does ahead of time the one-time work of this VM's host paths, so that the game's first frames generate no
+    /// class for them and allocate no more than later frames: a host calls it once its modules are loaded and its
+    /// handles taken, during a loading screen, and again after a reload or a redefinition.
+    ///
+    /// ```java
+    /// vm.load(Source.of("swarm.script", text));
+    /// update = vm.function("swarm", "update", Update.class); // prepared as it is made
+    /// vm.prepare();
+    /// ```
+    ///
+    /// The handles [#function(String, String, Class)], [#event(String, Class)] and [#snippet(String, Class)] return
+    /// are prepared as they are made: their first calls through the JDK's machinery, which links the call and, at
+    /// the 128th, compiles a form of its own for the handle into a new class, are made then, without running
+    /// anything of the VM. This method prepares the rest:
+    ///
+    /// - the ticks of [#advance(float)] and [#advanceTick()], and the resumes of coroutines, the same way;
+    /// - the snippet handles a redefinition or a reload made stale, which would compile at their next call: each is
+    ///   relinked now, to the snippet found in a cache or compiled again; one that no longer compiles is left to
+    ///   throw at its next call;
+    /// - once per process, the host's paths no script reaches: the conversions of collections, `Option`s, enums and
+    ///   maps at the boundary, a save and a restore, and the profiling of snippet handles. The paths scripts reach,
+    ///   collections, strings, traps, events and coroutines, are initialised once per process before the first VM
+    ///   is created.
+    ///
+    /// It does not run script code, and so leaves out what only running it does: the first call of a function
+    /// links each call of a host function and of another module's function it makes, and each module variable it
+    /// reads, as it first runs it (a few hundred bytes for each, never a class); the JDK compiles a form of its own
+    /// for each script function the VM calls through a call site, the function behind an entry point, a snippet,
+    /// an event handler, a coroutine's resume or a Java callback, at its 128th call (one to three classes, once
+    /// per function); and the JIT compiles code as the JVM sees fit, the first calls running interpreted. A module
+    /// loaded or reloaded later, a handle taken later and a snippet compiled later are not prepared by an earlier
+    /// call. The guide's performance page lists what allocates and when.
+    ///
+    /// @throws IllegalStateException if the VM is unusable after a failed restore
+    /// @since 0.1.0
+    public void prepare() {
+        runtime.requireUsable();
+        runtime.prepare();
+    }
+
     /// Returns an entry point into an exported function of an installed module: an instance of a host
     /// functional interface whose method calls the function. Arguments and results are passed unboxed.
     ///
@@ -623,9 +663,11 @@ public final class Vm {
     /// [NullPointerException] naming the parameter, before the call enters script code.
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
-    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. Its first call
-    /// may make the JVM generate classes for its method type at the depth of that call; so, as for loading a
-    /// module, a host function should not create an entry point, nor call a new one for the first time, deep in
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. It is prepared
+    /// as it is made: its first calls through the JDK's machinery are made then, without running the function,
+    /// so that its first real call generates no class ([#prepare()] lists what remains). Making one takes a
+    /// fraction of a millisecond and may generate a class or two: a host takes its entry points once, when it
+    /// loads its modules, and keeps them; as for loading a module, a host function should not make one deep in
     /// a script's recursion.
     ///
     /// @param <F> the interface's type
@@ -821,10 +863,12 @@ public final class Vm {
     /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
     /// the event's Java types (`int` for `i32`, `long` for `i64`, `float` for `f32`, `boolean` for `bool`, `String`
     /// for `string`, the class for the type of a Java class, the record the event was declared with for a struct)
-    /// and return `void`. A call allocates nothing when the event takes no record. The components of each record
-    /// argument are read before any handler runs: an accessor that throws reaches the caller unchanged, and no
-    /// handler runs. An argument passed as `null` throws a [NullPointerException] naming the parameter before
-    /// anything runs.
+    /// and return `void`. A call allocates nothing beyond what its handlers allocate, with or without records:
+    /// the host builds its records, and the handlers read their components. The raiser is prepared as it is
+    /// made, as an entry point is ([#function(String, String, Class)]); a module installed later subscribes its
+    /// handlers without changing the raiser. The components of each record argument are read before any handler
+    /// runs: an accessor that throws reaches the caller unchanged, and no handler runs. An argument passed as
+    /// `null` throws a [NullPointerException] naming the parameter before anything runs.
     ///
     /// The handlers run in order: the modules in the order their installations began, and each module's
     /// handlers in declaration order. A handler that traps ends; what happens next is the listener's choice
@@ -905,8 +949,13 @@ public final class Vm {
     /// **a call of the handle may compile**, and throws a [CompilationException] if the snippet no longer compiles;
     /// a later call tries again. A host that calls handles from host functions deep in a script's recursion should
     /// precompile them with [Engine#compileSnippet(String, ScriptType, VmDefinitions)] after changing definitions,
-    /// so that their next call only installs the compiled snippet. A trap in a call is thrown as a
-    /// [ScriptTrap], and a stack overflow becomes a [TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    /// so that their next call only installs the compiled snippet, or call [#prepare()], which relinks every stale
+    /// handle now. A trap in a call is thrown as a [ScriptTrap], and a stack overflow becomes a
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    ///
+    /// The handle is prepared as it is made, as an entry point is ([#function(String, String, Class)]): a call of a
+    /// compiled handle allocates nothing beyond what the snippet allocates and the record it returns; taking one
+    /// takes a fraction of a millisecond, so a host takes it once and keeps it.
     ///
     /// @param <F> the interface's type
     /// @param text the snippet's text
@@ -1434,6 +1483,43 @@ public final class Vm {
     public long size() {
         runtime.requireUsable();
         return runtime.size();
+    }
+
+    /// Returns the bytes charged to the allocation budget ([ResourceLimits#allocationBudget()]) of this VM since it
+    /// was created: a counter that only grows, which a host samples before and after a call to learn what the call
+    /// charged, or around a frame, a test or a session.
+    ///
+    /// ```java
+    /// var before = vm.allocatedBytes();
+    /// update.update(dt);
+    /// assert vm.allocatedBytes() == before : "the frame allocated script data";
+    /// ```
+    ///
+    /// It counts what scripts allocate in the budget's model, each string, collection storage and growth,
+    /// copy on write, function value with captures, subscription and coroutine frame, charged before it is made,
+    /// whether the call then returned or trapped, and the bytes an event handler's trap is charged; nothing else.
+    /// It is exact and deterministic: the same calls on the same state charge the same bytes on every machine,
+    /// whatever the JIT, the garbage collector or the heap do. It is not the JVM's allocation: a call that
+    /// charges nothing may still allocate on the heap (a record returned to the host, a trap's exception, the
+    /// JVM's own linking of a first call), which only the JVM can measure; the guide's performance page lists
+    /// both. Every call, the host's and the nested ones, transactions, installations, restores' initialisers and
+    /// ticks, adds to the same counter; [#moduleTimings()] splits it per module in a timed engine.
+    ///
+    /// Reading it costs a few additions, and keeping it nothing beyond the charges a metered VM makes anyway.
+    /// [ResourceLimits#withAllocationBudget(long)] with a budget of 0 makes a call that charges anything trap
+    /// instead.
+    ///
+    /// @return the bytes charged since this VM was created
+    /// @throws IllegalStateException if this VM's engine is not metered ([Engine.Builder#metering(boolean)]), so
+    ///     that nothing is charged
+    /// @since 0.1.0
+    public long allocatedBytes() {
+        var meter = runtime.meter();
+        if (meter == null) {
+            throw new IllegalStateException("this VM's engine is not metered, so no allocation is charged: build it "
+                    + "with metering(true) to count what scripts allocate");
+        }
+        return meter.chargedBytes();
     }
 
     /// Returns how many traps of the module `module` left script control since this VM was created: each trap

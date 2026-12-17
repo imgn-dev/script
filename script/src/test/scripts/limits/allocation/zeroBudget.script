@@ -1,0 +1,43 @@
+// An allocation budget of 0 makes every charge trap: calls that allocate no script data run, here from a module's
+// initialiser (element reads and writes on lists of structs and sum types, map updates of present keys, string
+// comparisons and matches, `for` loops), and the first call that builds a string traps before it builds it, as would
+// any charge, a `print` of a number included.
+// module: game
+struct Unit { hp: i32, alive: bool }
+enum Order { Hold, Move(f32) }
+var units = [Unit { hp: 3, alive: true }, Unit { hp: 1, alive: true }];
+var orders = [Order.Hold, Order.Move(1.0)];
+var counts = ["a": 1, "b": 2];
+var name = "goblin";
+var total = 0;
+export fn step(n: i32) {
+    units[n % 2].hp -= 1;
+    orders[n % 2] = Order.Move(f32(n));
+    counts["a"] += n;
+    var sum = 0;
+    for var unit in units {
+        unit.alive = unit.hp > 0;
+        sum += unit.hp;
+    }
+    sum += match orders[1] { Order.Move(x) => i32(x), Order.Hold => 0 };
+    sum += match name { "goblin" => 10, _ => 0 };
+    if name < "orc" && name.length == 6 {
+        sum += counts["a"];
+    }
+    total += sum;
+}
+export fn result() -> i32 { return total; }
+// module: frame
+// setup: limits allocationBudget=0
+import game;
+game.step(1);
+game.step(2);
+// module: shouts
+fn tag(n: i32) -> string {
+    return "#${n}"; // expect install trap: allocation budget exceeded (limit 0 bytes)
+}
+var loud = tag(4);
+// module: report
+// setup: limits none
+import game;
+print(game.result()); // expect: 33

@@ -16,6 +16,7 @@ final class Swarm {
         vm.load(Source.of("swarm.script", script("swarm.script")));
         vm.call("swarm", "spawn", 100);
         update = vm.function("swarm", "update", Update.class);
+        vm.prepare();
     }
 
     /// Runs the scripts of one frame.

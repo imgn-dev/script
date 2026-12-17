@@ -1,0 +1,9 @@
+// The text of a number is a string the call allocates, charged as the longest text of its type: `string(n)` and an
+// interpolation of a number alone pay for it, as a `print` of a number does, so a loop of conversions spends the
+// allocation budget and traps.
+// setup: limits allocationBudget=1000
+var longest = 0;
+for i in 0..100 {
+    let text = string(i * 1000); // expect trap: allocation budget exceeded (limit 1000 bytes)
+    longest = math.max(longest, text.length);
+}

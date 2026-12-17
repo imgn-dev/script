@@ -451,6 +451,12 @@ class NoAllocationTest {
         assertThat(bytesOf(measured, AllocationProbe.WATCHED_LIST)).isLessThan(ONE_KIB);
         assertThat(bytesOf(measured, AllocationProbe.TICKS)).isLessThan(ONE_KIB);
         assertThat(bytesOf(measured, AllocationProbe.I64_BOUNDARY)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.TEXTS)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.FROM_JAVA)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.METERED)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.TIMED)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.RECORD_EVENTS)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.HOST_VARIABLES)).isLessThan(ONE_KIB);
     }
 
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.

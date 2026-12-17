@@ -1,4 +1,4 @@
-### 5.12 Function values, events, coroutines *(M6, M7, M8, M10)*
+### 5.12 Function values, events, coroutines *(M6, M7, M8, M10, after M10)*
 
 **Function values are VM data, not generated objects** *(M6)*. A function value is an instance of the runtime library's
 final class `FunctionValue`: its **function slot** (`FunctionSlot`, VM-owned, one per function identity per installation
@@ -167,7 +167,11 @@ slot whose index is `NONE`, against the subscriber. Scripts raise through an eve
 call site bound to the event's registry and wrapped with the exception mapping of host functions, whose target, for an
 event with record parameters, is its host-facing method, since a script passes a struct argument as its primary record.
 The host raises through `Vm.event`, an implementation of its interface over the dispatcher wrapped as a host entry, or
-the boxed `Vm.raise`.
+the boxed `Vm.raise`. *(after M10)* The implementation is a prepared proxy (5.20.4); a module installed later only
+replaces the registry's array, so the raiser stays prepared. The dispatcher calls each handler's target with
+`invokeExact` on a reference it reads, so the JDK customizes each handler's target at its 128th raise, once; the
+scheduler's resumer calls a resume method the same way, and is a prepared proxy that `Vm.prepare()` prepares with the
+ticks' entry.
 
 **Coroutines (M10).** Coroutines are lowered to state machines: a coroutine's locals live in a VM-owned frame object
 (runtime storage for its scalars), a resume method switches on the state index, and `wait` saves the state and

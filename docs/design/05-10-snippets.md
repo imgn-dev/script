@@ -1,4 +1,4 @@
-### 5.10 Snippets *(M2, M4, M5, M6, M9)*
+### 5.10 Snippets *(M2, M4, M5, M6, M9, after M10)*
 
 A snippet ([language 11.2](../language/11-scopes-snippets-and-modules.md)) is compiled in the global scope against the
 VM's definitions, with an expected result (`ExpectedResult`: a type, `()` for `void`, any, or a struct record), into a
@@ -64,7 +64,12 @@ the new switch point if none of the snippet's definitions was retired, otherwise
 from the VM cache, the engine cache or a new compilation. A compilation that fails throws the `CompilationException`
 from the call and leaves the slot as it was, so the next call tries again. So a handle stays usable for the life of
 the VM, and **a call of a handle may compile**; a host that calls handles deep in a recursion precompiles with
-`engine.compileSnippet` after changing definitions, so that relinking only installs. A `SwitchPoint` was rejected for
+`engine.compileSnippet` after changing definitions, so that relinking only installs. *(after M10)* The proxy is
+prepared as it is made (5.20.4), and `Vm.prepare()` relinks now every live slot whose switch point was invalidated
+(the VM keeps its slots weakly): to the same method, a cached snippet or a new compilation, leaving one that no longer
+compiles to throw at its next call; `HostWarmUp` calls a guard of each erased result type past the 30 calls after
+which the JDK replaces its counting form, so that a handle's 31st call generates nothing either. A `SwitchPoint` was
+rejected for
 transactions (5.6) because a transaction would invalidate it at every use; retiring redefinitions are rare host
 events, so deoptimising snippet code then costs nothing that matters, and the common path pays nothing.
 

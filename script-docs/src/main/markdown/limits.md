@@ -39,6 +39,11 @@ The budgets are per call: each call from the game, each snippet, each raise star
 0.3 to 1 ms of tight script code. The charges are the same on every machine, so a script passes a limit at the same
 place everywhere, which keeps replays and networked games in step.
 
+An allocation budget of 0 lets a call allocate nothing: any string, collection growth or stored lambda traps, which
+holds a frame to no allocation. Whatever the budget, `vm.allocatedBytes()` counts the bytes a metered VM charged
+since it was made, a count that only grows and is the same on every machine, so a test can check that a frame charged
+nothing ([performance](performance.md#no-allocation-per-step)).
+
 ## What a script sees
 
 Passing a limit is a trap, whose message gives the limit. Here one mod loops forever when a turn ends:
@@ -66,7 +71,7 @@ the limit, so the data stays as it was:
 var hoard: List<string> = [];
 
 for i in 0..20000 {
-    hoard.add("coin ${i}"); // expect trap: collection too large (limit 10000 elements)
+    hoard.add("coin"); // expect trap: collection too large (limit 10000 elements)
 }
 ```
 
@@ -155,8 +160,25 @@ Metered code checks the budget at the entry of functions that are recursive or c
 branches, and once per chunk of loop iterations; collections and strings charge their allocations. On the
 [milestone 8 benchmarks](../../../../docs/milestones/08-limits-fault-handling/benchmarks.md), metered code took 1.2
 times as long as unmetered code across 77 benchmarks (geometric mean), from no measurable cost on loops over vectors
-and host arrays to 1.5 times on a `while` that reads a list, about 1.6 ns more per recursive call, 2.7 ns more per call
-from the game and about 9 ns more per event handler. The checks cost the same with every limit off, so the cost is the
-metering, not the values: a game that runs only its own scripts builds an engine without it.
+and host arrays to 1.5 times on a `while` that reads a list. The checks cost the same with every limit off, so the cost
+is the metering, not the values: a game that runs only its own scripts builds an engine without it.
+
+What metering adds to each construct:
+
+| Construct | Metered cost | Unmetered, metered | Benchmark |
+|---|---|---|---|
+| a call from the game | +3.0 ns | 3.8 ns, 6.8 ns | `CallOverheadBenchmark.script` |
+| a call of a recursive function | +1.7 ns per call | 21.2 µs, 59.2 µs for 21,891 calls | `LimitsBenchmark.scriptFib` |
+| a loop iteration | +0.14 ns per iteration | 934 ns, 1,074 ns for 1,000 | `LimitsBenchmark.scriptWhileLocals` |
+| an allocation: a capturing lambda stored and called | +16.5 ns | 13.1 ns, 29.5 ns, a call from the game included | `LambdaBenchmark.scriptCreate` |
+| `add` of a struct to a local list, growth included | +1.0 ns per `add` | 45.8 µs, 56.1 µs for 10,000 | `ListBenchmark.scriptAddStructs` |
+| `add` to a module variable's list | +4.4 ns per `add` | 34 ns, 470 ns for `clear` and 100 adds | `LimitsBenchmark.scriptClearRefill` |
+| a map insertion | +7.3 ns per insertion | 7.7 µs, 15.0 µs for 1,000 | `MapBenchmark.scriptInsert` |
+| event dispatch | +11.3 ns per handler | 5.1 µs, 16.4 µs for 1,000 empty handlers | `EventBenchmark.scriptDispatchMany` |
+| a coroutine resume | +3.9 ns per resume | 26.4 µs, 34.3 µs for 2,000 | `CoroutineBenchmark.tick` |
+
+Measured on 2026-12-17 with the project's JMH benchmarks (JMH 1.37; one fork, five warm-up and five measured
+iterations of one second), unmetered then metered (`-Dscript.metered=true`), on the machine of the milestone benchmarks
+(aarch64, 10 cores, JDK 25): one run each, so a difference of a few percent is noise.
 
 The reference lists every trap: [runtime errors](../../../../docs/language/15-runtime-errors.md).

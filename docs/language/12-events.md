@@ -96,9 +96,10 @@ handlers included. It runs script code, so it follows the rules of calls: it may
 pins, which then traps (9.6).
 
 The host raises an event through an implementation of a functional interface whose method's types are the event's
-(`vm.event("entityHit", EntityHit.class).hit(orc, 3)`), which allocates nothing when the event has no record
-parameters, or with boxed arguments (`vm.raise("entityHit", orc, 3)`). Both are calls into the VM, on its thread; a
-raise from Java code a script called is a nested call ([design 2](../design/02-public-api.md)).
+(`vm.event("entityHit", EntityHit.class).hit(orc, 3)`), which allocates nothing beyond what the handlers allocate,
+record parameters included, since the host builds the records; or with boxed arguments
+(`vm.raise("entityHit", orc, 3)`). Both are calls into the VM, on its thread; a raise from Java code a script called
+is a nested call ([design 2](../design/02-public-api.md)).
 
 *(M8)* In a metered VM, a host raise that is the outermost call, or one a transaction's action makes directly, gives
 each module whose handlers it runs a **share** of its own, a whole execution and allocation budget, which the

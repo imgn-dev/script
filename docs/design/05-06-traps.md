@@ -102,7 +102,8 @@ before and after redefinitions invalidate the snippets' switch point, so that bo
 cannot cover is done at the host's depth: a host function of a new call shape is pre-linked when it is defined (5.5),
 and a snippet's class is initialised when it is installed, not at a handle's first call. What remains is documented on
 `Vm` as the host's choice: compiling deep in a recursion (loading a module, evaluating a text no cache holds, a handle
-relinking after a definition it used was retired), and the first call of a `vm.function` proxy of a new method type.
+relinking after a definition it used was retired), and making a handle (`vm.function`, `vm.event`, `vm.snippet`), which
+prepares it (5.20.4); `Vm.prepare()` relinks stale snippet handles at the host's depth.
 `RuntimeWarmUpTest` checks that every support method of the allowlist is called; `WarmUpCoverageTest` logs class
 initialisation in a child JVM and checks that, after the warm-up, calling every support method with extreme arguments
 (NaN, infinities, subnormals, huge angles, empty and UTF-16 strings, out-of-range indexes) and running an installed

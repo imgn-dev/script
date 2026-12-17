@@ -143,6 +143,7 @@ class TestScriptParserTest {
         var limited = parse("""
                 // setup: limits executionBudget=500 callDepth=64
                 // setup: limits none
+                // setup: limits allocationBudget=0
                 print(1); // expect: 1""");
         var metered = parse("""
                 // setup: metered
@@ -153,7 +154,8 @@ class TestScriptParserTest {
                 .containsExactly(
                         new SetupStep.Limits(
                                 1, ResourceLimits.NONE.withExecutionBudget(500).withCallDepth(64)),
-                        new SetupStep.Limits(2, ResourceLimits.NONE));
+                        new SetupStep.Limits(2, ResourceLimits.NONE),
+                        new SetupStep.Limits(3, ResourceLimits.NONE.withAllocationBudget(0)));
         assertThat(metered.metered()).isTrue();
         assertThat(parse("print(1); // expect: 1").metered()).isFalse();
     }

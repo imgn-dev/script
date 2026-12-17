@@ -198,6 +198,13 @@ type, as it does for a private function or a wrong argument. A trap in the call 
 stack, the function whose code trapped and the entry point, here the function called; what the script wrote before it
 stays, and the VM stays usable. The [errors](errors.md#traps) page lists the traps.
 
+A handle is prepared as it is made: the JDK's one-time work for its first calls is done then, which takes a fraction
+of a millisecond, so a game takes its handles while it loads. Once its modules are loaded and its handles taken, it
+calls `vm.prepare()`, which prepares `vm.advance`, snippet handles a reload made stale, and the game's conversions
+and saves, so that the first frames run what the later ones run ([performance](performance.md#preparing)). A call
+through a handle of numbers, strings and records allocates nothing on the JVM's heap; a struct it returns is a new
+record ([performance](performance.md#no-allocation-per-step)).
+
 ## Advancing time
 
 Coroutines wait for the game's clock, which moves only when the host calls `vm.advance` with the time elapsed, once

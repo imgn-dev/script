@@ -14,12 +14,13 @@ another module's function, the cell of its variable, its coroutine starters), it
 snippet's class is `script.$snippet` in a loader named `script:<snippet>`, and the linker unit of a host-function
 shape (5.5) `script.$linker` in `script:<linker>`; neither name is an identifier, so no module can have it.
 A snippet's class is initialised when it is installed, not at its first call, which a host function may make deep in
-a recursion (5.6). *(M4)* Each struct global variable's bridge unit (5.16) is a class
-`script.$global` followed by a counter, in a loader of its own named `script:<global path>` (`script:<global
-world.spawn>`), whose linkage table holds the variable's cells. *(M6)* An engine's **adapter unit** for a host
-functional interface (5.12) is a class `script.$adapter` in a loader named `script:<adapter ` followed by the
-interface's binary name and `>`, and its **event bridge unit** a class `script.$events` in `script:<events>`; neither is
-a script frame in a trap's stack (5.6).
+a recursion (5.6). *(after M10)* So is a module's class, which has no static initialiser, before the handles on its
+methods are made, so that none carries an initialisation barrier its first call would replace (5.20.4). *(M4)* Each
+struct global variable's bridge unit (5.16) is a class `script.$global` followed by a counter, in a loader of its
+own named `script:<global path>` (`script:<global world.spawn>`), whose linkage table holds the variable's cells.
+*(M6)* An engine's **adapter unit** for a host functional interface (5.12) is a class `script.$adapter` in a loader
+named `script:<adapter ` followed by the interface's binary name and `>`, and its **event bridge unit** a class
+`script.$events` in `script:<events>`; neither is a script frame in a trap's stack (5.6).
 
 - **Why not hidden classes.** Hidden classes (`Lookup.defineHiddenClass`) would give per-class unloading and class
   data for free, but the JVM leaves their frames out of exception stack traces unless a diagnostic flag is set

@@ -70,6 +70,7 @@ final class ConvertedCalls {
             HostEntryState entryState,
             HostForms forms,
             HostForm.Shapes shapes) {
+        HostWarmUp.ensureDone();
         var function = call.function();
         var through = "cannot call function '" + function.name() + "' of module '" + moduleName + "' through "
                 + functionalInterface.getName() + ": ";
@@ -105,7 +106,7 @@ final class ConvertedCalls {
         var handle = converted(moduleName, call, parameterForms, resultForm, entryState, forms.layouts(), shapes)
                 .asCollector(Object[].class, arity)
                 .asType(MethodType.methodType(method.getReturnType(), method.getParameterTypes()));
-        return MethodHandleProxies.asInterfaceInstance(functionalInterface, handle);
+        return PreparedProxy.prepared(functionalInterface, method, handle);
     }
 
     /// Calls the exported function `call` of the module `moduleName`, whose host call site targets its own method,

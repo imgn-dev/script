@@ -232,15 +232,17 @@ final class SetupDirectiveParser {
             if (!matcher.matches()) {
                 throw new TestScriptException("line " + line + ": a limit is NAME=VALUE, VALUE positive: " + component);
             }
-            limits = withLimit(limits, matcher.group(1), parseLimit(matcher.group(2), line), line);
+            limits = withLimit(limits, matcher.group(1), parseLimit(matcher.group(1), matcher.group(2), line), line);
         }
         return limits;
     }
 
-    private static long parseLimit(String digits, int line) {
+    /// Returns the value `digits` of the limit `name`: positive, or 0 for the allocation budget, which then traps on
+    /// any charge.
+    private static long parseLimit(String name, String digits, int line) {
         try {
             var value = Long.parseLong(digits);
-            if (value > 0) {
+            if (value > 0 || (value == 0 && "allocationBudget".equals(name))) {
                 return value;
             }
         } catch (NumberFormatException _) {

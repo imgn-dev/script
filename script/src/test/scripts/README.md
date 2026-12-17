@@ -373,15 +373,16 @@ fn`), which replaces it. A malformed directive fails the test, and so does a ref
 directives. `// setup: limits NAME=VALUE ...` sets the VM's limits (`vm.setLimits`) when it runs, as the other global
 directives do, from the next call from the host: the components named take their values, positive decimals that fit the
 component (`executionBudget=10000 callDepth=64 maxVmSize=4096`, and `allocationBudget`, `maxCollectionLength`,
-`maxStringLength`, `maxSubscriptions` and `maxCoroutines`), and the others are unlimited, as in
-`ResourceLimits.NONE`; `// setup: limits none` sets `NONE`. A file with a limits directive runs metered. The host sets
-`NONE` on every VM of a metered file before it runs, so a metered file without limits behaves as an unmetered one. An
-unknown component, a value that is not positive or does not fit, or a second metered directive fails the test. The
-classes of metered files are checked by `MeteringAudit`, not by the digest of the unmetered suite's classes, and
-`LimitSweepTest` runs every file metered once more, its own limits included. `DeterminismTest` checks that the charges
-of the files under `limits/` and of the first file of each directory (every file with `-Dlimits.sweep=full`) are the
-same in an interpreted child JVM, after a save and restore before each snippet, and after a reload of the modules before
-the snippets. `// expect trap owner: NAME`, in a file that expects a trap, checks that the trap's `budgetOwner()` is
+`maxStringLength`, `maxSubscriptions` and `maxCoroutines`), or 0 for `allocationBudget`, which makes every charge trap,
+and the others are unlimited, as in `ResourceLimits.NONE`; `// setup: limits none` sets `NONE`. A file with a limits
+directive runs metered. The host sets `NONE` on every VM of a metered file before it runs, so a metered file without
+limits behaves as an unmetered one. An unknown component, a value that is not positive (but a zero allocation budget)
+or does not fit, or a second metered directive fails the test. The classes of metered files are checked by
+`MeteringAudit`, not by the digest of the unmetered suite's classes, and `LimitSweepTest` runs every file metered once
+more, its own limits included. `DeterminismTest` checks that the charges of the files under `limits/` and of the first
+file of each directory (every file with `-Dlimits.sweep=full`) are the same in an interpreted child JVM, after a save
+and restore before each snippet, and after a reload of the modules before the snippets. `// expect trap owner: NAME`,
+in a file that expects a trap, checks that the trap's `budgetOwner()` is
 `NAME`: the module of the function the outermost host entry called, or the module whose initialiser it ran, when that
 differs from the module the trap is reported in (milestone 8 design TR2); a trap whose owner is empty fails it. At most
 one per file. `// expect trap function: KIND MODULE NAME` and `// expect trap entry: KIND MODULE NAME`, in a file that

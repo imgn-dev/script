@@ -19,4 +19,12 @@ class PerformanceExamplesTest {
         assertThat(vm.call("swarm", "farthest")).isEqualTo(500.0f);
         assertThat(vm.size()).isPositive();
     }
+
+    @Test
+    void aPreparedFrameAllocatesNothing() {
+        var vm = Engine.create().newVm(line -> {});
+        var swarm = new Swarm(vm);
+
+        assertThat(FrameAllocation.bytesPerThousandFrames(swarm)).isZero();
+    }
 }

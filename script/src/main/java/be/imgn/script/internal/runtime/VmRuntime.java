@@ -65,7 +65,6 @@ import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.MutableCallSite;
@@ -129,8 +128,12 @@ public final class VmRuntime {
     /// The VM's coroutines (milestone 10 design 3.2).
     private final Scheduler scheduler;
 
-    /// The host entry through which [#advance(float)] ticks the scheduler, made the first time it is used.
-    private @Nullable DoubleConsumer advanceEntry;
+    /// The host entry through which [#advance(float)] ticks the scheduler, made the first time it is used or the VM
+    /// is prepared.
+    private @Nullable PreparedProxy<DoubleConsumer> advanceEntry;
+
+    /// The resumer of the scheduler, which [#prepare()] prepares.
+    private final PreparedProxy<Scheduler.Resumer> resumer;
 
     /// The VM's module indices, fault counts and disabled modules (milestone 8 design 11).
     private final ModuleFaults faults;
@@ -237,13 +240,14 @@ public final class VmRuntime {
         this.snippets = new VmSnippets(engineState, globals, entryState, this::defineUnit);
         this.globalBridges = new GlobalBridgeCompiler(engineState.javaClasses());
         this.events = new VmEvents(engineState, entryState, faults);
+        this.resumer = newResumer();
         this.scheduler = new Scheduler(
                 pinStack,
                 registers,
                 meter,
                 dispatches,
                 events,
-                newResumer(),
+                resumer.proxy(),
                 engineState.definitions().ticksPerSecond());
     }
 
@@ -321,6 +325,19 @@ public final class VmRuntime {
         }
     }
 
+    /// Does ahead of time the one-time work of the VM's host paths (design 5.20): the process's host warm-up, the
+    /// first calls of the ticks' entry and of the scheduler's resumer, and the relinking of the snippet handles a
+    /// redefinition left stale.
+    ///
+    /// @throws IllegalStateException if the VM is unusable
+    public void prepare() {
+        entryState.requireUsable();
+        HostWarmUp.ensureDone();
+        preparableAdvanceEntry().prepare();
+        resumer.prepare();
+        snippets.prepare();
+    }
+
     /// Advances the VM's clock by `seconds` and resumes the coroutines that are ready (milestone 10 design 3.2),
     /// through a host entry, the entry point `tick`: an outermost tick, or one a transaction's action makes
     /// directly, grants each module a share of the budget for the coroutines it started (design 7.1).
@@ -363,6 +380,10 @@ public final class VmRuntime {
 
     /// Returns the host entry of the ticks, made the first time it is used.
     private DoubleConsumer advanceEntry() {
+        return preparableAdvanceEntry().proxy();
+    }
+
+    private PreparedProxy<DoubleConsumer> preparableAdvanceEntry() {
         var entry = advanceEntry;
         if (entry == null) {
             entry = newAdvanceEntry();
@@ -372,13 +393,16 @@ public final class VmRuntime {
     }
 
     /// Returns the host entry of [#advance(float)]: [#tick(Scheduler, double)] bound to the scheduler.
-    private DoubleConsumer newAdvanceEntry() {
+    private PreparedProxy<DoubleConsumer> newAdvanceEntry() {
         try {
             var tick = MethodHandles.lookup()
                     .findStatic(
                             VmRuntime.class, "tick", MethodType.methodType(void.class, Scheduler.class, double.class))
                     .bindTo(scheduler);
-            return MethodHandleProxies.asInterfaceInstance(DoubleConsumer.class, HostEntry.wrapTick(tick, entryState));
+            return PreparedProxy.of(
+                    DoubleConsumer.class,
+                    DoubleConsumer.class.getMethod("accept", double.class),
+                    HostEntry.wrapTick(tick, entryState));
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("the tick of the scheduler is not accessible", exception);
         }
@@ -386,11 +410,16 @@ public final class VmRuntime {
 
     /// Returns the resumer of the VM's scheduler: a proxy of the exact invoker of a resume slot's target, its
     /// function value `null`, which a resume method ignores.
-    private static Scheduler.Resumer newResumer() {
+    private static PreparedProxy<Scheduler.Resumer> newResumer() {
         var invoker =
                 MethodHandles.exactInvoker(MethodType.methodType(int.class, FunctionValue.class, CoroutineFrame.class));
         var withoutValue = MethodHandles.insertArguments(invoker, 1, (Object) null);
-        return MethodHandleProxies.asInterfaceInstance(Scheduler.Resumer.class, withoutValue);
+        try {
+            var resume = Scheduler.Resumer.class.getMethod("resume", MethodHandle.class, CoroutineFrame.class);
+            return PreparedProxy.of(Scheduler.Resumer.class, resume, withoutValue);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("the resumer of the scheduler is not accessible", exception);
+        }
     }
 
     /// Ticks `scheduler` by `seconds`, a `float` widened to cross the `DoubleConsumer` proxy. Package-private, not
@@ -404,7 +433,7 @@ public final class VmRuntime {
         return scheduler;
     }
 
-    /// Returns the VM's meter, `null` in an unmetered VM; for tests.
+    /// Returns the VM's meter, `null` in an unmetered VM.
     public @Nullable Meter meter() {
         return meter;
     }

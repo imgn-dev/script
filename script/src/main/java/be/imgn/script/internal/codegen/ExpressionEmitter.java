@@ -404,7 +404,7 @@ final class ExpressionEmitter {
                     code.i2l();
                 }
             }
-            case STRING -> RuntimeReferences.invokeStatic(code, textFormOf(operand.type()));
+            case STRING -> RuntimeReferences.invokeRuntime(context, textFormOf(operand.type()));
             default -> throw new IllegalArgumentException("not a conversion target: " + conversion.target());
         }
     }

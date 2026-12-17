@@ -237,7 +237,9 @@ final class HostEntry {
 
     private static MethodHandle findInitializer(ScriptClassLoader loader, String moduleName) {
         try {
-            var moduleClass = loader.loadClass(ModuleClassEmitter.classNameOf(moduleName));
+            // Initialised now, which runs nothing since a module class has no static initialiser, so that the handles
+            // of its methods carry no initialisation barrier, which their first call would replace by allocating.
+            var moduleClass = Class.forName(ModuleClassEmitter.classNameOf(moduleName), true, loader);
             return MethodHandles.lookup()
                     .findStatic(moduleClass, ScriptStacks.INITIALIZER_METHOD_NAME, MethodType.methodType(void.class));
         } catch (ReflectiveOperationException exception) {

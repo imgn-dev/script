@@ -79,7 +79,9 @@ public final class HostCalls {
             }
         }
         try {
-            var moduleClass = loader.loadClass(ModuleClassEmitter.classNameOf(moduleName));
+            // Initialised now, which runs nothing since a module class has no static initialiser, so that the handles
+            // of its methods carry no initialisation barrier, which their first call would replace by allocating.
+            var moduleClass = Class.forName(ModuleClassEmitter.classNameOf(moduleName), true, loader);
             for (var method : moduleClass.getDeclaredMethods()) {
                 // The public methods of a module class are its exported functions, their host bridges and its
                 // initialiser (ModuleClassEmitter).
@@ -159,7 +161,7 @@ public final class HostCalls {
         if (discardsResult) {
             entry = MethodHandles.dropReturn(entry);
         }
-        return MethodHandleProxies.asInterfaceInstance(functionalInterface, entry);
+        return PreparedProxy.prepared(functionalInterface, method, entry);
     }
 
     /// Returns what a host interface method of the type `methodType`, of the arity of the exported function `call`,

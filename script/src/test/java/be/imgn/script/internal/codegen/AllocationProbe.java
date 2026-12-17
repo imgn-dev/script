@@ -5,6 +5,7 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.FunctionIdentity;
+import be.imgn.script.internal.runtime.ProbeSpot;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
@@ -49,10 +50,16 @@ import org.jspecify.annotations.Nullable;
 /// Java, the reference for what `store` must allocate; and [#WATCHED_INT] and [#WATCHED_LIST] for as many calls of
 /// [#WATCHED_MODULE]'s `touch` in a VM that watches its `i32` or its `List<f32>`, which no call changes (milestone 9
 /// design 3.3); [#TICKS] for the ticks of a VM of its own in which [#COROUTINES] coroutines of [#COROUTINES_MODULE]
-/// wait for the next tick in a loop, a tick per [#COROUTINES] calls (milestone 10 design 4.3); and [#I64_BOUNDARY] for
-/// as many crossings of the host boundary with `i64` values: calls of declared methods returning `long`, `int` and
+/// wait for the next tick in a loop, a tick per [#COROUTINES] calls (milestone 10 design 4.3); [#I64_BOUNDARY] for as
+/// many crossings of the host boundary with `i64` values: calls of declared methods returning `long`, `int` and
 /// `float`, of a host function, an exported function, an event, a host variable, a snippet and a host array, all of
-/// `long`s.
+/// `long`s; [#TEXTS] for as many calls of `texts`, which takes a string from the host and compares, orders, searches
+/// and matches strings without making one, and of `pick`, which returns a string to it; [#FROM_JAVA] for as many
+/// calls of `fromJava`, which reads a record a Java method returns, the same at each call; [#METERED] and [#TIMED]
+/// for as many calls of [#WATCHED_MODULE]'s `touch` in a metered and in a timed engine; [#RECORD_EVENTS] for as many
+/// raises from the host of an event of a struct, with a record built once, and calls of `weigh`, which takes the
+/// same record; and [#HOST_VARIABLES] for as many writes and reads of host variables through `setInt`, `getInt`,
+/// `setFloat` and `getFloat`, each with a call of a function that changes them (design 5.20).
 public final class AllocationProbe {
 
     static final String STEP = "step";
@@ -70,6 +77,12 @@ public final class AllocationProbe {
     static final String WATCHED_LIST = "watchedList";
     static final String TICKS = "ticks";
     static final String I64_BOUNDARY = "i64Boundary";
+    static final String TEXTS = "texts";
+    static final String FROM_JAVA = "fromJava";
+    static final String METERED = "metered";
+    static final String TIMED = "timed";
+    static final String RECORD_EVENTS = "recordEvents";
+    static final String HOST_VARIABLES = "hostVariables";
 
     /// The names of the lines, in order.
     static final List<String> NAMES = List.of(
@@ -87,7 +100,13 @@ public final class AllocationProbe {
             WATCHED_INT,
             WATCHED_LIST,
             TICKS,
-            I64_BOUNDARY);
+            I64_BOUNDARY,
+            TEXTS,
+            FROM_JAVA,
+            METERED,
+            TIMED,
+            RECORD_EVENTS,
+            HOST_VARIABLES);
 
     /// The module of the watched workloads (milestone 9 design 3.3): `touch` reads its variables and changes none, so
     /// that each call compares a watched value that did not change.
@@ -314,6 +333,22 @@ public final class AllocationProbe {
                 pool.add(last);
                 return sum;
             }
+            var names = ["orc", "elf", "troll"];
+            export fn texts(n: i32, given: string) -> i32 {
+                let name = names[n % 3];
+                var score = name.length + given.length;
+                if given == name { score += 7; }
+                if name == "orc" { score += 1; }
+                if name != "elf" && name < "troll" { score += 2; }
+                if name.startsWith("o") || name.endsWith("f") || name.contains("rol") { score += 3; }
+                score += match name { "orc" => 4, "elf" => 5, _ => 6 };
+                score += match name.indexOf("l") { Some(i) => i, None => 0 };
+                return score;
+            }
+            export fn pick(n: i32) -> string { return names[n % 3]; }
+            export fn fromJava(n: i32) -> f32 {
+                return match AllocationSink.origin() { Some(at) => at.x + at.z + f32(n), None => 0.0 };
+            }
             export fn keepAll(count: i32) {
                 var index = 0;
                 while index < count {
@@ -381,6 +416,9 @@ public final class AllocationProbe {
         var modules = vm.function("functions", "modules", IntUnaryOperator.class);
         var struck = vm.event("struck", IntConsumer.class);
         var store = vm.function("functions", "store", IntUnaryOperator.class);
+        var texts = vm.function("allocation", "texts", Texts.class);
+        var pick = vm.function("allocation", "pick", Pick.class);
+        var fromJava = vm.function("allocation", "fromJava", Step.class);
         var workloads = new LinkedHashMap<String, IntConsumer>();
         workloads.put(STEP, count -> repeat(count, call -> results += step.apply(call)));
         workloads.put(CROSSING, keepAll);
@@ -400,6 +438,17 @@ public final class AllocationProbe {
         workloads.put(WATCHED_LIST, watchedCalls("speeds"));
         workloads.put(TICKS, ticks());
         workloads.put(I64_BOUNDARY, i64Boundary());
+        workloads.put(
+                TEXTS,
+                count -> repeat(count, call -> {
+                    results += texts.texts(call, "elf");
+                    results += pick.pick(call).length();
+                }));
+        workloads.put(FROM_JAVA, count -> repeat(count, call -> results += fromJava.apply(call)));
+        workloads.put(METERED, touchCalls(Engine.builder().metering(true)));
+        workloads.put(TIMED, touchCalls(Engine.builder().timing(true)));
+        workloads.put(RECORD_EVENTS, recordEvents());
+        workloads.put(HOST_VARIABLES, hostVariables());
         return workloads;
     }
 
@@ -440,6 +489,59 @@ public final class AllocationProbe {
             hit.accept(call);
             selected.setLong(call);
             results += selected.getLong() + snippet.getAsLong();
+        });
+    }
+
+    /// Returns calls of [#WATCHED_MODULE]'s `touch` in a VM of its own of an engine that `builder` builds: a metered
+    /// or a timed one, whose meter or clock each call from the host starts and stops.
+    private static IntConsumer touchCalls(Engine.Builder builder) {
+        var vm = builder.build().newVm(_ -> {});
+        vm.load(Source.of("touched.script", WATCHED_MODULE));
+        var touch = vm.function("touched", "touch", IntUnaryOperator.class);
+        return count -> repeat(count, call -> results += touch.applyAsInt(call));
+    }
+
+    /// Returns raises from the host, in a VM of its own, of the event `placed`, whose parameter is a struct that
+    /// crosses as the record [ProbeSpot]: a record the host built once, which two handlers read.
+    private static IntConsumer recordEvents() {
+        var vm = Engine.builder()
+                .declareStruct(ProbeSpot.class)
+                .declareEvent("placed", ScriptType.of(ProbeSpot.class))
+                .build()
+                .newVm(_ -> {});
+        vm.load(Source.of("placing.script", """
+                var sum = 0.0;
+                on placed(spot) { sum += spot.x; }
+                on placed(spot) { sum -= spot.y; }
+                export fn weigh(spot: ProbeSpot) -> f32 { return spot.x * 2.0 + spot.y + sum; }
+                """));
+        var placed = vm.event("placed", Placed.class);
+        var weigh = vm.function("placing", "weigh", Weigh.class);
+        var spot = new ProbeSpot(1, 2);
+        return count -> repeat(count, _ -> {
+            placed.placed(spot);
+            results += weigh.weigh(spot);
+        });
+    }
+
+    /// Returns reads and writes from the host, in a VM of its own, of host variables of type `i32` and `f32`
+    /// through their typed accessors, and calls of a function that reads and writes them.
+    private static IntConsumer hostVariables() {
+        var vm = Engine.builder().build().newVm(_ -> {});
+        var level = vm.defineVariable("level", ScriptType.I32, 0);
+        var speed = vm.defineVariable("speed", ScriptType.F32, 0.0f);
+        vm.load(Source.of("variables.script", """
+                export fn bump(n: i32) -> i32 {
+                    level += n % 3;
+                    speed *= 0.5;
+                    return level + i32(speed);
+                }
+                """));
+        var bump = vm.function("variables", "bump", IntUnaryOperator.class);
+        return count -> repeat(count, call -> {
+            level.setInt(call);
+            speed.setFloat(level.getInt());
+            results += bump.applyAsInt(call) + speed.getFloat();
         });
     }
 
@@ -523,6 +625,26 @@ public final class AllocationProbe {
     /// The host interface of `step`.
     public interface Step {
         float apply(int n);
+    }
+
+    /// The host interface of `texts`, which takes a string.
+    public interface Texts {
+        int texts(int n, String given);
+    }
+
+    /// The host interface of `pick`, which returns a string.
+    public interface Pick {
+        String pick(int n);
+    }
+
+    /// The host interface of `weigh`, which takes a struct as its record.
+    public interface Weigh {
+        float weigh(ProbeSpot spot);
+    }
+
+    /// The host interface of the event `placed`.
+    public interface Placed {
+        void placed(ProbeSpot spot);
     }
 
     /// The declared class of the `i64` boundary workload: methods returning `long`, `int` and `float`, and a `long`
