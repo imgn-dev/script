@@ -231,9 +231,9 @@ final class CoroutineMatching {
         var saved = skeleton.schema().functions().get(function);
         var savedCoroutine = savedCoroutineOf(saved);
         var savedType = (SavedType.Function) skeleton.schema().type(saved.type());
-        var currentModule = moduleRenames.get(saved.module());
-        var current =
-                currentModule == null ? null : code.coroutine(FunctionIdentity.coroutine(currentModule, saved.name()));
+        // A module the save does not list, one a save of chosen modules left out, is the current module of its name.
+        var currentModule = moduleRenames.getOrDefault(saved.module(), saved.module());
+        var current = code.coroutine(FunctionIdentity.coroutine(currentModule, saved.name()));
         var reason = reasonOf(savedType, savedCoroutine, current);
         if (reason == null) {
             var found = Objects.requireNonNull(current);

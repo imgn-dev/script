@@ -804,6 +804,20 @@ class TestScriptParserTest {
         assertThat(script.sections().get(1).setup()).containsExactly(new SetupStep.SaveAndRestore(4));
     }
 
+    /// `// setup: save modules A, B and restore` saves the state of the modules named only.
+    @Test
+    void readsTheModulesASaveAndRestoreSaves() {
+        var script = parse("""
+                // module: a
+                print(1); // expect: 1
+                // setup: save modules a, b.c and restore
+                // module: d
+                print(2); // expect: 2""");
+
+        assertThat(script.sections().get(1).setup())
+                .containsExactly(new SetupStep.SaveAndRestore(3, List.of("a", "b.c")));
+    }
+
     @Test
     void saveAndRestoreRulesAreEnforced() {
         assertFails("// setup: save and restore now\nprint(1); // expect: 1", "line 1: malformed setup directive");

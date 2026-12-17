@@ -121,14 +121,17 @@ The default keeps a thread stack of 1 MB safe; a host whose threads have smaller
 `ResourceLimits`).
 
 **VM size**, in a metered engine, bounds the live data of the VM: a change that would take it past the maximum the host
-set traps before it is made, so the data never exceeds the maximum, not even within a call, and a save of the VM is
-never larger than it allows. The size is a model of what the data takes, the same on every machine: each collection 64
-bytes, 24 per column of its elements and a row per element (1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per `i64`
-or reference, 21 more per map entry); each string 48 bytes and 2 per UTF-16 unit, once per variable, element or capture
-that holds it; each function value with captures 96 bytes and 8 per capture; *(M10)* each live coroutine 96 bytes and 4
-or 8 per frame variable and result value (13.5); each variable its width. A collection or a function value counts once
-however many places hold it, from its creation until nothing holds it, so a call's temporaries count too while they
-live. Between calls the size depends on the state alone; the host reads it with `vm.size()`.
+set traps before it is made, so the data never exceeds the maximum, not even within a call. The size is a model of
+what the data takes, the same on every machine: each collection 64 bytes, 24 per column of its elements and a row per
+element (1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per `i64` or reference, 21 more per map entry); each string
+48 bytes and 2 per UTF-16 unit, once per variable, element or capture that holds it; each function value with captures
+96 bytes and 8 per capture; *(M10)* each live coroutine 96 bytes and 4 or 8 per frame variable and result value (13.5);
+each variable its width. A collection or a function value counts once however many places hold it, from its creation
+until nothing holds it, so a call's temporaries count too while they live. Between calls the size depends on the state
+alone; the host reads it with `vm.size()`. It is not the length of a save, and bounds none: a save writes the data
+more compactly (each string once, Latin-1 text one byte a unit, references as small indices), but adds the names its
+schema needs (modules, variables, types, functions) and the bytes the host's codecs write for Java objects, each of
+which the size counts as a reference; only saving gives a save's length.
 
 **Allocation budget**, in a metered engine, bounds the bytes a call from the host allocates, whether its data lives
 on or not: each allocation is charged before it is made, by a model the same on every machine (a string 48 bytes and 2

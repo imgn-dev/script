@@ -19,11 +19,6 @@ the owner's request of 2026-12-17.
 3. Warm-up control: prepare an entry point, event or snippet ahead of time, so its first use generates no class.
 4. The cost of metering stated per construct, kept current.
 
-## I. Saves (should)
-
-1. A compatibility promise across library versions: an older save restores, or fails with a distinct exception.
-2. Saving a subset: choose which modules' state is saved.
-
 ## J. Delivery (must before the game's release)
 
 1. A release on Maven Central.

@@ -173,6 +173,23 @@ A module is known by its name, which comes from its file's path: a script moved 
 Restoring a save made before `camp.script` moved to `army/camp.script` meets a `ModuleMissing` for `camp`, which
 `Resolution.rename("army.camp")` answers, the state going to the new module, or `drop()`, which leaves it behind.
 
+## Saving some modules
+
+A game may keep some modules' state out of its saves: a mod's that rebuilds itself at every load, or a tool's.
+`vm.save(Set.of(...))` saves the state of the modules named, with the game's variables, the generator and the clock:
+
+```java
+byte[] saveCampOnly(Vm vm) {
+    return vm.save(Set.of("camp"));
+}
+```
+
+A module left out loads as a new module when the save is restored with it: its top-level statements run again, from
+its initial state, and its handlers run after the saved modules'. What the saved modules hold of it is code, and is
+saved: a function value of one of its functions calls that function in the restored VM. What is its state cannot be
+saved without it: a saved variable that holds a subscription it made, or a coroutine it started, makes the save throw
+an `IllegalStateException` naming that variable. The subscriptions and coroutines it keeps to itself are left out.
+
 ## Damaged and hostile saves
 
 [`SavedVm.parse`](api:be.imgn.script.SavedVm) checks the whole file before anything uses it: its checksum, every
@@ -183,8 +200,27 @@ size; parsing loads no class the file names and runs no code. A restore that fai
 do not match the VM's definitions, leaves the new VM as it was. One that fails later, when an initialiser of a new
 variable traps, leaves it unusable: the game discards it and keeps the old one.
 
-The file starts with a format version, which [`formatVersion()`](api:be.imgn.script.SavedVm) returns: a new version
-of the library reads every earlier format and refuses a later one, and the saves of every format stay in its tests.
+The file starts with a format version, which [`formatVersion()`](api:be.imgn.script.SavedVm) returns. The library
+promises that every release reads the saves every earlier release wrote: an older save restores, with the
+[mismatches](#restoring-into-newer-scripts) the game's changed scripts make, or fails with an exception that says why.
+The saves of every format stay in its tests. A save this release cannot read, written by a later one, throws an
+[`UnsupportedSaveVersionException`](api:be.imgn.script.UnsupportedSaveVersionException), an `InvalidSaveException`
+that carries the save's version and the versions this release reads, so the game can ask the player to update rather
+than call the file damaged:
+
+```java
+Optional<Vm> tryLoad(byte[] bytes, String campScript) {
+    try {
+        return Optional.of(loadGame(bytes, campScript, Migration.DEFAULT));
+    } catch (UnsupportedSaveVersionException unsupported) {
+        console.accept(
+                unsupported.isNewer()
+                        ? "This save was made by a newer version of the game: please update."
+                        : "This save is too old for this version of the game.");
+        return Optional.empty();
+    }
+}
+```
 
 ## The game's own generators
 
@@ -212,8 +248,10 @@ three maps of 1,000 entries, 200 function values, 100 subscriptions, 20 Java obj
 ([milestone 7 benchmarks](../../../../docs/milestones/07-serialization-hot-reload/benchmarks.md)). Saving it takes
 about 0.41 ms, and parsing and restoring it into a new VM about 2.1 ms, 0.75 ms of which installs its ten modules; 2,000
 suspended coroutines save in 1.1 ms and restore in 3.1 ms
-([milestone 10 benchmarks](../../../../docs/milestones/10-coroutines/benchmarks.md)). The save is built in memory:
-`vm.size()` bounds it, and a metered engine can cap it with `maxVmSize` ([limits](limits.md)).
+([milestone 10 benchmarks](../../../../docs/milestones/10-coroutines/benchmarks.md)). The save is built in memory, and
+its length is known only by saving: `vm.size()`, which a metered engine caps with `maxVmSize` ([limits](limits.md)),
+measures the scripts' live data, not the save, which is often smaller for the same data but adds the names of what it
+refers to and the bytes the game's codecs write.
 
 The reference has the full rules: [Java values in saves](../../../../docs/language/10-java-integration.md) and the
 [design of saves](../../../../docs/design/05-13-serialization-and-hot-reload.md).

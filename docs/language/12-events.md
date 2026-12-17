@@ -57,7 +57,9 @@ on entityHit(target, damage: i32) {
   handlers and registers those of its new version the same way, at the module's place in the dispatch order.
   Subscriptions (12.3) are state: a restore brings back the saved ones, active or cancelled, in their saved order, with
   their handlers bound to the current code (6.11), and a reload keeps every subscription and every handle to it, its
-  handler running the new code.
+  handler running the new code. *(after M10)* A save of chosen modules holds the subscriptions those modules own only;
+  a module left out subscribes again when its initialiser runs on the restore, and a save whose state holds an active
+  subscription of a module left out, in a variable, an element or a capture, is refused.
 
 ### 12.3 Subscriptions
 

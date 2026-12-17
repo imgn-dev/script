@@ -8,7 +8,7 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread; analyses sources for editors (M9). Thread-safe. | M0 (minimal), M2, M3, M6, M7, M9 |
 | `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9); `ticksPerSecond(int)`, the clock in ticks (M10) | M2, M3, M4, M5, M6, M7, M8, M9 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, `advanceTick()`, `advanceTicks(count)` and `ticks()`, the clock of coroutines (M10) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7), and saves of chosen modules (after M10); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, `advanceTick()`, `advanceTicks(count)` and `ticks()`, the clock of coroutines (M10) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10 |
 | `Source`             | A named piece of script text, its module named after its path or given (2, language 2) | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
@@ -26,7 +26,7 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `SavedVm`            | A validated save, parsed on any thread, restored on a VM's (5.13)                    | M7        |
 | `ValueCodec`         | The host's writer and reader of the objects of one Java class in saves (5.13.7)       | M7        |
 | `Migration`, `Mismatch`, `Resolution` | The host's answers to the differences between saved state and current code (5.13.8) | M7 |
-| `InvalidSaveException`, `StateMismatchException` | Malformed saves; unresolved mismatches (5.13.5, 5.13.8)    | M7        |
+| `InvalidSaveException`, `UnsupportedSaveVersionException`, `StateMismatchException` | Malformed saves; saves of a format version the library does not read (after M10); unresolved mismatches (5.13.5, 5.13.8) | M7, after M10 |
 | `Inspection`         | A snapshot of everything a VM holds, for debug views: modules with their definitions and values, globals, handlers, *(M10)* live coroutines (5.18.1) | M9, M10 |
 | `Watch`              | A change notification on a variable or a struct field of one, cancellable (5.18.2)    | M9        |
 | `Timing`             | What a module or an entry point consumed: calls, nanoseconds, steps, allocated bytes (5.18.3) | M9 |
@@ -318,6 +318,19 @@ Naming the definition at fault (5.6, 3.6) adds:
 - **The codes.** `Diagnostic.codes()`, the list of `Diagnostic.Code(code, severity, title)` the compiler can report,
   sorted by code, the same as `docs/DIAGNOSTICS.md`. It and `TrapKind` are documented as stable lists: an entry keeps
   its meaning, later versions add entries.
+
+Saving chosen modules and the compatibility of saves (5.13.2, 5.13.3) add:
+
+- **The subset.** `Vm.save(Set<String> moduleNames)`, the state of the installed modules named only
+  (`IllegalArgumentException` for a name not installed, `NullPointerException` for `null`): the other modules'
+  variables, subscriptions and live coroutines are left out, their functions and types saved as code, and a save whose
+  state holds a subscription or a live coroutine of a module left out is refused (`IllegalStateException` naming the
+  path). A module left out restores as a module new to the save.
+- **The promise.** Every release reads the format versions earlier releases wrote (FMT10). A save of a version the
+  library does not read throws `UnsupportedSaveVersionException`, an `InvalidSaveException` (a sealed class, with that one
+  subclass) carrying `version()`, `oldestReadable()`, `newestReadable()` and `isNewer()`.
+- **Size.** `Vm.size()` is a model of the live data, which the VM size limit bounds; it bounds no save's length, which
+  adds the schema's names and the codecs' bytes: only saving gives it.
 
 Listing and restricting what scripts reach (5.15) adds:
 

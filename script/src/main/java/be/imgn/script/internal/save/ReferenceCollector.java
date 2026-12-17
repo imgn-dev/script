@@ -3,6 +3,7 @@ package be.imgn.script.internal.save;
 import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
+import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.CoroutineType;
@@ -24,12 +25,14 @@ final class ReferenceCollector implements SequenceSink {
     private final SaveSchema schema;
     private final JavaTable javaTable;
     private final CoroutineTable coroutines;
+    private final SaveScope scope;
     private final List<Reference> references = new ArrayList<>();
 
-    ReferenceCollector(SaveSchema schema, JavaTable javaTable, CoroutineTable coroutines) {
+    ReferenceCollector(SaveSchema schema, JavaTable javaTable, CoroutineTable coroutines, SaveScope scope) {
         this.schema = schema;
         this.javaTable = javaTable;
         this.coroutines = coroutines;
+        this.scope = scope;
     }
 
     /// Returns the references collected, in file order.
@@ -79,6 +82,7 @@ final class ReferenceCollector implements SequenceSink {
             if (!(source.referenceAt(slot, entry) instanceof CoroutineHandle coroutine)) {
                 throw ValueEncoder.unexpectedNull(path.of(entry));
             }
+            scope.checkHeld(coroutine, () -> path.of(entry));
             coroutines.note(coroutine);
         }
     }
@@ -113,6 +117,9 @@ final class ReferenceCollector implements SequenceSink {
             var object = source.referenceAt(slot, entry);
             if (object == null) {
                 throw ValueEncoder.unexpectedNull(path.of(entry));
+            }
+            if (object instanceof Subscription subscription) {
+                scope.checkHeld(subscription, () -> path.of(entry));
             }
             references.add(new Reference(object, type, path, entry));
         }

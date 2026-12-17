@@ -85,8 +85,17 @@ sealed interface SetupStep {
     /// `// setup: save and restore` (milestone 7 design 16.6): the host saves the VM, creates a new one,
     /// declares again on it the host bindings of the steps performed so far, with the same fixture objects,
     /// restores the save into it with the modules installed so far, checks that it keeps the VM's invariants
-    /// and saves the same bytes, and goes on in it.
-    record SaveAndRestore(int line) implements SetupStep {}
+    /// and saves the same bytes, and goes on in it. `// setup: save modules A, B and restore` saves the state of
+    /// the modules named only (`vm.save(Set)`), and checks that the restored VM saves the same bytes of them.
+    ///
+    /// @param modules the modules whose state the host saves, `null` for all
+    record SaveAndRestore(int line, @Nullable List<String> modules) implements SetupStep {
+
+        /// The step that saves every module.
+        SaveAndRestore(int line) {
+            this(line, null);
+        }
+    }
 
     /// `// setup: migration ANSWER` (milestone 7 design 16.6): the migration of the host's restores answers the
     /// mismatches `answer` names.

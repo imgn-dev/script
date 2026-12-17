@@ -39,7 +39,8 @@ listener and what a trap leaves pinned or borrowed, and the allowance of 8 repor
 its rules, `subscribe` and `cancel`, their order among declared handlers, the changes a handler makes during a
 dispatch, and the subscriptions of a failed installation), `saves/` for saves and restores in the middle of a
 file (`// setup: save and restore`): values of every kind, sharing, subscriptions, the generator, host arrays,
-fixture objects and coroutines, one behaviour per file, and `evolution/` for restores of changed code (`// restore:`):
+fixture objects and coroutines, and saves of chosen modules (`// setup: save modules ... and restore`), one behaviour
+per file, and `evolution/` for restores of changed code (`// restore:`):
 one file per kind of mismatch, its report when unresolved and the effect of each answer; `reload/` for reloads of
 modules in the running VM (`// reload:`): batches, additions, rollback, handlers, retired functions, cycles and
 coroutines, with `evolution/` for one file per kind of mismatch a reload meets;
@@ -119,6 +120,7 @@ or `advance:`.
 | `// setup: struct RECORD [as NAME]`       | the file's engine declares the fixture record as a struct, under its simple name or `NAME` (see below) |
 | `// setup: record RECORD as STRUCT`       | the file's engine maps the fixture record to the struct `STRUCT` (see below) |
 | `// setup: save and restore`             | the host saves the VM, restores the save into a new VM with the same bindings and fixture objects, checks it, and goes on there (see below) |
+| `// setup: save modules A, B and restore` | the same with a save of the state of the modules named only (`vm.save(Set)`) (see below) |
 | `// setup: migration ANSWER`             | the restores of the file answer a mismatch with `ANSWER` (see below)        |
 | `// setup: no round trip: REFUSAL`       | the round trip of the file's end state fails with `REFUSAL`, which the host checks (see below) |
 | `// reload: name`                        | starts a section holding the new version of the module `name`, or a module to add; consecutive ones form a batch the host reloads in the running VM (`vm.reload`) (see below) |
@@ -227,6 +229,9 @@ bytes it was restored from. The file goes on in the new VM. The new VM gets the 
 (milestone 7 design S14): an object directive binds the object it made for the first VM, and host arrays are bound to
 the same Java arrays, so host state continues across the restore. A file that loads its modules together cannot save
 and restore between them. A restore or a check that fails fails the test with the directive's line.
+`// setup: save modules A, B and restore` does the same with a save of the state of the modules named only
+(`vm.save(Set)`), restored with every module installed so far, the others restoring as modules new to the save; the
+check is then that the restored VM saves the same bytes of the same modules.
 
 **Migration answers.** `// setup: migration ANSWER` adds an answer to the migration of the file's restores and reloads
 (milestone 7 design 16.6), as a setup directive performed as the others are: each mismatch takes the answer of the

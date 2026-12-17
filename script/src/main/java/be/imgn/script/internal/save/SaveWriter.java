@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.zip.CRC32C;
 import org.jspecify.annotations.Nullable;
 
@@ -43,6 +44,9 @@ public final class SaveWriter {
     private final CoroutineTable coroutines;
     private final @Nullable IdentityTable identities;
 
+    /// The modules whose state the save holds.
+    private final SaveScope scope;
+
     /// Whether the walk also checks the host variables a save leaves out ([#firstNull(VmStateView)]).
     private final boolean everyHostVariable;
 
@@ -58,15 +62,18 @@ public final class SaveWriter {
     /// Each installed module's position, by name. Looked up only, never iterated.
     private final Map<String, Integer> modulePositions = new HashMap<>();
 
-    private SaveWriter(VmStateView view, @Nullable IdentityTable identities, boolean everyHostVariable) {
+    private SaveWriter(
+            VmStateView view, @Nullable IdentityTable identities, boolean everyHostVariable, SaveScope scope) {
         this.view = view;
         this.identities = identities;
         this.everyHostVariable = everyHostVariable;
+        this.scope = scope;
         this.schema = new SaveSchema(new FunctionDirectory(view));
         this.javaTable = new JavaTable(view, schema, identities);
         this.contents = new ObjectContents(view, schema, layouts);
-        this.coroutines = new CoroutineTable(view.liveCoroutines());
-        this.graph = new ObjectGraph(contents, schema, javaTable, coroutines);
+        this.coroutines = new CoroutineTable(
+                view.liveCoroutines().stream().filter(scope::savesLive).toList());
+        this.graph = new ObjectGraph(contents, schema, javaTable, coroutines, scope);
     }
 
     /// Returns the save of the VM `view` shows, between calls.
@@ -83,7 +90,19 @@ public final class SaveWriter {
     ///
     /// @throws IllegalStateException as [#write(VmStateView)] does
     public static byte[] write(VmStateView view, @Nullable IdentityTable identities) {
-        var writer = new SaveWriter(view, identities, false);
+        var writer = new SaveWriter(view, identities, false, SaveScope.ALL);
+        writer.walk();
+        return writer.encode();
+    }
+
+    /// Returns the save of the state of the modules named `modules` of the VM `view` shows, between calls
+    /// (design 5.13.3): as [#write(VmStateView)] does, without the variables, subscriptions and live coroutines of
+    /// the other installed modules.
+    ///
+    /// @throws IllegalStateException as [#write(VmStateView)] does; if the saved state holds an active
+    ///     subscription of a module left out, or a live coroutine one started, naming where
+    public static byte[] writeSubset(VmStateView view, Set<String> modules) {
+        var writer = new SaveWriter(view, null, false, SaveScope.of(modules, view));
         writer.walk();
         return writer.encode();
     }
@@ -96,7 +115,7 @@ public final class SaveWriter {
     /// objects and subscriptions are passed by identity, so that no codec runs and no object without one fails
     /// it.
     public static @Nullable String firstNull(VmStateView view) {
-        var writer = new SaveWriter(view, new IdentityTable(), true);
+        var writer = new SaveWriter(view, new IdentityTable(), true, SaveScope.ALL);
         try {
             writer.walk();
             return null;
@@ -106,7 +125,7 @@ public final class SaveWriter {
     }
 
     private void walk() {
-        var modules = view.modules();
+        var modules = savedModules();
         for (var position = 0; position < modules.size(); position++) {
             var module = modules.get(position);
             modulePositions.put(module.name(), position);
@@ -127,12 +146,19 @@ public final class SaveWriter {
                 walkRoot(rootOf(host.type(), host.cells(), "global " + host.path()));
             }
         }
+        walkRegistries();
+        walkCoroutines();
+    }
+
+    /// Walks the active subscriptions of the registries, those of the saved modules, and numbers the events that
+    /// have one.
+    private void walkRegistries() {
         var usedEvents = new ArrayList<VmStateView.RegistryState>();
         for (var registry : view.registries()) {
             var listed = new ArrayList<Subscription>();
             SaveWork.charge(registry.entries().size());
             for (var entry : registry.entries()) {
-                if (entry.isSubscribed() && !entry.isCancelled()) {
+                if (entry.isSubscribed() && !entry.isCancelled() && scope.saves(entry)) {
                     graph.walkRegistryEntry(entry, "events." + registry.path() + "[" + listed.size() + "]");
                     listed.add(entry);
                 }
@@ -142,8 +168,14 @@ public final class SaveWriter {
                 registryLists.add(new RegistryList(registry.path(), listed));
             }
         }
-        walkCoroutines();
         schema.numberEvents(usedEvents);
+    }
+
+    /// Returns the installed modules whose state the save holds, in position order.
+    private List<VmStateView.ModuleState> savedModules() {
+        return view.modules().stream()
+                .filter(module -> scope.saves(module.name()))
+                .toList();
     }
 
     private SaveRoot rootOf(Type type, List<Object> cells, String path) {
@@ -219,6 +251,7 @@ public final class SaveWriter {
             var frame = entry.frame();
             var joined = frame == null ? null : frame.joined();
             if (entry.status() == SaveFormat.COROUTINE_SUSPENDED && joined != null) {
+                scope.checkJoined(joined, pathOf(entries.get(index), index));
                 coroutines.note(joined);
             }
             var root = entry.root();
@@ -233,7 +266,7 @@ public final class SaveWriter {
     ///
     /// @throws IllegalStateException if its state breaks an invariant only a runtime bug breaks
     private CoroutineEntry entryOf(CoroutineHandle handle, int index) {
-        var path = "coroutine " + handle.resumeSlot().displayText() + "#" + index;
+        var path = pathOf(handle, index);
         var frame = handle.frame();
         if (frame != null && frame.isSuspended()) {
             return suspendedEntry(frame, path);
@@ -251,6 +284,11 @@ public final class SaveWriter {
         }
         var status = handle.isFinished() ? SaveFormat.COROUTINE_FINISHED : SaveFormat.COROUTINE_ENDED;
         return new CoroutineEntry(null, status, 0, 0, null);
+    }
+
+    /// Returns how a message names the coroutine of `handle`, entry `index`.
+    private static String pathOf(CoroutineHandle handle, int index) {
+        return "coroutine " + handle.resumeSlot().displayText() + "#" + index;
     }
 
     /// Returns what `COROUTINES` writes of `frame`, a suspended coroutine that `path` names.
@@ -338,7 +376,7 @@ public final class SaveWriter {
     }
 
     private void writeModules(SaveOutput output) {
-        var modules = view.modules();
+        var modules = savedModules();
         output.writeCount(modules.size());
         for (var module : modules) {
             output.writeString(module.name());

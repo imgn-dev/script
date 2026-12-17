@@ -1,0 +1,18 @@
+// The type `i64`, which format 3 brought, in every kind of holder: module variables, collections, struct fields,
+// options, map keys and values, and a function value's capture.
+// module: wide
+struct Account { id: i64, balance: i64, }
+var big = 5000000000i64;
+var lowest = i64.min;
+var list = [1i64, -2i64, 9000000000000i64];
+var accounts = [Account { id: 1i64, balance: 7000000000i64 }];
+var maybe: Option<i64> = Some(42i64);
+var keyed = [3000000000i64: "far"];
+var totals = ["all": 12000000000i64];
+let offset = 4000000000i64;
+var shift: fn(i64) -> i64 = fn(n) => n + offset;
+export fn resume() {
+    print("${big} ${lowest} ${list.length} ${list[1]} ${list[2]}");
+    print("${accounts[0].id} ${accounts[0].balance} ${maybe == Some(42i64)} ${keyed[3000000000i64]} ${totals["all"]}");
+    print("${shift(1i64)}");
+}

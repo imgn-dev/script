@@ -1,0 +1,9 @@
+// built-in random: off
+// A VM of an engine without the built-in generator, which format 3 brought: its save's GENERATOR section is empty,
+// and it restores only into a VM of such an engine.
+// module: plain
+var count = 3;
+player.gold = player.gold + count;
+export fn resume() {
+    print("${count} ${player.gold}");
+}

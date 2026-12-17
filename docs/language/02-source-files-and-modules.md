@@ -67,7 +67,9 @@ The initialiser runs **only on first installation**. *(M7)* When the host restor
 hot-reloads a new version of an installed module, the top-level statements do not run again: each `let` and `var`
 module variable keeps its saved or current value, even if its initialiser changed, and only the initialisers of the
 variables that are new, or that the host's migration resets, run, each on its own, in declaration order. A module that
-is new to the VM runs its whole initialiser. Module variables are **state**; `const` declarations are **code**: after a
+is new to the VM runs its whole initialiser, and so does, on a restore, a module whose state the save does not hold:
+*(after M10)* the host may save the state of chosen modules only (`vm.save(Set)`), and a module it left out restores as
+a module new to the save. Module variables are **state**; `const` declarations are **code**: after a
 restore or a reload, a constant has the value the current code gives it. So a value meant to be tuned between versions
 belongs in a `const`, and effects that must happen on every load belong in an exported function the host calls after
 it ([design 5.13](../design/05-13-serialization-and-hot-reload.md)):

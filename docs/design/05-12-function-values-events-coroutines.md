@@ -115,7 +115,9 @@ an entry whose value only wraps such a function stays, and traps with `function 
 save writes each registry's active subscriptions in dispatch order, declared handlers excluded, since they are code; a
 restore rebuilds the registries from the save and the current code's handlers, with the saved order keys (5.13.9); a
 reload keeps every subscription object, sets its handler to the handler's rebuilt value, and replaces the reloaded
-modules' declared handlers by the new code's at the modules' positions (5.13.10).
+modules' declared handlers by the new code's at the modules' positions (5.13.10). *(after M10)* A save of chosen
+modules writes the subscriptions they own only, and the live coroutines they started, by the owner and starting module
+each records; a function value of another module is written as its identity, since that is code (5.13.2, SM1 to SM4).
 
 **Dispatch** *(M6)*. The engine's **event bridge unit** (5.3), generated when the engine is built, has one dispatch
 method per event, of its scalarised parameter types, and one host-facing method per event with record parameters, which

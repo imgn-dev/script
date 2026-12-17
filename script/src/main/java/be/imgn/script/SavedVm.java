@@ -34,13 +34,18 @@ public final class SavedVm {
         this.directory = directory;
     }
 
-    /// Parses and checks `bytes`, a save written by [Vm#save()].
+    /// Parses and checks `bytes`, a save written by [Vm#save()] or [Vm#save(java.util.Set)].
+    ///
+    /// Every release of the library reads the saves of every format version an earlier release wrote; a save of a
+    /// version it does not read throws [UnsupportedSaveVersionException], which says which versions it reads.
     ///
     /// @param bytes the bytes of the save, copied
     /// @return the parsed save
     /// @throws NullPointerException if `bytes` is `null`
-    /// @throws InvalidSaveException if the bytes are not a save of imgn script, were written in a later format,
-    ///     are damaged, or are malformed; its offset is that of the byte where decoding found the problem
+    /// @throws UnsupportedSaveVersionException if the bytes are a save of a format version this library does not
+    ///     read: a later one, written by a later release
+    /// @throws InvalidSaveException if the bytes are not a save of imgn script, are damaged, or are malformed; its
+    ///     offset is that of the byte where decoding found the problem
     /// @since 0.1.0
     public static SavedVm parse(byte[] bytes) {
         requireNonNull(bytes, "bytes");
@@ -50,15 +55,16 @@ public final class SavedVm {
 
     /// Returns the version of the format the save was written in.
     ///
-    /// @return the format version: 2 for the saves this engine writes, or 1 for an older save it still reads
+    /// @return the format version: 3 for the saves this library writes, or 1 or 2 for an older save it still reads
     /// @since 0.1.0
     public int formatVersion() {
         return directory.formatVersion();
     }
 
     /// Returns the names of the modules whose state the save holds, in the order of their positions in the VM
-    /// that wrote it: whole dotted names (`monsters.skeleton`). A save from an untrusted source may hold any
-    /// distinct strings; a restore only matches them to the current modules by name.
+    /// that wrote it: whole dotted names (`monsters.skeleton`); for a save of chosen modules
+    /// ([Vm#save(java.util.Set)]), those modules only. A save from an untrusted source may hold any distinct
+    /// strings; a restore only matches them to the current modules by name.
     ///
     /// @return the module names, unmodifiable
     /// @since 0.1.0

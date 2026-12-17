@@ -84,6 +84,11 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
+    public InvalidSaveException newUnsupportedSaveVersionException(int offset, long version, int oldest, int newest) {
+        return new UnsupportedSaveVersionException(offset, version, oldest, newest);
+    }
+
+    @Override
     public StateMismatchException newStateMismatchException(List<Mismatch> unresolved, List<String> notes, int count) {
         return new StateMismatchException(unresolved, notes, count);
     }

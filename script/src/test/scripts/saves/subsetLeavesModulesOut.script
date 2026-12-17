@@ -1,0 +1,22 @@
+// A save of chosen modules holds their state only: a module left out restores as a module new to the save, which
+// runs its top-level statements again from its initial state, while a function value of it that a saved module
+// holds is saved as code and calls the restored module's function.
+// module: tools
+export var opened = 0;
+export fn open() { opened = opened + 1; }
+export fn describe(n: i32) -> string { return "tool ${n}"; }
+open();
+// module: game
+import tools;
+export var gold = 10;
+export var label: fn(i32) -> string = tools.describe;
+gold = 25;
+tools.open();
+print(tools.opened); // expect: 2
+// setup: save modules game and restore
+// module: check
+import game;
+import tools;
+print(game.gold); // expect: 25
+print(tools.opened); // expect: 1
+print(game.label(3)); // expect: tool 3

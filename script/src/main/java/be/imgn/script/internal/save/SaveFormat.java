@@ -5,7 +5,8 @@ package be.imgn.script.internal.save;
 /// table entries, the flags of its references, and the statuses, waits, roles and forms of its coroutines.
 public final class SaveFormat {
 
-    /// The version of the format this writer writes (FMT9): version 2 and a clock in ticks.
+    /// The version of the format this writer writes (FMT9): version 2, a clock in ticks, the type `i64` and the
+    /// empty `GENERATOR` section of an engine without the built-in generator.
     public static final int VERSION = 3;
 
     /// The version of milestone 10, which added coroutines: the reader reads it too.
@@ -32,7 +33,7 @@ public final class SaveFormat {
     /// The section of the values of the roots and of the registry lists.
     public static final int SECTION_ROOTS = 6;
 
-    /// The section of the random generator's state.
+    /// The section of the random generator's state, empty from version 3 for an engine without the generator.
     public static final int SECTION_GENERATOR = 7;
 
     /// The section of the host arrays the engine opted into saves.
@@ -96,7 +97,7 @@ public final class SaveFormat {
     /// `Coroutine`, a handle: a value of it is the index of an entry of `COROUTINES` (version 2).
     public static final int TYPE_COROUTINE = 17;
 
-    /// The type `i64`: a value of it is 8 bytes, in the byte order of an `i32`'s 4 (version 2).
+    /// The type `i64`: a value of it is 8 bytes, in the byte order of an `i32`'s 4 (version 3).
     public static final int TYPE_I64 = 18;
 
     /// A variant without fields.

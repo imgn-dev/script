@@ -6,12 +6,15 @@ import be.imgn.script.Mismatch;
 import be.imgn.script.Resolution;
 import be.imgn.script.SavedVm;
 import be.imgn.script.Source;
+import be.imgn.script.UnsupportedSaveVersionException;
 import be.imgn.script.Vm;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /// The host of the page: it starts a campaign, saves it, and loads a save into a new VM, with the same scripts or
@@ -55,6 +58,25 @@ final class Campaign {
         var resolved = vm.restore(SavedVm.parse(bytes), modules, migration);
         resolved.forEach(mismatch -> console.accept("migrated: " + mismatch.description()));
         return vm;
+    }
+
+    /// Loads `bytes` as [#loadGame] does, and tells the player instead when this version of the game cannot read
+    /// the save.
+    Optional<Vm> tryLoad(byte[] bytes, String campScript) {
+        try {
+            return Optional.of(loadGame(bytes, campScript, Migration.DEFAULT));
+        } catch (UnsupportedSaveVersionException unsupported) {
+            console.accept(
+                    unsupported.isNewer()
+                            ? "This save was made by a newer version of the game: please update."
+                            : "This save is too old for this version of the game.");
+            return Optional.empty();
+        }
+    }
+
+    /// Saves the camp's state only, without the state of the mods, which start afresh at every load.
+    byte[] saveCampOnly(Vm vm) {
+        return vm.save(Set.of("camp"));
     }
 
     static String script(String name) {

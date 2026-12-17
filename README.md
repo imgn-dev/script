@@ -73,6 +73,10 @@ A game that runs in fixed steps builds its engine with `Engine.builder().ticksPe
 ticks, advanced by `vm.advanceTick()`, scripts may `wait 30 ticks;`, and every coroutine resumes on the same tick on
 every machine.
 
+Every release of the library reads the saves earlier releases wrote; a save a later release wrote fails with an
+`UnsupportedSaveVersionException`, which tells the two apart from a damaged file. A game may also save the state of
+chosen modules only, `vm.save(Set.of("campaign"))`, so that mods it leaves out start afresh at every load.
+
 A game with many scripts loads a folder at once, `vm.loadAll(Source.allIn(Path.of("scripts")))`: each script is the
 module named after its path (`monsters/skeleton.script` is `monsters.skeleton`, imported with `import
 monsters.skeleton;`), and the batch installs in an order its imports and names fix, whatever the file system's.

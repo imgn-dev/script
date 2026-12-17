@@ -161,6 +161,11 @@ A save restores only into a VM of an engine with the same clock, in seconds or o
 is never converted from one clock to another, and any other restore fails (`InvalidSaveException`). A save written
 before clocks in ticks existed holds a clock in seconds.
 
+*(after M10)* A save of chosen modules (`vm.save(Set)`) holds the live coroutines those modules started, whichever
+module's coroutine function they run, and the ended ones its state names; the live coroutines a module left out started
+are not saved, and that module's initialiser, which runs again on the restore, starts its own anew. A save whose state
+holds a live coroutine a module left out started, through a handle or a coroutine waiting for it, is refused.
+
 A restore, or a reload, into code where a coroutine function is unchanged lets its coroutines go on, the functions they
 call running their current code. A coroutine function whose body changed, or that the new code lacks, or whose
 parameters or result changed, is a mismatch the host answers once for all its coroutines: cancel them, or, for a body

@@ -103,6 +103,14 @@ final class SchemaReader {
         }
     }
 
+    /// Returns the simple type of kind `kind`, read at `offset`, which came with the format version `since`.
+    private SavedType simpleSince(int kind, int since, int offset) {
+        if (version < since) {
+            throw input.failure(offset, "unknown type kind " + kind + " in format " + version);
+        }
+        return SavedType.Simple.of(kind);
+    }
+
     private SavedType readType() {
         var offset = input.position();
         var kind = input.readByte();
@@ -114,13 +122,8 @@ final class SchemaReader {
                     SaveFormat.TYPE_NULLABLE_STRING,
                     SaveFormat.TYPE_SUBSCRIPTION,
                     SaveFormat.TYPE_UNIT -> SavedType.Simple.of(kind);
-            case SaveFormat.TYPE_COROUTINE, SaveFormat.TYPE_I64 -> {
-                // Neither existed in version 1.
-                if (version == SaveFormat.VERSION_1) {
-                    throw input.failure(offset, "unknown type kind " + kind);
-                }
-                yield SavedType.Simple.of(kind);
-            }
+            case SaveFormat.TYPE_COROUTINE -> simpleSince(kind, SaveFormat.VERSION_2, offset);
+            case SaveFormat.TYPE_I64 -> simpleSince(kind, SaveFormat.VERSION, offset);
             case SaveFormat.TYPE_DECLARED_CLASS, SaveFormat.TYPE_OPAQUE_CLASS ->
                 new SavedType.JavaClass(kind, input.readString("a class name"), input.readFlag("a nullable"));
             case SaveFormat.TYPE_STRUCT -> readStruct(offset);

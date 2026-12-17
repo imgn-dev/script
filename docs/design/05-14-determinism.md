@@ -32,7 +32,8 @@
 - NaN bits are never observable: comparisons treat every NaN alike, the text form is `NaN`, and no operation converts
   a float to its bits. Different arithmetic paths may produce NaNs with different bits on different JVMs, so the save
   format writes every NaN in one canonical form, `0x7FC00000`, and saves are byte-identical across machines
-  (5.13.3).
+  (5.13.3), *(after M10)* saves of chosen modules included: the modules saved keep their positions' order whatever order
+  the host names them in (5.13.2, SM5).
 - No hash-ordered iteration is visible to scripts: maps iterate in insertion order; string hashing uses the specified
   `String.hashCode`. *(M5)* A map key's hash (4.2) is computed from specified functions only and decides where a lookup
   looks, never what it finds or the order of anything; keys chosen to collide cost time, never a different result, and
@@ -79,7 +80,8 @@
   neither completes nor resolves the name; `random` stays predeclared, so a script means the same on every engine.
   `Vm.random()` throws `IllegalStateException`. Each VM still holds its `DeterministicRandom` object, never drawn
   from, so that transactions and reloads, which snapshot it, need no special case. A save holds an empty `GENERATOR`
-  section (5.13.3), and a restore refuses a save whose generator state the engine disagrees with (5.13.9).
+  section, which format 3 brought (5.13.3, FMT9), and a restore refuses a save whose generator state the engine
+  disagrees with (5.13.9).
   Determinism is then the host's: the scripts reach its generators only through what it passes them (objects of a
   declared class, host functions, host variables), and **the host saves and restores its generators' state itself**,
   beside `vm.save()`, as it does any Java object a codec does not cover: through a codec of the generator's class when

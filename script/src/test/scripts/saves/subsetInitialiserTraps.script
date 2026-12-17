@@ -1,0 +1,10 @@
+// A module left out of a save runs its top-level statements again on the restore, with the restored state: when
+// they trap there, the restore fails with that trap.
+// setup: variable parts: i32 = 2
+// module: tools
+let share = 12 / parts; // expect trap: integer division by zero
+// module: game
+parts = 0;
+// setup: save modules game and restore
+// module: never
+print("never");

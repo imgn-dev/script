@@ -100,6 +100,32 @@ A running script's locals and pins live in JVM frames that cannot be captured, s
 coroutines (M10) are the language's way to suspend in the middle of logic, and their frames are VM data, saved in
 `COROUTINES` (5.13.3).
 
+**Saving chosen modules (after M10).** `vm.save(Set<String> moduleNames)` saves the state of the installed modules
+named, each name checked (`IllegalArgumentException` for one not installed), with everything else a save holds: host
+variables, host arrays, the generator, the clock. `SaveScope` decides what of the other modules is left out, by rules
+that leave nothing to chance:
+
+- **SM1. Their state is left out.** `MODULES` and `ROOTS` list the saved modules only, in position order; a registry
+  list keeps the active subscriptions the saved modules own, in dispatch order; `COROUTINES` starts with the live
+  coroutines the saved modules started, whatever module's coroutine function they run. A subscription or a live
+  coroutine of a module left out that nothing saved holds is not written.
+- **SM2. Their code is saved as code.** A function value of a function, lambda or handler of a module left out is its
+  identity, as any function value (5.13.6), and a value of one of its types is written with the type's name: neither
+  needs the module's state, so neither is dropped.
+- **SM3. Their state held by saved state refuses the save.** A variable, element, field or capture of the saved state
+  that holds an active subscription a module left out owns, or a live coroutine one started, and a saved coroutine
+  that waits for such a coroutine, fail the save with an `IllegalStateException` naming the path (`cannot save:
+  'game.held[0]' holds a subscription of module 'tools', whose state the save leaves out`) or the waiting coroutine. A
+  cancelled subscription and an ended coroutine carry no owner or starting module in the file, so they are saved.
+- **SM4. A module left out restores as a new module.** The file is an ordinary save, of the current format, of a VM
+  whose state is the saved modules': the reader's rules are unchanged, and nothing in the file says modules were left
+  out. A restore treats a module of its list that the save does not hold as new (5.13.9): it runs its top-level
+  statements, comes after the saved modules in the dispatch order, and is the module the saved function values,
+  types and coroutine functions of its name bind to, the matcher resolving a module the save does not list to the
+  current module of that name.
+- **SM5. Same bytes.** A save of the same modules of the same state gives the same bytes (D1), and a VM restored from
+  it saves the same bytes of the same modules (`GoldenSaveTest`'s `subset` case, `SubsetSaveTest`).
+
 #### 5.13.3 The binary format
 
 ```
@@ -136,7 +162,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | Value                 | Encoding                                                                              |
 |-----------------------|---------------------------------------------------------------------------------------|
 | `i32`                 | 4 bytes                                                                               |
-| `i64`                 | 8 bytes (version 2)                                                                   |
+| `i64`                 | 8 bytes (version 3)                                                                   |
 | `f32`                 | 4 bytes of `Float.floatToIntBits`: every NaN is `0x7FC00000` (5.14); `-0.0` kept      |
 | `bool`, tag           | 1 byte: 0 or 1; the variant's index in the **saved** type                             |
 | `string`              | a header varint `H`: if `H & 1` is 1, a new string of `H >>> 2` UTF-16 units follows, Latin-1 bytes if `H & 2` is 0, UTF-16LE units if it is 2; if `H & 1` is 0 and `H` is not 0, the string is the `(H / 2 - 1)`-th new string of the file |
@@ -201,7 +227,7 @@ and `ROOTS` can refer to coroutines before they are read.
   | 15   | `Subscription`      | nothing                                                                      |
   | 16   | `()`                | nothing                                                                      |
   | 17   | `Coroutine`         | nothing (version 2)                                                          |
-  | 18   | `i64`               | nothing (version 2)                                                          |
+  | 18   | `i64`               | nothing (version 3)                                                          |
 
   Types refer to each other by index, so recursive types through collections (`Node { children: List<Node> }`) are
   expressible. **FMT6. Each type once**: a named type once per qualified name, a structural type once per kind and
@@ -286,12 +312,12 @@ in `HOST` order; then the **registry lists**: a count, then, for each event with
 schema index of the event, the event's index, the number of its active subscriptions and their object indices in
 dispatch order (by owner position, then in subscription order), declared handlers excluded.
 
-**The `GENERATOR` section** holds the PCG32 state, 8 bytes (5.14), or nothing when the saving VM's engine was built
-without the built-in generator (`builtInRandom(false)`): an empty section is the save's record that there is no
-generator, which a reader of any version accepts, so the absence needed no new version (FMT9), and the files written
-with a generator are byte for byte what they were. **The `HOST_ARRAYS` section** holds a count, then,
-for each host array the engine opted in, sorted by name: its name, its length, its column count, then each column's name
-(`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`, 18 `i64`) and its `length` entries.
+**The `GENERATOR` section** holds the PCG32 state, 8 bytes (5.14), or, from version 3, nothing when the saving VM's
+engine was built without the built-in generator (`builtInRandom(false)`): an empty section is the save's record that
+there is no generator; in a file of version 1 or 2 it is malformed (FMT9). **The `HOST_ARRAYS` section** holds a
+count, then, for each host array the engine opted in, sorted by name: its name, its length, its column count, then each
+column's name (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`, from version 3 18 `i64`) and its
+`length` entries.
 
 **The `COROUTINES` section** holds the scheduler's clock (8 bytes, a `double`) and tick (8 bytes), then, from version 3,
 the engine's ticks per second (a varint, 0 for a clock in seconds, the clock then being 0 when it is not), then each
@@ -324,15 +350,23 @@ meets.
   file whose order or encodings differ from the writer's (a longer varint, a string written twice, a non-canonical
   NaN). Equal bytes for equal states is a guarantee of the writer only, tested on its output and on the golden files.
 - **FMT9. Versions.** The version is the format's, not the project's: it changes whenever the bytes written for some
-  state change, whatever the reason. A reader reads every version up to its own and rejects a later one (`this save
-  was written in format 4; this engine reads formats up to 3`). The committed golden files of every version stay and
-  keep loading: version 2 (M10) added coroutines, and a version 1 file loads as a VM without them; version 3 added the
-  clock in ticks, the rate in `COROUTINES`, wait 3 and form 4, so that the saves of a clock in seconds changed too, by
-  one byte, and a version 2 file loads as a VM whose clock counts seconds. The type kind 18,
-  `i64`, and its 8-byte leaf belong to version 2 too: no file written before them holds one, so the files of version 2
-  read as they did, and a version 1 file that names kind 18 is malformed. An empty `GENERATOR` section, the save of an
-  engine without the built-in generator, is read in every version: it is a state no earlier writer produced, and
-  every earlier file restores as it did.
+  state change, or a state is written that an earlier version could not hold, whatever the reason. Each version is
+  exactly the format of one point of the project: version 1 that of milestone 7, version 2 that of milestone 10, which
+  added coroutines, and version 3 the current one, which added the clock in ticks (the rate in `COROUTINES`, wait 3,
+  form 4, so that the saves of a clock in seconds changed too, by one byte), the type kind 18, `i64`, with its 8-byte
+  leaf and host array columns, and the empty `GENERATOR` section of an engine without the built-in generator. `i64`
+  and the engine without the generator came after milestone 10 without a version of their own; since no version of the
+  library was released in between, they are counted in version 3, and a file of version 1 or 2 that holds one is
+  malformed, rather than version 2 meaning two formats. A version 1 file loads as a VM without coroutines, and a
+  version 1 or 2 file as a VM whose clock counts seconds. A save of chosen modules (SM4) is no new version.
+- **FMT10. Compatibility promise.** A release of the library reads every format version an earlier release wrote, and
+  restores its saves as that release would have, up to the mismatches the host's code changes make (5.13.8): an older
+  save restores, or fails with an exception that says why. A save of a version the library does not read, written by a
+  later release, or numbered below 1, fails with `UnsupportedSaveVersionException`, an `InvalidSaveException` that
+  carries the save's version and the versions the library reads (`oldestReadable()` 1, `newestReadable()` 3), so a
+  game tells its player to update rather than that the file is damaged. Every version keeps a folder of golden files
+  that each release restores and goes on from (`GoldenSaveTest`: `v1`, `v2`, `v3`); a golden file is never
+  regenerated, and a release that could not read one would break this promise.
 - **Fingerprints are part of the format.** A lambda's fingerprint (5.12) is frozen with format 1 and a coroutine
   function's body fingerprint with format 2, both pinned by the golden files: changing one would change every saved
   identity of its kind, so it is a compatibility event, handled as a version change.
@@ -462,8 +496,9 @@ then checks the rest against the restoring engine and code, decoding the file ag
 the byte where decoding found the problem, with the message `invalid save at byte <offset> (<context>): <problem>`, the
 context naming the section, then the object, its type and the part being read (`invalid save at byte 1234 (OBJECTS,
 object 17, List<combat.Damage>, field 'amount'): 900000 entries need 3600000 bytes, 120 are left`). Other messages:
-`invalid save at byte 0: not a save of imgn script`, `this save was written in format <n>; this engine reads formats up
-to 2`, `invalid save at byte <offset of the trailer>: the checksum does not match; the file is damaged`. Nothing else
+`invalid save at byte 0: not a save of imgn script`, `this save was written in format <n>; this library reads formats 1
+to 3` (an `UnsupportedSaveVersionException`, FMT10), `invalid save at byte <offset of the trailer>: the checksum does not
+match; the file is damaged`. Nothing else
 escapes a load of malformed bytes: no `OutOfMemoryError`, `ArrayIndexOutOfBoundsException`, `NullPointerException`,
 `ClassCastException`, `AssertionError` or `StackOverflowError`. **V14.** A well-formed file that does not match the code
 throws `StateMismatchException` (5.13.8), never `InvalidSaveException`; a codec's failure is a mismatch
@@ -847,7 +882,8 @@ installation order, and the VM's installation counter is set to the highest of t
 number. Nothing relies on that order: the cancellation of a failed installation goes by its number, dependants and
 attribution by module name. Registries order entries by these positions (5.12), so a restored VM raises events to its
 handlers in the order the saved VM did. Subscriptions get sequence numbers in their saved order, and each registry's
-counter continues after them (D3).
+counter continues after them (D3). A module a save of chosen modules left out is a new module here (SM4): it comes
+after the saved ones, so its handlers and subscriptions run after theirs where they ran before them in the saved VM.
 
 **Failure.** Restore has **no rollback**: it targets a fresh VM, and a host whose restore failed discards it. A
 throwable in phase 2, 3 or 4 (a trap of an initialiser, a JVM error) marks the VM **unusable** and is rethrown. One
@@ -1081,11 +1117,13 @@ A VM saved, restored with the same code and continued behaves exactly as if it h
 | `Engine.Builder.saveHostArray(String)`                                      | opts a declared host array into saves (K8)   |
 | `Engine.compileReload(List<Source>, VmDefinitions)`                         | compiles replacements and additions (HR1)    |
 | `Vm.save()` → `byte[]`                                                      | saves (5.13.2 to 5.13.4)                     |
+| `Vm.save(Set<String>)` → `byte[]`                                         | saves the state of chosen modules (SM1 to SM5) |
 | `Vm.restore(SavedVm, List<CompiledModule>)`, `restore(..., Migration)` → `List<Mismatch>` | restores into a fresh VM (5.13.9) |
 | `Vm.installReload(List<CompiledModule>, Migration)`, `Vm.reload(List<Source>)`, `reload(..., Migration)` → `List<Mismatch>` | reloads; `reload` compiles first (5.13.10) |
 | `SavedVm` (`parse(byte[])`, `formatVersion()`, `moduleNames()`, `holdsGenerator()`, `ticksPerSecond()`) | a validated save; immutable, thread-safe |
 | `ValueCodec<T>`; `Migration`, `Mismatch` (sealed, 17 records), `Resolution` | 5.13.7, 5.13.8                               |
 | `InvalidSaveException` (an `IllegalArgumentException`); `StateMismatchException` (an `IllegalStateException`) | malformed input (5.13.5); unresolved mismatches (5.13.8) |
+| `UnsupportedSaveVersionException` (an `InvalidSaveException`: `version()`, `oldestReadable()`, `newestReadable()`, `isNewer()`) | a format version the library does not read (FMT10) |
 
 No `ScriptType` is added: the host never handles compound script values (X9). **Threads**, as 5.11 sets them:
 `SavedVm.parse` and `Engine.compileReload` run on any thread, concurrently with the VM; `save`, `restore`,
@@ -1098,6 +1136,9 @@ threads.
 | save, restore or reload during a call, or from a codec or hook; a change of modules or definitions in phases 2 to 4 | `IllegalStateException` (SP1, SP3) |
 | save meets a Java object without a codec, or a codec throws      | `IllegalStateException` with the path (W1)             |
 | malformed bytes                                                  | `InvalidSaveException` with the offset (5.13.5)        |
+| a format version the library does not read                       | `UnsupportedSaveVersionException` (FMT10)             |
+| a save of chosen modules names one not installed                 | `IllegalArgumentException`                             |
+| a save of chosen modules whose state holds a subscription or live coroutine of a module left out | `IllegalStateException` with the path (SM3) |
 | a save whose generator state the engine disagrees with (5.13.9)  | `InvalidSaveException` at the `GENERATOR` section       |
 | a save whose clock the engine disagrees with (5.13.9)            | `InvalidSaveException` at the `COROUTINES` clock        |
 | restore into a VM where a module was installed; any use of a VM whose restore failed after phase 1 | `IllegalStateException` |

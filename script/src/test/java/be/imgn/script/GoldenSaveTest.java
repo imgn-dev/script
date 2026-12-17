@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -26,7 +27,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 /// performs in order once the module is loaded, so that a case reaches states only ticks reach; going on first
 /// enables the modules the run disabled, as a restore does. A script whose first line is `// ticks per second: N`
 /// runs on the engine's twin whose clock counts `N` ticks per second, where `// advance: COUNT` runs `COUNT` ticks
-/// and going on runs as many ticks as a quarter of a second has.
+/// and going on runs as many ticks as a quarter of a second has; one whose first line is `// built-in random: off`
+/// runs on its twin without the built-in generator; and one whose first line is `// saved modules: A, B` is saved
+/// with `vm.save(Set)`, the state of those modules only, both by the run and right after the restore, which
+/// restores every module of the script.
 ///
 /// The saves of every earlier format stay as they were written, in `src/test/resources/saves/v1/` and `v2/`: each
 /// still restores and goes on as expected, and the restored VM saves the format 3 golden bytes of the same script
@@ -54,6 +58,10 @@ class GoldenSaveTest {
 
     private static final String TICKS_LINE = "// ticks per second: ";
 
+    private static final String NO_RANDOM_LINE = "// built-in random: off";
+
+    private static final String SAVED_MODULES_LINE = "// saved modules: ";
+
     /// The ticks per second of the clock of the cases that count ticks.
     private static final int TICKS_PER_SECOND = 60;
 
@@ -79,9 +87,21 @@ class GoldenSaveTest {
     private static final List<String> FORMAT_2_CASES =
             List.of("noModule", "values", "collections", "functions", "events", "java", "coroutines");
 
-    /// The cases of format 3, by folder: those of format 2, and one with every wait of a clock in ticks.
-    private static final List<String> CASES =
-            List.of("noModule", "values", "collections", "functions", "events", "java", "coroutines", "ticks");
+    /// The cases of format 3, by folder: those of format 2, one with every wait of a clock in ticks, one with every
+    /// kind of holder of an `i64`, one of an engine without the built-in generator, and one of a save of chosen
+    /// modules.
+    private static final List<String> CASES = List.of(
+            "noModule",
+            "values",
+            "collections",
+            "functions",
+            "events",
+            "java",
+            "coroutines",
+            "ticks",
+            "i64",
+            "noGenerator",
+            "subset");
 
     private final Metering metering;
     private final Engine engine;
@@ -89,10 +109,14 @@ class GoldenSaveTest {
     /// The twin of [#engine] whose clock counts [#TICKS_PER_SECOND] ticks per second.
     private final Engine tickEngine;
 
+    /// The twin of [#engine] without the built-in generator.
+    private final Engine noRandomEngine;
+
     GoldenSaveTest(Metering metering) {
         this.metering = metering;
         engine = builder(metering).build();
         tickEngine = builder(metering).ticksPerSecond(TICKS_PER_SECOND).build();
+        noRandomEngine = builder(metering).builtInRandom(false).build();
     }
 
     /// Returns a builder of the fixed engine, metered as `metering` says.
@@ -110,9 +134,22 @@ class GoldenSaveTest {
                 .defineFunction("monster", GoldenFixtures.MonsterSource.class, GoldenFixtures.WORLD::get);
     }
 
-    /// Returns the engine of the case whose script is `script`: the tick twin if its first line asks for it.
+    /// Returns the engine of the case whose script is `script`: a twin if its first line asks for it.
     private Engine engineOf(String script) {
-        return script.startsWith(TICKS_LINE) ? tickEngine : engine;
+        if (script.startsWith(TICKS_LINE)) {
+            return tickEngine;
+        }
+        return script.startsWith(NO_RANDOM_LINE) ? noRandomEngine : engine;
+    }
+
+    /// Returns the save of `vm`, which ran the case whose script is `script` or was restored from its save: of
+    /// the modules its first line names, if it names some.
+    private static byte[] saveOf(Vm vm, String script) {
+        if (!script.startsWith(SAVED_MODULES_LINE)) {
+            return vm.save();
+        }
+        var line = script.lines().findFirst().orElseThrow();
+        return vm.save(Set.of(line.substring(SAVED_MODULES_LINE.length()).split(", ")));
     }
 
     @Test
@@ -122,7 +159,9 @@ class GoldenSaveTest {
             var script = script(FORMAT_3, name);
 
             assertThat(golden.length).as(name).isLessThanOrEqualTo(MAX_SAVE_SIZE);
-            assertThat(Run.of(engineOf(script), script).vm().save()).as(name).isEqualTo(golden);
+            assertThat(saveOf(Run.of(engineOf(script), script).vm(), script))
+                    .as(name)
+                    .isEqualTo(golden);
         }
     }
 
@@ -139,7 +178,7 @@ class GoldenSaveTest {
             var golden = resource(FORMAT_3, name, "state.save");
             var script = script(FORMAT_3, name);
 
-            assertThat(Restored.of(engineOf(script), script, golden).vm().save())
+            assertThat(saveOf(Restored.of(engineOf(script), script, golden).vm(), script))
                     .as(name)
                     .isEqualTo(golden);
         }
@@ -206,7 +245,7 @@ class GoldenSaveTest {
             }
             var script = Files.readString(folder.resolve(name).resolve("script.imgn"));
             var run = Run.of(engineOf(script), script);
-            var bytes = run.vm().save();
+            var bytes = saveOf(run.vm(), script);
             Files.write(save, bytes);
             Files.write(folder.resolve(name).resolve("expected.txt"), run.goOn(), StandardCharsets.UTF_8);
         }
@@ -215,12 +254,14 @@ class GoldenSaveTest {
                 .isEmpty();
     }
 
-    /// Declares the host's bindings on `vm`, the same before a run and before a restore.
-    private static void bindHost(Vm vm) {
+    /// Declares the host's bindings on `vm`, a VM of `engine`, the same before a run and before a restore.
+    private static void bindHost(Vm vm, Engine engine) {
         vm.defineVariable("player.gold", ScriptType.I32, 100);
         vm.defineVariable("player.name", ScriptType.STRING, "Ada");
         vm.hostArray("particles").bind(2, new float[] {0.5f, -1f}, new boolean[] {true, false});
-        vm.random().seed(7);
+        if (engine.builtInRandom()) {
+            vm.random().seed(7);
+        }
     }
 
     /// Returns the module sections of `script`, in order: each starts at a `// module: NAME` line.
@@ -274,7 +315,7 @@ class GoldenSaveTest {
         static Run of(Engine engine, String script) {
             var output = new ArrayList<String>();
             var vm = engine.newVm(output::add);
-            bindHost(vm);
+            bindHost(vm, engine);
             var installed = new ArrayList<CompiledModule>();
             var disabled = new ArrayList<String>();
             for (var section : sections(script)) {
@@ -328,7 +369,7 @@ class GoldenSaveTest {
             var installed = Run.of(engine, script).installed();
             var output = new ArrayList<String>();
             var vm = engine.newVm(output::add);
-            bindHost(vm);
+            bindHost(vm, engine);
             var report = vm.restore(SavedVm.parse(golden), installed);
             return new Restored(
                     new Run(

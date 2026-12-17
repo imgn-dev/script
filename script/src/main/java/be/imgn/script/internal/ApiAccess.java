@@ -115,6 +115,10 @@ public final class ApiAccess {
         /// design V13).
         InvalidSaveException newInvalidSaveException(int offset, String message);
 
+        /// Returns the exception of a save at `offset` written in the format version `version`, which this
+        /// library does not read, its readable versions being `oldest` to `newest`.
+        InvalidSaveException newUnsupportedSaveVersionException(int offset, long version, int oldest, int newest);
+
         /// Creates the exception of a save that does not match the current code (milestone 7 design 9.6):
         /// `count` mismatches, of which the first are `unresolved`, each with the note of `notes` its line in
         /// the message adds in parentheses, empty for none.

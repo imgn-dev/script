@@ -11,6 +11,7 @@ import be.imgn.script.internal.save.SaveDecoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -83,6 +84,12 @@ final class SuiteRoundTrip {
         return objects.during(vm::save);
     }
 
+    /// Returns the save of the state of the modules `modules` of `vm` (`vm.save(Set)`), with this run's fixture
+    /// codecs.
+    byte[] save(Vm vm, Set<String> modules) {
+        return objects.during(() -> vm.save(modules));
+    }
+
     /// Restores `bytes`, a save of this run, into the new VM of `runtime`, on which the host declared its
     /// bindings again, with the modules installed so far; prints each entry of the restore's report as
     /// `migration: DESCRIPTION` into `output`; then checks the restored VM: its invariants, and that it saves
@@ -92,6 +99,14 @@ final class SuiteRoundTrip {
     /// @throws TestScriptException if a mismatch is left unresolved, after printing each, or the restored VM
     ///     saves other bytes
     List<Mismatch> restore(Vm vm, VmRuntime runtime, byte[] bytes, Consumer<String> output) {
+        return restore(vm, runtime, bytes, null, output);
+    }
+
+    /// Restores `bytes`, a save of the state of the modules `saved` of this run, or of all of them if it is
+    /// `null`, as [#restore(Vm, VmRuntime, byte\[\], Consumer)] does, checking that the restored VM saves the
+    /// same bytes of the same modules.
+    List<Mismatch> restore(
+            Vm vm, VmRuntime runtime, byte[] bytes, @Nullable Set<String> saved, Consumer<String> output) {
         var directory = SaveDecoder.parse(bytes);
         List<Mismatch> report;
         try {
@@ -104,7 +119,7 @@ final class SuiteRoundTrip {
         }
         report.forEach(mismatch -> output.accept("migration: " + mismatch.description()));
         VmInvariants.check(vm);
-        var again = save(vm);
+        var again = saved == null ? save(vm) : save(vm, saved);
         if (!Arrays.equals(bytes, again)) {
             throw new TestScriptException("the restored VM saves other bytes than the save it was restored from: "
                     + Arrays.mismatch(bytes, again) + " is the first byte that differs, of " + bytes.length + " and "

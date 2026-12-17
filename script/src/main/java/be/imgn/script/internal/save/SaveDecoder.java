@@ -1,5 +1,6 @@
 package be.imgn.script.internal.save;
 
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.ProbeBudget;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -145,15 +146,10 @@ public final class SaveDecoder {
         }
         input.moveTo(MAGIC_LENGTH);
         var version = input.readInt() & UNSIGNED_INT_MASK;
-        if (version > SaveFormat.VERSION) {
-            throw SaveInput.failureWithoutContext(
-                    MAGIC_LENGTH,
-                    "this save was written in format " + version + "; this engine reads formats up to "
-                            + SaveFormat.VERSION);
-        }
-        if (version < SaveFormat.VERSION_1) {
-            throw SaveInput.failureWithoutContext(
-                    MAGIC_LENGTH, "invalid save at byte " + MAGIC_LENGTH + ": unknown format version " + version);
+        if (version > SaveFormat.VERSION || version < SaveFormat.VERSION_1) {
+            throw ApiAccess.factory()
+                    .newUnsupportedSaveVersionException(
+                            MAGIC_LENGTH, version, SaveFormat.VERSION_1, SaveFormat.VERSION);
         }
         var trailer = bytes.length - TRAILER_LENGTH;
         var crc = new CRC32C();
@@ -183,7 +179,7 @@ public final class SaveDecoder {
                 SaveFormat.SECTION_ROOTS,
                 () -> new RootReader(input, schema, objects, sequences).read(modules, hostVariables, sink));
         readSection(SaveFormat.SECTION_GENERATOR, this::readGenerator);
-        readSection(SaveFormat.SECTION_HOST_ARRAYS, () -> new HostArrayReader(input).read(sink));
+        readSection(SaveFormat.SECTION_HOST_ARRAYS, () -> new HostArrayReader(input, version).read(sink));
         readSection(SaveFormat.SECTION_COROUTINES, () -> readCoroutines(sequences));
         objects.checkComplete();
         var trailer = bytes.length - TRAILER_LENGTH;
@@ -222,11 +218,14 @@ public final class SaveDecoder {
         input.limitTo(fileLimit);
     }
 
-    /// Reads the generator's state, or nothing: an empty section is the save of a VM of an engine without the
-    /// built-in generator (design 5.13.3).
+    /// Reads the generator's state, or nothing: an empty section, from version 3, is the save of a VM of an engine
+    /// without the built-in generator (design 5.13.3).
     private void readGenerator() {
         var offset = input.position();
         var holdsState = input.remaining() > 0;
+        if (!holdsState && version < SaveFormat.VERSION) {
+            throw input.failure(offset, "an empty GENERATOR section in format " + version);
+        }
         if (holdsState) {
             sink.generator(input.readLong());
         }

@@ -23,6 +23,10 @@ import static be.imgn.script.internal.save.SaveParts.types;
 import static be.imgn.script.internal.save.SaveParts.withRoots;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.Engine;
+import be.imgn.script.SavedVm;
+import be.imgn.script.Source;
+import be.imgn.script.UnsupportedSaveVersionException;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import java.nio.charset.StandardCharsets;
@@ -81,10 +85,74 @@ class HostileSaveTest {
         var failure = ParseOracle.rejected(save);
 
         assertThat(failure.getMessage())
-                .isEqualTo("this save was written in format 4; this engine reads formats up to 3");
+                .isEqualTo("this save was written in format 4; this library reads formats 1 to 3");
         assertThat(failure.offset()).isEqualTo(8);
-        assertRejected(new SaveFileBuilder().version(0).build(), "unknown format version 0");
+        assertThat(failure).isInstanceOfSatisfying(UnsupportedSaveVersionException.class, unsupported -> {
+            assertThat(unsupported.version()).isEqualTo(4);
+            assertThat(unsupported.oldestReadable()).isEqualTo(1);
+            assertThat(unsupported.newestReadable()).isEqualTo(3);
+            assertThat(unsupported.isNewer()).isTrue();
+        });
         assertRejected(new SaveFileBuilder().version(0xFFFF_FFFFL).build(), "written in format 4294967295");
+    }
+
+    @Test
+    void aFormatVersionBelowTheOldestIsUnsupportedToo() {
+        var failure = ParseOracle.rejected(new SaveFileBuilder().version(0).build());
+
+        assertThat(failure.getMessage())
+                .isEqualTo("this save was written in format 0; this library reads formats 1 to 3");
+        assertThat(failure).isInstanceOfSatisfying(UnsupportedSaveVersionException.class, unsupported -> {
+            assertThat(unsupported.version()).isZero();
+            assertThat(unsupported.isNewer()).isFalse();
+        });
+    }
+
+    /// Format 2 is the format of milestone 10: `i64` and the engine without the built-in generator came with
+    /// format 3, so a file of an earlier version that holds them is malformed.
+    @Test
+    void anEarlierFormatHoldsNoI64() {
+        var engine = Engine.create();
+        var vm = engine.newVm(_ -> {});
+        vm.load(Source.of("m.script", "var big = 5000000000i64;"));
+        var save = vm.save();
+        assertAccepted(save);
+
+        assertRejected(CoroutineSaves.asFormat2(save), "unknown type kind 18 in format 2");
+        var column = new SaveBytes()
+                .u8(1)
+                .string("h")
+                .u8(1, 1)
+                .string("x")
+                .u8(SaveFormat.TYPE_I64)
+                .i64(7);
+        var plain = Engine.create().newVm(_ -> {}).save();
+        assertRejected(
+                SaveFileBuilder.of(CoroutineSaves.asFormat2(plain))
+                        .section(SaveFormat.SECTION_HOST_ARRAYS, column)
+                        .build(),
+                "a host array column of kind 18 in format 2");
+    }
+
+    @Test
+    void anEarlierFormatAlwaysHoldsAGenerator() {
+        var save = Engine.builder().builtInRandom(false).build().newVm(_ -> {}).save();
+        assertThat(SavedVm.parse(save).holdsGenerator()).isFalse();
+
+        assertRejected(CoroutineSaves.asFormat2(save), "an empty GENERATOR section in format 2");
+        assertRejected(
+                new SaveFileBuilder()
+                        .section(SaveFormat.SECTION_GENERATOR, new byte[0])
+                        .build(),
+                "an empty GENERATOR section in format 1");
+    }
+
+    @Test
+    void aDamagedSaveIsNoUnsupportedVersion() {
+        var save = new SaveFileBuilder().build();
+        save[20] ^= 1;
+
+        assertThat(ParseOracle.rejected(save)).isNotInstanceOf(UnsupportedSaveVersionException.class);
     }
 
     @Test

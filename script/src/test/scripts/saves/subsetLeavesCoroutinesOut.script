@@ -1,0 +1,18 @@
+// The live coroutines a module left out of a save started are not saved, and those a saved module started are,
+// whatever module their function belongs to: restored as a new module, the module left out starts its own again.
+// module: ai
+export coroutine fn patrol(name: string) {
+    wait next;
+    print("patrol ${name}");
+}
+start patrol("ai");
+// module: game
+import ai;
+start ai.patrol("game");
+// setup: save modules game and restore
+// module: clock
+print("restored"); // expect: restored
+// advance: 0.016
+// expect: patrol game
+// expect: patrol ai
+// expect coroutines: 0

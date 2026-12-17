@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -204,7 +205,9 @@ final class StandardTestHost {
         if (section instanceof TestScript.BatchSection batchSection) {
             return runBatchStartingWith(batchSection);
         }
-        section.setup().forEach(this::perform);
+        if (!section.setup().stream().allMatch(this::performed)) {
+            return false;
+        }
         return switch (section) {
             case TestScript.ModuleSection module ->
                 loadSection(script.sourceName(), module)
@@ -311,11 +314,29 @@ final class StandardTestHost {
         return null;
     }
 
+    /// Performs `step` as [#perform(SetupStep)] does, and returns whether the file goes on: a save and restore
+    /// stops it when an initialiser the restore runs traps, such as one of a module a save of chosen modules left
+    /// out, the trap being the file's, and the file staying in the VM it saved.
+    private boolean performed(SetupStep step) {
+        if (!(step instanceof SetupStep.SaveAndRestore)) {
+            perform(step);
+            return true;
+        }
+        try {
+            perform(step);
+            return true;
+        } catch (ScriptTrap raised) {
+            trapped(raised);
+            return false;
+        }
+    }
+
     /// Performs a setup step: a save and restore, an answer of the restores' migration, a watch, or a step performed
     /// through the public API, which the host notes so that it can declare the same bindings on a restored VM.
     private void perform(SetupStep step) {
         switch (step) {
-            case SetupStep.SaveAndRestore saveAndRestore -> continueInRestoredVm(saveAndRestore.line());
+            case SetupStep.SaveAndRestore saveAndRestore ->
+                continueInRestoredVm(saveAndRestore.line(), saveAndRestore.modules());
             case SetupStep.Migrate migrate -> roundTrip.addAnswer(migrate.answer());
             case SetupStep.Watch watch -> {
                 watches.add(watch);
@@ -794,9 +815,14 @@ final class StandardTestHost {
     ///
     /// @throws TestScriptException if the save, the restore or a check of the restored VM fails, naming the
     ///     line
-    private void continueInRestoredVm(int line) {
+    private void continueInRestoredVm(int line, @Nullable List<String> modules) {
         try {
-            restoredCopy(roundTrip.save(vm), true);
+            if (modules == null) {
+                restoredCopy(roundTrip.save(vm), true);
+            } else {
+                var saved = Set.copyOf(modules);
+                restoredCopy(roundTrip.save(vm, saved), saved, true);
+            }
         } catch (IllegalArgumentException | IllegalStateException failure) {
             var wrapped =
                     new TestScriptException("line " + line + ": save and restore failed: " + failure.getMessage());
@@ -813,11 +839,17 @@ final class StandardTestHost {
     /// @throws TestScriptException if the restore leaves a mismatch unresolved or the restored VM saves other
     ///     bytes
     private void restoredCopy(byte[] bytes, boolean goOn) {
+        restoredCopy(bytes, null, goOn);
+    }
+
+    /// Restores `bytes`, a save of the state of the modules `saved`, or of all if it is `null`, as
+    /// [#restoredCopy(byte\[\], boolean)] does, checking that the restored VM saves the same bytes of them.
+    private void restoredCopy(byte[] bytes, @Nullable Set<String> saved, boolean goOn) {
         var restoredVm = newVm(engine);
         var restoredArrays = hostArrays.sameArraysOn(restoredVm);
         bindAgain(restoredVm, restoredArrays, roundTrip.bindings());
         var restoredRuntime = ApiAccess.factory().runtimeOf(restoredVm);
-        roundTrip.restore(restoredVm, restoredRuntime, bytes, this::capturePrintedText);
+        roundTrip.restore(restoredVm, restoredRuntime, bytes, saved, this::capturePrintedText);
         if (goOn) {
             vm = restoredVm;
             runtime = restoredRuntime;

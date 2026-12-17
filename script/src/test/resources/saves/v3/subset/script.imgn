@@ -1,0 +1,17 @@
+// saved modules: game
+// A save of chosen modules: the module left out is not in the save, a function value of it that a saved module
+// holds is saved as code, and the restore, with every module, runs the top-level statements of the module left out
+// again.
+// module: tools
+export var opened = 0;
+export fn describe(n: i32) -> string { return "tool ${n}"; }
+opened = opened + 1;
+// module: game
+import tools;
+var gold = 25;
+var label: fn(i32) -> string = tools.describe;
+let listener = events.tick.subscribe(fn(n) => print("game ${n} ${gold}"));
+export fn resume() {
+    print("${gold} ${label(3)} ${tools.opened}");
+    events.tick.raise(1);
+}

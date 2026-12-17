@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// A VM: the long-lived state scripts run against. A VM is confined to one thread at a time and is not thread-safe.
@@ -1113,6 +1114,39 @@ public final class Vm {
         return runtime.save();
     }
 
+    /// Saves the state of the installed modules named `moduleNames` only, with everything else [#save()] saves:
+    /// the writable host variables, the host arrays, the random generator and the clock. The other modules' state
+    /// is left out: their variables, the subscriptions they own and the coroutines they started. A game saves this
+    /// way when some modules' state is not the player's, such as a tool's or a mod's that rebuilds itself.
+    ///
+    /// What the saved state refers to of a module left out is saved as code, never dropped: a function value of
+    /// one of its functions, lambdas or handlers is saved as that function's identity, and a value of one of its
+    /// types as a value of that type, as for any module. What is state of a module left out cannot be saved
+    /// without it: a variable, element or capture of the saved state that holds an active subscription the module
+    /// owns, or a live coroutine it started, or a saved coroutine that waits for one, fails the save with an
+    /// [IllegalStateException] naming where. Subscriptions a module left out owns, and live coroutines it
+    /// started, that the saved state does not hold are not saved: the event lists keep the saved modules'
+    /// subscriptions only, in their order. A coroutine a saved module started is saved whatever module its
+    /// function belongs to.
+    ///
+    /// The save restores as a save of a VM in which only the saved modules were installed
+    /// ([#restore(SavedVm, List, Migration)]): a module left out and passed to the restore is a module new to the
+    /// save, which runs its top-level statements, comes after the saved modules in the order of event handlers,
+    /// and from then on is the module the saved function values of it call.
+    ///
+    /// @param moduleNames the names of the installed modules whose state to save, possibly none
+    /// @return the save, a new array
+    /// @throws NullPointerException if `moduleNames` or one of its elements is `null`
+    /// @throws IllegalArgumentException if a name is not that of an installed module
+    /// @throws IllegalStateException as [#save()] does; if the saved state holds an active subscription of a
+    ///     module left out, a live coroutine one started, or a coroutine waiting for one, naming where
+    /// @since 0.1.0
+    public byte[] save(Set<String> moduleNames) {
+        requireNonNull(moduleNames, "moduleNames");
+        var names = Set.copyOf(moduleNames);
+        return runtime.save(names);
+    }
+
     /// Restores `save` into this VM with `modules`, resolving every mismatch between the save and the modules with
     /// [Migration#DEFAULT]: the same as `restore(save, modules, Migration.DEFAULT)`.
     ///
@@ -1383,9 +1417,13 @@ public final class Vm {
     /// [ResourceLimits#maxVmSize()] limits. Each collection counts a header of 64 bytes and 24 per column, and
     /// a row per element: 1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per `i64` or reference, 21 more per map
     /// entry. Each string held by a variable, an element or a capture counts 48 bytes and 2 per UTF-16 unit,
-    /// once per place that holds it; each function value with captures counts 96 bytes and 8 per capture; each
-    /// variable its width. Between calls it depends on the state alone, whatever led to it, and it bounds the size
-    /// of a save.
+    /// once per place that holds it; each function value with captures counts 96 bytes and 8 per capture; each live
+    /// coroutine 96 bytes and 4 or 8 per frame variable and result value; each variable its width. Between calls it
+    /// depends on the state alone, whatever led to it.
+    ///
+    /// It is not the length of a save, and bounds none: a save writes the data more compactly, each string once,
+    /// but adds the names its schema needs and the bytes the codecs write for Java objects, which this counts as a
+    /// reference each. Only saving gives a save's length.
     ///
     /// A VM of an engine built with metering ([Engine.Builder#metering(boolean)]) keeps the size up to date as its
     /// data changes, so this returns at once; any other VM computes it by walking its state.

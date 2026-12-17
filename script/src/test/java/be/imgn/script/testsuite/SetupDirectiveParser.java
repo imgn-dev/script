@@ -52,7 +52,8 @@ final class SetupDirectiveParser {
 
     private static final Pattern EVENT_TRAPS = Pattern.compile("^setup: event traps (continue|stop)$");
 
-    private static final Pattern SAVE_AND_RESTORE = Pattern.compile("^setup: save and restore$");
+    private static final Pattern SAVE_AND_RESTORE =
+            Pattern.compile("^setup: save (?:modules ([\\w.]+(?:, [\\w.]+)*) )?and restore$");
 
     private static final Pattern MIGRATION = Pattern.compile("^setup: migration (.+)$");
 
@@ -101,8 +102,10 @@ final class SetupDirectiveParser {
     /// (milestone 7 design 16.6), a `limits` directive (milestone 8), or else as [#parseGlobal] does.
     private static SetupStep parseRestoreOrGlobal(
             String text, String comment, int line, Map<String, Class<?>> classNames) {
-        if (SAVE_AND_RESTORE.matcher(text).matches()) {
-            return new SetupStep.SaveAndRestore(line);
+        var saveAndRestore = SAVE_AND_RESTORE.matcher(text);
+        if (saveAndRestore.matches()) {
+            var modules = saveAndRestore.group(1);
+            return new SetupStep.SaveAndRestore(line, modules == null ? null : List.of(modules.split(", ")));
         }
         var migration = MIGRATION.matcher(text);
         if (migration.matches()) {

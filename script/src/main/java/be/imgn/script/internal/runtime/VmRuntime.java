@@ -1251,6 +1251,19 @@ public final class VmRuntime {
     /// @throws IllegalStateException if a host entry runs or the VM is being saved, if the pin stack or the
     ///     arena holds an entry (a runtime bug), if a Java object has no codec or a codec throws (W1)
     public byte[] save() {
+        return save(null);
+    }
+
+    /// Returns the save of the state of the modules named `modules`, or of every module if it is `null`, as
+    /// [#save()] does (design 5.13.3).
+    ///
+    /// @throws IllegalArgumentException if a module named is not installed
+    /// @throws IllegalStateException as [#save()] does; if the saved state holds an active subscription of a module
+    ///     left out, or a live coroutine one started
+    public byte[] save(@Nullable Set<String> modules) {
+        if (modules != null) {
+            modules.forEach(this::installedModule);
+        }
         entryState.requireNoTransaction("the VM cannot be saved during a transaction");
         entryState.requireBetweenCalls("a VM can be saved only between calls into it");
         var pinStack = entryState.pinStack();
@@ -1265,7 +1278,8 @@ public final class VmRuntime {
         entryState.recountIfDirty();
         entryState.setExclusive(true);
         try {
-            return SaveWriter.write(new VmSaveView(this, roots()));
+            var view = new VmSaveView(this, roots());
+            return modules == null ? SaveWriter.write(view) : SaveWriter.writeSubset(view, modules);
         } finally {
             entryState.setExclusive(false);
         }

@@ -9,6 +9,7 @@ import be.imgn.script.Migration;
 import be.imgn.script.SavedVm;
 import be.imgn.script.Source;
 import be.imgn.script.StateMismatchException;
+import be.imgn.script.UnsupportedSaveVersionException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -40,6 +41,46 @@ class SavingExamplesTest {
         assertThat(vm.evaluateInModule("camp", "captain")).isSameAs(Captain.named("Oksana"));
         assertThat(vm.save()).isNotEqualTo(save);
         assertThat(SavedVm.parse(save).moduleNames()).containsExactly("camp");
+    }
+
+    @Test
+    void aSaveOfALaterFormatAsksThePlayerToUpdate() {
+        var later = savedOnTheMarch();
+        later[8] = 4;
+        console.clear();
+
+        assertThat(campaign.tryLoad(later, Campaign.script("camp.script"))).isEmpty();
+        assertThat(console).containsExactly("This save was made by a newer version of the game: please update.");
+        assertThatThrownBy(() -> SavedVm.parse(later))
+                .isInstanceOfSatisfying(UnsupportedSaveVersionException.class, e -> {
+                    assertThat(e.version()).isEqualTo(4);
+                    assertThat(e.newestReadable()).isEqualTo(3);
+                });
+    }
+
+    @Test
+    void theCampSavedAloneLeavesTheModsToStartAfresh() {
+        var vm = campaign.newGame();
+        var weather = Source.of("weather.script", """
+                export var stormDays = 0;
+                export fn storm() { stormDays += 1; }
+                """);
+        vm.load(weather);
+        vm.call("camp", "recruit", "Oksana");
+        vm.call("weather", "storm");
+
+        var save = campaign.saveCampOnly(vm);
+
+        assertThat(SavedVm.parse(save).moduleNames()).containsExactly("camp");
+        var engine = Campaign.engine();
+        var restored = engine.newVm(console::add);
+        restored.restore(
+                SavedVm.parse(save),
+                engine.compileAll(
+                        List.of(Source.of("camp.script", Campaign.script("camp.script")), weather),
+                        restored.definitions()));
+        assertThat(restored.evaluateInModule("camp", "recruits.length")).isEqualTo(1);
+        assertThat(restored.evaluateInModule("weather", "stormDays")).isEqualTo(0);
     }
 
     @Test

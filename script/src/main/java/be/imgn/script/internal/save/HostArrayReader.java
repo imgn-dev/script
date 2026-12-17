@@ -16,8 +16,12 @@ final class HostArrayReader {
 
     private final SaveInput input;
 
-    HostArrayReader(SaveInput input) {
+    /// The format version of the save: a column of kind `i64` came with version 3.
+    private final int version;
+
+    HostArrayReader(SaveInput input, int version) {
         this.input = input;
+        this.version = version;
     }
 
     /// Reads the section's content into `sink`.
@@ -54,6 +58,9 @@ final class HostArrayReader {
             names.add(name);
             var kindOffset = input.position();
             var kind = input.readByte();
+            if (kind == SaveFormat.TYPE_I64 && version < SaveFormat.VERSION) {
+                throw input.failure(kindOffset, "a host array column of kind " + kind + " in format " + version);
+            }
             switch (kind) {
                 case SaveFormat.TYPE_I32 -> sink.hostColumn(name, readInts(length));
                 case SaveFormat.TYPE_I64 -> sink.hostColumn(name, readLongs(length));
