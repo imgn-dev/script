@@ -108,22 +108,25 @@ parentheses, a call's argument list, an interpolation or another block: write `i
 
 ### 16.1 Implemented subset
 
-Milestones 0 to 6 implement this subset:
+Milestones 0 to 10 implement this subset:
 
 ```
 module-body          = { import-declaration } , { top-level-item } ;                                   (imports: M6)
 snippet              = { statement } , [ expression ] ;
 top-level-item       = [ export-modifier ] , ( function-declaration | struct-declaration | enum-declaration
-                                             | constant-declaration | variable-declaration )
+                                             | constant-declaration | variable-declaration
+                                             | coroutine-declaration )
                      | event-handler | statement ;
                                                    (a top-level let or var declares a module variable; an
-                                                    export-modifier before anything but fn: M6; event-handler: M6)
+                                                    export-modifier before anything but fn: M6; event-handler: M6;
+                                                    coroutine-declaration: M10, without "export global")
 import-declaration   = "import" , identifier , [ "as" , identifier ] , ";"
                      | "from" , identifier , "import" , identifier , { "," , identifier } , ";" ;          (M6)
 export-modifier      = "export" , [ "global" ] ;                                              ("global": M6)
 event-handler        = "on" , path , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
                        block ;                                                                         (M6)
 path                 = identifier , { "." , identifier } ;
+coroutine-declaration = "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;              (M10)
 function-declaration = "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;
@@ -146,8 +149,9 @@ type                 = identifier , [ "." , identifier ] , [ "<" , type , { "," 
 
 statement            = constant-declaration | variable-declaration | discard-statement | assignment
                      | if-statement | match-expression | while-statement | for-statement
-                     | "break" , ";" | "continue" , ";" | "return" , [ expression ] , ";" | block
-                     | expression , ";" ;
+                     | "break" , ";" | "continue" , ";" | "return" , [ expression ] , ";" | wait-statement
+                     | block | expression , ";" ;
+wait-statement       = "wait" , ( "next" | "until" , expression | expression ) , ";" ;  (M10; only in a coroutine fn)
 constant-declaration = "const" , identifier , [ ":" , type ] , "=" , expression , ";" ;
 variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
 discard-statement    = "let" , "_" , "=" , expression , ";" ;                                         (M4)
@@ -186,9 +190,9 @@ field-initialiser    = identifier , [ ":" , expression ] ;
 primary              = integer-literal | float-literal | bool-literal | string-literal
                      | "null" | identifier | "(" , expression , ")" | block | if-expression
                      | match-expression | "new" , identifier , "(" , [ arguments ] , ")" | list-literal | map-literal
-                     | lambda ;
+                     | lambda | "start" , postfix ;
                                                    ("null", "new": M3; match-expression: M4; literals: M5;
-                                                    lambda: M6)
+                                                    lambda: M6; start, whose postfix ends with a call: M10)
 lambda               = "fn" , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
                        [ "->" , type ] , ( "=>" , expression | block ) ;                                (M6)
 lambda-parameter     = identifier , [ ":" , type ] ;

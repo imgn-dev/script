@@ -1,0 +1,36 @@
+// A reload that leaves a coroutine function as it was asks nothing about it, even when the rest of its module
+// changes: its coroutines keep running with their locals, now in the new code of the module, and a function they
+// call runs its new version.
+// setup: migration cancel coroutine quest.walk
+// module: quest
+fn label() -> string {
+    return "old";
+}
+coroutine fn walk(n: i32) {
+    var step = 0;
+    while step < 3 {
+        print("${label()} ${n} ${step}");
+        step += 1;
+        wait next;
+    }
+}
+// snippet in quest: void
+start walk(1); // expect: old 1 0
+// reload: quest
+fn label() -> string {
+    return "new";
+}
+coroutine fn walk(n: i32) {
+    var step = 0;
+    while step < 3 {
+        print("${label()} ${n} ${step}");
+        step += 1;
+        wait next;
+    }
+}
+// snippet in quest: void
+print("reloaded"); // expect: reloaded
+// advance: 0.016 x3
+// expect: new 1 1
+// expect: new 1 2
+// expect coroutines: 0

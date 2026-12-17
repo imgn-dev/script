@@ -1,0 +1,28 @@
+// A handle to a coroutine that ended, held in a variable, still says it is done after a save and restore, and
+// waiting on it does not wait; cancelling it does nothing.
+coroutine fn quick() {
+    print("quick");
+}
+
+coroutine fn slow() {
+    wait next;
+    print("slow");
+}
+
+export var ended: List<Coroutine> = [];
+ended.add(start quick()); // expect: quick
+let cancelled = start slow();
+cancelled.cancel();
+ended.add(cancelled);
+
+coroutine fn waiter() {
+    wait ended[0];
+    print("not waited");
+}
+
+// setup: save and restore
+// snippet in handleToEndedRoundTrip: void
+print("${ended[0].done} ${ended[1].done}"); // expect: true true
+ended[1].cancel();
+start waiter(); // expect: not waited
+// expect coroutines: 0

@@ -252,7 +252,10 @@ final class CompoundOwnership {
             return true;
         }
         var kind = variable.kind();
-        var countedKind = kind == LocalKind.LET || kind == LocalKind.VAR || kind == LocalKind.OWNED;
+        var countedKind = kind == LocalKind.LET
+                || kind == LocalKind.VAR
+                || kind == LocalKind.OWNED
+                || kind == LocalKind.HELD_LOOP_VARIABLE;
         return countedKind && Layouts.isCompound(variable.type()) && layouts.holdsCounted(variable.type());
     }
 

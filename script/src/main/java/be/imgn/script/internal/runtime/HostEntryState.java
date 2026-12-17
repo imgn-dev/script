@@ -65,6 +65,9 @@ final class HostEntryState {
     /// The VM's size when the VM became exclusive ([#setExclusive(boolean)]), in a metered VM.
     private long sizeBeforeExclusive;
     private boolean countsDirty;
+
+    /// What rebuilds the scheduler's per-module counts of live coroutines, which [#recount()] runs.
+    private final Runnable recountCoroutines;
     private int nesting;
 
     /// Why the VM's modules and definitions cannot change, `null` while they can: a restore past its first phase or a
@@ -105,6 +108,21 @@ final class HostEntryState {
             @Nullable Meter meter,
             DispatchStack dispatches,
             @Nullable ModuleFaults faults) {
+        this(registers, pinStack, roots, meter, dispatches, faults, () -> {});
+    }
+
+    /// Creates the state of a VM as [#HostEntryState(ReturnRegisters, PinStack, Supplier, Meter, DispatchStack,
+    /// ModuleFaults)] does, whose recount also runs `recountCoroutines`, which rebuilds the scheduler's per-module
+    /// counts of live coroutines (milestone 10 design 7.2).
+    HostEntryState(
+            ReturnRegisters registers,
+            PinStack pinStack,
+            Supplier<List<VmCounts.Root>> roots,
+            @Nullable Meter meter,
+            DispatchStack dispatches,
+            @Nullable ModuleFaults faults,
+            Runnable recountCoroutines) {
+        this.recountCoroutines = recountCoroutines;
         this.registers = registers;
         this.pinStack = pinStack;
         this.roots = roots;
@@ -301,9 +319,12 @@ final class HostEntryState {
 
     /// Recounts the counts from the VM's roots, dirty or not: what a restore does once the restored state is
     /// attached, since the objects it built hold the counts of new objects (milestone 7 design V8). In a metered
-    /// VM, the walk sets the VM's size too (milestone 8 design VS5).
+    /// VM, the walk sets the VM's size too (milestone 8 design VS5). The scheduler's per-module counts of live
+    /// coroutines are rebuilt from its list, since a throwable that leaves an end halfway leaves them off by one
+    /// (milestone 10 design 3.3).
     void recount() {
         var walked = VmCounts.recount(roots.get());
+        recountCoroutines.run();
         countsDirty = false;
         if (meter != null) {
             meter.resetSize(walked);

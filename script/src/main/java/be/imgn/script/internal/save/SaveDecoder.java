@@ -58,6 +58,12 @@ public final class SaveDecoder {
     /// The identity table of a reload's round trip, whose bytes only this decoder reads; `null` for a save.
     private final @Nullable IdentityTable identities;
 
+    /// Where the file's sections end, while a section is read.
+    private int outerLimit;
+
+    /// The format version of the save, once its header is read.
+    private int version = SaveFormat.VERSION;
+
     private SavedSchema schema = new SavedSchema(List.of(), List.of(), List.of(), List.of(), List.of());
     private TypeTable table;
     private List<SavedModule> modules = List.of();
@@ -116,6 +122,7 @@ public final class SaveDecoder {
             @Nullable IdentityTable identities) {
         var decoder = new SaveDecoder(bytes, sink, fieldlessStructs, identities);
         var version = decoder.readFrame();
+        decoder.version = version;
         decoder.readSections();
         return version;
     }
@@ -138,7 +145,7 @@ public final class SaveDecoder {
                     "this save was written in format " + version + "; this engine reads formats up to "
                             + SaveFormat.VERSION);
         }
-        if (version != SaveFormat.VERSION) {
+        if (version != SaveFormat.VERSION && version != SaveFormat.VERSION_1) {
             throw SaveInput.failureWithoutContext(
                     MAGIC_LENGTH, "invalid save at byte " + MAGIC_LENGTH + ": unknown format version " + version);
         }
@@ -171,7 +178,8 @@ public final class SaveDecoder {
                 () -> new RootReader(input, schema, objects, sequences).read(modules, hostVariables, sink));
         readSection(SaveFormat.SECTION_GENERATOR, () -> sink.generator(input.readLong()));
         readSection(SaveFormat.SECTION_HOST_ARRAYS, () -> new HostArrayReader(input).read(sink));
-        readSection(SaveFormat.SECTION_COROUTINES, this::readCoroutines);
+        readSection(SaveFormat.SECTION_COROUTINES, () -> readCoroutines(sequences));
+        objects.checkComplete();
         var trailer = bytes.length - TRAILER_LENGTH;
         if (input.position() != trailer) {
             context.enterSection("trailer");
@@ -201,6 +209,7 @@ public final class SaveDecoder {
                     lengthOffset, "the section has " + length + " bytes, but " + input.remaining() + " are left");
         }
         input.limitTo(input.position() + (int) length);
+        outerLimit = fileLimit;
         content.run();
         input.requireEnd();
         context.enterSection(name);
@@ -208,7 +217,7 @@ public final class SaveDecoder {
     }
 
     private void readSchema() {
-        var checked = SchemaReader.read(input, fieldlessStructs);
+        var checked = SchemaReader.read(input, fieldlessStructs, version, (long) outerLimit - input.limit());
         schema = checked.schema();
         table = checked.table();
         sink.schema(schema);
@@ -312,12 +321,18 @@ public final class SaveDecoder {
         sink.identityValue(index, table.get(input.readIndex(table.size(), "identity")));
     }
 
-    private void readCoroutines() {
-        var offset = input.position();
-        var count = input.readVarint();
-        if (count != 0) {
-            throw input.failure(offset, count + " coroutines: format " + SaveFormat.VERSION + " saves none");
+    /// Reads `COROUTINES`: in version 1, a count of 0 alone; in version 2, the clock, the tick and the entries.
+    private void readCoroutines(SequenceReader sequences) {
+        if (version == SaveFormat.VERSION_1) {
+            var offset = input.position();
+            var count = input.readVarint();
+            if (count != 0) {
+                throw input.failure(offset, count + " coroutines: format 1 saves none");
+            }
+            sink.coroutineClock(0, 0);
+            return;
         }
+        new CoroutineReader(input, schema, objects, sequences).read(modules.size(), sink);
     }
 
     /// Checks that `names`, whose entries start at `offsets`, are distinct.

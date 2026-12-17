@@ -1,0 +1,7 @@
+// A coroutine function is not a value, nor called plainly: it is started (E0311).
+coroutine fn ask() {
+    wait next;
+}
+
+ask(); // expect error E0311: 'ask' is a coroutine: start it with 'start ask(...)' or wait for it with 'wait ask(...)'
+let asked = ask; // expect error E0311: 'ask' is a coroutine: start it with 'start ask(...)' or wait for it with 'wait ask(...)'

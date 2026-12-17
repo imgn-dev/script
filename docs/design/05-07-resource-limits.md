@@ -1,4 +1,4 @@
-### 5.7 Resource limits *(M8)*
+### 5.7 Resource limits *(M8, M10)*
 
 **Metering is an engine setting.** `Engine.Builder.metering(true)` builds an engine whose modules, snippets and
 reloads are compiled with the meter's charges (3.5); the default engine is unmetered, emits exactly the code it
@@ -15,10 +15,13 @@ nested entries share it; each host entry records the meter's depth beside the pi
 ends. **The execution budget** counts **steps**, about 256 bytes of straight-line code or one iteration of a small loop
 body: a metered function charges its entry weight (which includes the functions folded into it), a heavy branch its
 weight, a range or collection loop that cannot leave early all its iterations before it starts, and any other loop its
-iterations in chunks of 1, 2, 4, up to 4,096 iterations, so an early exit is charged at most twice what it ran. A call
-whose charges exceed its budget traps `execution budget exceeded`, with `ScriptTrap.limit()` and `budgetOwner()`; a trap
-at a function's entry is reported at the call. **Runtime work** (milestone 8 design 4.3) is charged before it is done,
-`max(1, ceil(units / 16))` steps (`Meter.chargeWork`): a string operation its length (the result's for a concatenation,
+iterations in chunks of 1, 2, 4, up to 4,096 iterations, so an early exit is charged at most twice what it ran. A loop
+of a coroutine whose body can suspend (M10) is always charged in chunks, since its iterations run in several calls,
+each with its own budget: a resume restarts the counters of its enclosing loops at the start of a chunk, so each call
+is charged at most twice what it ran there. A call whose charges exceed its budget traps `execution budget exceeded`,
+with `ScriptTrap.limit()` and `budgetOwner()`; a trap at a function's entry is reported at the call. **Runtime work**
+(milestone 8 design 4.3) is charged before it is done, `max(1, ceil(units / 16))` steps (`Meter.chargeWork`): a string
+operation its length (the result's for a concatenation,
 a substring or an interpolation, the operand's for `trim` and a text form, the shorter for a compare, the worst case for
 `contains` and `indexOf`), a creation or a copy `length × columns`, a shift the elements it moves, a sort `n ×
 ceil(log2 n)` comparisons weighted by its longest string key, `removeWhere`'s finishing pass, `subscribe` and `cancel`
@@ -30,7 +33,7 @@ unmetered ones. **Call depth** (milestone 8 design 5) counts **units** of 128 by
 entry adds its depth weight, `ceil((8 × (L + S) + 160) / 128)` units for its own frame (`FrameSizeEstimate`, from the
 lowered code: its parameters, locals, temporaries and deepest operand stack) and for each frame of the deepest chain of
 folded calls below it, plus 3 units if it can be reached through a function value, a slot or a call site
-(`MeteringPlan`); each host entry adds 12 (`HostEntryState.enterMetered`), each event dispatch 10
+(`MeteringPlan`); each host entry adds 12 (`HostEntryState.enterMetered`), each event dispatch and each tick 10
 (`EventRegistry.snapshot`). Passing the limit traps `call depth exceeded` before the JVM stack ends, an ordinary trap
 reported at the call. The default, 4,096 units, keeps a 1 MB stack safe by the rule `(T − 128 KB) / 128 / 1.25`, which
 `ResourceLimits` documents; `CallDepthStackTest` measures every path in child JVMs and checks each is charged at least
@@ -95,3 +98,20 @@ by module index, the active subscriptions each module owns, changed only where a
 stops being active (`subscribe`, `cancel`, `withdraw`, `cancelUncounted`, `reinstateHandler`, a restore's loaded
 subscriptions, and `EventRegistry.reinstate`, which withdraws the entries made since the recorded count), and
 `subscribe` checks it against `ResourceLimits.maxSubscriptions` before any change, in a metered VM only.
+**The coroutine cap** (M10): the scheduler keeps a second `SubscriptionCounts`, of the live coroutines each module
+started, the module whose code ran `start` (recorded in the frame), changed at a start and at a coroutine's end;
+`start` checks it against `ResourceLimits.maxCoroutines` before any change, in a metered VM only, and so does
+`setLimits`. A start also charges its frame, `Meter.FRAME_BYTES` and 4 or 8 bytes per frame slot, to the call's
+allocation budget and to the VM size, which the coroutine's end gives back. The suspended frames are roots of the
+recount and of the VM size's walk: what a frame's counted slots reference is counted as any counted reference's,
+except a string or a frozen copy, which the frame's fixed bytes already count.
+**Ticks** (M10, milestone 10 design 7.1). A tick is a dispatch whose handlers are the ready coroutines: `advance` is a
+host entry that, when it is the outermost call or one a transaction's action makes directly, sets the grant flag as a
+host raise does (`HostEntry.wrapTick`), and the tick's record (`DispatchStack.pushTick`) then sets the call's budget
+aside and runs each coroutine on the share of its **starting module** (`DispatchStack.startCoroutine`), whichever
+module's function it runs, so a module that starts another's exported coroutines spends its own share. Its trap
+allowance is keyed the same way; a module whose share is spent, or whose coroutines used up the allowance, is held for
+the rest of the tick. A tick nested in a script call runs on the call's budget, and a budget trap ends it at once. The
+tick adds the dispatch's 10 depth units, each resume counts from the tick's depth, and the depth is restored at each
+suspension and trap (CD4). The tick's own work, the sort of an end's live waiters (`k × ceil(log2 k)` steps) and the
+charge of a coroutine's trap, is charged on the share of the coroutine whose end or trap it serves.

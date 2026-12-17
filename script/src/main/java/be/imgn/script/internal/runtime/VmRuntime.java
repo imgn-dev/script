@@ -15,6 +15,8 @@ import be.imgn.script.internal.runtime.InstalledModule.State;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineStarter;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.DispatchStack;
 import be.imgn.script.internal.runtime.support.EventSubscriber;
@@ -28,6 +30,7 @@ import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
+import be.imgn.script.internal.runtime.support.Scheduler;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Subscription;
@@ -53,7 +56,9 @@ import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.invoke.MutableCallSite;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -67,6 +72,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
+import java.util.function.DoubleConsumer;
 import org.jspecify.annotations.Nullable;
 
 /// The internal state of one VM: its engine's shared state, its services, its random generator, the state its host
@@ -106,6 +112,12 @@ public final class VmRuntime {
     private final GlobalBridgeCompiler globalBridges;
     private final HostArrayBindings hostArrays;
     private final VmEvents events;
+
+    /// The VM's coroutines (milestone 10 design 3.2).
+    private final Scheduler scheduler;
+
+    /// The host entry through which [#advance(float)] ticks the scheduler, made the first time it is used.
+    private @Nullable DoubleConsumer advanceEntry;
 
     /// The VM's module indices, fault counts and disabled modules (milestone 8 design 11).
     private final ModuleFaults faults;
@@ -198,13 +210,15 @@ public final class VmRuntime {
         this.hostArrays = new HostArrayBindings(engineState.definitions(), meter);
         var dispatches = new DispatchStack(meter, timing ? newTimer(meter) : null);
         this.faults = new ModuleFaults(dispatches, this::indexOfInstalled);
-        this.entryState = new HostEntryState(registers, pinStack, this::countRoots, meter, dispatches, faults);
+        this.entryState = new HostEntryState(
+                registers, pinStack, this::countRoots, meter, dispatches, faults, this::recountCoroutines);
         this.unitDefiner = unitDefiner;
         this.dependantRegistrar = dependantRegistrar;
         this.globals = new GlobalState(engineState.definitions());
         this.snippets = new VmSnippets(engineState, globals, entryState, this::defineUnit);
         this.globalBridges = new GlobalBridgeCompiler(engineState.javaClasses());
         this.events = new VmEvents(engineState, entryState, faults);
+        this.scheduler = new Scheduler(pinStack, registers, meter, dispatches, events, newResumer());
     }
 
     /// Returns the timer of a VM of a timed engine (milestone 9 design 4.3), whose clock is the JVM's, unless a test
@@ -241,10 +255,12 @@ public final class VmRuntime {
         entryState.requireLimitsUnlocked();
         if (meter != null) {
             requireSubscriptionsWithin(newLimits.maxSubscriptions());
+            requireCoroutinesWithin(newLimits.maxCoroutines());
         }
         limits = newLimits;
         if (meter != null) {
             events.subscriptionCounts().setCap(newLimits.maxSubscriptions());
+            scheduler.counts().setCap(newLimits.maxCoroutines());
             meter.setLimits(newLimits.executionBudget(), newLimits.callDepth(), newLimits.maxVmSize());
             meter.setAllocationLimits(
                     newLimits.allocationBudget(), newLimits.maxCollectionLength(), newLimits.maxStringLength());
@@ -263,6 +279,73 @@ public final class VmRuntime {
                         + " subscriptions, more than maxSubscriptions " + cap);
             }
         }
+    }
+
+    /// Checks that no installed module started more live coroutines than `cap` (milestone 10 design 7.2).
+    ///
+    /// @throws IllegalArgumentException naming the first module, in installation order, that did
+    private void requireCoroutinesWithin(int cap) {
+        var counts = scheduler.counts();
+        for (var module : modulesByName.values()) {
+            var count = counts.count(module.links().moduleIndex());
+            if (count > cap) {
+                throw new IllegalArgumentException("module '" + module.name() + "' started " + count
+                        + " live coroutines, more than maxCoroutines " + cap);
+            }
+        }
+    }
+
+    /// Advances the VM's clock by `seconds` and resumes the coroutines that are ready (milestone 10 design 3.2),
+    /// through a host entry, the entry point `tick`: an outermost tick, or one a transaction's action makes
+    /// directly, grants each module a share of the budget for the coroutines it started (design 7.1).
+    ///
+    /// @throws IllegalStateException if the VM is unusable or a tick runs
+    /// @throws ScriptTrap the first trap a coroutine ended with, the later ones suppressed
+    public void advance(float seconds) {
+        entryState.requireUsable();
+        if (scheduler.ticking()) {
+            throw new IllegalStateException(Scheduler.TICK_REFUSAL);
+        }
+        var entry = advanceEntry;
+        if (entry == null) {
+            entry = newAdvanceEntry();
+            advanceEntry = entry;
+        }
+        // A proxy calls the handle without the engine's Java code catching Throwable, as HostCalls.call does.
+        entry.accept(seconds);
+    }
+
+    /// Returns the host entry of [#advance(float)]: [#tick(Scheduler, double)] bound to the scheduler.
+    private DoubleConsumer newAdvanceEntry() {
+        try {
+            var tick = MethodHandles.lookup()
+                    .findStatic(
+                            VmRuntime.class, "tick", MethodType.methodType(void.class, Scheduler.class, double.class))
+                    .bindTo(scheduler);
+            return MethodHandleProxies.asInterfaceInstance(DoubleConsumer.class, HostEntry.wrapTick(tick, entryState));
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("the tick of the scheduler is not accessible", exception);
+        }
+    }
+
+    /// Returns the resumer of the VM's scheduler: a proxy of the exact invoker of a resume slot's target, its
+    /// function value `null`, which a resume method ignores.
+    private static Scheduler.Resumer newResumer() {
+        var invoker =
+                MethodHandles.exactInvoker(MethodType.methodType(int.class, FunctionValue.class, CoroutineFrame.class));
+        var withoutValue = MethodHandles.insertArguments(invoker, 1, (Object) null);
+        return MethodHandleProxies.asInterfaceInstance(Scheduler.Resumer.class, withoutValue);
+    }
+
+    /// Ticks `scheduler` by `seconds`, a `float` widened to cross the `DoubleConsumer` proxy. Package-private, not
+    /// private, because only its method handle uses it.
+    static void tick(Scheduler scheduler, double seconds) {
+        scheduler.tick((float) seconds);
+    }
+
+    /// Returns the VM's scheduler of coroutines (milestone 10 design 3.2).
+    public Scheduler scheduler() {
+        return scheduler;
     }
 
     /// Returns the VM's meter, `null` in an unmetered VM; for tests.
@@ -470,6 +553,16 @@ public final class VmRuntime {
     /// @throws IllegalArgumentException if no module of that name is installed
     public void enableModule(String moduleName) {
         faults.enable(installedModule(moduleName));
+    }
+
+    /// Cancels every live coroutine the installed module `moduleName` started or whose function it defines
+    /// (milestone 10 design 7.3), and returns how many it cancelled.
+    ///
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws IllegalStateException if the VM is unusable, or a reload's journal is open
+    public int cancelCoroutines(String moduleName) {
+        entryState.requireUsable();
+        return scheduler.cancelOfModule(installedIndex(moduleName));
     }
 
     /// Returns whether the installed module `moduleName` is enabled (milestone 8 design FI3).
@@ -708,6 +801,7 @@ public final class VmRuntime {
                 // of this one still calls its code.
                 var slots = FunctionConstants.slotsOf(moduleName, compiled.linkage(), linkageTable);
                 events.cancelInstallation(installation, slots);
+                scheduler.cancelInstallation(slots, links.moduleIndex());
                 FunctionConstants.retire(moduleName, compiled.linkage(), linkageTable);
                 keepRetired(slots, schema);
                 adjustSize(-cellBytes(module));
@@ -1244,17 +1338,18 @@ public final class VmRuntime {
     }
 
     /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return
-    /// registers, a new cell for each module variable, so that a module installed in two VMs, or installed
-    /// again after its initialiser failed, has cells of its own, the VM's cell of each global variable, and of
-    /// each scalar of one of a struct type, the call site of each host function and of each published function
+    /// registers, a new cell for each module variable, so that a module installed in two VMs, or installed again
+    /// after its initialiser failed, has cells of its own, the VM's cell of each global variable, and of each
+    /// scalar of one of a struct type, the call site of each host function and of each published function
     /// (milestone 6 design 7.2), the VM's value of each published function's path, the engine's exception mapping
     /// of each mapped Java member (milestone 3 design 7.5), the entries of collections
     /// ([#resolveCollectionLinkage]), a new immortal value of each function of the module `moduleName` the unit
-    /// takes as a value and of each of its lambdas that captures nothing, a new slot of each of its lambdas
-    /// that captures, all linked once the unit is defined ([FunctionConstants]), the VM's converter to each host
+    /// takes as a value and of each of its lambdas that captures nothing, a new slot of each of its lambdas that
+    /// captures, all linked once the unit is defined ([FunctionConstants]), the VM's converter to each host
     /// functional interface the unit converts to (milestone 6 design 5.2, [AdapterUnits]), the VM's call site of
     /// each event it raises and, for the installation `installation` of a module, its subscriber of each event it
-    /// subscribes to (milestone 6 design 9.3).
+    /// subscribes to (milestone 6 design 9.3), the VM's starter of coroutines of the module starting them, and a
+    /// new resume slot of each coroutine function of the module (milestone 10 design 4.1).
     private List<Object> resolveLinkage(List<LinkageRequest> requests, ModuleLinks links, long installation) {
         var entries = new ArrayList<Object>();
         // Looked up only, never iterated: the shapes of this unit, by descriptor.
@@ -1284,9 +1379,11 @@ public final class VmRuntime {
                         case LinkageRequest.FunctionConstant _,
                                 LinkageRequest.LambdaConstant _,
                                 LinkageRequest.DeclaredHandler _,
-                                LinkageRequest.FunctionSlotEntry _ -> functionEntryOf(request, links);
-                        case LinkageRequest.Event event -> events.callSite(event.path());
-                        case LinkageRequest.EventSubscriber subscriber -> subscriberOf(subscriber, links, installation);
+                                LinkageRequest.FunctionSlotEntry _,
+                                LinkageRequest.CoroutineSlot _ -> functionEntryOf(request, links);
+                        case LinkageRequest.Event _,
+                                LinkageRequest.EventSubscriber _,
+                                LinkageRequest.CoroutineStarter _ -> dispatchEntryOf(request, links, installation);
                         case LinkageRequest.CollectionLinkage collectionRequest ->
                             resolveCollectionLinkage(collectionRequest, shapes);
                     });
@@ -1304,6 +1401,26 @@ public final class VmRuntime {
                 installedLinks(method.module()).callSite(method.methodName(), method.descriptor());
             default -> throw new IllegalArgumentException("not the request of a script call site: " + request);
         };
+    }
+
+    /// Returns the entry of `request`, through which code raises an event, subscribes to one or starts coroutines,
+    /// for the installation `installation` whose links are `links`.
+    private Object dispatchEntryOf(LinkageRequest request, ModuleLinks links, long installation) {
+        return switch (request) {
+            case LinkageRequest.Event event -> events.callSite(event.path());
+            case LinkageRequest.EventSubscriber subscriber -> subscriberOf(subscriber, links, installation);
+            case LinkageRequest.CoroutineStarter starter -> starterOf(starter, links);
+            default -> throw new IllegalArgumentException("not the request of a dispatch entry: " + request);
+        };
+    }
+
+    /// Returns the starter of coroutines `request` names (milestone 10 design 4.1): the VM's scheduler with the
+    /// index of the starting module, the unit's own, whose links are `links`, or the installed module whose scope
+    /// a console snippet is compiled in.
+    private CoroutineStarter starterOf(LinkageRequest.CoroutineStarter request, ModuleLinks links) {
+        var module = request.module();
+        var index = module.equals(links.moduleName()) ? links.moduleIndex() : indexOfInstalled(module);
+        return new CoroutineStarter(scheduler, index, request.owning());
     }
 
     /// Returns the subscriber `request` names, for the installation `installation` of the module `moduleName`.
@@ -1489,6 +1606,12 @@ public final class VmRuntime {
     /// a list's otherwise (milestone 5 design 2.4).
     private static Object emptyStorage(ColumnShape shape) {
         return shape.isMap() ? MapStorage.createEmpty(shape) : ColumnStorage.createEmpty(shape);
+    }
+
+    /// Rebuilds the scheduler's per-module counts of live coroutines, for a recount
+    /// ([Scheduler#recountCoroutines()]).
+    private void recountCoroutines() {
+        scheduler.recountCoroutines();
     }
 
     /// Returns the counted references outside storages, the roots of a recount ([VmRoots#countRoots()]).

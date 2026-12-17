@@ -31,6 +31,12 @@ final class ScriptRules {
                 > 1) {
             throw new TestScriptException("a test can expect fault counts at most once");
         }
+        if (script.expectations().stream()
+                        .filter(Expectation.ExpectedCoroutines.class::isInstance)
+                        .count()
+                > 1) {
+            throw new TestScriptException("a test can expect the live coroutines at most once");
+        }
         validateInstallTraps(script);
         validateLoadTogether(script);
         validateOutputBeforeErrors(script);

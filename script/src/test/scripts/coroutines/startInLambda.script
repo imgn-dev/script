@@ -1,0 +1,15 @@
+// A lambda may start a coroutine of its module, and pass on its captures as arguments.
+coroutine fn echo(text: string) {
+    wait next;
+    print(text);
+}
+
+fn later(make: fn()) {
+    make();
+}
+
+let word = "Kyiv";
+later(fn() { start echo(word); });
+// advance: 0.016
+// expect: Kyiv
+// expect coroutines: 0

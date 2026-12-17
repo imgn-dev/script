@@ -57,6 +57,9 @@ sealed interface Expectation {
         }
     }
 
+    /// `// expect coroutines: N` (milestone 10): at the end of the file, `N` coroutines live.
+    record ExpectedCoroutines(int commentLine, int count) implements Expectation {}
+
     /// `// expect install trap: description` (milestone 6 plan, refinement 3): the installation of the module section
     /// the comment is in traps with this description, its innermost script frame on the comment's line, and the
     /// file goes on with the next section.

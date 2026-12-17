@@ -35,6 +35,9 @@ import org.jspecify.annotations.Nullable;
 /// a reported import, is not recorded.
 public final class SymbolRecorder {
 
+    /// What a coroutine function's type starts with, as its declaration writes it (milestone 10 design 8).
+    private static final String COROUTINE_PREFIX = "coroutine ";
+
     private final SourceText source;
     private final List<Token> tokens;
     private final String moduleName;
@@ -334,10 +337,11 @@ public final class SymbolRecorder {
             var key = owner == null ? function.name() : ModuleInterface.memberKey(owner.name(), function.name());
             definition = foreign(module, key);
         }
+        var type = new FunctionType(function.parameterTypes(), function.returnType()).displayName();
         return new SymbolInfo(
                 OverloadableOperator.displayNameOf(function.name()),
                 owner == null ? SymbolInfo.Kind.FUNCTION : SymbolInfo.Kind.METHOD,
-                new FunctionType(function.parameterTypes(), function.returnType()).displayName(),
+                function.coroutine() ? COROUTINE_PREFIX + type : type,
                 reference,
                 definition,
                 module);

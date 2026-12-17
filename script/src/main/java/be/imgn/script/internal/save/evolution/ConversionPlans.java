@@ -110,6 +110,7 @@ final class ConversionPlans {
         var savedScalar = savedType instanceof SavedType.JavaClass
                 || (savedType instanceof SavedType.Simple(var kind)
                         && kind != SaveFormat.TYPE_SUBSCRIPTION
+                        && kind != SaveFormat.TYPE_COROUTINE
                         && kind != SaveFormat.TYPE_UNIT);
         if (!savedScalar || !Fillers.isScalar(current)) {
             log.refuse(mismatch, answer, "is not possible: only values of scalar types convert");
@@ -141,6 +142,7 @@ final class ConversionPlans {
             case SaveFormat.TYPE_F32 -> ConversionPlan.LeafKind.FLOAT;
             case SaveFormat.TYPE_BOOL -> ConversionPlan.LeafKind.BOOL;
             case SaveFormat.TYPE_SUBSCRIPTION -> ConversionPlan.LeafKind.SUBSCRIPTION;
+            case SaveFormat.TYPE_COROUTINE -> ConversionPlan.LeafKind.COROUTINE;
             default -> ConversionPlan.LeafKind.STRING;
         };
     }

@@ -21,20 +21,27 @@ final class FunctionEntryReader {
     /// The number of lambdas each entry is, with the lambdas enclosing it: 0 for any other kind.
     private final int[] lambdaDepths;
 
+    /// The format version of the save: version 1 has no coroutine function.
+    private final int version;
+
     /// Creates the reader of an entry of a table whose types are `types`, whose earlier entries are `earlier` and
-    /// whose entries' lambda depths go to `lambdaDepths`.
-    FunctionEntryReader(SaveInput input, List<SavedType> types, List<SavedFunctionEntry> earlier, int[] lambdaDepths) {
+    /// whose entries' lambda depths go to `lambdaDepths`, in a save of format `version`.
+    FunctionEntryReader(
+            SaveInput input, List<SavedType> types, List<SavedFunctionEntry> earlier, int[] lambdaDepths, int version) {
         this.input = input;
         this.types = types;
         this.earlier = earlier;
         this.lambdaDepths = lambdaDepths;
+        this.version = version;
     }
 
     /// Reads the entry of index `index`.
     SavedFunctionEntry read(int index) {
         var offset = input.position();
         var kind = input.readByte();
-        if (kind > SaveFormat.FUNCTION_GLOBAL_PATH) {
+        var lastKind =
+                version == SaveFormat.VERSION_1 ? SaveFormat.FUNCTION_GLOBAL_PATH : SaveFormat.FUNCTION_COROUTINE;
+        if (kind > lastKind) {
             throw input.failure(offset, "unknown function kind " + kind);
         }
         var module = input.readString("a module name");
@@ -45,6 +52,9 @@ final class FunctionEntryReader {
         if (ordinal > Integer.MAX_VALUE) {
             throw input.failure(ordinalOffset, "an ordinal of " + ordinal + " is above the maximum");
         }
+        if (kind == SaveFormat.FUNCTION_COROUTINE && ordinal != 0) {
+            throw input.failure(ordinalOffset, "a coroutine function has the ordinal " + ordinal + ", not 0");
+        }
         var fingerprint = input.readLong();
         var typeOffset = input.position();
         var type = input.readIndex(types.size(), "type");
@@ -53,8 +63,11 @@ final class FunctionEntryReader {
         }
         var captures = kind == SaveFormat.FUNCTION_LAMBDA ? readCaptures() : List.<SavedFunctionEntry.Capture>of();
         var bodyFingerprint = kind == SaveFormat.FUNCTION_HANDLER ? input.readLong() : 0L;
+        var coroutine = kind == SaveFormat.FUNCTION_COROUTINE
+                ? new CoroutineEntryReader(input, types).read(offset, (SavedType.Function) types.get(type))
+                : null;
         return new SavedFunctionEntry(
-                kind, module, name, enclosing, (int) ordinal, fingerprint, type, captures, bodyFingerprint);
+                kind, module, name, enclosing, (int) ordinal, fingerprint, type, captures, bodyFingerprint, coroutine);
     }
 
     private int readEnclosing(int index, int kind, String module) {

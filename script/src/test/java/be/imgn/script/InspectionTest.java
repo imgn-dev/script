@@ -25,6 +25,39 @@ import org.junit.jupiter.params.provider.EnumSource;
 @EnumSource(Metering.class)
 class InspectionTest {
 
+    /// Coroutines that wait for each kind of thing; their lines are part of the tests.
+    private static final String QUESTS = """
+            export coroutine fn ask(n: i32) -> i32 {
+                wait next;
+                return n * 10;
+            }
+            coroutine fn sleeper() {
+                wait 1.5;
+            }
+            var ready = false;
+            coroutine fn patient() {
+                wait until ready;
+            }
+            coroutine fn asker() {
+                let answer = wait ask(4);
+                print("answer ${answer}");
+            }
+            coroutine fn joiner(other: Coroutine) {
+                wait other;
+            }
+            coroutine fn ticker() {
+                wait next;
+                wait next;
+            }
+            export fn begin() {
+                start sleeper();
+                start patient();
+                start asker();
+                let ticking = start ticker();
+                start joiner(ticking);
+            }
+            """;
+
     private final Metering metering;
     private final List<String> printed = new ArrayList<>();
 
@@ -330,6 +363,105 @@ class InspectionTest {
                         new Inspection.Handler("hit", "b", "b.react"),
                         new Inspection.Handler("hit", "a", "a.on hit#1"),
                         new Inspection.Handler("tick", "a", "a.on tick#1"));
+    }
+
+    /// The live coroutines come in start order (milestone 10 design 8), a child that `wait f(args)` started before
+    /// its owner, each with its function, the module whose code started it, what it waits for, and the line of its
+    /// `wait`; a tick moves them on, and those that ended are gone.
+    @Test
+    void coroutinesAreListedInStartOrderWithTheirModuleStateAndLocation() {
+        var vm = newVm();
+        vm.load(Source.of("quests.script", QUESTS));
+        vm.load(Source.of("game.script", "import quests;\nexport fn go() { start quests.ask(1); }"));
+        vm.call("quests", "begin");
+        vm.call("game", "go");
+
+        assertThat(vm.inspect().coroutines())
+                .containsExactly(
+                        new Inspection.Coroutine("quests.sleeper", "quests", "waiting 1.5 s", "quests.script:6"),
+                        new Inspection.Coroutine(
+                                "quests.patient", "quests", "waiting until a condition", "quests.script:10"),
+                        new Inspection.Coroutine(
+                                "quests.ask", "quests", "waiting for the next tick", "quests.script:2"),
+                        new Inspection.Coroutine(
+                                "quests.asker", "quests", "waiting for quests.ask", "quests.script:13"),
+                        new Inspection.Coroutine(
+                                "quests.ticker", "quests", "waiting for the next tick", "quests.script:20"),
+                        new Inspection.Coroutine(
+                                "quests.joiner", "quests", "waiting for quests.ticker", "quests.script:17"),
+                        new Inspection.Coroutine("quests.ask", "game", "waiting for the next tick", "quests.script:2"));
+
+        vm.advance(1f);
+
+        assertThat(printed).containsExactly("answer 40");
+        assertThat(vm.inspect().coroutines())
+                .containsExactly(
+                        new Inspection.Coroutine("quests.sleeper", "quests", "waiting 0.5 s", "quests.script:6"),
+                        new Inspection.Coroutine(
+                                "quests.patient", "quests", "waiting until a condition", "quests.script:10"),
+                        new Inspection.Coroutine(
+                                "quests.ticker", "quests", "waiting for the next tick", "quests.script:21"),
+                        new Inspection.Coroutine(
+                                "quests.joiner", "quests", "waiting for quests.ticker", "quests.script:17"));
+        vm.cancelCoroutines("quests");
+        assertThat(vm.inspect().coroutines()).isEmpty();
+    }
+
+    /// A coroutine function is listed as a function, its type written with `coroutine`.
+    @Test
+    void aCoroutineFunctionIsAFunctionDefinition() {
+        var vm = newVm();
+        vm.load(Source.of("quests.script", QUESTS));
+
+        var ask = moduleDefinition(vm.inspect(), "quests", "ask");
+
+        assertThat(ask.kind()).isEqualTo(Kind.FUNCTION);
+        assertThat(ask.type()).isEqualTo("coroutine fn(i32) -> i32");
+        assertThat(ask.exported()).isTrue();
+    }
+
+    /// A host function that a coroutine's code calls sees it running, at the `wait` it resumed from; its first run,
+    /// inside its `start`, is the starting code's, and lists nothing.
+    @Test
+    void aCoroutineWhoseCodeRunsIsRunning() {
+        var seen = new ArrayList<List<Inspection.Coroutine>>();
+        var holder = new Vm[1];
+        var vm = newVm(builder -> builder.defineFunction(
+                "look", Runnable.class, () -> seen.add(holder[0].inspect().coroutines())));
+        holder[0] = vm;
+        vm.load(Source.of("probe.script", """
+                coroutine fn walk() {
+                    look();
+                    wait next;
+                    look();
+                }
+                export fn begin() { start walk(); }
+                """));
+
+        vm.call("probe", "begin");
+        vm.advance(0.5f);
+
+        assertThat(seen)
+                .containsExactly(
+                        List.of(),
+                        List.of(new Inspection.Coroutine("probe.walk", "probe", "running", "probe.script:3")));
+        assertThat(vm.inspect().coroutines()).isEmpty();
+    }
+
+    /// A coroutine that a reload resets to its start waits for the next tick at its declaration's line.
+    @Test
+    void aResetCoroutineIsAtItsDeclaration() {
+        var vm = newVm();
+        vm.load(Source.of("m.script", "coroutine fn walk() {\n    wait 5.0;\n}\nexport fn begin() { start walk(); }"));
+        vm.call("m", "begin");
+
+        vm.reload(
+                List.of(Source.of(
+                        "m.script", "\ncoroutine fn walk() {\n    wait 6.0;\n}\nexport fn begin() { start walk(); }")),
+                mismatch -> Resolution.reset());
+
+        assertThat(vm.inspect().coroutines())
+                .containsExactly(new Inspection.Coroutine("m.walk", "m", "waiting for the next tick", "m.script:2"));
     }
 
     @Test

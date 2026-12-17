@@ -19,8 +19,25 @@ public final class SubscriptionCounts {
     /// VM.
     private int cap = Integer.MAX_VALUE;
 
+    /// Whether these are the counts of live coroutines by starting module (milestone 10 design 7.2), whose cap
+    /// traps with `too many coroutines`, rather than of active subscriptions.
+    private final boolean coroutines;
+
     /// Creates the counts of a VM without subscriptions, and without a cap.
-    public SubscriptionCounts() {}
+    public SubscriptionCounts() {
+        this(false);
+    }
+
+    private SubscriptionCounts(boolean coroutines) {
+        this.coroutines = coroutines;
+    }
+
+    /// Creates the counts of the live coroutines of a VM by starting module (milestone 10 design 7.2), which has
+    /// none, without a cap: the same bookkeeping as subscriptions, whose cap is
+    /// [be.imgn.script.ResourceLimits#maxCoroutines()].
+    public static SubscriptionCounts ofCoroutines() {
+        return new SubscriptionCounts(true);
+    }
 
     /// Sets the cap, which applies to the next `subscribe` (AL7: a cap on state, read as it is now).
     public void setCap(int maxSubscriptions) {
@@ -34,10 +51,11 @@ public final class SubscriptionCounts {
 
     /// Checks that the module of index `moduleIndex` may own one more subscription.
     ///
-    /// @throws be.imgn.script.ScriptTrap `too many subscriptions`, if it owns as many as the cap allows
+    /// @throws be.imgn.script.ScriptTrap `too many subscriptions`, or `too many coroutines`, if it owns as many as
+    ///     the cap allows
     void checkCap(int moduleIndex) {
         if (count(moduleIndex) >= cap) {
-            throw Traps.tooManySubscriptions(cap);
+            throw coroutines ? Traps.tooManyCoroutines(cap) : Traps.tooManySubscriptions(cap);
         }
     }
 
@@ -54,8 +72,24 @@ public final class SubscriptionCounts {
         counts[moduleIndex]--;
     }
 
+    /// Sets every count to 0, keeping the room for modules: what a rebuild of the counts starts from.
+    void clear() {
+        Arrays.fill(counts, 0);
+    }
+
     /// Returns the active subscriptions the module of index `moduleIndex` owns.
     public int count(int moduleIndex) {
         return moduleIndex < counts.length ? counts[moduleIndex] : 0;
+    }
+
+    /// Returns a copy of the counts, by module index, which [#restore(int[])] puts back: what a scheduler's journal
+    /// records (milestone 10 design 7.4).
+    int[] copy() {
+        return Arrays.copyOf(counts, counts.length);
+    }
+
+    /// Puts back `recorded`, counts that [#copy()] returned and nothing else holds.
+    void restore(int[] recorded) {
+        counts = recorded;
     }
 }

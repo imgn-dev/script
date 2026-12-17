@@ -1,0 +1,16 @@
+// A handler may start a coroutine of its module.
+on tick(dt) {
+    start blink(dt);
+}
+
+coroutine fn blink(dt: f32) {
+    print("on ${dt}");
+    wait next;
+    print("off ${dt}");
+}
+
+// snippet: void
+events.tick.raise(1.0); // expect: on 1.0
+// advance: 0.016
+// expect: off 1.0
+// expect coroutines: 0

@@ -98,7 +98,9 @@ with an inlined lambda against a hand-written compaction of Java columns and `Ar
 `EventBenchmark` (a host raise through `vm.event` to ten subscribed handlers against a Java loop over ten lambdas),
 `ModuleBenchmark` (a call of an imported module's function against the same function in the calling module),
 `LambdaBenchmark` (a capturing lambda passed as a scoped value to a helper, and a stored lambda's creation) and
-`JavaCallbackBenchmark` (Java calling a script callback through its proxy). JMH's version is not managed by the parent
+`JavaCallbackBenchmark` (Java calling a script callback through its proxy). M10 adds `CoroutineBenchmark` (a start, a
+suspension and its resume, a tick of 2,000 coroutines against hand-written Java state machines, and the save and
+restore of a VM holding them). JMH's version is not managed by the parent
 and is set in the benchmark POM. `ci.yml` builds the module as part of `verify`; each milestone records its figures in
 its `benchmarks.md`.
 
@@ -125,4 +127,6 @@ and a struct, `achievements` and `loot` importing it), declared handlers and sub
 sorting drops with `sortBy` and removing expired ones with `removeWhere`, and script functions passed to the host as
 callbacks (a damage rule as an `IntBinaryOperator`, alarms of a host timer). *(M7)* The saves example, the brief's last,
 saves a party's game between turns and restores it into a new VM, restores a save into a patched module through a
-`Migration`, and reloads a module while the game runs.
+`Migration`, and reloads a module while the game runs. *(M10)* The cutscene example,
+`be.imgn.script.examples.cutscene`, plays a timed cutscene and a quest as coroutines that wait for seconds, for one
+another and for the player's dialogue choice, the host advancing the VM each tick and saving it mid-scene.

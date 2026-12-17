@@ -1,4 +1,4 @@
-### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M6, M8, M9)*
+### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M6, M8, M9, M10)*
 
 A trap is a `ScriptTrap` (a `RuntimeException`) with a `TrapKind`, a message, the module at fault, a script stack trace
 and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw them.
@@ -227,6 +227,15 @@ with the later ones suppressed. A JVM `Error` in a handler ends the dispatch and
 without the listener or the later handlers: a stack overflow among them, which reaches the host as `call depth
 exceeded`. In a metered engine, a handler's counted depth trap is an ordinary trap, after which the dispatch restores
 the depth it recorded and goes on (milestone 8 design ED7).
+
+**Traps in coroutines** *(M10)*. A tick (5.12) handles a coroutine's trap as the dispatcher handles a handler's without
+a listener: the resume's frames are unwound to the pin depth it began at, the trap is counted once as a fault of the
+module it names, and, unless a dispatch of the VM reported it already, it costs the tick one of the reported traps of
+the coroutine's starting module and, in a metered engine, the trap's steps and bytes; the tick goes on with the other
+coroutines and throws the first trap at its end, the later ones suppressed. The trap ends its coroutine, which cancels
+the coroutine's waiters. A trap in a coroutine's first run, inside `start`, leaves the `start` as a call's trap does. A
+JVM `Error` leaving a resume, a `start` or the tick ends the resumed coroutine as trapped in a `finally`, and the tick
+restores its own state before the error goes on, so no coroutine stays running.
 
 **State after a trap.** The VM stays consistent: every runtime structure finishes or undoes its own operation before a
 trap can be thrown, and per-call bookkeeping (the pin stack, 4.3; M8's call depth) is reset when the call unwinds, and

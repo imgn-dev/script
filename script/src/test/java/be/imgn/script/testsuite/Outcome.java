@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 /// variables'
 ///     bridges, in the order they were compiled, for the digest of unmetered classes ([ClassDigests])
 /// @param faultCounts the fault count of each module of the file installed at its end, by name (milestone 8)
+/// @param liveCoroutines the number of coroutines live at the end of the file (milestone 10)
 record Outcome(
         List<String> output,
         List<Diagnostic> diagnostics,
@@ -34,7 +35,8 @@ record Outcome(
         List<String> roundTripProblems,
         List<BatchResult> batches,
         List<GeneratedClass> classes,
-        Map<String, Long> faultCounts) {
+        Map<String, Long> faultCounts,
+        int liveCoroutines) {
 
     Outcome {
         output = List.copyOf(output);
@@ -54,7 +56,7 @@ record Outcome(
             List<InstallTrap> installTraps,
             @Nullable ScriptTrap trap,
             List<String> classProblems) {
-        this(output, diagnostics, installTraps, trap, classProblems, List.of(), List.of(), List.of(), Map.of());
+        this(output, diagnostics, installTraps, trap, classProblems, List.of(), List.of(), List.of(), Map.of(), 0);
     }
 
     /// The trap of an installation that was expected to trap (milestone 6 plan, refinement 3).

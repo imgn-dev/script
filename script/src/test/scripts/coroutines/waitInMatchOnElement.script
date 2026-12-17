@@ -1,0 +1,29 @@
+// A `match` or an `if let` on an element of a collection may suspend in its arms: the arm's bindings own what they
+// hold, and a change to the collection while the coroutine waits does not reach them.
+// setup: function check as invariants.check
+var slots: List<Option<List<i32>>> = [Some([1, 2]), None];
+
+coroutine fn matching() {
+    match slots[0] {
+        Some(items) => {
+            wait next;
+            print(items.length); // expect: 2
+        },
+        None => print("none"),
+    }
+}
+
+coroutine fn binding() {
+    if let Some(items) = slots[0] {
+        wait next;
+        print(items[1]);         // expect: 2
+    }
+}
+
+start matching();
+start binding();
+// snippet in waitInMatchOnElement: void
+slots[0] = None;
+invariants.check();
+// advance: 0.016
+// expect coroutines: 0

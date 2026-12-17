@@ -2,21 +2,28 @@ package be.imgn.script.internal.compiler;
 
 import be.imgn.script.internal.layout.LayoutDescription;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.CoroutineFrameLayout;
+import be.imgn.script.internal.semantics.FunctionSymbol;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.ModuleSyntax;
 import be.imgn.script.internal.vm.DeepLayoutFingerprint;
 import be.imgn.script.internal.vm.ModuleStateSchema;
+import be.imgn.script.internal.vm.ModuleStateSchema.Coroutine;
 import be.imgn.script.internal.vm.ModuleStateSchema.FieldDefault;
 import be.imgn.script.internal.vm.ModuleStateSchema.TypeLayout;
 import be.imgn.script.internal.vm.ModuleStateSchema.Variable;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /// Computes the state schema of a compiled module (milestone 7 design 7.3): its variables, its types with their
@@ -46,7 +53,8 @@ final class StateSchemas {
                 typesOf(checked.types(), layouts, fingerprints),
                 table.namedFunctions(checked),
                 table.lambdas(checked),
-                table.handlers(checked, syntax));
+                table.handlers(checked, syntax),
+                coroutinesOf(moduleName, lowered));
     }
 
     /// Returns the module variables `module` declares, in declaration order.
@@ -124,5 +132,76 @@ final class StateSchemas {
             }
         }
         return defaults;
+    }
+
+    /// Returns the coroutine functions of `lowered`, the module `moduleName` lowered, in source order, each with
+    /// its frame as lowering laid it out (milestone 10 design 6.1).
+    private static List<Coroutine> coroutinesOf(String moduleName, BoundModule lowered) {
+        var coroutines = new ArrayList<Coroutine>();
+        for (var function : lowered.functions()) {
+            var frame = function.frame();
+            if (frame == null) {
+                continue;
+            }
+            var symbol = function.symbol();
+            var positions = new IdentityHashMap<CoroutineFrameLayout.FrameVariable, Integer>();
+            var variables = new ArrayList<ModuleStateSchema.FrameVariable>();
+            for (var variable : frame.variables()) {
+                positions.put(variable, positions.size());
+            }
+            for (var variable : frame.variables()) {
+                variables.add(new ModuleStateSchema.FrameVariable(
+                        variable.name(), variable.variable().type(), variable.role(), heldPosition(frame, variable)));
+            }
+            var states = new ArrayList<ModuleStateSchema.FrameState>();
+            for (var state : frame.states()) {
+                var liveSet = new ArrayList<Integer>();
+                state.liveSet().forEach(variable -> liveSet.add(positions.get(variable)));
+                var callee = state.callee();
+                states.add(new ModuleStateSchema.FrameState(
+                        state.form(),
+                        callee == null ? null : coroutineIdentityOf(Objects.requireNonNull(callee.module()), callee),
+                        liveSet,
+                        state.line(),
+                        state.until()));
+            }
+            coroutines.add(new Coroutine(
+                    coroutineIdentityOf(moduleName, symbol),
+                    new FunctionType(symbol.parameterTypes(), symbol.returnType()),
+                    frame.fingerprint(),
+                    variables,
+                    states,
+                    frame.shape(),
+                    declarationLine(lowered, symbol)));
+        }
+        return coroutines;
+    }
+
+    /// Returns the source line of the name of `function`, a coroutine function `lowered` declares.
+    private static int declarationLine(BoundModule lowered, FunctionSymbol function) {
+        var declaration = Objects.requireNonNull(function.coroutineDeclaration(), "coroutineDeclaration");
+        return lowered.source().lineOf(declaration.nameSpan().start());
+    }
+
+    /// Returns the identity of the resume slot of `function`, a coroutine function of module `moduleName`.
+    private static FunctionIdentity coroutineIdentityOf(String moduleName, FunctionSymbol function) {
+        var identity = CanonicalSyntax.identityOf(moduleName, function);
+        return FunctionIdentity.coroutine(identity.module(), identity.name());
+    }
+
+    /// Returns the position among the frame variables of `frame` of the held collection of `variable`, a loop's
+    /// counter, or -1 for any other variable.
+    private static int heldPosition(CoroutineFrameLayout frame, CoroutineFrameLayout.FrameVariable variable) {
+        var held = variable.held();
+        if (held == null) {
+            return -1;
+        }
+        var variables = frame.variables();
+        for (var position = 0; position < variables.size(); position++) {
+            if (variables.get(position).variable() == held) {
+                return position;
+            }
+        }
+        throw new IllegalStateException("the held collection of " + variable.name() + " is no frame variable");
     }
 }

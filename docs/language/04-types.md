@@ -72,7 +72,11 @@ recursive type counted: a `Node` of 127 values cannot hold an `Option<fn(Node, N
 *(M6)* **`Subscription`** is the type of the handle `subscribe` returns (12). Like a Java reference, its copies refer to
 the same subscription. It has one member, `cancel()`, no `==`, no text form, cannot be nullable, a map key or a
 snippet's result, and can be held anywhere else a value can; the host cannot call an exported function whose
-parameters or result hold one. `Coroutine` is M10's: naming it is a compile error.
+parameters or result hold one.
+
+*(M10)* **`Coroutine`** is the type of the handle `start` returns (13.4). Like a `Subscription`, its copies refer to the
+same coroutine. It has the members `done` and `cancel()`, no `==`, no text form, cannot be nullable, a map key or a
+snippet's result, does not cross to Java, and can be held anywhere else a value can.
 
 ### 4.2 Type equivalence
 

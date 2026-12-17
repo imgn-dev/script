@@ -246,6 +246,11 @@ final class BindingContext {
         return inSnippet;
     }
 
+    /// Returns whether the code being bound is a lambda's body.
+    boolean inLambda() {
+        return !lambdas.isEmpty();
+    }
+
     /// Records that `alias` is the element of the `for var` loop over `place`, for the body of that loop.
     void bindAlias(LocalVariable alias, ElementPlace place) {
         aliasPlaces.put(alias, place);
@@ -469,7 +474,7 @@ final class BindingContext {
             return;
         }
         var predeclared = PredeclaredNames.lookup(name);
-        if (predeclared != null && predeclared.available()) {
+        if (predeclared != null) {
             symbols.builtin(nameSpan, name, PredeclaredNames.editorTypeOf(predeclared));
         }
     }
@@ -833,6 +838,11 @@ final class BindingContext {
     @Nullable
     EnclosingLoop innermostLoop() {
         return loops.peek();
+    }
+
+    /// Returns whether the code being bound is part of a block, `if` or `match` used as a value.
+    boolean inValue() {
+        return valueDepth > 0;
     }
 
     /// Returns whether a jump to `loop` would leave a block or `if` used as a value.

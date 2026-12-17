@@ -198,6 +198,13 @@ final class RuntimeReferences {
         loadLinkageEntry(context, request, name, CompilerRuntime.EVENT_SUBSCRIBER);
     }
 
+    /// Pushes the starter of coroutines of the module of `request` (milestone 10 design 4.1), through a linkage
+    /// constant named `starter$`, or `owningStarter$` for the owning one, and the module.
+    static void loadCoroutineStarter(EmissionContext context, LinkageRequest.CoroutineStarter request) {
+        var name = (request.owning() ? "owningStarter$" : "starter$") + request.module();
+        loadLinkageEntry(context, request, name, CompilerRuntime.COROUTINE_STARTER);
+    }
+
     /// Pushes the VM's converter of function values to the host functional interface of `request` (milestone 6
     /// design 5.2), through a linkage constant named after the interface.
     static void loadJavaAdapter(EmissionContext context, LinkageRequest.JavaAdapter request) {

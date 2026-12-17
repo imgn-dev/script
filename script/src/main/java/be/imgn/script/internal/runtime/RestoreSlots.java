@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
@@ -112,6 +113,33 @@ public final class RestoreSlots implements SlotProvider {
         var slot = links(identity.module()).lambdaSlot(identity, FunctionConstants.layoutOf(shape));
         linkIfKept(slot);
         return slot;
+    }
+
+    @Override
+    public FunctionSlot coroutineSlot(FunctionIdentity identity, CaptureShape frame) {
+        return links(identity.module()).coroutineSlot(identity, FunctionConstants.layoutOf(frame));
+    }
+
+    @Override
+    public int moduleIndex(String name) {
+        return links(name).moduleIndex();
+    }
+
+    @Override
+    public CoroutineFrame restoredCoroutine(
+            FunctionSlot slot,
+            int startingModule,
+            int resultInts,
+            int resultFloats,
+            int resultReferences,
+            boolean keepsResult) {
+        return runtime.scheduler()
+                .restoredCoroutine(slot, startingModule, resultInts, resultFloats, resultReferences, keepsResult);
+    }
+
+    @Override
+    public CoroutineFrame endedCoroutine(boolean finished, boolean withResult) {
+        return runtime.scheduler().endedCoroutine(finished, withResult);
     }
 
     /// Links `slot`, if it is a new one of a module a reload keeps, from its module's function table: no unit

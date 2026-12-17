@@ -17,7 +17,7 @@ digit      = "0".."9" ;
 ```
 
 Identifiers are ASCII and case-sensitive. A lone `_` is not an identifier: it is the wildcard pattern. Reserved
-keywords (all reserved now, even those whose feature comes later):
+keywords (`module` is reserved, though no construct uses it):
 
 ```
 as break const continue coroutine else enum export false fn for from global if import in let match module
@@ -33,7 +33,10 @@ The built-in type names `i32`, `f32`, `bool`, `string`, `vec2`, `vec3`, `vec4`, 
 `events`, and the variants `Some`, `None`, `Ok` and `Err` are not keywords but **predeclared names**: no function,
 constant, variable, parameter, pattern binding, type or variant may be declared with one of them. *(M5)* `Array`, `List`
 and `Map` name the collection types (9). *(M6)* `Subscription` names the handle of a subscription and `events` the
-namespace of events (12). `Coroutine` is reserved for M10: using it is a compile error saying it is not supported yet.
+namespace of events (12). *(M10)* `Coroutine` names the handle of a coroutine (13.4).
+
+*(M10)* **Contextual words.** A few words mean something only where they stand, and are names everywhere else: `next`
+after `wait`, followed by `;` (`wait next;`, 13.3). A local named `next` is waited on as `wait (next);`.
 
 ### 3.3 Literals
 

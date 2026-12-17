@@ -23,7 +23,7 @@ class SaveParseTest {
 
         var parsed = SavedVm.parse(save);
 
-        assertThat(parsed.formatVersion()).isEqualTo(1);
+        assertThat(parsed.formatVersion()).isEqualTo(2);
         assertThat(parsed.moduleNames()).isEmpty();
     }
 
@@ -31,7 +31,7 @@ class SaveParseTest {
     void everyKindOfValueParsesWithItsModulesInPositionOrder() {
         var parsed = SavedVm.parse(SaveDeterminismTest.everyKind().save());
 
-        assertThat(parsed.formatVersion()).isEqualTo(1);
+        assertThat(parsed.formatVersion()).isEqualTo(2);
         assertThat(parsed.moduleNames()).containsExactly("first", "m");
     }
 

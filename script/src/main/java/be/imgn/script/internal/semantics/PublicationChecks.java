@@ -35,6 +35,15 @@ final class PublicationChecks {
             if (!declaration.published()) {
                 continue;
             }
+            if (declaration.symbol() instanceof FunctionSymbol function && function.coroutine()) {
+                // A snippet or a host binding never reaches a coroutine function (milestone 10 design 2.1).
+                context.report(
+                        DiagnosticCode.COROUTINE_MISUSED,
+                        declaration.nameSpan(),
+                        function.name(),
+                        "it cannot be published into the global scope");
+                continue;
+            }
             published.add(declaration.symbol());
             var replacedSignature = checks.check(declaration);
             if (replacedSignature != null) {

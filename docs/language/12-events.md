@@ -142,6 +142,10 @@ whose subscription or declared handler threw it. In a script raise, a handler th
 raise at once with its budget trap, the dispatch's earlier traps attached as suppressed exceptions, as any budget trap
 leaves a call. The listener's own calls into the VM run on a share of their own.
 
+*(M10)* A tick of `vm.advance` is a dispatch too, whose handlers are the coroutines it resumes (13.5): their traps are
+counted and kept as a listener-less raise keeps its handlers', against the allowance of the module that started each
+coroutine, and the event trap listener does not receive them.
+
 A subscription whose handler is a lambda of a module that calls a function value of a failed installation stays
 active, since the lambda is its own module's: it traps with `function unavailable` at each raise, reported as above
 (section 2). Its owner cancels it.

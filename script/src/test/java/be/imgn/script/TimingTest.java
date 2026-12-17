@@ -482,6 +482,66 @@ class TimingTest {
                         new Timing("event entity.hit", 1, 47, handler + Meter.TRAP_STEPS + note, Meter.TRAP_BYTES));
     }
 
+    /// A tick is the entry point `tick`, which belongs to no module, and each resume is charged to the module of
+    /// the coroutine's function, whichever module started it (milestone 10 design 7.1).
+    @Test
+    void aTickChargesEachResumeToTheModuleOfItsFunction() {
+        var vm = timedVm(Engine.builder());
+        vm.load(Source.of("quests.script", """
+                export coroutine fn walk(n: i32) {
+                    while true {
+                        wait next;
+                        host.tick(n);
+                    }
+                }
+                """));
+        vm.load(Source.of("game.script", """
+                import quests;
+                coroutine fn idle() {
+                    while true {
+                        wait next;
+                        host.tick(1);
+                    }
+                }
+                start quests.walk(10);
+                start idle();
+                """));
+        vm.resetTimings();
+
+        vm.advance(0.5f);
+        vm.advance(0.5f);
+
+        assertThat(vm.moduleTimings())
+                .containsExactly(new Timing("quests", 2, 20, 0, 0), new Timing("game", 2, 2, 0, 0));
+        assertThat(vm.entryPointTimings()).containsExactly(new Timing("tick", 2, 22, 0, 0));
+    }
+
+    /// In a metered VM, a resume's steps are charged to its function's module too, on the share of the module that
+    /// started it, which a tick grants afresh.
+    @Test
+    void aMeteredTickChargesTheStepsOfEachResume() {
+        var vm = timedVm(Engine.builder().metering(true));
+        vm.setLimits(ResourceLimits.DEFAULT.withExecutionBudget(LARGE_BUDGET));
+        vm.load(Source.of("quests.script", """
+                export coroutine fn walk() {
+                    while true {
+                        wait next;
+                        host.tick(10);
+                    }
+                }
+                """));
+        vm.load(Source.of("game.script", "import quests;\nstart quests.walk();"));
+        vm.resetTimings();
+
+        vm.advance(0.5f);
+
+        var quests = vm.moduleTimings().getFirst();
+        assertThat(quests.name()).isEqualTo("quests");
+        assertThat(quests.calls()).isEqualTo(1);
+        assertThat(quests.steps()).isPositive();
+        assertThat(vm.entryPointTimings()).containsExactly(new Timing("tick", 1, 10, quests.steps(), 0));
+    }
+
     /// Returns a VM of a timed engine built by `builder`, whose host function `host.tick(n)` advances the test
     /// clock by `n` nanoseconds.
     private Vm timedVm(Engine.Builder builder) {

@@ -16,7 +16,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 7  | Serialization and hot reload               | complete    |                |              |
 | 8  | Limits and fault handling                  | complete    |                |              |
 | 9  | Tooling and performance                    | complete    |                |              |
-| 10 | Coroutines                                 | not started |                |              |
+| 10 | Coroutines                                 | complete    |                |              |
 
 ## Log
 
@@ -111,3 +111,13 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 9: implementation review round 1 done (1 blocker, 2 should fix, 2 minor; all addressed); round 2 next.
 - Milestone 9: implementation review round 2 done, targeted at the round-1 fixes (0 blockers, 2 should fix, 3 minor; all addressed, amendments 36 to 39). The fixes were not reviewed again. Milestone complete: 12,090 tests, 1,963 script files.
 - Milestone 9, open for the owner: `removeWhere` and the ten-watch row miss their thresholds and `CopyOnWrite.script` is slower than in milestone 8 (`docs/milestones/09-tooling-performance/benchmarks.md`); removing sequential keys from a map is quadratic on a metered engine (reviews.md, round 2); the identity comparison in `ValueCapture.isStoredAt` awaits a decision on Error Prone's `ReferenceEquality`.
+- Milestone 10: design phase started (branch `milestone-10`, on top of milestone 9's commit).
+- Milestone 10: design and plan review round 1 done (6 blockers, 10 should fix, 4 minor; all addressed); round 2 next.
+- Milestone 10: design and plan review round 2 done (3 blockers, 9 should fix, 3 minor; all addressed); targeted round on the blocker fixes next.
+- Milestone 10: targeted design review round on saved coroutines done (3 blockers, 3 should fix, 2 minor; all addressed; not reviewed again). Design and plan approved (6 steps); implementation phase started.
+- Milestone 10: implementation complete (6 steps; 12,472 tests, 2,054 script files); implementation review started.
+- Milestone 10: implementation review round 1 done (1 blocker, 1 should fix, 2 minor; all addressed); round 2 next.
+- Milestone 10: implementation review round 2 done (1 blocker, 1 should fix, 2 minor; blocker and minors fixed, the should-fix recorded as a known limit); targeted round on the blocker fix next.
+- Milestone 10: targeted implementation review round on the round-2 fix done (1 blocker, 1 minor; both fixed, amendment 58; not reviewed again). Milestone complete: 12,482 tests, 2,054 script files.
+- Milestone 10, open for the owner: an ended coroutine kept by a handle costs about 17 times its VM-size charge (design 14); an `Error` striking inside the end of a coroutine can leave it live but stuck (reviews.md, targeted round); a tick over 2,000 coroutines is 34 times a hand-written Java state machine and `CopyOnWrite.script` stays slower than in milestone 8 (`docs/milestones/10-coroutines/benchmarks.md`).
+- All milestones are complete.

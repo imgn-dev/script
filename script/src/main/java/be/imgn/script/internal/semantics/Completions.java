@@ -111,7 +111,7 @@ final class Completions {
             }
         }
         addGlobals(reference, byName);
-        for (var name : PredeclaredNames.availableNames().stream()
+        for (var name : PredeclaredNames.names().stream()
                 .sorted(Comparator.comparing(PredeclaredNames.PredeclaredName::name))
                 .toList()) {
             add(byName, symbols.builtinInfo(name.name(), PredeclaredNames.editorTypeOf(name), reference));
@@ -238,8 +238,8 @@ final class Completions {
         }
     }
 
-    /// Adds the members the language gives values of `type`: those of a collection, of a `string` or an `f32`, or
-    /// of a subscription.
+    /// Adds the members the language gives values of `type`: those of a collection, of a `string` or an `f32`, of a
+    /// subscription, or of a coroutine's handle.
     private void addBuiltinMembers(Type type, SourceSpan reference, List<SymbolInfo> members) {
         if (type instanceof CollectionType collection) {
             for (var member : CollectionMember.values()) {
@@ -254,6 +254,13 @@ final class Completions {
         }
         if (type == SubscriptionType.SUBSCRIPTION) {
             var cancel = BoundExpression.SubscriptionMember.CANCEL.methodName();
+            var cancelType = new FunctionType(List.of(), BuiltinType.UNIT);
+            members.add(symbols.builtinInfo(cancel, cancelType.displayName(), reference));
+        }
+        if (type == CoroutineType.COROUTINE) {
+            var done = BoundExpression.CoroutineMember.DONE.memberName();
+            members.add(symbols.builtinInfo(done, BuiltinType.BOOL.displayName(), reference));
+            var cancel = BoundExpression.CoroutineMember.CANCEL.memberName();
             var cancelType = new FunctionType(List.of(), BuiltinType.UNIT);
             members.add(symbols.builtinInfo(cancel, cancelType.displayName(), reference));
         }

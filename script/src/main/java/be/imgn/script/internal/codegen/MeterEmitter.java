@@ -61,6 +61,15 @@ final class MeterEmitter {
         return new Chunks(linkage, left, chunk, weight);
     }
 
+    /// Emits the start of `chunks` again, as [#startChunks] emits it: what the reload of a coroutine's state does
+    /// for its enclosing metered loops (milestone 10 design 4.3), so that the next iteration charges a chunk.
+    static void restartChunks(CodeBuilder code, Chunks chunks) {
+        code.iconst_0();
+        code.istore(chunks.left());
+        code.iconst_0();
+        code.istore(chunks.chunk());
+    }
+
     static void loadMeter(CodeBuilder code, LinkageTable linkage) {
         RuntimeReferences.loadLinkageEntry(
                 code, linkage.indexOf(new LinkageRequest.Meter()), METER_CONSTANT_NAME, CompilerRuntime.METER);
@@ -70,9 +79,10 @@ final class MeterEmitter {
     /// (`Meter.referenceBytes`), whose store a metered compile accounts (milestone 8 design VS2): any class but a
     /// subscription's, so that no store of a string or a frozen copy, whatever its static type, escapes the
     /// accounting. A mortal counted object counts nothing per reference, but a collection or a function value
-    /// may be a frozen copy a Java callback kept or a restore loaded.
+    /// may be a frozen copy a Java callback kept or a restore loaded. A coroutine's handle counts nothing either:
+    /// the scheduler counts its frame (milestone 10 design 7.2).
     static boolean mayCountInSize(ClassDesc valueClass) {
-        return !valueClass.equals(CompilerRuntime.SUBSCRIPTION);
+        return !valueClass.equals(CompilerRuntime.SUBSCRIPTION) && !valueClass.equals(CompilerRuntime.COROUTINE_FRAME);
     }
 
     /// The chunks of a loop (design EB2): `left` counts the iterations left in the current chunk, `chunk` holds its

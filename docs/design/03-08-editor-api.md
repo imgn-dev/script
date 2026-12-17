@@ -1,4 +1,4 @@
-### 3.8 Editor API *(M9)*
+### 3.8 Editor API *(M9, M10)*
 
 Editors read a module's source through `Engine.analyze(Source, VmDefinitions)`, which compiles it as `compile` does
 and returns a `SourceAnalysis` instead of a `CompiledModule`: its tokens, its syntax tree, its diagnostics, the symbol
@@ -28,11 +28,11 @@ gives an empty result, a line or column below 1 an `IllegalArgumentException`.
 
 The lexer keeps the span of each comment when asked (`Lexer.tokenizeKeepingComments`; `compile` does not ask, and its
 lexer keeps nothing). `SourceTokens` merges the comments into the tokens by position and maps each `TokenKind` to a
-`SourceToken.Kind`: the keywords, `true`, `false`, `null` and `_` are `KEYWORD`; literals are `NUMBER` or `STRING`,
-the string parts of an interpolation (`"hi ${`, `}!"`) being strings and its expressions ordinary tokens; brackets,
-`,`, `;`, `:`, `.`, `->`, `=>` and `?` are `PUNCTUATION`; every other symbol, ranges included, is an `OPERATOR`; a
-token the lexer rejected is `BAD`. Tokens never overlap, and only whitespace lies between them. The end of the file,
-which is empty, is left out.
+`SourceToken.Kind`: the keywords (`coroutine`, `start` and `wait` among them; `next` and `until` are identifiers),
+`true`, `false`, `null` and `_` are `KEYWORD`; literals are `NUMBER` or `STRING`, the string parts of an interpolation
+(`"hi ${`, `}!"`) being strings and its expressions ordinary tokens; brackets, `,`, `;`, `:`, `.`, `->`, `=>` and `?`
+are `PUNCTUATION`; every other symbol, ranges included, is an `OPERATOR`; a token the lexer rejected is `BAD`. Tokens
+never overlap, and only whitespace lies between them. The end of the file, which is empty, is left out.
 
 #### Syntax tree
 
@@ -70,9 +70,10 @@ written through its module), the recorder finds the name's token in it. Names ar
 map, the first record of a name winning, so `symbolAt` is one floor lookup. An unresolved name is not recorded.
 
 `SymbolInfo.type` is the type as diagnostics write it, the module's own types unqualified and another module's
-qualified (`combat.Damage`); a function's or a method's is its function type, `self` first for a method; an operator is
-named `operator +`. Placeholders `T`, `E` and `K` stand for what depends on use: `print` is `fn(T)`, `Some` is
-`Option<T>`, `Err` is `Result<T, E>`, and `sortBy` of a `List<i32>` is `fn(fn(i32) -> K)`.
+qualified (`combat.Damage`); a function's or a method's is its function type, `self` first for a method, *(M10)* a
+coroutine function's `coroutine fn(i32) -> i32`; an operator is named `operator +`. Placeholders `T`, `E` and `K`
+stand for what depends on use: `print` is `fn(T)`, `Some` is `Option<T>`, `Err` is `Result<T, E>`, and `sortBy` of a
+`List<i32>` is `fn(fn(i32) -> K)`.
 
 **Definitions.** A symbol of this module has its declaration's name as its definition. A symbol of another module (an
 import, an export named through its module, a publication) finds it in that module's interface: each
@@ -101,7 +102,8 @@ already written; an editor filters it as the user types.
 diagnostics equal to `compile`'s for a source with several errors, `symbolAt` on every kind of name (local, parameter,
 captured local, pattern binding, loop variable, module variable, constant, function, struct, enum, variant, field,
 method, operator, import, publication, host constant, function, variable, namespace and host array, built-in member,
-event, Java class and member, predeclared name), declarations, whitespace and unresolved names, completions of names
-and of members of each kind of receiver, an analysis on another thread defining and running nothing, an analysis read
-by several threads, and the argument checks. `SyntaxTreesTest`, above. `InterfaceFingerprintTest`: an importer installs
+event, Java class and member, predeclared name, *(M10)* a coroutine function at its declaration, a `start` and a
+`wait`), declarations, whitespace and unresolved names, completions of names and of members of each kind of
+receiver, an analysis on another thread defining and running nothing, an analysis read by several threads, and the
+argument checks. `SyntaxTreesTest`, above. `InterfaceFingerprintTest`: an importer installs
 where its module's declarations moved, and an analysis finds them where they are.

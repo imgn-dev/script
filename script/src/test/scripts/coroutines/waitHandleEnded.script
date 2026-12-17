@@ -1,0 +1,23 @@
+// `wait handle;` on a coroutine that finished goes on at once; on one that was cancelled, the waiter is cancelled.
+coroutine fn quick() {
+    print("quick");
+}
+
+coroutine fn slow() {
+    wait next;
+    print("never");
+}
+
+coroutine fn waiter(c: Coroutine, name: string) {
+    wait c;
+    print(name);
+}
+
+let q = start quick();         // expect: quick
+start waiter(q, "went on");    // expect: went on
+let s = start slow();
+s.cancel();
+let w = start waiter(s, "never printed");
+print(w.done);                 // expect: true
+// advance: 0.016
+// expect coroutines: 0

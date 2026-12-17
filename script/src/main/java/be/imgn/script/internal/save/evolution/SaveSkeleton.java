@@ -1,5 +1,6 @@
 package be.imgn.script.internal.save.evolution;
 
+import be.imgn.script.internal.save.SavedCoroutineEntry;
 import be.imgn.script.internal.save.SavedHostVariable;
 import be.imgn.script.internal.save.SavedModule;
 import be.imgn.script.internal.save.SavedSchema;
@@ -9,8 +10,8 @@ import org.jspecify.annotations.Nullable;
 
 /// What the first decoding of a save keeps (milestone 7 design 9): its schema, directory and Java table, each
 /// object's kind and the references its values make, each root's references, the registry lists, the host
-/// arrays and which variants saved values select. Matching reads it to know what the data uses and where each
-/// value is first held, before the second decoding builds the state.
+/// arrays, the coroutines' entries, the clock and the tick, and which variants saved values select. Matching reads
+/// it to know what the data uses and where each value is first held, before the second decoding builds the state.
 final class SaveSkeleton {
 
     private final SavedSchema schema;
@@ -22,6 +23,9 @@ final class SaveSkeleton {
     private final List<RegistryList> registryLists;
     private final List<HostArray> hostArrays;
     private final long generator;
+    private final List<SavedCoroutineEntry> coroutines;
+    private final double clock;
+    private final long tick;
 
     /// For each saved type, whether some value selects each of its variants; `null` for a type no value of a sum
     /// type selects a variant of.
@@ -35,6 +39,7 @@ final class SaveSkeleton {
             List<SavedHostVariable> hostVariables,
             Parts parts,
             long generator,
+            Clock clock,
             boolean[] @Nullable [] usedVariants) {
         this.schema = schema;
         this.modules = modules;
@@ -45,6 +50,9 @@ final class SaveSkeleton {
         this.registryLists = parts.registryLists();
         this.hostArrays = parts.hostArrays();
         this.generator = generator;
+        this.coroutines = parts.coroutines();
+        this.clock = clock.clock();
+        this.tick = clock.tick();
         this.usedVariants = usedVariants;
     }
 
@@ -84,11 +92,32 @@ final class SaveSkeleton {
         return generator;
     }
 
+    /// Returns the entries of `COROUTINES`, in entry order.
+    List<SavedCoroutineEntry> coroutines() {
+        return coroutines;
+    }
+
+    /// Returns the saved clock: 0 in a version 1 save.
+    double clock() {
+        return clock;
+    }
+
+    /// Returns the saved tick: 0 in a version 1 save.
+    long tick() {
+        return tick;
+    }
+
     /// Returns whether some saved value selects variant `variant` of the type `type`.
     boolean usesVariant(int type, int variant) {
         var used = type >= usedVariants.length ? null : usedVariants[type];
         return used != null && used[variant];
     }
+
+    /// The scheduler's clock and tick a save holds: 0 and 0 in version 1.
+    ///
+    /// @param clock the clock
+    /// @param tick the tick
+    record Clock(double clock, long tick) {}
 
     /// The parts of a save collected as it is decoded, in file order.
     ///
@@ -97,12 +126,14 @@ final class SaveSkeleton {
     /// @param roots its roots
     /// @param registryLists its registry lists
     /// @param hostArrays its host arrays
+    /// @param coroutines its coroutines' entries, without their values
     record Parts(
             List<JavaEntry> javaEntries,
             List<SavedObject> objects,
             List<Root> roots,
             List<RegistryList> registryLists,
-            List<HostArray> hostArrays) {}
+            List<HostArray> hostArrays,
+            List<SavedCoroutineEntry> coroutines) {}
 
     /// An entry of the Java table: a value a codec wrote, or a constant of a declared enum class.
     static final class JavaEntry {
@@ -275,18 +306,22 @@ final class SaveSkeleton {
         }
     }
 
-    /// A root: a module variable's value, a saved host variable's, or an active subscription of a registry list.
+    /// A root: a module variable's value, a saved host variable's, an active subscription of a registry list, a live
+    /// frame variable of a suspended coroutine, or the result an owned child holds (milestone 10 design 6.4).
     ///
-    /// @param kind [#MODULE_VARIABLE], [#HOST_VARIABLE] or [#REGISTRY_ENTRY]
-    /// @param owner a module's position, a host variable's index, or an event's index
-    /// @param position a variable's position in its module, or an entry's position in its registry list; 0
-    ///     otherwise
+    /// @param kind [#MODULE_VARIABLE], [#HOST_VARIABLE], [#REGISTRY_ENTRY], [#COROUTINE_VARIABLE] or
+    ///     [#COROUTINE_RESULT]
+    /// @param owner a module's position, a host variable's index, an event's index, or a coroutine's entry
+    /// @param position a variable's position in its module, an entry's position in its registry list, or a frame
+    ///     variable's position among its function's; 0 otherwise
     /// @param references the references of its value
     record Root(int kind, int owner, int position, References references) {
 
         static final int MODULE_VARIABLE = 0;
         static final int HOST_VARIABLE = 1;
         static final int REGISTRY_ENTRY = 2;
+        static final int COROUTINE_VARIABLE = 3;
+        static final int COROUTINE_RESULT = 4;
     }
 
     /// A registry list: an event's active subscriptions, in dispatch order.

@@ -1,0 +1,19 @@
+// A `continue` after a suspension goes on with the next element and releases what its iteration holds.
+coroutine fn odd(lists: List<List<i32>>) {
+    for list in lists {
+        wait next;
+        if list[0] % 2 == 0 {
+            continue;
+        }
+        print(list[0]);
+    }
+    print("after");
+}
+
+start odd([[1], [2], [3]]);
+// advance: 0.016
+// expect: 1
+// advance: 0.016 x2
+// expect: 3
+// expect: after
+// expect coroutines: 0

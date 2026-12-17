@@ -1,7 +1,5 @@
 package be.imgn.script.internal.runtime.support;
 
-import static java.util.Objects.requireNonNull;
-
 import be.imgn.script.internal.runtime.Timer;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +22,9 @@ import org.jspecify.annotations.Nullable;
 /// lazily by the record's serial number, in which a module whose allowance or share is spent is blocked. A **save
 /// record**, pushed when a dispatch begins while another dispatch of the same registry is calling a handler,
 /// holds the index of the entry that one was calling and the version of the array it loops over, which the
-/// registry gets back when the inner dispatch ends.
+/// registry gets back when the inner dispatch ends. A **tick record** (milestone 10 design 7.1) is the dispatch
+/// record of a tick of the VM's [Scheduler], whose handlers are the coroutines it resumes: it has no registry, and
+/// its table counts traps, and its shares are granted, by each coroutine's starting module.
 ///
 /// The stack also holds the VM's disabled flags by module index (ED3), the flag that grants per-module shares to the
 /// next dispatch, set by a host raise's entry (ED2), and the shares of the one dispatch that grants them (ED1): at
@@ -62,7 +62,8 @@ public final class DispatchStack {
     /// The depth of the timer's stack each dispatch record found, [#NOT_TIMED] for none.
     private int[] timerDepths = new int[INITIAL_RECORDS];
     private int[] nestings = new int[INITIAL_RECORDS];
-    /// Each record's registry, and whether it is a save record, whose depth holds the entry index it saved.
+    /// Each record's registry, `null` for a tick record, and whether it is a save record, whose depth holds the
+    /// entry index it saved.
     private @Nullable EventRegistry[] registries = new EventRegistry[INITIAL_RECORDS];
     private boolean[] saves = new boolean[INITIAL_RECORDS];
 
@@ -188,7 +189,51 @@ public final class DispatchStack {
         return versions[size - 1];
     }
 
-    private void pushRecord(EventRegistry registry, int depth, int nesting, boolean save) {
+    /// Pushes the tick record of a tick of the VM's scheduler that begins inside `nesting` host entries, whose
+    /// meter's depth is `depth`, 0 in an unmetered VM (milestone 10 design 7.1), as [#push] does a dispatch's
+    /// record: the tick grants per-module shares, keyed by each coroutine's starting module, if its host entry set
+    /// the flag, which it clears; in a timed VM, it begins a dispatch on the timer.
+    void pushTick(int depth, int nesting) {
+        var granting = grant && meter != null;
+        grant = false;
+        pushRecord(null, depth, nesting, false);
+        grantings[size - 1] = granting;
+        if (granting) {
+            setOuterShareAside();
+        }
+        if (timer != null) {
+            timerDepths[size - 1] = timer.beginDispatch();
+        }
+    }
+
+    /// Returns whether the running tick, whose record is the top one, grants per-module shares.
+    boolean grantingTick() {
+        return grantings[size - 1];
+    }
+
+    /// Begins a resume of a coroutine started by the module of index `startingModule`, whose function is of the
+    /// module of index `functionModule`, in the running tick, whose record is the top one (milestone 10 design
+    /// 7.1): in a tick that grants shares, switches the meter to the starting module's share; in a timed VM, makes
+    /// the function's module the timer's current one.
+    void startCoroutine(int startingModule, int functionModule) {
+        startHandler(startingModule, functionModule);
+    }
+
+    /// Pops the top record if it is a tick record: what the end of a tick does. A throwable leaving the tick
+    /// leaves the records above it, which its host entry pops with it ([#unwindEntry]).
+    void popTick() {
+        if (size > 0 && registries[size - 1] == null) {
+            pop();
+        }
+    }
+
+    /// Returns whether the running tick, whose record is the top one, blocked the module of index `key`: the
+    /// coroutines it started trapped as many times as a dispatch's allowance (milestone 10 design 7.1).
+    boolean blocked(int key) {
+        return blockings[size - 1] > 0 && countOf(key) == BLOCKED;
+    }
+
+    private void pushRecord(@Nullable EventRegistry registry, int depth, int nesting, boolean save) {
         if (size == depths.length) {
             grow();
         }
@@ -238,11 +283,12 @@ public final class DispatchStack {
         shareKey = ModuleIndex.NONE;
     }
 
-    /// Counts the dispatch record `record` in its registry's attention, once.
+    /// Counts the dispatch record `record` in its registry's attention, once; a tick record has no registry.
     private void flag(int record) {
-        if (!flagged[record]) {
+        var registry = registries[record];
+        if (!flagged[record] && registry != null) {
             flagged[record] = true;
-            requireNonNull(registries[record], "a record's registry").addAttention(1);
+            registry.addAttention(1);
         }
     }
 
@@ -288,9 +334,9 @@ public final class DispatchStack {
     /// the module of its last handler before the share changes, and reads the share again after.
     int pop() {
         size--;
-        var registry = requireNonNull(registries[size], "a record's registry");
+        var registry = registries[size];
         registries[size] = null;
-        if (flagged[size]) {
+        if (flagged[size] && registry != null) {
             registry.addAttention(-1);
         }
         var timing = timer;
@@ -340,23 +386,25 @@ public final class DispatchStack {
         if (blockings[size - 1] > 0 && countOf(key) == BLOCKED) {
             return true;
         }
-        startHandler(key);
+        startHandler(key, key);
         return false;
     }
 
-    /// Begins a handler of the module of index `key` in the running dispatch: in a dispatch that grants shares,
-    /// switches the meter to that module's share; in a timed VM, makes that module the timer's current one, the
-    /// timer charging the module it leaves before the share changes and reading the new share after.
-    private void startHandler(int key) {
+    /// Begins a handler in the running dispatch, on the share of the module of index `shareKey` and timed as the
+    /// module of index `timedModule`'s: in a dispatch that grants shares, switches the meter to that share; in a
+    /// timed VM, makes the timed module the timer's current one, the timer charging the module it leaves before the
+    /// share changes and reading the new share after. An event handler's two modules are the same; a coroutine's
+    /// are its starting module and its function's (milestone 10 design 7.1).
+    private void startHandler(int shareKey, int timedModule) {
         var timing = timer;
         if (timing != null) {
             timing.charge();
         }
         if (grantings[size - 1]) {
-            switchShare(key);
+            switchShare(shareKey);
         }
         if (timing != null) {
-            timing.startHandler(key);
+            timing.startHandler(timedModule);
         }
     }
 
@@ -488,11 +536,13 @@ public final class DispatchStack {
     /// entry ends.
     public void unwindEntry(int nesting, boolean crossed) {
         while (size > 0 && nestings[size - 1] >= nesting) {
-            var registry = requireNonNull(registries[size - 1], "a record's registry");
+            var registry = registries[size - 1];
             var save = saves[size - 1];
             var version = versions[size - 1];
             var depth = pop();
-            registry.resumeCalling(save ? depth : EventRegistry.NOT_CALLING, version);
+            if (registry != null) {
+                registry.resumeCalling(save ? depth : EventRegistry.NOT_CALLING, version);
+            }
         }
         if (crossed && nesting == 1) {
             for (var registry : allRegistries) {

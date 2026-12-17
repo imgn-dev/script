@@ -57,6 +57,7 @@ final class ExpressionBinder {
     private final OperatorResolver operators;
     private final LambdaBinder lambdas;
     private final CollectionBinder collections;
+    private final CoroutineBinder coroutines;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
@@ -72,6 +73,7 @@ final class ExpressionBinder {
         this.constantResolution = new ConstantResolution(context, this);
         this.operators = new OperatorResolver(context);
         this.lambdas = new LambdaBinder(context, this);
+        this.coroutines = new CoroutineBinder(context, this);
     }
 
     StatementBinder statements() {
@@ -108,6 +110,10 @@ final class ExpressionBinder {
 
     CollectionBinder collections() {
         return collections;
+    }
+
+    CoroutineBinder coroutines() {
+        return coroutines;
     }
 
     LambdaBinder lambdas() {
@@ -160,6 +166,8 @@ final class ExpressionBinder {
             case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
             case Expression.ConstructionExpression construction -> structs.bindConstruction(construction);
             case Expression.Lambda lambda -> lambdas.bind(lambda, lambdaExpectation(expected));
+            case Expression.StartExpression start -> coroutines.bindStart(start);
+            case Expression.WaitExpression wait -> coroutines.bindWaitExpression(wait);
             default -> bindCollectionOrError(expression, expected);
         };
     }
@@ -474,13 +482,10 @@ final class ExpressionBinder {
 
     /// Binds a function of the module named as a value (milestone 6 design 1.4): its installation's immortal
     /// value, whose type is the function type of its signature. A method is not a value (E0207), nor a function
-    /// whose parameters need more slots than a function value passes (E0258).
+    /// whose parameters need more slots than a function value passes (E0258), nor a coroutine function (E0311,
+    /// milestone 10 design 2.1).
     BoundExpression bindFunctionValue(FunctionSymbol function, SourceSpan span) {
-        if (function.owner() != null) {
-            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, span, function.name());
-            return new BoundExpression.ErrorExpression(span);
-        }
-        if (!function.signatureKnown()) {
+        if (reportedNotAValue(function, span) || !function.signatureKnown()) {
             return new BoundExpression.ErrorExpression(span);
         }
         var type = new FunctionType(function.parameterTypes(), function.returnType());
@@ -492,6 +497,20 @@ final class ExpressionBinder {
         return new BoundExpression.FunctionConstant(function, type, span);
     }
 
+    /// Reports `function` if it cannot be a value: a coroutine function (E0311) or a method (E0207); returns whether
+    /// it did.
+    private boolean reportedNotAValue(FunctionSymbol function, SourceSpan span) {
+        if (function.coroutine()) {
+            coroutines.reportMisuse(function, span);
+            return true;
+        }
+        if (function.owner() != null) {
+            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, span, function.name());
+            return true;
+        }
+        return false;
+    }
+
     /// Binds a name that is neither declared by the script nor global: a built-in variant, or a predeclared name,
     /// which is not a value alone, or an unknown one, reported.
     private BoundExpression bindPredeclaredOrUnknown(Expression.NameExpression name, @Nullable Type expected) {
@@ -501,8 +520,6 @@ final class ExpressionBinder {
         var predeclared = PredeclaredNames.lookup(name.name());
         if (predeclared == null) {
             context.reportUnknown(DiagnosticCode.UNKNOWN_NAME, name.span(), name.name());
-        } else if (!predeclared.available()) {
-            context.report(DiagnosticCode.NOT_SUPPORTED_YET, name.span(), name.name());
         } else if (predeclared.kind() == NameKind.FUNCTION) {
             context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
         } else {
@@ -823,10 +840,15 @@ final class ExpressionBinder {
                 : new BoundExpression.ErrorExpression(call.span());
     }
 
-    /// Binds a call of a function of the module: each argument must be assignable to its parameter's type.
+    /// Binds a call of a function of the module: each argument must be assignable to its parameter's type. A
+    /// coroutine function is not called plainly (E0311, milestone 10 design 2.1).
     BoundExpression bindFunctionCall(FunctionSymbol function, Expression.CallExpression call) {
         var parameterTypes = function.signatureKnown() ? function.parameterTypes() : List.<Type>of();
         var arguments = bindArgumentValues(call.arguments(), parameterTypes);
+        if (function.coroutine()) {
+            coroutines.reportMisuse(function, call.callee().span());
+            return new BoundExpression.ErrorExpression(call.span());
+        }
         if (!function.signatureKnown()) {
             return new BoundExpression.ErrorExpression(call.span());
         }

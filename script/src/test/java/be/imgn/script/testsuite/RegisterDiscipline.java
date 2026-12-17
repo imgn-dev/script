@@ -33,11 +33,13 @@ import org.jspecify.annotations.Nullable;
 ///    reads of all its registers, with only local loads and stores, constants, `checkcast` and read accessors
 ///    in between;
 /// 2. every read accessor is reached only that way, or after a call whose callee is not known statically: a call
-///    through a function value (milestone 6 design 2.3), `invokeExact` with a `FunctionValue` first, or a call
-///    of another module's function through its script call site (6.6), an `invokedynamic` named
-///    [CompilerRuntime#SCRIPT_CALL_PREFIX]; it is followed by the store of its result, then by the reads of the
-///    registers its type's layout needs, which rule 1's instructions may separate;
-/// 3. after a register write, only local loads, constants and write accessors come before the next return.
+///    through a function value (milestone 6 design 2.3), `invokeExact` with a `FunctionValue` first, a call of
+///    another module's function through its script call site (6.6), an `invokedynamic` named
+///    [CompilerRuntime#SCRIPT_CALL_PREFIX], or the take of a joined child's result (milestone 10 design 4.6),
+///    which writes the registers as a call returning it would; it is followed by the store of its result, then
+///    by the reads of the registers its type's layout needs, which rule 1's instructions may separate;
+/// 3. after a register write, only local loads, constants and write accessors come before the next return, or
+///    before the store of a coroutine's result into its frame, which reads them (milestone 10 design 4.6).
 final class RegisterDiscipline {
 
     /// The support methods that write registers, by owner, name and descriptor, with the registers each writes:
@@ -54,6 +56,18 @@ final class RegisterDiscipline {
             Callee.of(CompilerRuntime.meteredTwin(CompilerRuntime.NUMBERS_PARSE_F32)), floatRegisters(1));
 
     private static final Map<String, Accessor> ACCESSORS = accessors();
+
+    /// The takes of a joined child's result, which write the registers its type's scalars after the first need.
+    private static final List<RuntimeMember> RESULT_TAKES = List.of(
+            CompilerRuntime.COROUTINE_FRAME_TAKE_RESULT_INT,
+            CompilerRuntime.COROUTINE_FRAME_TAKE_RESULT_FLOAT,
+            CompilerRuntime.COROUTINE_FRAME_TAKE_RESULT_REFERENCE);
+
+    /// The stores of a coroutine's result into its frame, which read the registers its `return` wrote.
+    private static final List<RuntimeMember> RESULT_STORES = List.of(
+            CompilerRuntime.COROUTINE_FRAME_FINISH_INT,
+            CompilerRuntime.COROUTINE_FRAME_FINISH_FLOAT,
+            CompilerRuntime.COROUTINE_FRAME_FINISH_REFERENCE);
 
     private RegisterDiscipline() {}
 
@@ -132,6 +146,21 @@ final class RegisterDiscipline {
         return -1;
     }
 
+    /// Returns whether `instruction` calls one of `members`.
+    private static boolean isMember(Instruction instruction, List<RuntimeMember> members) {
+        if (!(instruction instanceof InvokeInstruction invoke)) {
+            return false;
+        }
+        for (var member : members) {
+            if (invoke.owner().asSymbol().equals(member.owner())
+                    && invoke.name().equalsString(member.name())
+                    && invoke.type().equalsString(member.type().descriptorString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isLocalOrConstant(Instruction instruction) {
         return instruction instanceof LoadInstruction || instruction instanceof ConstantInstruction;
     }
@@ -181,6 +210,8 @@ final class RegisterDiscipline {
                     markReadsAfterValueCall(index);
                 } else if (instructions.get(index) instanceof InvokeDynamicInstruction call
                         && CompilerRuntime.isScriptCall(call.name().stringValue())) {
+                    markReadsAfterValueCall(index);
+                } else if (isMember(instructions.get(index), RESULT_TAKES)) {
                     markReadsAfterValueCall(index);
                 }
             }
@@ -257,7 +288,7 @@ final class RegisterDiscipline {
                 var accessor = accessorAt(instructions, index);
                 if (accessor != null && accessor.writes()) {
                     written = true;
-                } else if (instruction instanceof ReturnInstruction) {
+                } else if (instruction instanceof ReturnInstruction || isMember(instruction, RESULT_STORES)) {
                     written = false;
                 } else if (written && !isLocalOrConstant(instruction)) {
                     problems.add(instruction.opcode() + " runs between a register write and the return");

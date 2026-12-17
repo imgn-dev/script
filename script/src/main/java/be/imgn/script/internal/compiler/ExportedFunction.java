@@ -20,7 +20,8 @@ import org.jspecify.annotations.Nullable;
 /// @param returnType its return type; the unit type for a function without a value
 /// @param typeWithoutRecord the first type of its signature, in parameter order, then its result, that is a
 ///     collection, a function type or a compound type other than a struct with a primary record, which makes
-///     the function impossible to call from the host; `null` if it has none
+///     the function impossible to call from the host, or `Coroutine` for a coroutine function, which only
+///     script code starts; `null` if it has none
 public record ExportedFunction(
         String name,
         List<String> parameterNames,

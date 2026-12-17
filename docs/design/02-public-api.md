@@ -1,4 +1,4 @@
-## 2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7, M8, M9; shape for all milestones)*
+## 2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7, M8, M9, M10; shape for all milestones)*
 
 The embedding API is small and lives in the exported package `be.imgn.script`. Everything else is in
 `be.imgn.script.internal.*`, which `module-info.java` does not export. Planned shape:
@@ -8,7 +8,7 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread; analyses sources for editors (M9). Thread-safe. | M0 (minimal), M2, M3, M6, M7, M9 |
 | `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9) | M2, M3, M4, M5, M6, M7, M8, M9 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9) | M0 (minimal), M2, M5, M6, M7, M8, M9 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, the clock of coroutines (M10) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10 |
 | `Source`             | A named piece of script text                                                           | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
@@ -20,14 +20,14 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `Diagnostic`, `SourceLocation` | A compile error or warning with source position                           | M0        |
 | `CompilationException` | Thrown when compilation reports errors; carries all diagnostics                      | M0        |
 | `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause; the limit hit and the module the budget was granted to, `limit()` and `budgetOwner()`, the subscriber of the handler that threw it, `subscriber()`, and the traps a dispatch left out, `omittedTraps()` (M8)) | M0 (minimal), M2, M3, M5, M6, M8 |
-| `ResourceLimits`     | The limits of a metered engine's VMs, per call: the execution budget in steps, the allocation budget in bytes, the call depth in units, the longest collection and string; and two caps on state, the subscriptions one module may own, `maxSubscriptions`, and the VM's size, `maxVmSize`; `NONE`, `DEFAULT` and a wither per component | M8 |
+| `ResourceLimits`     | The limits of a metered engine's VMs, per call: the execution budget in steps, the allocation budget in bytes, the call depth in units, the longest collection and string; and caps on state: the subscriptions one module may own, `maxSubscriptions`, the VM's size, `maxVmSize`, and the live coroutines one module may start, `maxCoroutines` (M10); `NONE`, `DEFAULT` and a wither per component | M8, M10 |
 | `EventTrapListener`  | The host's receiver of event handler traps                                             | M6        |
 | `PrintSink`          | Host-provided destination of `print`                                                   | M0        |
 | `SavedVm`            | A validated save, parsed on any thread, restored on a VM's (5.13)                    | M7        |
 | `ValueCodec`         | The host's writer and reader of the objects of one Java class in saves (5.13.7)       | M7        |
 | `Migration`, `Mismatch`, `Resolution` | The host's answers to the differences between saved state and current code (5.13.8) | M7 |
 | `InvalidSaveException`, `StateMismatchException` | Malformed saves; unresolved mismatches (5.13.5, 5.13.8)    | M7        |
-| `Inspection`         | A snapshot of everything a VM holds, for debug views: modules with their definitions and values, globals, handlers (5.18.1) | M9 |
+| `Inspection`         | A snapshot of everything a VM holds, for debug views: modules with their definitions and values, globals, handlers, *(M10)* live coroutines (5.18.1) | M9, M10 |
 | `Watch`              | A change notification on a variable or a struct field of one, cancellable (5.18.2)    | M9        |
 | `Timing`             | What a module or an entry point consumed: calls, nanoseconds, steps, allocated bytes (5.18.3) | M9 |
 | `ConsoleResult`      | What a console line returned: its result's static type and inspection text (5.18.4)   | M9        |
@@ -127,6 +127,19 @@ Milestone 6 adds (milestone 6 design 10.1):
   one dispatch has its remaining handlers of that dispatch skipped (M8). In a metered VM, an outermost host raise, or one a transaction's
   action makes directly, gives each module a share of the budget for its handlers, and the listener's calls into the
   VM run on a share of their own (M8).
+- **Coroutines** (5.12, M10): `Vm.advance(float seconds)` adds `seconds` to the VM's clock and runs one tick, a host
+  entry, which resumes once each ready coroutine in start order, then throws the first trap a coroutine ended with;
+  it throws `IllegalArgumentException` for a negative or non-finite number of seconds, and `IllegalStateException`
+  during a tick or a reload. Hosts start coroutines through script code: `vm.function` and `vm.call` refuse a
+  coroutine function (`function 'f' is a coroutine: start it from script code`). `ResourceLimits.maxCoroutines`
+  caps, in a metered VM, the live coroutines each module started (`too many coroutines`). Until saves record them,
+  `save()` and `reload` throw `IllegalStateException` for a VM holding a live coroutine or a `Coroutine` variable.
+  A tick handles a coroutine's trap as a dispatch handles a handler's (5.6), and holds the coroutines of a disabled
+  module; in a metered VM, an outermost tick, or one a transaction's action makes directly, gives each module a share
+  of the budget for the coroutines it started, and in a timed VM a tick is the entry point `tick`. A transaction
+  rolls back the coroutines its action started, resumed, cancelled or ended, with the clock and the tick.
+  `Vm.cancelCoroutines(String module)` cancels the coroutines a module started or whose function it defines, and
+  returns how many.
 - **Installation checks** (5.8): `install` throws `DefinitionsChangedException` when a module the unit imports or
   links is not installed, when the interface fingerprint of a definition of another module it uses differs (a
   function's, method's or operator's signature, a variable's type and `let` or `var`, a constant's type and value, the
@@ -179,7 +192,8 @@ Milestone 7 adds (5.13.12):
 Milestone 9 adds (5.18, 3.8):
 
 - **Inspection**: `Vm.inspect()`, on the VM's thread inside or outside a call, refused while a save, restore or reload
-  holds the VM; the record `Inspection` with its nested `Module`, `Definition`, `Handler` and `Kind`.
+  holds the VM; the record `Inspection` with its nested `Module`, `Definition`, `Handler` and `Kind`, *(M10)* and
+  `Coroutine`.
 - **Change notifications**: `Vm.watch(String moduleName, String path, Runnable)` and `Vm.watch(String globalPath,
   Runnable)`, which throw `IllegalArgumentException` for a path that does not resolve; `Watch`, with `cancel()` and
   `isActive()`.

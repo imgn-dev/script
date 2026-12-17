@@ -1,0 +1,17 @@
+// setup: transactional
+// A coroutine a rolled-back transaction started is gone, though it ran up to its first suspension: its frame and
+// the list it holds are released, and the scheduler is as it was before the transaction.
+// expect: started 3
+coroutine fn keep(items: List<i32>) {
+    print("started ${items.length}");
+    wait next;
+    print("resumed");
+}
+fn begin() {
+    start keep([1, 2, 3]);
+    let empty: List<i32> = [];
+    print(empty[0]); // expect trap: index out of bounds
+}
+// snippet in rollbackStart: void
+begin();
+// expect coroutines: 0

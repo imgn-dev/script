@@ -102,6 +102,9 @@ final class ValueWalk {
         switch (references.kind(reference)) {
             case References.JAVA -> note(javaHolder, javaReference, target, holder, reference);
             case References.FUNCTION -> noteFunction(target, holder, reference);
+            case References.COROUTINE -> {
+                // A coroutine is a root of its own: its values are walked from its entry.
+            }
             default -> {
                 if (objectHolder[target] == NOT_MET) {
                     note(objectHolder, objectReference, target, holder, reference);
@@ -244,6 +247,23 @@ final class ValueWalk {
             case SaveSkeleton.Root.HOST_VARIABLE ->
                 path.append("global ")
                         .append(skeleton.hostVariables().get(root.owner()).path());
+            case SaveSkeleton.Root.COROUTINE_VARIABLE, SaveSkeleton.Root.COROUTINE_RESULT -> {
+                var function = skeleton.coroutines().get(root.owner()).function();
+                var entry = skeleton.schema().functions().get(function);
+                path.append("coroutine ")
+                        .append(entry.module())
+                        .append('.')
+                        .append(entry.name())
+                        .append('#')
+                        .append(root.owner())
+                        .append('.');
+                var coroutine = entry.coroutine();
+                if (root.kind() == SaveSkeleton.Root.COROUTINE_RESULT || coroutine == null) {
+                    path.append("result");
+                } else {
+                    path.append(coroutine.variables().get(root.position()).name());
+                }
+            }
             default ->
                 path.append("events.")
                         .append(skeleton.schema().events().get(root.owner()).path())

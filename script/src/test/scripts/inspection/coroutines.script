@@ -1,0 +1,40 @@
+// `// inspect: <coroutines>` prints the live coroutines in start order, each with its function, the module that
+// started it, what it waits for and the line of its `wait`; a coroutine function is a function whose type says so.
+var ready = false;
+
+coroutine fn sleeper() {
+    wait 0.5;
+}
+
+coroutine fn patient() {
+    wait until ready;
+}
+
+coroutine fn child() -> i32 {
+    wait next;
+    return 7;
+}
+
+coroutine fn owner() {
+    let got = wait child();
+    print("got ${got}");
+}
+
+start sleeper();
+start patient();
+start owner();
+// inspect: <coroutines>
+// inspect: child
+// expect: coroutine coroutines.sleeper from coroutines: waiting 0.5 s at inspection/coroutines.script:6
+// expect: coroutine coroutines.patient from coroutines: waiting until a condition at inspection/coroutines.script:10
+// expect: coroutine coroutines.child from coroutines: waiting for the next tick at inspection/coroutines.script:14
+// expect: coroutine coroutines.owner from coroutines: waiting for coroutines.child at inspection/coroutines.script:19
+// expect: child: coroutine fn() -> i32
+
+// snippet in coroutines: void
+ready = true;
+// advance: 0.25
+// inspect: <coroutines>
+// expect: got 7
+// expect: coroutine coroutines.sleeper from coroutines: waiting 0.25 s at inspection/coroutines.script:6
+// expect coroutines: 1

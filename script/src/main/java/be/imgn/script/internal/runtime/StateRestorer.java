@@ -95,6 +95,7 @@ final class StateRestorer {
             var slots = runtime.restoreSlots();
             var state = StateMatcher.decode(bytes, modules, slots, migration);
             requireSubscriptionsWithinCap(state);
+            requireCoroutinesWithinCap(state, slots);
             var installations = installationsOf(state);
             var initialisers = UninitialisedReads.initialisersOf(state, this::schemaOf, "restore");
             return new Prepared(slots, state, installations, initialisers, installations.size());
@@ -125,6 +126,34 @@ final class StateRestorer {
             if (module.getValue() > cap) {
                 throw new IllegalStateException("the save's module '" + module.getKey() + "' owns " + module.getValue()
                         + " subscriptions, more than maxSubscriptions " + cap);
+            }
+        }
+    }
+
+    /// Checks, in a metered VM, that no module started more live coroutines in `state` than the VM's limits allow
+    /// (milestone 10 design 6.3), the migration's resolutions applied, before anything changes.
+    ///
+    /// @throws IllegalStateException naming the first such module, in the order of the coroutines
+    private void requireCoroutinesWithinCap(DetachedState state, RestoreSlots slots) {
+        var cap = runtime.scheduler().counts().cap();
+        if (runtime.meter() == null || cap == Integer.MAX_VALUE) {
+            return;
+        }
+        // Iterated in insertion order: the first module to pass the cap, in start order.
+        var started = new LinkedHashMap<Integer, Integer>();
+        for (var coroutine : state.coroutines().live()) {
+            started.merge(coroutine.startingModule(), 1, Integer::sum);
+        }
+        for (var module : started.entrySet()) {
+            if (module.getValue() > cap) {
+                var name = "";
+                for (var links : slots.moduleLinks().values()) {
+                    if (links.moduleIndex() == module.getKey()) {
+                        name = links.moduleName();
+                    }
+                }
+                throw new IllegalStateException("the save's module '" + name + "' started " + module.getValue()
+                        + " live coroutines, more than maxCoroutines " + cap);
             }
         }
     }
@@ -215,6 +244,8 @@ final class StateRestorer {
                 }
             }
         }
+        var coroutines = state.coroutines();
+        runtime.scheduler().restore(coroutines.clock(), coroutines.tick(), coroutines.live());
         entryState.recount();
         return restored;
     }

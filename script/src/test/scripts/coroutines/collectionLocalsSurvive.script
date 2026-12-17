@@ -1,0 +1,22 @@
+// Locals of each collection type keep their contents across a suspension, and own them: a change made to the
+// collection they copied while the coroutine waits does not reach them.
+var shared: List<i32> = [1, 2];
+
+coroutine fn keep() {
+    let list = shared;
+    var array = [1.5, 2.5];
+    let map = ["a": 1];
+    let nested = [[1], [2, 3]];
+    wait next;
+    array[0] = 0.5;
+    print(list.length);     // expect: 2
+    print(array[0]);        // expect: 0.5
+    print(map["a"]);        // expect: 1
+    print(nested[1].length); // expect: 2
+}
+
+start keep();
+// snippet in collectionLocalsSurvive: void
+shared.add(3);
+// advance: 0.016
+// expect coroutines: 0

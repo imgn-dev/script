@@ -117,7 +117,7 @@ public final class ScriptTrap extends RuntimeException {
     }
 
     private static String limitMessage(TrapKind kind, long limit) {
-        if (kind == TrapKind.TOO_MANY_SUBSCRIPTIONS) {
+        if (kind == TrapKind.TOO_MANY_SUBSCRIPTIONS || kind == TrapKind.TOO_MANY_COROUTINES) {
             return kind.description() + " (limit " + limit + ")";
         }
         var unit = switch (kind) {

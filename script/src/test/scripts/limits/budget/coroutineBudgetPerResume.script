@@ -1,0 +1,26 @@
+// Each resume of a coroutine runs on a budget of its own, as a call from the host does: four resumes that each fit
+// the budget run, though together they exceed it, while the fifth, whose loop runs a hundred times as long, traps.
+// setup: limits executionBudget=5000
+// expect: resume 1
+// expect: resume 2
+// expect: resume 3
+// expect: resume 4
+var resumes = 0;
+coroutine fn worker() {
+    while true {
+        wait next;
+        resumes += 1;
+        var n = 1000;
+        if resumes == 5 {
+            n = 100000;
+        }
+        var i = 0;
+        while i < n { // expect trap: execution budget exceeded (limit 5000 steps)
+            i += 1;
+        }
+        print("resume ${resumes}");
+    }
+}
+start worker();
+// advance: 0.016 x5
+// expect coroutines: 0

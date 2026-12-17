@@ -1,0 +1,15 @@
+// A loop over a map may suspend: it holds the map, and its key and value are frame variables.
+coroutine fn visit(scores: Map<string, i32>) {
+    for name, score in scores {
+        print("${name} ${score}");
+        wait next;
+    }
+    print("done");
+}
+
+start visit(["Olena": 3, "Taras": 5]); // expect: Olena 3
+// advance: 0.016
+// expect: Taras 5
+// advance: 0.016
+// expect: done
+// expect coroutines: 0

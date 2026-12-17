@@ -330,14 +330,66 @@ class SourceAnalysisTest {
                 .isEqualTo(fresh.getFirst().reference().endOffset());
     }
 
+    /// Coroutines (milestone 10 design 8): `coroutine`, `start` and `wait` are keywords, `next` and `until`
+    /// identifiers; the tree has the start and wait nodes; a coroutine function is found at its declaration, at a
+    /// `start` and at a `wait f(args)`, with its `coroutine fn` type, a handle's members after a dot, and the
+    /// coroutine functions among the completions.
+    @Test
+    void coroutineFunctionsAreFoundAtTheirDeclarationStartsAndWaits() {
+        var text = """
+                coroutine fn ask(n: i32) -> i32 {
+                    wait next;
+                    return n;
+                }
+                coroutine fn talk(ready: bool) {
+                    wait until ready;
+                    let answer = wait ask(2);
+                    wait 0.5;
+                }
+                fn begin() {
+                    let talking = start talk(true);
+                    talking.done;
+                    as
+                }
+                """;
+        var analysis = analyze("talk.script", text);
+
+        assertThat(analysis.tokens())
+                .extracting(token -> token.kind(), token -> textOf(text, token.location()))
+                .contains(
+                        tuple(SourceToken.Kind.KEYWORD, "coroutine"),
+                        tuple(SourceToken.Kind.KEYWORD, "wait"),
+                        tuple(SourceToken.Kind.KEYWORD, "start"),
+                        tuple(SourceToken.Kind.IDENTIFIER, "next"),
+                        tuple(SourceToken.Kind.IDENTIFIER, "until"));
+        assertThat(kindsIn(analysis.syntaxTree()))
+                .contains("StartExpression", "WaitStatement", "WaitUntilStatement", "WaitExpression");
+        for (var needle : List.of("ask(n", "ask(2)")) {
+            var symbol = symbolAt(analysis, text, needle, 0);
+            assertThat(symbol)
+                    .extracting(SymbolInfo::kind, SymbolInfo::name, SymbolInfo::type)
+                    .containsExactly(SymbolInfo.Kind.FUNCTION, "ask", "coroutine fn(i32) -> i32");
+            assertThat(symbol.definition().orElseThrow().startOffset()).isEqualTo(text.indexOf("ask(n"));
+        }
+        assertThat(symbolAt(analysis, text, "talk(true)", 0))
+                .extracting(SymbolInfo::kind, SymbolInfo::name, SymbolInfo::type)
+                .containsExactly(SymbolInfo.Kind.FUNCTION, "talk", "coroutine fn(bool)");
+        assertThat(symbolAt(analysis, text, "talking.done", 0))
+                .extracting(SymbolInfo::kind, SymbolInfo::type)
+                .containsExactly(SymbolInfo.Kind.LOCAL, "Coroutine");
+        assertThat(membersAt(analysis, text, "talking.done")).containsExactly("done", "cancel");
+        assertThat(membersAt(analysis, text, "    as")).contains("talking", "ask", "talk");
+    }
+
     @Test
     void completionsAfterADotListTheMembersOfTheReceiver() {
         var text = """
                 import combat;
                 struct Point { x: i32, y: i32, fn sum(self) -> i32 { return self.x + self.y; } }
                 enum Shape { Circle { radius: f32 }, Dot }
-                fn use(p: Point, names: List<string>, gauge: Gauge) {
+                fn use(p: Point, names: List<string>, gauge: Gauge, handle: Coroutine) {
                     print(p.zz);
+                    print(handle.zz);
                     print(names.zz);
                     print(gauge.zz);
                     print(Gauge.zz);
@@ -364,6 +416,7 @@ class SourceAnalysisTest {
         assertThat(membersAt(analysis, text, "world.zz")).containsExactly("world.level");
         assertThat(membersAt(analysis, text, "events.zz")).containsExactly("events.tick");
         assertThat(membersAt(analysis, text, "tick.zz")).containsExactly("raise", "subscribe");
+        assertThat(membersAt(analysis, text, "handle.zz")).containsExactly("done", "cancel");
         assertThat(membersAt(analysis, text, "\".zz")).contains("length", "contains", "trim");
         var member = analysis.completionsAt(lineOf(text, "p.zz"), columnOf(text, "p.zz") + 4)
                 .getFirst();

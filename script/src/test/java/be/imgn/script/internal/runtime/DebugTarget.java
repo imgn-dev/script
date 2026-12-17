@@ -4,8 +4,9 @@ import be.imgn.script.Engine;
 import be.imgn.script.Source;
 
 /// The debuggee of [DebuggerTest] (milestone 9 design 7): loads two modules, calls a function of one that calls the
-/// other's, then evaluates a snippet. The probe stops at fixed lines of [#COMBAT] and [#SNIPPET], so their lines are
-/// part of the test.
+/// other's, then evaluates a snippet; then loads a module of a coroutine, starts it from the console and advances
+/// the VM, which resumes it after its `wait` (milestone 10 design 8). The probe stops at fixed lines of [#COMBAT],
+/// [#SNIPPET] and [#QUESTS], so their lines are part of the test.
 public final class DebugTarget {
 
     static final String LIB = """
@@ -31,6 +32,15 @@ public final class DebugTarget {
             let base = 4;
             base * 3""";
 
+    static final String QUESTS = """
+            export coroutine fn intro(hero: string) {
+                let greeting = "welcome";
+                wait next;
+                let line = greeting + ", " + hero;
+                print(line);
+            }
+            """;
+
     private DebugTarget() {}
 
     public static void main(String[] arguments) {
@@ -39,5 +49,8 @@ public final class DebugTarget {
         vm.load(Source.of("combat.script", COMBAT));
         vm.call("combat", "update", 3);
         vm.evaluate(SNIPPET);
+        vm.load(Source.of("quests.script", QUESTS));
+        vm.console("quests", "start intro(\"hero\")");
+        vm.advance(0.1f);
     }
 }

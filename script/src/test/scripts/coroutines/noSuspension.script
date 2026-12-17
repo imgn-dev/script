@@ -1,0 +1,13 @@
+// A coroutine whose body never suspends runs to its end inside `start`, and is done at once.
+coroutine fn sum(a: i32, b: i32) {
+    if a + b > 0 {
+        print(a + b);
+        return;
+    }
+    print("none");
+}
+
+let positive = start sum(2, 3); // expect: 5
+print(positive.done);           // expect: true
+start sum(-1, 0);               // expect: none
+// expect coroutines: 0

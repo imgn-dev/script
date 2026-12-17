@@ -1,0 +1,13 @@
+// `wait` of an infinite number of seconds never resumes: only a cancel ends the coroutine.
+coroutine fn sleeper() {
+    wait f32.infinity;
+    print("never");
+}
+
+let sleeping = start sleeper();
+// advance: 1000000
+// advance: 1000000 x3
+// snippet in waitInfinity: void
+print(sleeping.done); // expect: false
+sleeping.cancel();
+// expect coroutines: 0

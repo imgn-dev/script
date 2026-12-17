@@ -1,0 +1,21 @@
+// An exported coroutine function is started and waited for from another module, its result delivered across.
+// module: quests
+export coroutine fn ask(n: i32) -> string {
+    wait next;
+    return "answer ${n}";
+}
+
+// module: hero
+import quests;
+
+coroutine fn talk() {
+    let answer = wait quests.ask(42);
+    print(answer);  // expect: answer 42
+    let other = start quests.ask(1);
+    wait other;
+    print(other.done); // expect: true
+}
+
+start talk();
+// advance: 0.016 x3
+// expect coroutines: 0

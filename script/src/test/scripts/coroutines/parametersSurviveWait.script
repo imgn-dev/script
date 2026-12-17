@@ -1,0 +1,12 @@
+// The parameters of a coroutine are frame variables: they keep their values across each suspension.
+coroutine fn count(first: i32, label: string, scale: f32) {
+    wait next;
+    print("${label} ${first} ${scale}"); // expect: up 1 2.0
+    let next = first + 1;
+    wait next;
+    print("${label} ${next} ${scale}");  // expect: up 2 2.0
+}
+
+start count(1, "up", 2.0);
+// advance: 0.016 x2
+// expect coroutines: 0

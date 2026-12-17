@@ -1,0 +1,22 @@
+// A coroutine that traps cancels the coroutines waiting for it, and the waiter of a child that traps.
+// expect faults: trapCancelsWaiters=2
+coroutine fn faulty(n: i32) -> i32 {
+    wait next;
+    return 10 / n; // expect trap: integer division by zero
+}
+
+coroutine fn waiter(c: Coroutine) {
+    wait c;
+    print("never");
+}
+
+coroutine fn parent() {
+    let value = wait faulty(0);
+    print("never ${value}");
+}
+
+let f = start faulty(0);
+start waiter(f);
+start parent();
+// advance: 0.016
+// expect coroutines: 0

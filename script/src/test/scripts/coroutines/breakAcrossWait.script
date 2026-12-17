@@ -1,0 +1,17 @@
+// A `break` after a suspension leaves the loop and releases what its iteration holds.
+coroutine fn first(lists: List<List<i32>>) {
+    for list in lists {
+        wait next;
+        if list.length > 1 {
+            print(list[1]);
+            break;
+        }
+    }
+    print("after");
+}
+
+start first([[1], [2, 3], [4, 5]]);
+// advance: 0.016 x2
+// expect: 3
+// expect: after
+// expect coroutines: 0

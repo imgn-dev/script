@@ -29,7 +29,16 @@ final class CleanupHandlerEmitter {
     /// Emits `body`, whose code `emitter` emits, with the pool of its counted locals and the cleanup handler; the
     /// method's parameters are declared.
     static void emit(EmissionContext context, BoundBlock body, Runnable emitter) {
-        emitWithPool(context, countedLocalsOf(new BoundStatement.BlockStatement(body)), emitter);
+        emit(context, body, List.of(), emitter);
+    }
+
+    /// Emits `body`, whose code `emitter` emits, as [#emit(EmissionContext, BoundBlock, Runnable)] does, `owned`
+    /// taking slots of the pool too: the counted parameters of a coroutine's resume method, which own what they
+    /// hold (milestone 10 design 4.3). `emitter` declares them.
+    static void emit(EmissionContext context, BoundBlock body, List<LocalVariable> owned, Runnable emitter) {
+        var counted = new ArrayList<>(owned);
+        counted.addAll(countedLocalsOf(new BoundStatement.BlockStatement(body)));
+        emitWithPool(context, counted, emitter);
     }
 
     /// Emits `statements`, top-level statements of a module whose code `emitter` emits, with the pool of their

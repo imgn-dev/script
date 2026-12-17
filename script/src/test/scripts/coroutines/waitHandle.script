@@ -1,0 +1,19 @@
+// `wait handle;` resumes the waiter once the coroutine it waits for finishes, in the tick that finishes it, after
+// the resume that finished it.
+coroutine fn worker() {
+    wait next;
+    print("worker done");
+}
+
+coroutine fn watcher(c: Coroutine) {
+    print("watching");
+    wait c;
+    print("after worker");
+}
+
+let w = start worker();
+start watcher(w); // expect: watching
+// advance: 0.016
+// expect: worker done
+// expect: after worker
+// expect coroutines: 0

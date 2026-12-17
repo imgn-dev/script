@@ -1,0 +1,13 @@
+// `start` runs the coroutine's body at once, in the caller's call, up to its first suspension, then yields the handle.
+coroutine fn greet(name: string) {
+    print("hello ${name}");
+    wait next;
+    print("bye ${name}");
+}
+
+print("before");     // expect: before
+start greet("Oksana"); // expect: hello Oksana
+print("after");      // expect: after
+// advance: 0.016
+// expect: bye Oksana
+// expect coroutines: 0

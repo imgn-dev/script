@@ -1,0 +1,5 @@
+// `start` takes a call of a coroutine function, not of another function, nor any other expression (E0312).
+fn plain() {}
+
+start plain(); // expect error E0312: 'start' takes a call of a coroutine fn
+start 5; // expect error E0312: 'start' takes a call of a coroutine fn

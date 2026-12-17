@@ -18,6 +18,8 @@ import org.jspecify.annotations.Nullable;
 /// entry of a named function or of a lambda that captures nothing is the slot's immortal value, the
 /// installation's constant; that of a lambda that captures is the slot itself, from which generated code
 /// creates values.
+/// A coroutine function's resume slot (milestone 10 design 4.1) is an entry too, the slot itself, from which its
+/// start method creates coroutines.
 ///
 /// A slot is created with the unit's linkage, before the unit's class exists, and linked once the unit is
 /// defined, before any of its code runs. Its target is looked up through the module class ([ModuleLinks]): a
@@ -41,6 +43,7 @@ final class FunctionConstants {
             case LinkageRequest.DeclaredHandler handler ->
                 handler.identity().module().equals(moduleName);
             case LinkageRequest.FunctionSlotEntry _ -> true;
+            case LinkageRequest.CoroutineSlot _ -> true;
             default -> false;
         };
     }
@@ -53,6 +56,7 @@ final class FunctionConstants {
             case LinkageRequest.FunctionConstant _, LinkageRequest.LambdaConstant _, LinkageRequest.DeclaredHandler _ ->
                 links.ownValue(ModuleLinks.identityOf(request));
             case LinkageRequest.FunctionSlotEntry slot -> links.lambdaSlot(slot.identity(), layoutOf(slot.captures()));
+            case LinkageRequest.CoroutineSlot slot -> links.coroutineSlot(slot.identity(), layoutOf(slot.frame()));
             default -> throw new IllegalArgumentException("not the request of a function slot: " + request);
         };
     }
@@ -133,7 +137,7 @@ final class FunctionConstants {
         return switch (request) {
             case LinkageRequest.FunctionConstant _, LinkageRequest.LambdaConstant _, LinkageRequest.DeclaredHandler _ ->
                 ((FunctionValue) entry).slot();
-            case LinkageRequest.FunctionSlotEntry _ -> (FunctionSlot) entry;
+            case LinkageRequest.FunctionSlotEntry _, LinkageRequest.CoroutineSlot _ -> (FunctionSlot) entry;
             default -> null;
         };
     }

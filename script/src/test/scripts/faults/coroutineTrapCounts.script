@@ -1,0 +1,18 @@
+// A trap in a tick counts as a fault of the module whose code trapped. Once the coroutines a module started trap 8
+// times in one tick, the module is blocked for the rest of the tick: its other coroutines are held.
+// expect faults: lib=8 starter=0
+// module: lib
+export coroutine fn faulty(n: i32) {
+    wait next;
+    print(10 / n); // expect trap: integer division by zero
+}
+
+// module: starter
+import lib;
+var started = 0;
+while started < 10 {
+    start lib.faulty(0);
+    started += 1;
+}
+// advance: 0.016
+// expect coroutines: 2

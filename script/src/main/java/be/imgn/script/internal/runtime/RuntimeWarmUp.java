@@ -19,6 +19,8 @@ import be.imgn.script.internal.runtime.support.BorrowChecks;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineStarter;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.EventRegistry;
@@ -97,6 +99,16 @@ final class RuntimeWarmUp {
     private static final float LARGE_ANGLE = 0x1p30f;
 
     private static final float NEGATIVE_ZERO = -0f;
+
+    /// The ticks that run [#COROUTINES_MODULE]'s coroutines to their ends, and one more.
+    private static final int COROUTINE_TICKS = 3;
+
+    /// The children the warm-up's Java joiner joins: one for each kind of a result's first scalar, and one without
+    /// a result.
+    private static final int JOINED_CHILDREN = 4;
+
+    /// The seconds the warm-up's Java coroutine waits.
+    private static final float HALF_SECOND = 0.5f;
 
     /// Texts for `Numbers` to parse, each parser's every path among them: an integer, `i32.min` and `i32.max`, out
     /// of range and far out of range; decimals with a fraction, an exponent and both, one that overflows `f32` and
@@ -568,6 +580,43 @@ final class RuntimeWarmUp {
             }
             """;
 
+    /// A module of coroutines (milestone 10 design 4.1, 4.3, 4.4): starts one with an `i32`, a `string`, a counted
+    /// `List<i32>` and an `f32` frame variable, whose start method retains the list and whose resume method
+    /// reloads them after `wait next` and `wait` for seconds, iterates the list across a suspension, reads its
+    /// handle's `done`, and starts another that it cancels while it is suspended, which releases its list.
+    private static final String COROUTINES_MODULE = """
+            coroutine fn half(n: i32) -> f32 {
+                wait next;
+                return f32(n) * 0.5;
+            }
+            coroutine fn count(n: i32) -> i32 {
+                return n + 1;
+            }
+            coroutine fn label(s: string) -> string {
+                return s;
+            }
+            coroutine fn steps(n: i32, s: string, items: List<i32>) {
+                let x = wait half(n);
+                var c = 0;
+                c = wait count(n);
+                let t = wait label(s);
+                wait label(t);
+                print(s);
+                for item in items {
+                    wait x;
+                    print(f32(item + c) + x);
+                }
+            }
+            coroutine fn joiner(c: Coroutine) {
+                wait c;
+            }
+            let first = start steps(2, "warm", [1]);
+            print(first.done);
+            start joiner(first);
+            let second = start steps(3, "cancelled", [2]);
+            second.cancel();
+            """;
+
     /// A module whose host function throws: the adapter's exception path creates a `java exception` trap.
     private static final String THROWING_HOST_FUNCTION_MODULE = "warm.fail();";
 
@@ -974,6 +1023,7 @@ final class RuntimeWarmUp {
         frames.add(installToTrap(runtime, MODULE_NAME + "Unavailable", UNAVAILABLE_FUNCTION_MODULE));
         resolveLinkageConstants(runtime);
         frames.addAll(warmUpEvents(runtime, results));
+        warmUpCoroutines(runtime, results);
         warmUpHostCalls(runtime, results);
         warmUpSnippets(runtime, results);
         warmUpStructGlobal(structGlobal, results);
@@ -1115,6 +1165,74 @@ final class RuntimeWarmUp {
         events.raise(SPOTTED_EVENT, new Object[] {new WarmUpTarget.Spot(1, 2)});
         warmUpEventRegistry(events.registry(HIT_EVENT), results);
         return frames;
+    }
+
+    /// Installs [#COROUTINES_MODULE] and advances the VM, in a transaction rolled back, in one committed, then
+    /// until its coroutines end, which links both starters' and the resume slots' linkage entries and the
+    /// scheduler's resumer, runs the journal, and runs joins, results and cascades; then drives a coroutine of
+    /// [#resumeWarm(FunctionValue, CoroutineFrame)] through each member of its frame and of its starter, as
+    /// generated code does.
+    private static void warmUpCoroutines(VmRuntime runtime, List<Object> results) {
+        runtime.install(compile(runtime, MODULE_NAME + "Coroutines", COROUTINES_MODULE));
+        // The first coroutine waits, holding its list: a root of a recount.
+        results.add(runtime.scheduler().heldReferences().size());
+        // A transaction's journal records the scheduler and the frames a tick changes, which a rollback writes back
+        // and a commit releases (milestone 10 design 7.4).
+        try {
+            runtime.transaction(() -> {
+                runtime.advance(1);
+                throw new IllegalStateException("rolled back");
+            });
+        } catch (IllegalStateException rolledBack) {
+            results.add(rolledBack.getMessage());
+        }
+        runtime.transaction(() -> runtime.advance(1));
+        for (var tick = 0; tick < COROUTINE_TICKS; tick++) {
+            runtime.advance(1);
+        }
+        var target = lookUp("resumeWarm", MethodType.methodType(int.class, FunctionValue.class, CoroutineFrame.class));
+        var layout = new CaptureLayout(List.of("n"), List.of("x"), List.of("s"));
+        var slot = new FunctionSlot(FunctionIdentity.coroutine(MODULE_NAME, "warm"), layout, target);
+        var starter = new CoroutineStarter(runtime.scheduler(), ModuleIndex.NONE, false);
+        var frame = starter.create(slot, 0, 0, 0);
+        frame.storeInt(0, 1);
+        frame.storeFloat(0, HALF_SECOND);
+        frame.storeReference(0, MODULE_NAME);
+        results.add(starter.start(frame).done());
+        // The borrow checker's assertion at a suspension, which code compiled with it calls.
+        BorrowChecks.checkSuspension(frame, 1);
+        runtime.advance(1);
+        frame.cancel();
+        results.add(frame.done());
+        warmUpJoins(runtime, results);
+    }
+
+    /// Drives a coroutine of [#resumeWarmJoiner(FunctionValue, CoroutineFrame)] through the joins of the
+    /// children of [#resumeWarmChild(FunctionValue, CoroutineFrame)] it owns, each finished with a result whose
+    /// first scalar is of another kind, the last one without a result, as generated code does.
+    private static void warmUpJoins(VmRuntime runtime, List<Object> results) {
+        var childTarget =
+                lookUp("resumeWarmChild", MethodType.methodType(int.class, FunctionValue.class, CoroutineFrame.class));
+        var childSlot = new FunctionSlot(
+                FunctionIdentity.coroutine(MODULE_NAME, "child"),
+                new CaptureLayout(List.of("kind"), List.of(), List.of()),
+                childTarget);
+        var owningStarter = new CoroutineStarter(runtime.scheduler(), ModuleIndex.NONE, true);
+        var joinerTarget =
+                lookUp("resumeWarmJoiner", MethodType.methodType(int.class, FunctionValue.class, CoroutineFrame.class));
+        var joinerSlot = new FunctionSlot(
+                FunctionIdentity.coroutine(MODULE_NAME, "joiner"),
+                new CaptureLayout(List.of(), List.of("sum"), List.of("a", "b", "c", "d")),
+                joinerTarget);
+        var starter = new CoroutineStarter(runtime.scheduler(), ModuleIndex.NONE, false);
+        var joiner = starter.create(joinerSlot, 0, 0, 0);
+        for (var kind = 0; kind < JOINED_CHILDREN; kind++) {
+            var scalars = kind < JOINED_CHILDREN - 1 ? 1 : 0;
+            var child = owningStarter.create(childSlot, scalars, scalars, scalars);
+            child.storeInt(0, kind);
+            joiner.storeReference(kind, owningStarter.start(child));
+        }
+        results.add(starter.start(joiner).done());
     }
 
     /// Calls the exported function `functionName` of the module `moduleName` with `argument`, which must trap;
@@ -1346,6 +1464,53 @@ final class RuntimeWarmUp {
     /// The host function `warm.nothing`.
     static @Nullable String nothing() {
         return null;
+    }
+
+    /// The resume method of the warm-up's Java coroutine: suspends until the next tick, then reads its frame
+    /// variables and waits for half a second, then finishes.
+    static int resumeWarm(@Nullable FunctionValue value, CoroutineFrame frame) {
+        return switch (frame.state()) {
+            case 0 -> frame.suspendNext(1);
+            case 1 ->
+                frame.intSlot(0) + frame.floatSlot(0) > 0 && frame.referenceSlot(0) != null
+                        ? frame.suspendFor(2, HALF_SECOND)
+                        : CoroutineFrame.FINISHED;
+            default -> CoroutineFrame.FINISHED;
+        };
+    }
+
+    /// The resume method of the warm-up's Java children: finishes at once, with a result whose first scalar is of
+    /// the kind its frame variable selects, an `int`, a `float` or a reference, or without one.
+    static int resumeWarmChild(@Nullable FunctionValue value, CoroutineFrame frame) {
+        switch (frame.intSlot(0)) {
+            case 0 -> frame.finishInt(1);
+            case 1 -> frame.finishFloat(HALF_SECOND);
+            case 2 -> frame.finishReference(MODULE_NAME);
+            default -> {
+                // The last child has no result: the join after it only ends.
+            }
+        }
+        return CoroutineFrame.FINISHED;
+    }
+
+    /// The resume method of the warm-up's Java joiner: joins each child its reference frame variables hold, which
+    /// has finished, takes its result, and finishes.
+    static int resumeWarmJoiner(@Nullable FunctionValue value, CoroutineFrame frame) {
+        var sum = 0f;
+        for (var index = 0; index < JOINED_CHILDREN; index++) {
+            var child = (CoroutineFrame) requireNonNull(frame.referenceSlot(index));
+            if (!frame.join(index + 1, child, true)) {
+                return CoroutineFrame.SUSPENDED;
+            }
+            switch (index) {
+                case 0 -> sum += frame.takeResultInt();
+                case 1 -> sum += frame.takeResultFloat();
+                case 2 -> sum += frame.takeResultReference() == null ? 0 : 1;
+                default -> frame.endJoin();
+            }
+        }
+        frame.storeFloat(0, sum);
+        return CoroutineFrame.FINISHED;
     }
 
     /// Calls the accessors of each cell class.

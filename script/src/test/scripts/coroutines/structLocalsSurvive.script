@@ -1,0 +1,16 @@
+// A struct local, and a struct parameter, keep every field across a suspension, a collection field included.
+struct Hero { name: string, level: i32, speed: f32, bag: List<string> }
+
+coroutine fn adventure(first: Hero) {
+    var hero = first;
+    wait next;
+    hero.level += 1;
+    hero.bag.add("map");
+    wait next;
+    print("${hero.name} ${hero.level} ${hero.speed} ${hero.bag.length}"); // expect: Olena 3 1.5 2
+    print(first.bag.length);                                                // expect: 1
+}
+
+start adventure(Hero { name: "Olena", level: 2, speed: 1.5, bag: ["rope"] });
+// advance: 0.016 x2
+// expect coroutines: 0

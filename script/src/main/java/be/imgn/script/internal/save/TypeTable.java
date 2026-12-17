@@ -22,8 +22,8 @@ final class TypeTable {
     private static final byte UNVISITED = -1;
     private static final byte IN_PROGRESS = -2;
 
-    /// The number of kinds a simple type may have: the kinds up to [SaveFormat#TYPE_UNIT].
-    private static final int SIMPLE_KINDS = SaveFormat.TYPE_UNIT + 1;
+    /// The number of kinds a simple type may have: the kinds up to [SaveFormat#TYPE_COROUTINE].
+    private static final int SIMPLE_KINDS = SaveFormat.TYPE_COROUTINE + 1;
 
     private final List<SavedType> types;
     private final int[] offsets;
@@ -158,7 +158,9 @@ final class TypeTable {
     }
 
     private static boolean isKeyScalar(SavedType type) {
-        return type instanceof SavedType.Simple simple && simple.kind() != SaveFormat.TYPE_SUBSCRIPTION;
+        return type instanceof SavedType.Simple simple
+                && simple.kind() != SaveFormat.TYPE_SUBSCRIPTION
+                && simple.kind() != SaveFormat.TYPE_COROUTINE;
     }
 
     /// Walks containment depth first from every type, with a stack of at most [Limits#MAX_NESTING] types, finding

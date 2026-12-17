@@ -175,6 +175,12 @@ final class SnippetBinder {
         return new BoundBlock(bodyStatements, null, body.completesNormally(), body.span());
     }
 
+    /// Returns whether `type` is a handle, of a subscription or of a coroutine, which runs no script code but holds
+    /// state of the VM.
+    private static boolean isHandle(Type type) {
+        return type == SubscriptionType.SUBSCRIPTION || type == CoroutineType.COROUTINE;
+    }
+
     /// Returns the record the host receives `value`, the snippet's value, as: the primary record of a struct with
     /// one (milestone 4 design 8.3), else `null`. Reports `value` when the host cannot receive it: `null`, whose
     /// type is no type of the host (E0254), or a value of any other compound type, which is several scalars
@@ -184,9 +190,9 @@ final class SnippetBinder {
         if (value.type() == NullType.NULL) {
             // As for a variable without a written type: no nullable type is meant more than another.
             context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "state the snippet's result type");
-        } else if (context.layouts().holdsCounted(value.type()) || value.type() == SubscriptionType.SUBSCRIPTION) {
-            // No collection, function value or subscription crosses to the host (milestone 5 design 9, milestone 6
-            // design 1.1, 9.3).
+        } else if (context.layouts().holdsCounted(value.type()) || isHandle(value.type())) {
+            // No collection, function value, subscription or coroutine crosses to the host (milestone 5 design 9,
+            // milestone 6 design 1.1, 9.3, milestone 10 design 2.5).
             context.report(
                     DiagnosticCode.NOT_RETURNABLE_TO_HOST,
                     value.span(),

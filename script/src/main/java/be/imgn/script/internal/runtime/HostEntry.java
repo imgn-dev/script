@@ -123,6 +123,15 @@ final class HostEntry {
         return wrapEntering(timedIfTiming(target, state, EntryPoint.event(path)), state, enter);
     }
 
+    /// Returns `target`, a tick of the VM's scheduler, wrapped as [#wrap(MethodHandle, HostEntryState)] does, as
+    /// the entry point `tick` (milestone 10 design 7.1): in a metered VM, an outermost tick, or one a transaction's
+    /// action makes directly, grants a share to each module whose coroutines it resumes, as a raise does for its
+    /// handlers. The resumes switch a timed VM's module themselves.
+    static MethodHandle wrapTick(MethodHandle target, HostEntryState state) {
+        var enter = (state.meter() == null ? ENTER : ENTER_RAISE).bindTo(state);
+        return wrapEntering(timedIfTiming(target, state, EntryPoint.tick()), state, enter);
+    }
+
     /// Returns `target` with the timing layer of the entry point `entryPoint` if the VM whose state is `state` is
     /// timed, `target` itself otherwise.
     private static MethodHandle timedIfTiming(MethodHandle target, HostEntryState state, EntryPoint entryPoint) {

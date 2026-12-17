@@ -275,7 +275,7 @@ class CheckerTest {
             value = {
                 "{ let x: i32 = 1.0; } ~ expected a value of type 'i32', found 'f32'",
                 "{ let x: vec = 1; } ~ unknown type 'vec'",
-                "{ let x: Coroutine = 1; } ~ 'Coroutine' is a built-in name that is not supported yet",
+                "{ let x: Coroutine = 1; } ~ expected a value of type 'Coroutine', found 'i32'",
                 "{ let x: Subscription = 1; } ~ expected a value of type 'Subscription', found 'i32'",
                 "{ let x: Map = 1; } ~ 'Map' takes two type arguments, found 0",
                 "{ let x = print(1); } ~ this expression produces no value",

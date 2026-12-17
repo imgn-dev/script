@@ -37,13 +37,16 @@ public final class LocalVariable implements Symbol {
     }
 
     /// Returns whether the variable is a counted reference (milestone 5 design 2.3, 5.4 rule 6; milestone 6
-    /// design F1): a `let` or `var` local, a pattern binding, or a hidden variable holding an owned value, of a
-    /// counted type, a collection or a function; the scalars of a compound local of these kinds take its kind,
-    /// so its counted scalars are counted too. Its JVM local is a slot of the method's pool of counted
-    /// references, which the cleanup handler releases.
+    /// design F1): a `let` or `var` local, a pattern binding, a held loop variable, or a hidden variable holding
+    /// an owned value, of a counted type, a collection or a function; the scalars of a compound local of these
+    /// kinds take its kind, so its counted scalars are counted too. Its JVM local is a slot of the method's pool
+    /// of counted references, which the cleanup handler releases.
     public boolean isCounted() {
         return type instanceof CountedType
-                && (kind == LocalKind.LET || kind == LocalKind.VAR || kind == LocalKind.OWNED);
+                && (kind == LocalKind.LET
+                        || kind == LocalKind.VAR
+                        || kind == LocalKind.OWNED
+                        || kind == LocalKind.HELD_LOOP_VARIABLE);
     }
 
     /// Returns whether the compiler introduced the variable, which has no name in the script.
@@ -62,6 +65,11 @@ public final class LocalVariable implements Symbol {
         VAR(""),
         PARAMETER("a parameter"),
         LOOP_VARIABLE("a loop variable"),
+
+        /// The element or key variable of a loop without `var` in a coroutine whose body can suspend (milestone 10
+        /// design 4.3, 4.4): a loop variable that owns the counted references it holds, retained at each
+        /// iteration and released at its end, since it lives in the coroutine's frame across suspensions.
+        HELD_LOOP_VARIABLE("a loop variable"),
 
         /// The element variable of a `for var` loop: an alias of the element at the loop's index, a place that can be
         /// assigned, which has no JVM local of its own (milestone 5 design 3.1 rule 2, 5.2).

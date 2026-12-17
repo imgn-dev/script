@@ -170,7 +170,8 @@ class OutcomeComparisonTest {
                 List.of(),
                 List.of(results),
                 List.of(),
-                Map.of());
+                Map.of(),
+                0);
     }
 
     private static TestScript parse(String text) {

@@ -170,6 +170,33 @@ public sealed interface LinkageRequest {
             FunctionIdentity identity, String methodName, MethodTypeDesc descriptor, CaptureShape captures)
             implements LinkageRequest {}
 
+    /// The starter of coroutines of the module `module` (milestone 10 design 4.1, 7.2): the VM's scheduler with
+    /// the module as the starting module of what it starts, two per module; the unit's module, or the module
+    /// whose scope a console snippet is compiled in.
+    ///
+    /// @param module the starting module's name
+    /// @param owning whether it is the starter of `wait f(args)`, whose coroutine keeps its result for its waiter
+    ///     (design 4.6), rather than that of `start f(args)`
+    record CoroutineStarter(String module, boolean owning) implements LinkageRequest {}
+
+    /// The resume slot of a coroutine function of the unit (milestone 10 design 4.1), from which its start method
+    /// creates coroutines: one per function per installation, keyed by its identity, whose frames have the layout
+    /// `frame` and whose target is the resume method with the `FunctionValue` parameter dropped, linked once the
+    /// unit is defined.
+    ///
+    /// @param identity the identity of the resume slot
+    /// @param methodName the name of the resume method in the module class
+    /// @param descriptor the resume method's type, `(CoroutineFrame)I`
+    /// @param frame the layout of the frames' variables
+    /// @param fingerprint the function's body fingerprint (milestone 10 design 6.2)
+    record CoroutineSlot(
+            FunctionIdentity identity,
+            String methodName,
+            MethodTypeDesc descriptor,
+            CaptureShape frame,
+            long fingerprint)
+            implements LinkageRequest {}
+
     /// The VM's converter of function values to the host functional interface `functionalInterface` (milestone 6
     /// design 5.2), through which the unit passes a function value to Java where the interface is expected.
     ///

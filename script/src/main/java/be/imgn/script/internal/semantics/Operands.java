@@ -20,7 +20,8 @@ public final class Operands {
             case BoundExpression.ValueCall call -> valueCallOperands(call);
             case BoundExpression.BuiltinCall call -> call.arguments();
             case BoundExpression.HostFunctionCall call -> call.arguments();
-            case BoundExpression.SubscriptionCall call -> List.of(call.operand());
+            case BoundExpression.MemberCall call -> List.of(call.operand());
+            case BoundExpression.CoroutineInvocation coroutine -> operandsOf(coroutine);
             case BoundExpression.JavaNew construction -> construction.arguments();
             case BoundExpression.JavaCall call -> javaCallOperands(call);
             case BoundExpression.OperatorCall call -> List.of(call.left(), call.right());
@@ -65,6 +66,7 @@ public final class Operands {
             case BoundStatement.MaterialisedCall call -> List.of(call.call());
             case BoundStatement.ColumnWrite write -> List.of(write.storage(), write.index(), write.value());
             case BoundStatement.ExitCleanup _ -> List.of();
+            case BoundStatement.Suspend suspend -> suspend.operand() == null ? List.of() : List.of(suspend.operand());
         };
     }
 
@@ -151,5 +153,13 @@ public final class Operands {
         operands.add(receiver);
         operands.addAll(call.arguments());
         return operands;
+    }
+
+    /// Returns the operands of `coroutine`: the arguments of a start; a join's result has none.
+    private static List<BoundExpression> operandsOf(BoundExpression.CoroutineInvocation coroutine) {
+        return switch (coroutine) {
+            case BoundExpression.Start start -> start.arguments();
+            case BoundExpression.JoinResult _ -> List.of();
+        };
     }
 }

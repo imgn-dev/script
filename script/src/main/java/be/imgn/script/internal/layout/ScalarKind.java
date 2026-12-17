@@ -8,5 +8,14 @@ public enum ScalarKind {
     /// A `float`: an `f32`.
     FLOAT,
     /// A reference: a `string`, or an object of a Java class.
-    REFERENCE
+    REFERENCE;
+
+    /// Returns its position among the kinds, from 0: what indexes an array with an entry per kind.
+    public int position() {
+        return switch (this) {
+            case INT -> 0;
+            case FLOAT -> 1;
+            case REFERENCE -> 2;
+        };
+    }
 }

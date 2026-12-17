@@ -1,0 +1,25 @@
+// A `wait` may stand in the branches of an `if` and in the body of a `while`, at any depth; a loop that suspends goes on
+// where it left off.
+coroutine fn countdown(n: i32) {
+    var left = n;
+    while left > 0 {
+        if left % 2 == 0 {
+            print("even ${left}");
+            wait next;
+        } else {
+            print("odd ${left}");
+            wait 0.0;
+        }
+        left -= 1;
+    }
+    print("liftoff");
+}
+
+start countdown(3); // expect: odd 3
+// advance: 0.016
+// expect: even 2
+// advance: 0.016
+// expect: odd 1
+// advance: 0.016
+// expect: liftoff
+// expect coroutines: 0

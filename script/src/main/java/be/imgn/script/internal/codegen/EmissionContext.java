@@ -1,5 +1,6 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.codegen.CoroutineEmitter.ResumeMethod;
 import be.imgn.script.internal.codegen.MeterEmitter.Chunks;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
@@ -13,6 +14,8 @@ import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +57,14 @@ final class EmissionContext {
     /// up, never iterated.
     private final Map<LocalVariable, Map<BoundExpression.ColumnAccess, Integer>> hoistedColumns = new HashMap<>();
     private int currentLine = NO_LINE;
+
+    /// The chunks of the metered loops being emitted, innermost last (milestone 8 design EB2), which the reload of
+    /// a coroutine's state starts again (milestone 10 design 4.3).
+    private final Deque<Chunks> activeChunks = new ArrayDeque<>();
+
+    /// The resume method of a coroutine function being emitted, `null` for any other method (milestone 10 design
+    /// 4.3).
+    private @Nullable ResumeMethod resumeMethod;
 
     /// Creates the context of a method of the class `shared` describes, whose code `code` builds and whose first
     /// free local slot is `firstFreeSlot`.
@@ -142,14 +153,15 @@ final class EmissionContext {
 
     /// Emits, in a metered compile, the charge of the iterations of `loop` (design EB2), before it starts: one
     /// charge of all of them when `iterations`, which pushes their number as a `long`, is given and the body cannot
-    /// leave the loop early, then returns `null`; otherwise the start of its chunks, in two locals of the innermost
-    /// block, which it returns. Returns `null` in an unmetered compile.
+    /// leave the loop early nor suspend, then returns `null`; otherwise the start of its chunks, in two
+    /// locals of the innermost block, which it returns: a suspending loop's iterations run in several
+    /// calls, each charging its own (milestone 10 design 4.3). Returns `null` in an unmetered compile.
     @Nullable
     Chunks chargeLoop(BoundStatement.Looping loop, BoundBlock body, @Nullable Runnable iterations) {
         if (metering == null) {
             return null;
         }
-        if (iterations != null && !LoopJumps.leavesEarly(body)) {
+        if (iterations != null && !LoopJumps.leavesEarly(body) && !CoroutineEmitter.suspends(body)) {
             MeterEmitter.emitChargeIterations(code, linkage, iterations, metering.loopWeight(loop));
             return null;
         }
@@ -160,6 +172,32 @@ final class EmissionContext {
 
     LocalSlots slots() {
         return slots;
+    }
+
+    /// Records that the iterations of a metered loop being emitted are counted in `chunks`, until
+    /// [#endChunks()].
+    void startChunks(Chunks chunks) {
+        activeChunks.addLast(chunks);
+    }
+
+    void endChunks() {
+        activeChunks.removeLast();
+    }
+
+    /// Returns the chunks of the metered loops being emitted, outermost first.
+    List<Chunks> activeChunks() {
+        return List.copyOf(activeChunks);
+    }
+
+    /// Makes this the context of the resume method `method` (milestone 10 design 4.3).
+    void emitResumeMethod(ResumeMethod method) {
+        resumeMethod = method;
+    }
+
+    /// Returns the resume method of the coroutine function being emitted, `null` in any other method.
+    @Nullable
+    ResumeMethod resumeMethod() {
+        return resumeMethod;
     }
 
     void registerLoop(LoopTarget target, LoopLabels labels) {
@@ -201,6 +239,11 @@ final class EmissionContext {
         var columns = hoistedColumns.get(read.variable());
         var slot = columns == null ? null : columns.get(column);
         return slot == null ? NOT_HOISTED : slot;
+    }
+
+    /// Returns the line where `span` starts.
+    int lineOf(SourceSpan span) {
+        return source.lineOf(span.start());
     }
 
     /// Attributes the code emitted from now on to the line where `span` starts, adding a `LineNumberTable` entry if

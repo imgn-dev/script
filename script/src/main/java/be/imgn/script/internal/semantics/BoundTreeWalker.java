@@ -39,6 +39,7 @@ public final class BoundTreeWalker {
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);
             case BoundStatement.Jump jump -> walkJump(jump);
+            case BoundStatement.Wait wait -> walkWait(wait);
         }
         scopes.exitStatement(statement);
     }
@@ -108,6 +109,13 @@ public final class BoundTreeWalker {
                 walk(binary.left());
                 walk(binary.right());
             }
+        }
+    }
+
+    private void walkWait(BoundStatement.Wait wait) {
+        var operand = wait.operand();
+        if (operand != null) {
+            walk(operand);
         }
     }
 

@@ -7,10 +7,12 @@ import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundFunction;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
 import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.LoopTarget;
 import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.NullableType;
@@ -20,6 +22,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.Consumer;
 
 /// An estimate of the code of lowered statements, never less than its real size (`docs/design/03-05-emitter.md`
 /// 3.5, milestone 4 design 7.11), in two parts: the bytes of code known to hold no jump, and the bytes of the
@@ -200,6 +203,14 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// `goto` to the end, 7 bytes.
     private static final int SWITCH_CASE_ALLOWANCE = 8;
 
+    /// The jump offset of one case in a `tableswitch`.
+    private static final int SWITCH_CASE_BYTES = 4;
+
+    /// What the resume method of a coroutine (milestone 10 design 4.3) emits before its `tableswitch`'s cases: the
+    /// `aload` of the frame, the `invokevirtual` of `state()`, the `tableswitch` itself, its padding of at most 3
+    /// bytes and its default, low and high, 12 bytes.
+    private static final int STATE_SWITCH_BYTES = 1 + 3 + 1 + 3 + 12;
+
     /// The bytes a lowered `match` (milestone 4 design 7.7) emits for a `bool`, `null`, type, Java enum or `f32`
     /// test of its decision tree: at most two comparisons, each a load (four bytes with `wide`), a constant
     /// (three with `ldc_w`), for `f32` an `fcmpl` or an `fcmpg` (one), and a jump (three); an `f32` NaN test or a
@@ -313,6 +324,56 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         return new CodeSizeEstimate(
                 Math.toIntExact(weigher.jumpFreeBytes + weigher.poolBytes() + methodBytes),
                 Math.toIntExact(weigher.otherBytes));
+    }
+
+    /// Returns the estimate of what the resume method of `function`, a lowered coroutine function, emits
+    /// besides its statements and the suspensions they hold (milestone 10 design 4.3), metered if `metered`,
+    /// with every local access wide: the `tableswitch` on its state and the case of state 0, the reload of
+    /// each scalar parameter, the pool slots of its counted parameters, their release at each end of its body
+    /// (the end and each `return`), with the push of [CoroutineFrame#FINISHED] that a `return` adds.
+    static CodeSizeEstimate coroutineOf(BoundFunction function, boolean metered) {
+        var parameters = function.parameters();
+        var counted = 0L;
+        for (var parameter : parameters) {
+            if (parameter.type() instanceof CountedType) {
+                counted++;
+            }
+        }
+        var body = new BoundStatement.BlockStatement(function.body());
+        var ends = 1L + returnsIn(body);
+        var reload = LOCAL_ACCESS_BYTES + CONSTANT_BYTES + INVOKE_BYTES + CHECKCAST_BYTES + LOCAL_ACCESS_BYTES;
+        var poolSlot = SMALL_CONSTANT_BYTES + 2 * LOCAL_ACCESS_BYTES + INVOKE_BYTES + ONE_BYTE;
+        var release = LOCAL_ACCESS_BYTES + INVOKE_BYTES + LOCAL_ACCESS_BYTES;
+        var finish = SMALL_CONSTANT_BYTES + ONE_BYTE + (metered ? METER_CALL_BYTES : 0);
+        var jumpFree =
+                parameters.size() * (long) reload + counted * poolSlot + ONE_BYTE + ends * (counted * release + finish);
+        var other = STATE_SWITCH_BYTES + (long) SWITCH_CASE_BYTES * (1 + suspensionsIn(body));
+        return new CodeSizeEstimate(Math.toIntExact(jumpFree), Math.toIntExact(other));
+    }
+
+    /// Returns the number of suspensions in `statement`, lowered.
+    private static long suspensionsIn(BoundStatement statement) {
+        var count = new long[1];
+        walkStatements(statement, node -> {
+            if (node instanceof BoundStatement.Suspend) {
+                count[0]++;
+            }
+        });
+        return count[0];
+    }
+
+    private static long returnsIn(BoundStatement statement) {
+        var count = new long[1];
+        walkStatements(statement, node -> {
+            if (node instanceof BoundStatement.Return) {
+                count[0]++;
+            }
+        });
+        return count[0];
+    }
+
+    private static void walkStatements(BoundStatement statement, Consumer<BoundStatement> visitor) {
+        new BoundTreeWalker(visitor, _ -> {}).walk(statement);
     }
 
     /// Returns the estimate of this code followed by `other`'s.
@@ -601,9 +662,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         }
 
         /// Weighs the whole-value assignment of a module or global variable as its cell's `ldc_w` and setter around
-        /// the value, and any other statement generically.
+        /// the value, a suspension as [#weighSuspend] does, and any other statement generically.
         private void weighCellWriteOrOther(BoundStatement statement) {
             switch (statement) {
+                case BoundStatement.Suspend suspend -> weighSuspend(suspend);
                 case BoundStatement.ModuleVariableAssignment assignment -> {
                     jumpFreeBytes += cellWriteBytes();
                     weighOperand(assignment.value());
@@ -700,10 +762,51 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             }
         }
 
+        /// Weighs a suspension (milestone 10 design 4.3): its operand and the store of its seconds, the spill
+        /// of each scalar of its live set (`aload` of the frame, the slot's constant, the load of the local,
+        /// `invokevirtual`), the borrow checker's assertion if it makes one, the record of its wait (`aload`,
+        /// the state's constant, the load of the seconds, `invokevirtual`), the `leave` of a metered method
+        /// and the `ireturn`; then its reload block, apart from the chunks it starts again, which
+        /// [#weighLooping] counts: the reload of each scalar (`aload`, the slot's constant, `invokevirtual`,
+        /// `checkcast`, the store) and the `goto` back, with the case of the `tableswitch` that reaches it.
+        /// A join first records its wait (`aload` of the frame, the state's constant, the load of the
+        /// coroutine, the ownership flag, `invokevirtual`) and jumps past the suspension when it goes on
+        /// at once.
+        private void weighSuspend(BoundStatement.Suspend suspend) {
+            var operand = suspend.operand();
+            if (operand != null) {
+                jumpFreeBytes += localBytes;
+                weighOperand(operand);
+            }
+            var form = suspend.form();
+            if (form == BoundStatement.WaitForm.HANDLE || form == BoundStatement.WaitForm.CALL) {
+                jumpFreeBytes += localBytes + CONSTANT_BYTES + localBytes + ONE_BYTE + INVOKE_BYTES;
+                otherBytes += JUMP_BYTES;
+            }
+            var scalars = 0L;
+            for (var variable : suspend.liveSet()) {
+                scalars += variable.scalars().size();
+            }
+            var spill = localBytes + CONSTANT_BYTES + localBytes + INVOKE_BYTES;
+            var reload = localBytes + CONSTANT_BYTES + INVOKE_BYTES + CHECKCAST_BYTES + localBytes;
+            jumpFreeBytes += scalars * (spill + reload);
+            if (suspend.checksPins()) {
+                jumpFreeBytes += localBytes + CONSTANT_BYTES + INVOKE_BYTES;
+            }
+            jumpFreeBytes += localBytes + CONSTANT_BYTES + localBytes + INVOKE_BYTES + ONE_BYTE;
+            if (metered) {
+                jumpFreeBytes += METER_CALL_BYTES;
+            }
+            otherBytes += JUMP_BYTES + SWITCH_CASE_BYTES;
+        }
+
         /// Weighs a loop besides its body, and records what its jumps release.
         private void weighLooping(BoundStatement.Looping looping) {
             if (metered) {
                 otherBytes += METERED_LOOP_BYTES;
+                // The restart of its chunks in the reload block of each suspension in its body: two `iconst_0`
+                // and `istore`.
+                jumpFreeBytes += 2L * (SMALL_CONSTANT_BYTES + localBytes) * suspensionsIn(looping);
             }
             releasedByJumps.put(
                     looping.target(),
@@ -730,7 +833,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         /// and the jump back (`iinc`, `goto`). Records which column reads and writes of its body load the
         /// hoisted columns.
         private void weighCollectionLoop(BoundStatement.CollectionLoop loop) {
-            var columns = CollectionLoopEmitter.hoistedColumns(loop);
+            // A loop that suspends hoists nothing, and reads at its head what the others read before it.
+            var columns = CoroutineEmitter.suspends(loop.body())
+                    ? List.<BoundExpression.ColumnAccess>of()
+                    : CollectionLoopEmitter.hoistedColumns(loop);
             var fetch = localBytes + INVOKE_BYTES + localBytes;
             jumpFreeBytes += fetch + SMALL_CONSTANT_BYTES + localBytes;
             for (var column : columns) {

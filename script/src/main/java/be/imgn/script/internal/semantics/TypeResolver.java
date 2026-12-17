@@ -2,7 +2,6 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
-import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.GlobalScope;
@@ -45,7 +44,9 @@ final class TypeResolver {
             "quat",
             BuiltinStructs.QUAT.type(),
             SubscriptionType.NAME,
-            SubscriptionType.SUBSCRIPTION);
+            SubscriptionType.SUBSCRIPTION,
+            CoroutineType.NAME,
+            CoroutineType.COROUTINE);
 
     /// The name of `Option<T>`.
     private static final String OPTION = "Option";
@@ -285,8 +286,7 @@ final class TypeResolver {
         return new NullableType(named);
     }
 
-    /// Resolves the name of a type, alone or through an imported module. A predeclared type of a later milestone is
-    /// reported without looking at its type arguments.
+    /// Resolves the name of a type, alone or through an imported module.
     private Type resolveName(TypeSyntax.Named type) {
         var module = type.module();
         if (module != null) {
@@ -296,12 +296,7 @@ final class TypeResolver {
         if (known != null) {
             return known;
         }
-        var predeclared = PredeclaredNames.lookup(type.name());
-        if (predeclared != null && !predeclared.available() && predeclared.kind() == NameKind.TYPE) {
-            diagnostics.report(DiagnosticCode.NOT_SUPPORTED_YET, type.span(), type.name());
-        } else {
-            reportUnknown(type);
-        }
+        reportUnknown(type);
         return BuiltinType.ERROR;
     }
 

@@ -30,7 +30,7 @@
   Quest done: the wolf hunt pays 50 gold.
 [turn 3] A goblin archer attacks.
   Aria rolls 5 and misses; the goblin archer hits back.
-Saved after turn 3: 454 bytes.
+Saved after turn 3: 470 bytes.
 [turn 4] A cave troll attacks.
   Brom rolls 16 and slays the cave troll, who drops arrows.
   The guild notes the cave troll.
@@ -43,7 +43,7 @@ Saved after turn 3: 454 bytes.
   Brom: level 3, 26 hp
   Inventory: ["arrows": 3, "potion": 1]; 4 trophies
   Quests: 50 gold earned, still to hunt ["goblin": 1, "wolf": 0, "troll": 1]
-Both games save to the same 469 bytes: true.
+Both games save to the same 485 bytes: true.
 == The save of turn 6, restored with a patched module ==
 Migration: module 'party': variable 'inventory' of type 'Map<string, i32>' is not in the current code: renamed to backpack.
 [turn 7] A goblin archer attacks.

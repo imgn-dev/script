@@ -3,10 +3,10 @@
 This is the language reference: lexical structure, grammar, types and typing rules, and the runtime semantics a
 script can observe. The architecture behind it is in the [design documents](../design/README.md).
 
-**Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
-design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
-milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
-change in its design document. Sections tagged *(M0)* to *(M9)* describe what works today.
+**Status of this document.** Milestone 0 drafted the whole language so that every later milestone refined one
+coherent design. Each section is tagged with the milestone that implemented it, for example *(M4)*, and each
+milestone's design document records what it changed. Milestones 0 to 10 are implemented: every section, *(M10)*
+included, describes what works today.
 
 ## Contents
 
@@ -19,7 +19,7 @@ One file per chapter, with its subsections listed below it.
   - 3.2 Identifiers and keywords
   - 3.3 Literals
   - 3.4 Operators and punctuation
-- [4. Types *(function types and `Subscription` M6)*](04-types.md)
+- [4. Types *(function types and `Subscription` M6, `Coroutine` M10)*](04-types.md)
   - 4.1 Overview
   - 4.2 Type equivalence
   - 4.3 No implicit conversions
@@ -86,6 +86,12 @@ One file per chapter, with its subsections listed below it.
   - 12.4 Raising
   - 12.5 Dispatch
 - [13. Coroutines *(M10)*](13-coroutines.md)
+  - 13.1 Coroutine functions
+  - 13.2 Starting
+  - 13.3 Suspending
+  - 13.4 The handle
+  - 13.5 Time
+  - 13.6 Saves and changed code
 - [14. Standard library](14-standard-library.md)
   - 14.1 Printing *(M0)*
   - 14.2 Numbers *(M1)*

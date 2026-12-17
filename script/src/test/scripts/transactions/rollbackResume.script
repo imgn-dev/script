@@ -1,0 +1,23 @@
+// setup: transactional
+// setup: function advance
+// A tick inside a rolled-back transaction is undone: the coroutine it resumed is back at its suspension, and the
+// list of its frame that the resume grew in place before it trapped is as it was, since the transaction held it.
+// The transaction's output stays.
+// expect: 4
+var failing = false;
+coroutine fn grower() {
+    var items = [1, 2, 3];
+    wait next;
+    items.add(4);
+    print(items.length);
+    if failing {
+        let empty: List<i32> = [];
+        print(empty[0]); // expect trap: index out of bounds
+    }
+    wait next;
+}
+start grower();
+// snippet in rollbackResume: void
+failing = true;
+advance(0.016);
+// expect coroutines: 1

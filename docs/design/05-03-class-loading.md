@@ -1,4 +1,4 @@
-### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6, M7, M9)*
+### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6, M7, M9, M10)*
 
 Each compiled unit installed into a VM gets its own **unit class loader** (`ScriptClassLoader`), which defines the
 unit's classes as ordinary classes in the package `script` (a module `combat` compiles to `script.combat`) and holds the
@@ -84,6 +84,15 @@ per scalar (`position$x`, `position$y`, 3.5). A module's class is `script.<modul
 `DebuggerTest` confirms it with JDI (6): a breakpoint by line in a module's class, its variables by name and value, a
 step over, a step into another module's function through its call site, the stack's script frames with their source
 names and lines, and a breakpoint on a snippet's value.
+
+*(M10)* A coroutine function `intro` is two methods of its module's class (5.12): `intro$start` creates the
+coroutine, and `intro$$resume` holds the whole body, which `intro$start` runs to its first `wait` and each tick of
+`vm.advance` resumes. A breakpoint by line after a `wait` stops in `intro$$resume` during the tick that resumes the
+coroutine, with its parameters and locals shown by name, since each keeps its slot and its `LocalVariableTable` entry
+and is reloaded from the frame before the line runs. The stack's only script frame is then the resume's: whoever
+started the coroutine has returned. Stepping over a `wait` leaves the method, as a return does, and lands in the
+engine's scheduler (filtered out by the exclusions below); the next resume is reached by a breakpoint after the `wait`,
+not by stepping. `DebuggerTest` stops at such a breakpoint, its variables and its stack.
 
 - **`jdb`.** Start the host with `-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=*:5005` and attach
   with `jdb -attach 5005`. `stop at script.combat:12` sets a breakpoint at line 12 of the module `combat`, deferred

@@ -1,0 +1,14 @@
+// A lambda's body is its own function: a `wait` there is not allowed, even in a coroutine (E0313).
+coroutine fn tick() {
+    let later = fn() => {
+        wait next; // expect error E0313: 'wait' is not allowed in a lambda
+    };
+    later();
+}
+
+fn plain() {
+    let f = fn() => {
+        wait 0.5; // expect error E0313: 'wait' is not allowed in a lambda
+    };
+    f();
+}

@@ -89,8 +89,10 @@ final class Spiller {
                 List.of(new BoundStatement.BlockStatement(lowerBlock(block.block())));
             case BoundStatement.Looping looping -> List.of(lowerLoop(looping));
             case BoundStatement.Jump jump -> lowerJump(jump);
-            case BoundStatement.FieldStore _, BoundStatement.Discard _, BoundStatement.ElementStore _ ->
-                throw notLowered(statement);
+            case BoundStatement.FieldStore _,
+                    BoundStatement.Discard _,
+                    BoundStatement.ElementStore _,
+                    BoundStatement.Wait _ -> throw notLowered(statement);
         };
     }
 
@@ -187,7 +189,29 @@ final class Spiller {
             }
             case BoundStatement.LoweredMatch match -> List.of(lowerMatch(match));
             case BoundStatement.MaterialisedCall call -> lowerMaterialisedCall(call);
+            case BoundStatement.Suspend suspend -> lowerSuspend(suspend);
         };
+    }
+
+    /// A suspension computes its seconds, if it has any, on an empty stack; what they spill comes first, local to
+    /// the statement, so never part of a live set.
+    private static List<BoundStatement> lowerSuspend(BoundStatement.Suspend suspend) {
+        var operand = suspend.operand();
+        if (operand == null) {
+            return List.of(suspend);
+        }
+        var spilled = spill(operand, true);
+        var statements = new ArrayList<>(spilled.statements());
+        if (Completion.endsNormally(statements)) {
+            statements.add(new BoundStatement.Suspend(
+                    suspend.state(),
+                    suspend.liveSet(),
+                    suspend.form(),
+                    spilled.residual(),
+                    suspend.checksPins(),
+                    suspend.span()));
+        }
+        return statements;
     }
 
     /// A materialised call is a statement, so the call itself runs on an empty stack; what its operands spill comes

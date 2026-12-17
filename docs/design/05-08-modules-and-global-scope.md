@@ -1,4 +1,4 @@
-### 5.8 Modules, global scope, attribution *(M2, M6, M7, M9)*
+### 5.8 Modules, global scope, attribution *(M2, M6, M7, M9, M10)*
 
 Each module has its own namespace and its own cells. The VM's global scope ([language
 11.1](../language/11-scopes-snippets-and-modules.md)) holds the definitions the host makes, on the VM or on its engine,
@@ -91,7 +91,9 @@ which module a runtime error came from, and how much time each module used". *(M
 engine's definitions and for namespaces, and a compiled module's exports are its own; a trap names the module of its
 innermost script frame, a lambda's frame or a handler's belonging to the module whose source contains it, and a call
 through a function value of a failed installation names that module (5.6); an event handler's trap reaches the host's
-listener with its module (5.12). *(M9)* The time, steps and bytes each module used are measured in a VM of a timed
+listener with its module (5.12). *(M10)* A coroutine's trap names the module of its innermost frame, as any trap does, and counts
+toward the allowance of the coroutine's starting module, the module whose code ran `start`: a module that starts many
+coroutines of another module's function answers for their traps and spends its own share of a tick's budget. *(M9)* The time, steps and bytes each module used are measured in a VM of a timed
 engine (5.18.3): the module whose code was entered last is charged, inclusive of what it calls, so the clock is read
 only where a module is entered, at host entries and before event handlers, and never on a script call site or a
 function-value call, which stay unwrapped (5.5).

@@ -534,4 +534,34 @@ public sealed interface Mismatch {
             return "host array '" + shown(hostArray) + "': " + shown(reason);
         }
     }
+
+    /// Saved coroutines run a coroutine function that `is not in the current code`, `has other parameter types`,
+    /// `has other parameter names`, `has another result type` or `was edited`: a state or a frame slot they saved
+    /// could mean something else now. Asked once per function, the answer applying to every saved coroutine of
+    /// it. Accepts `cancel` (they load cancelled, and so do the coroutines waiting for them) and, for `was edited`
+    /// only, `reset` (suspended ones restart from the beginning with their saved arguments, on the next tick).
+    ///
+    /// @param coroutine the coroutine function, by its module and name
+    /// @param reason why its saved coroutines cannot go on
+    /// @since 0.1.0
+    record CoroutineChanged(String coroutine, String reason) implements Mismatch {
+
+        /// Creates the mismatch.
+        ///
+        /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
+        public CoroutineChanged {
+            requireNonNull(coroutine, "coroutine");
+            requireNonNull(reason, "reason");
+        }
+
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
+        @Override
+        public String description() {
+            return "coroutine '" + shown(coroutine) + "' " + shown(reason);
+        }
+    }
 }

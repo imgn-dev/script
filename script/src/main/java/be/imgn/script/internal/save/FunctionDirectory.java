@@ -28,6 +28,10 @@ final class FunctionDirectory {
     private final IdentityHashMap<ModuleStateSchema, Map<FunctionIdentity, SavedFunction>> tables =
             new IdentityHashMap<>();
 
+    /// The coroutine functions of each schema looked up so far, by identity. Looked up only, never iterated.
+    private final IdentityHashMap<ModuleStateSchema, Map<FunctionIdentity, ModuleStateSchema.Coroutine>>
+            coroutineTables = new IdentityHashMap<>();
+
     FunctionDirectory(VmStateView view) {
         this.view = view;
         for (var module : view.modules()) {
@@ -85,6 +89,33 @@ final class FunctionDirectory {
                 table.put(handler.identity(), function);
             }
             tables.put(schema, table);
+        }
+        return table;
+    }
+
+    /// Returns the coroutine function `identity` of an installed module (milestone 10 design 6.1), as its state
+    /// schema describes it.
+    ///
+    /// @throws IllegalStateException if no installed module defines it
+    ModuleStateSchema.Coroutine coroutine(FunctionIdentity identity) {
+        var schema = installed.get(identity.module());
+        var table = schema == null ? null : coroutineTableOf(schema);
+        var coroutine = table == null ? null : table.get(identity);
+        if (coroutine == null) {
+            throw new IllegalStateException("cannot save: no installed module defines the coroutine function '"
+                    + identity.displayText() + "' of module '" + identity.module() + "'");
+        }
+        return coroutine;
+    }
+
+    private Map<FunctionIdentity, ModuleStateSchema.Coroutine> coroutineTableOf(ModuleStateSchema schema) {
+        var table = coroutineTables.get(schema);
+        if (table == null) {
+            table = new HashMap<>();
+            for (var coroutine : schema.coroutines()) {
+                table.put(coroutine.identity(), coroutine);
+            }
+            coroutineTables.put(schema, table);
         }
         return table;
     }

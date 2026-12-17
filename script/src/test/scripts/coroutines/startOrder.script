@@ -1,0 +1,14 @@
+// A tick resumes the ready coroutines in the order they started, whatever their deadlines.
+coroutine fn step(name: string, seconds: f32) {
+    wait seconds;
+    print(name);
+}
+
+start step("first", 0.3);
+start step("second", 0.1);
+start step("third", 0.2);
+// advance: 0.5
+// expect: first
+// expect: second
+// expect: third
+// expect coroutines: 0

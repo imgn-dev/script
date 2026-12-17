@@ -38,6 +38,9 @@ final class CurrentCode {
 
     private final SlotProvider provider;
 
+    /// Each coroutine function of the modules, by identity. Looked up only.
+    private final Map<FunctionIdentity, ModuleStateSchema.Coroutine> coroutines = new HashMap<>();
+
     /// The current lambdas by the identity of their enclosing function, each list in source order; built on
     /// first use. Looked up only, but to sort each list.
     private @Nullable Map<FunctionIdentity, List<ModuleStateSchema.Lambda>> lambdasByEnclosing;
@@ -71,6 +74,11 @@ final class CurrentCode {
                 lambda.captures().forEach(capture -> pending.push(capture.type()));
             }
             schema.handlers().forEach(handler -> pending.push(handler.type()));
+            for (var coroutine : schema.coroutines()) {
+                coroutines.put(coroutine.identity(), coroutine);
+                pending.push(coroutine.type());
+                coroutine.variables().forEach(variable -> pending.push(variable.type()));
+            }
         }
         hostTypes.forEach(pending::push);
         provider.engineStructTypes().forEach(pending::push);
@@ -151,6 +159,11 @@ final class CurrentCode {
     /// Returns the restoring modules, in list order.
     List<ModuleStateSchema> modules() {
         return List.copyOf(modules.values());
+    }
+
+    /// Returns the coroutine function `identity` of the restoring modules, or `null`.
+    ModuleStateSchema.@Nullable Coroutine coroutine(FunctionIdentity identity) {
+        return coroutines.get(identity);
     }
 
     /// Returns the restoring module `name`, or `null`.

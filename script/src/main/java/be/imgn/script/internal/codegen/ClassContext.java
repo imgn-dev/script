@@ -33,4 +33,10 @@ record ClassContext(
     EmissionContext newMethodContext(CodeBuilder code) {
         return new EmissionContext(code, this, 0);
     }
+
+    /// Returns the context of a method whose code `code` builds and whose parameters take the slots before
+    /// `firstFreeSlot`.
+    EmissionContext newMethodContext(CodeBuilder code, int firstFreeSlot) {
+        return new EmissionContext(code, this, firstFreeSlot);
+    }
 }

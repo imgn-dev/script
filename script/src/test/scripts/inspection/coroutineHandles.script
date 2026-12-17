@@ -1,0 +1,20 @@
+// A coroutine handle is written with its function's name; one that ended before a save no longer has a function once
+// restored.
+coroutine fn walk() {
+    wait next;
+}
+var walking = start walk();
+var stopped = start walk();
+stopped.cancel();
+// inspect: walking
+// inspect: stopped
+// expect: walking: Coroutine = <coroutine coroutineHandles.walk>
+// expect: stopped: Coroutine = <coroutine coroutineHandles.walk>
+// setup: save and restore
+// snippet in coroutineHandles: void
+print("restored"); // expect: restored
+// inspect: coroutineHandles.walking
+// inspect: coroutineHandles.stopped
+// expect: coroutineHandles.walking: Coroutine = <coroutine coroutineHandles.walk>
+// expect: coroutineHandles.stopped: Coroutine = <coroutine ended>
+// expect coroutines: 1

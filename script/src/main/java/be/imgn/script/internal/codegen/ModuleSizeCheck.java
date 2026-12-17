@@ -256,7 +256,10 @@ public final class ModuleSizeCheck {
     /// Returns the estimate of the code of the method of `function`, metered if `metered`.
     static CodeSizeEstimate estimateOf(BoundFunction function, boolean metered) {
         var body = bodyOf(function);
-        return CodeSizeEstimate.of(body, peakSlots(function.parameters(), body), metered);
+        var estimate = CodeSizeEstimate.of(body, peakSlots(function.parameters(), body), metered);
+        return function.symbol().coroutine()
+                ? estimate.plus(CodeSizeEstimate.coroutineOf(function, metered))
+                : estimate;
     }
 
     /// Returns how a diagnostic names the method of `function`: `function 'f'`; `this statement` for the

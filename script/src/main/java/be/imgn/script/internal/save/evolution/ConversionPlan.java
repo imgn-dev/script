@@ -45,7 +45,8 @@ sealed interface ConversionPlan {
         JAVA,
         COLLECTION,
         FUNCTION,
-        SUBSCRIPTION
+        SUBSCRIPTION,
+        COROUTINE
     }
 
     /// Each value is replaced by the same value of the current type: a default, a zero value or a host's

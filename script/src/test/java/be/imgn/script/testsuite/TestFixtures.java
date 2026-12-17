@@ -47,6 +47,13 @@ final class TestFixtures {
             Map.entry("statsOf", MethodType.methodType(Stats.class, int.class)),
             Map.entry("callTwice", MethodType.methodType(void.class, CallbackFixtures.Callback.class)));
 
+    /// The fixtures defined through a method handle of the static method of their name, bound to the VM, with its
+    /// type.
+    private static final Map<String, MethodType> VM_FIXTURES = Map.of(
+            "advance", MethodType.methodType(void.class, Vm.class, float.class),
+            "spawnText", MethodType.methodType(String.class, Vm.class),
+            "callingBack", MethodType.methodType(Failing.class, Vm.class));
+
     /// The prefix of the fixtures that change the host arrays a file binds.
     private static final String HOST_ARRAYS_PREFIX = "hostArrays.";
 
@@ -55,17 +62,18 @@ final class TestFixtures {
     /// Returns whether `name` is the name of a fixture.
     static boolean exists(String name) {
         return switch (name) {
-            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn", "spawnText", "check" -> true;
+            case "add", "isEven", "log", "rollDie", "fail", "resetSpawn", "check" -> true;
             case "hostArrays.setLength", "hostArrays.rebind", "hostArrays.setX" -> true;
-            default -> STATIC_FIXTURES.containsKey(name);
+            default -> STATIC_FIXTURES.containsKey(name) || VM_FIXTURES.containsKey(name);
         };
     }
 
     /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, `rollDie(sides)` draws from
     /// `vm`'s generator, as `random.range(1, sides)` does, `callingBack` calls back into `vm`, `resetSpawn`
-    /// sets one of `vm`'s global variables, `spawnText` reads one, and `check` runs [VmInvariants#checkMidCall(Vm)]
-    /// on `vm` from inside the script calling it; `hostArrays.setLength(i32)`, `hostArrays.rebind()` and
-    /// `hostArrays.setX(i32, f32)` change the host arrays the file binds through `hostArrays` ([BoundHostArrays]).
+    /// sets one of `vm`'s global variables, `spawnText` reads one, `advance(seconds)` advances `vm`, and `check`
+    /// runs [VmInvariants#checkMidCall(Vm)] on `vm` from inside the script calling it; `hostArrays.setLength(i32)`,
+    /// `hostArrays.rebind()` and `hostArrays.setX(i32, f32)` change the host arrays the file binds through
+    /// `hostArrays` ([BoundHostArrays]).
     ///
     /// @throws IllegalArgumentException if `name` is not a fixture
     static void define(Vm vm, String name, String path, Consumer<String> output, BoundHostArrays hostArrays) {
@@ -82,22 +90,17 @@ final class TestFixtures {
             case "fail" -> vm.defineFunction(path, Runnable.class, TestFixtures::fail);
             case "resetSpawn" -> vm.defineFunction(path, Runnable.class, () -> resetSpawn(vm));
             case "check" -> vm.defineFunction(path, Runnable.class, () -> VmInvariants.checkMidCall(vm));
-            case "spawnText" ->
-                vm.defineFunction(
-                        path,
-                        handle("spawnText", MethodType.methodType(String.class, Vm.class))
-                                .bindTo(vm));
-            case "callingBack" ->
-                vm.defineFunction(
-                        path,
-                        handle("callingBack", MethodType.methodType(Failing.class, Vm.class))
-                                .bindTo(vm));
             case "log" ->
                 vm.defineFunction(
                         path,
                         handle("log", MethodType.methodType(void.class, Consumer.class, String.class))
                                 .bindTo(output));
             default -> {
+                var vmType = VM_FIXTURES.get(name);
+                if (vmType != null) {
+                    vm.defineFunction(path, handle(name, vmType).bindTo(vm));
+                    return;
+                }
                 var type = STATIC_FIXTURES.get(name);
                 if (type == null) {
                     throw new IllegalArgumentException("no fixture named '" + name + "'");
@@ -122,6 +125,11 @@ final class TestFixtures {
     /// `half(f32) -> f32`.
     static float half(float value) {
         return value / 2;
+    }
+
+    /// `advance(f32)`: advances `vm` by the seconds, as a host does between frames ([Vm#advance(float)]).
+    static void advance(Vm vm, float seconds) {
+        vm.advance(seconds);
     }
 
     /// `callTwice(Callback)`: runs the callback twice.

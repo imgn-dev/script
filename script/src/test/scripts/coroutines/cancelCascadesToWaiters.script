@@ -1,0 +1,23 @@
+// Cancelling a coroutine cancels the coroutines waiting for it, and theirs in turn: a chain of joins ends at once.
+coroutine fn forever() {
+    while true {
+        wait next;
+    }
+}
+
+coroutine fn waiter(c: Coroutine) {
+    wait c;
+    print("never");
+}
+
+let root = start forever();
+let first = start waiter(root);
+let second = start waiter(first);
+let third = start waiter(second);
+// snippet in cancelCascadesToWaiters: void
+root.cancel();
+print(first.done);  // expect: true
+print(second.done); // expect: true
+print(third.done);  // expect: true
+// advance: 0.016
+// expect coroutines: 0

@@ -1,0 +1,5 @@
+// A snippet in a module's scope is not a coroutine either, though the module declares some: a `wait` in one is not
+// allowed (E0313).
+coroutine fn idle() {}
+// snippet in waitInConsoleSnippet: void
+wait until true; // expect error E0313: 'wait' is not allowed in a snippet

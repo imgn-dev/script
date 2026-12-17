@@ -64,9 +64,17 @@ package be.imgn.script;
 ///     code calls `subscribe`): a `subscribe` that would pass it traps with [TrapKind#TOO_MANY_SUBSCRIPTIONS]
 ///     before it changes anything, so that what one event raise scans stays bounded; [Integer#MAX_VALUE] for no
 ///     limit
+/// @param maxCoroutines the most live coroutines one module has started (the module whose code runs `start`,
+///     whatever module declares the coroutine function): a `start` that would pass it traps with
+///     [TrapKind#TOO_MANY_COROUTINES] before it creates the coroutine, so that what one tick resumes stays
+///     bounded; [Integer#MAX_VALUE] for no limit
 /// @param maxVmSize the bytes of live script data the VM may hold at any moment ([Vm#size()]), in a model of
 ///     what the data takes: a write that would pass it traps with [TrapKind#VM_SIZE_EXCEEDED] and changes
-///     nothing, so that a script grows neither the VM nor its save without bound
+///     nothing, so that a script grows neither the VM nor its save without bound. The model counts a handle,
+///     a `Coroutine` or a `Subscription`, as the 8 bytes of the place that holds it, whatever it refers to: an
+///     ended coroutine a handle keeps alive weighs about 138.5 bytes of heap, about 17 times what the size
+///     counts for it (a cancelled subscription about 8 times), so the heap a script holds through handles is
+///     bounded by a constant factor of this size, not by the size itself
 /// @since 0.1.0
 public record ResourceLimits(
         long executionBudget,
@@ -75,6 +83,7 @@ public record ResourceLimits(
         int maxCollectionLength,
         int maxStringLength,
         int maxSubscriptions,
+        int maxCoroutines,
         long maxVmSize) {
 
     /// The value of a `long` component that sets no limit.
@@ -89,20 +98,23 @@ public record ResourceLimits(
     /// The subscriptions one module may own unless a limit says otherwise.
     private static final int DEFAULT_SUBSCRIPTIONS = 65_536;
 
+    /// The live coroutines one module may have started unless a limit says otherwise.
+    private static final int DEFAULT_COROUTINES = 65_536;
+
     /// No limit at all: the only limits an engine without metering accepts.
     ///
     /// @since 0.1.0
-    public static final ResourceLimits NONE =
-            new ResourceLimits(UNLIMITED, UNLIMITED, Integer.MAX_VALUE, LONGEST, LONGEST, Integer.MAX_VALUE, UNLIMITED);
+    public static final ResourceLimits NONE = new ResourceLimits(
+            UNLIMITED, UNLIMITED, Integer.MAX_VALUE, LONGEST, LONGEST, Integer.MAX_VALUE, Integer.MAX_VALUE, UNLIMITED);
 
     /// The limits of a VM of a metered engine unless the host sets others: an unlimited execution budget, a call
     /// depth of 4,096 units, which keeps a recursion from overflowing a thread stack of 1 MB, an unlimited
     /// allocation budget and VM size, the longest collections and strings (2,147,483,639 elements and units),
-    /// and 65,536 subscriptions per module.
+    /// 65,536 subscriptions and 65,536 live coroutines per module.
     ///
     /// @since 0.1.0
-    public static final ResourceLimits DEFAULT =
-            new ResourceLimits(UNLIMITED, UNLIMITED, 4096, LONGEST, LONGEST, DEFAULT_SUBSCRIPTIONS, UNLIMITED);
+    public static final ResourceLimits DEFAULT = new ResourceLimits(
+            UNLIMITED, UNLIMITED, 4096, LONGEST, LONGEST, DEFAULT_SUBSCRIPTIONS, DEFAULT_COROUTINES, UNLIMITED);
 
     /// Creates limits.
     ///
@@ -127,6 +139,9 @@ public record ResourceLimits(
         if (maxSubscriptions <= 0) {
             throw new IllegalArgumentException("maxSubscriptions must be positive: " + maxSubscriptions);
         }
+        if (maxCoroutines <= 0) {
+            throw new IllegalArgumentException("maxCoroutines must be positive: " + maxCoroutines);
+        }
         if (maxVmSize <= 0) {
             throw new IllegalArgumentException("maxVmSize must be positive: " + maxVmSize);
         }
@@ -140,7 +155,14 @@ public record ResourceLimits(
     /// @since 0.1.0
     public ResourceLimits withExecutionBudget(long steps) {
         return new ResourceLimits(
-                steps, allocationBudget, callDepth, maxCollectionLength, maxStringLength, maxSubscriptions, maxVmSize);
+                steps,
+                allocationBudget,
+                callDepth,
+                maxCollectionLength,
+                maxStringLength,
+                maxSubscriptions,
+                maxCoroutines,
+                maxVmSize);
     }
 
     /// Returns these limits with the allocation budget `bytes`.
@@ -151,7 +173,14 @@ public record ResourceLimits(
     /// @since 0.1.0
     public ResourceLimits withAllocationBudget(long bytes) {
         return new ResourceLimits(
-                executionBudget, bytes, callDepth, maxCollectionLength, maxStringLength, maxSubscriptions, maxVmSize);
+                executionBudget,
+                bytes,
+                callDepth,
+                maxCollectionLength,
+                maxStringLength,
+                maxSubscriptions,
+                maxCoroutines,
+                maxVmSize);
     }
 
     /// Returns these limits with the call depth `units`.
@@ -169,6 +198,7 @@ public record ResourceLimits(
                 maxCollectionLength,
                 maxStringLength,
                 maxSubscriptions,
+                maxCoroutines,
                 maxVmSize);
     }
 
@@ -181,7 +211,14 @@ public record ResourceLimits(
     /// @since 0.1.0
     public ResourceLimits withMaxCollectionLength(int elements) {
         return new ResourceLimits(
-                executionBudget, allocationBudget, callDepth, elements, maxStringLength, maxSubscriptions, maxVmSize);
+                executionBudget,
+                allocationBudget,
+                callDepth,
+                elements,
+                maxStringLength,
+                maxSubscriptions,
+                maxCoroutines,
+                maxVmSize);
     }
 
     /// Returns these limits with the longest string `units`.
@@ -192,7 +229,14 @@ public record ResourceLimits(
     /// @since 0.1.0
     public ResourceLimits withMaxStringLength(int units) {
         return new ResourceLimits(
-                executionBudget, allocationBudget, callDepth, maxCollectionLength, units, maxSubscriptions, maxVmSize);
+                executionBudget,
+                allocationBudget,
+                callDepth,
+                maxCollectionLength,
+                units,
+                maxSubscriptions,
+                maxCoroutines,
+                maxVmSize);
     }
 
     /// Returns these limits with the VM size `bytes`.
@@ -209,6 +253,7 @@ public record ResourceLimits(
                 maxCollectionLength,
                 maxStringLength,
                 maxSubscriptions,
+                maxCoroutines,
                 bytes);
     }
 
@@ -226,6 +271,25 @@ public record ResourceLimits(
                 maxCollectionLength,
                 maxStringLength,
                 subscriptions,
+                maxCoroutines,
+                maxVmSize);
+    }
+
+    /// Returns these limits with the most live coroutines one module may have started `coroutines`.
+    ///
+    /// @param coroutines the most live coroutines one module has started, or [Integer#MAX_VALUE] for no limit
+    /// @return the new limits
+    /// @throws IllegalArgumentException if `coroutines` is not positive
+    /// @since 0.1.0
+    public ResourceLimits withMaxCoroutines(int coroutines) {
+        return new ResourceLimits(
+                executionBudget,
+                allocationBudget,
+                callDepth,
+                maxCollectionLength,
+                maxStringLength,
+                maxSubscriptions,
+                coroutines,
                 maxVmSize);
     }
 }

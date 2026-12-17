@@ -134,7 +134,8 @@ class StateSchemaAgreementTest {
                 schema.types(),
                 schema.functions().subList(0, 1),
                 schema.lambdas(),
-                List.of());
+                List.of(),
+                schema.coroutines());
 
         assertThat(violationsOf(installed, withoutHandlers))
                 .anyMatch(violation -> violation.contains("no handler 'on tick'"))
@@ -153,7 +154,8 @@ class StateSchemaAgreementTest {
                 schema.types(),
                 schema.functions(),
                 lambdas,
-                schema.handlers());
+                schema.handlers(),
+                schema.coroutines());
 
         assertThat(violationsOf(installed, duplicated))
                 .singleElement()
@@ -202,7 +204,8 @@ class StateSchemaAgreementTest {
                 schema.types(),
                 schema.functions(),
                 schema.lambdas(),
-                schema.handlers());
+                schema.handlers(),
+                schema.coroutines());
     }
 
     private static ModuleStateSchema withLambda(ModuleStateSchema schema, Lambda lambda) {
@@ -212,7 +215,8 @@ class StateSchemaAgreementTest {
                 schema.types(),
                 schema.functions(),
                 List.of(lambda),
-                schema.handlers());
+                schema.handlers(),
+                schema.coroutines());
     }
 
     private static Installed install() {

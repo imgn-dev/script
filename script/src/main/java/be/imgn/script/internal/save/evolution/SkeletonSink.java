@@ -3,6 +3,7 @@ package be.imgn.script.internal.save.evolution;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.save.SaveFormat;
 import be.imgn.script.internal.save.SaveSink;
+import be.imgn.script.internal.save.SavedCoroutineEntry;
 import be.imgn.script.internal.save.SavedHostVariable;
 import be.imgn.script.internal.save.SavedModule;
 import be.imgn.script.internal.save.SavedSchema;
@@ -24,8 +25,15 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
     private List<SavedModule> modules = List.of();
     private List<SavedHostVariable> hostVariables = List.of();
     private final SaveSkeleton.Parts parts = new SaveSkeleton.Parts(
-            new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>());
     private long generator;
+    private double clock;
+    private long tick;
     private boolean[] @Nullable [] usedVariants = new boolean[0][];
     private @Nullable SaveSkeleton skeleton;
 
@@ -173,6 +181,28 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
     }
 
     @Override
+    public void coroutineClock(double savedClock, long savedTick) {
+        clock = savedClock;
+        tick = savedTick;
+    }
+
+    @Override
+    public void coroutine(int entry, SavedCoroutineEntry header) {
+        finishHostArray();
+        parts.coroutines().add(header);
+    }
+
+    @Override
+    public void coroutineVariable(int entry, int variable) {
+        beginRoot(SaveSkeleton.Root.COROUTINE_VARIABLE, entry, variable);
+    }
+
+    @Override
+    public void coroutineResult(int entry) {
+        beginRoot(SaveSkeleton.Root.COROUTINE_RESULT, entry, 0);
+    }
+
+    @Override
     public void beginHostArray(String name, int length) {
         finishHostArray();
         hostArrayName = name;
@@ -206,7 +236,8 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
     @Override
     public void end() {
         finishHostArray();
-        skeleton = new SaveSkeleton(schema, modules, hostVariables, parts, generator, usedVariants);
+        skeleton = new SaveSkeleton(
+                schema, modules, hostVariables, parts, generator, new SaveSkeleton.Clock(clock, tick), usedVariants);
     }
 
     @Override
@@ -277,6 +308,9 @@ final class SkeletonSink extends SequenceFrames<Object> implements SaveSink {
 
     private void addReference(SavedType type, int reference, int entry, @Nullable PathStep step) {
         switch (type) {
+            case SavedType.Simple simple
+            when simple.kind() == SaveFormat.TYPE_COROUTINE ->
+                current.add(References.COROUTINE, reference, entry, step);
             case SavedType.Simple _ -> current.add(References.OBJECT, reference, entry, step);
             case SavedType.JavaClass _ -> {
                 if (reference > 0) {

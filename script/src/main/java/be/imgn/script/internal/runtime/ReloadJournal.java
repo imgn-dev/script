@@ -22,9 +22,11 @@ import org.jspecify.annotations.Nullable;
 /// of phase 3 may change as well as the switch (the event registries' arrays and subscription counters, the
 /// generator, the writable host variables, the VM's values of global paths, which snippets made in phase 3
 /// add to), and the global definitions, which copy-on-write makes cheap to record whole (the definition table,
-/// the entries, and each entry's record, bridge, retirement and dependants). **The holders the switch alone
-/// changes**, an entry per change, which [ReloadSwitch] records before it makes it: call-site targets, slots,
-/// retired descriptions, cells, subscription handlers, module records and the installation counter.
+/// the entries, and each entry's record, bridge, retirement and dependants), and the scheduler, whose own journal
+/// opens with this one and records its list and coroutines before each change (milestone 10 design 6.4). **The
+/// holders the switch alone changes**, an entry per change, which [ReloadSwitch] records before it makes it:
+/// call-site targets, slots, retired descriptions, cells, subscription handlers, module records and the
+/// installation counter.
 ///
 /// [#rollBack(Created)] replays the entries backwards, then puts the VM-wide holders back, which withdraws the
 /// subscriptions made since (never one that existed before), makes what the reload created trap, invalidates
@@ -49,6 +51,7 @@ final class ReloadJournal {
         this.registries = VmRoots.RecordedRegistry.allOf(roots);
         this.generatorState = roots.generator().state();
         this.hostVariables = VmRoots.RecordedCell.hostVariablesOf(roots);
+        runtime.scheduler().openJournal();
     }
 
     // Entries, recorded before each change.
@@ -98,6 +101,12 @@ final class ReloadJournal {
         entries.add(new LastInstallation(runtime.lastInstallation()));
     }
 
+    /// Keeps what the reload changed of the scheduler, once it completed: the journal of the scheduler, which a
+    /// reload keeps from its switch on, closes.
+    void commit() {
+        runtime.scheduler().closeJournal(true, true);
+    }
+
     // The rollback.
 
     /// Puts the VM back as this journal recorded it, then makes what the reload created, `created`, trap, so
@@ -115,6 +124,7 @@ final class ReloadJournal {
         hostVariables.forEach(VmRoots.RecordedCell::writeBack);
         retire(created);
         runtime.globals().invalidateRedefinitionSwitchPoint();
+        runtime.scheduler().closeJournal(false, false);
         // Releases the new state. The old state's counts are exact already: the round trip rebuilt every mortal
         // object the roots reach, and the new code reaches no other mortal object (what Java holds is frozen,
         // immortal), so neither the switch's recount nor phase 3 changed them. The recount keeps that true

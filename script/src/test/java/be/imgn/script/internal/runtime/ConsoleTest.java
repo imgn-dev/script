@@ -188,6 +188,37 @@ class ConsoleTest {
                 .hasMessage("no module named 'nowhere' is installed");
     }
 
+    // Coroutines (milestone 10 design 8).
+
+    /// A line in a module's scope starts one of its coroutine functions, private or not, which the module starts:
+    /// its handle shows as `<coroutine quests.intro>`, and the module's ticks run it. A global line cannot name
+    /// one, and a line cannot `wait` (E0313).
+    @Test
+    void aModuleLineStartsACoroutineAndShowsItsHandle() {
+        var printed = new ArrayList<String>();
+        var vm = engine.newVm(printed::add);
+        vm.load(Source.of("quests.script", """
+                coroutine fn intro(name: string) {
+                    wait next;
+                    print("bye ${name}");
+                }
+                """));
+
+        assertThat(vm.console("quests", "start intro(\"hero\")"))
+                .isEqualTo(new ConsoleResult("Coroutine", "<coroutine quests.intro>"));
+        assertThat(vm.inspect().coroutines())
+                .extracting(coroutine ->
+                        coroutine.function() + " from " + coroutine.module().orElseThrow())
+                .containsExactly("quests.intro from quests");
+        vm.advance(0.1f);
+        assertThat(printed).containsExactly("bye hero");
+        assertThat(vm.inspect().coroutines()).isEmpty();
+        VmInvariants.check(vm);
+        var global = catchThrowableOfType(CompilationException.class, () -> vm.console("start intro(\"x\")"));
+        assertThat(global.diagnostics()).isNotEmpty();
+        assertThat(errorCodes(vm, "quests", "wait next;")).containsExactly("E0313");
+    }
+
     // Traps, faults and disabled modules.
 
     /// A trap in the module's function counts against the module; one in the line's own code against no module.

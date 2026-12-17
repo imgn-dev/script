@@ -37,8 +37,9 @@ import java.util.Map;
 /// It launches the debuggee, `MAIN_CLASS` on `CLASS_PATH`, through JDI's `CommandLineLaunch` connector, which picks a
 /// free port of its own, and debugs it as a developer would with `jdb`: a breakpoint by line in a module's class,
 /// its visible variables, a step over, a step into a call of another module's function with the JDK's and the
-/// engine's classes filtered out, the stack's script frames, and a breakpoint in a snippet's class. It prints one
-/// line per fact, for the test to assert, and `done` once the debuggee ended.
+/// engine's classes filtered out, the stack's script frames, a breakpoint in a snippet's class, and a breakpoint
+/// after a coroutine's `wait`, which only a tick's resume reaches. It prints one line per fact, for the test to
+/// assert, and `done` once the debuggee ended.
 public final class DebuggerProbe {
 
     /// The line of `combat.script` the probe stops at first: the struct local is not stored yet.
@@ -46,6 +47,9 @@ public final class DebuggerProbe {
 
     /// The line of the snippet the probe stops at.
     private static final int SNIPPET_LINE = 2;
+
+    /// The line of `quests.script` the probe stops at: after the coroutine's `wait`, which a tick resumed.
+    private static final int QUESTS_LINE = 5;
 
     /// The classes a step never stops in: the JDK's, among them the hidden classes call sites run through, and the
     /// engine's, which links the call sites when they first run.
@@ -128,6 +132,7 @@ public final class DebuggerProbe {
         var line = switch (type.name()) {
             case "script.combat" -> COMBAT_LINE;
             case "script.$snippet" -> steps == 2 ? SNIPPET_LINE : 0;
+            case "script.quests" -> QUESTS_LINE;
             default -> 0;
         };
         if (line == 0) {
@@ -151,6 +156,9 @@ public final class DebuggerProbe {
         if (location.declaringType().name().equals("script.combat") && steps == 0) {
             step(thread, StepRequest.STEP_OVER);
         }
+        if (location.declaringType().name().equals("script.quests")) {
+            printScriptFrames(thread);
+        }
     }
 
     private void stepped(StepEvent step) throws AbsentInformationException, IncompatibleThreadStateException {
@@ -162,7 +170,12 @@ public final class DebuggerProbe {
             step(step.thread(), StepRequest.STEP_INTO);
             return;
         }
-        for (var frame : step.thread().frames()) {
+        printScriptFrames(step.thread());
+    }
+
+    private static void printScriptFrames(ThreadReference thread)
+            throws AbsentInformationException, IncompatibleThreadStateException {
+        for (var frame : thread.frames()) {
             var location = frame.location();
             if (location.declaringType().name().startsWith("script.")) {
                 System.out.println("frame " + where(location));

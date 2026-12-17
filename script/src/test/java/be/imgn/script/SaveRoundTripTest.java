@@ -75,6 +75,60 @@ class SaveRoundTripTest {
         trip.saveAndRestore().callBoth("m", "show").callBoth("m", "step").callBoth("m", "show");
     }
 
+    /// Coroutines of every wait, their frames holding values of every kind, round-trip into a VM that saves the
+    /// same bytes twice and goes on tick for tick as the original (milestone 10 design 6).
+    @Test
+    void coroutinesOfEveryWait() {
+        var trip = RoundTrip.of(engine, """
+                m: struct Pair { n: i32, s: string }
+                var log: List<string> = [];
+                var handles: List<Coroutine> = [];
+                coroutine fn child(n: i32) -> Pair {
+                    wait next;
+                    return Pair { n: n, s: "child" };
+                }
+                coroutine fn owner(texts: List<string>) {
+                    let p = wait child(texts.length);
+                    log.add("${p.n} ${p.s} ${texts}");
+                }
+                coroutine fn timer(seconds: f32, keys: Map<string, i32>) {
+                    wait seconds;
+                    log.add("timer ${keys}");
+                }
+                coroutine fn watcher(c: Coroutine) {
+                    wait c;
+                    log.add("watched ${c.done}");
+                }
+                coroutine fn walker() {
+                    for name in ["a", "b", "c"] {
+                        wait next;
+                        log.add(name);
+                    }
+                }
+                export fn begin() {
+                    start owner(["x", "y"]);
+                    let t = start timer(0.05, ["k": 1]);
+                    handles.add(t);
+                    start watcher(t);
+                    start walker();
+                }
+                export fn show() -> string {
+                    return "${log}";
+                }
+                """);
+        trip.original().call("m", "begin");
+        trip.saveAndRestore()
+                .advanceBoth(1f / 60)
+                .callBoth("m", "show")
+                .saveAndRestore()
+                .advanceBoth(1f / 60)
+                .advanceBoth(1f / 60)
+                .advanceBoth(1f / 60)
+                .callBoth("m", "show");
+        assertThat(String.valueOf(trip.restored().call("m", "show")))
+                .contains("2 child", "\"c\"", "timer", "watched true");
+    }
+
     @Test
     void javaValues() {
         var trip = RoundTrip.of(

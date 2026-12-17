@@ -1,0 +1,5 @@
+// `wait` is a statement: it cannot be part of an expression (E0313).
+coroutine fn pause() {
+    let paused = wait 1.0; // expect error E0313: 'wait' cannot be part of an expression
+    print(wait 0.5);  // expect error E0313: 'wait' cannot be part of an expression
+}

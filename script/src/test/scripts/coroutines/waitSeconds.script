@@ -1,0 +1,14 @@
+// `wait seconds;` resumes at the first tick whose clock reaches the deadline: half a second is three ticks of 0.2.
+coroutine fn delayed() {
+    print("waiting");
+    wait 0.5;
+    print("done");
+}
+
+start delayed(); // expect: waiting
+// advance: 0.2 x2
+// snippet: void
+print("between"); // expect: between
+// advance: 0.2
+// expect: done
+// expect coroutines: 0

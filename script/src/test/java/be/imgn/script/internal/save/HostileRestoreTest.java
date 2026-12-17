@@ -20,13 +20,16 @@ import be.imgn.script.InvalidSaveException;
 import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
 import be.imgn.script.Resolution;
+import be.imgn.script.ResourceLimits;
 import be.imgn.script.SaveFixtures;
+import be.imgn.script.SavedVm;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.StateMismatchException;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
+import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -329,5 +332,82 @@ class HostileRestoreTest {
                         SaveFormat.SECTION_HOST_ARRAYS,
                         new SaveBytes().u8(1).string("h").varint(length).u8(0))
                 .build();
+    }
+
+    // Coroutines (milestone 10 design 6.3): a frame description must equal the current function's when the
+    // fingerprints match, and a module may not have started more live coroutines than its cap.
+
+    @Test
+    void aMatchingFingerprintWithAnotherFrameIsRejected() {
+        var parts = CoroutineSaves.parts();
+        var target = RestoreOracle.targetOf(CoroutineSaves.ENGINE, _ -> {}, List.of(CoroutineSaves.source()));
+        assertThat(restored(target, parts.save(), RestoreOracle.FAIL_EVERYTHING).failure())
+                .isNull();
+        var plain = parts.description("plain");
+        var plainState = plain.states().getFirst();
+        var twice = parts.description("twice");
+        var walk = parts.description("walk");
+        var counter = walk.counter();
+        var owner = parts.description("owner");
+        var ownerState = owner.states().getFirst();
+        var ownerEntry = parts.entry("owner");
+        var other = parts.entry("other");
+        var string = parts.schema().types().indexOf(new SavedType.Simple(SaveFormat.TYPE_STRING));
+        // The first owner joins `other` instead, the second ends: no owned join names a child of another callee.
+        var calleeChanged = new ArrayList<>(parts.entries());
+        calleeChanged.set(ownerEntry, parts.entries().get(ownerEntry).withJoin(other, 1));
+        var secondOwner = parts.entry("owner", 1);
+        calleeChanged.set(secondOwner, parts.entries().get(secondOwner).withStatus(SaveFormat.COROUTINE_ENDED));
+        var anotherFrame = List.of(
+                parts.withDescription(
+                        "plain",
+                        plain.withState(
+                                0,
+                                new CoroutineSaves.State(
+                                        SaveFormat.FORM_SECONDS, plainState.callee(), plainState.live()))),
+                parts.withDescriptionAndEntries(
+                        "owner",
+                        owner.withState(
+                                0,
+                                new CoroutineSaves.State(
+                                        ownerState.form(), parts.function("other"), ownerState.live())),
+                        calleeChanged),
+                parts.withDescription(
+                        "walk",
+                        walk.withVariable(counter, walk.variables().get(counter).withRole(0, -1))),
+                parts.withDescription(
+                        "twice", twice.withStates(List.of(twice.states().getFirst()))),
+                parts.withDescription(
+                        "twice",
+                        twice.withState(
+                                1,
+                                new CoroutineSaves.State(
+                                        SaveFormat.FORM_NEXT,
+                                        -1,
+                                        twice.states().getFirst().live()))),
+                parts.withDescription(
+                        "twice", twice.withVariable(1, twice.variables().get(1).withType(string))));
+        for (var save : anotherFrame) {
+            assertRefused(target, save, InvalidSaveException.class, "has the current fingerprint but another frame");
+        }
+    }
+
+    @Test
+    void aModuleThatStartedMoreLiveCoroutinesThanItsCapIsRefused() {
+        var parts = CoroutineSaves.parts();
+        var metered = Engine.builder().metering(true).build();
+        var vm = metered.newVm(_ -> {});
+        vm.setLimits(ResourceLimits.DEFAULT.withMaxCoroutines(3));
+        var modules = metered.compileAll(List.of(CoroutineSaves.source()), vm.definitions());
+
+        assertThatThrownBy(() -> vm.restore(SavedVm.parse(parts.save()), modules))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("the save's module 'm' started " + parts.entries().size()
+                        + " live coroutines, more than maxCoroutines 3");
+        VmInvariants.check(vm);
+
+        vm.setLimits(ResourceLimits.DEFAULT.withMaxCoroutines(parts.entries().size()));
+        vm.restore(SavedVm.parse(parts.save()), modules);
+        VmInvariants.check(vm);
     }
 }

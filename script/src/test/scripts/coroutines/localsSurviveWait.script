@@ -1,0 +1,20 @@
+// The locals of a coroutine of each scalar kind and `string` keep their values across a suspension.
+coroutine fn keep() {
+    let count = 3;
+    var ratio = 0.5;
+    let ready = true;
+    var name = "Taras";
+    wait next;
+    print(count);          // expect: 3
+    print(ratio);          // expect: 0.5
+    print(ready);          // expect: true
+    print(name);           // expect: Taras
+    ratio = ratio * 2.0;
+    name = "${name}!";
+    wait next;
+    print("${ratio} ${name}"); // expect: 1.0 Taras!
+}
+
+start keep();
+// advance: 0.016 x2
+// expect coroutines: 0

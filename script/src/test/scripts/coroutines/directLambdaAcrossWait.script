@@ -1,0 +1,11 @@
+// A local bound to a lambda that is only called keeps its captures across a suspension.
+coroutine fn run(n: i32) {
+    let items = [n, n * 2];
+    let total = fn() => items[0] + items[1];
+    wait next;
+    print(total()); // expect: 9
+}
+
+start run(3);
+// advance: 0.016
+// expect coroutines: 0

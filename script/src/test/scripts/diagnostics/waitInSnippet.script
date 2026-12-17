@@ -1,0 +1,3 @@
+// A snippet is not a coroutine: a `wait` in one is not allowed (E0313).
+// snippet: void
+wait next; // expect error E0313: 'wait' is not allowed in a snippet

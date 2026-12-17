@@ -40,6 +40,22 @@ public sealed interface BoundExpression {
     /// A call.
     sealed interface Invocation extends BoundExpression {}
 
+    /// A call of a member of the runtime of events or of coroutines on one operand, which runs no script code:
+    /// `subscribe` and a subscription's `cancel()` (milestone 6 design 9.3), or a coroutine handle's members
+    /// (milestone 10 design 2.5).
+    /// An invocation that coroutines add (milestone 10 design 2.2, 4.6): the start of a coroutine, or the result a
+    /// join delivers.
+    sealed interface CoroutineInvocation extends Invocation {}
+
+    sealed interface MemberCall extends Invocation {
+
+        /// Returns the call's only operand.
+        BoundExpression operand();
+
+        /// Returns the name of the member called, as a script writes it.
+        String memberName();
+    }
+
     /// A block, an `if` or a `match` used as a value.
     sealed interface ControlValue extends BoundExpression {}
 
@@ -290,7 +306,12 @@ public sealed interface BoundExpression {
     /// @param eventPath the path of the event subscribed to, `""` for a cancellation
     /// @param operand the handler, of the event's function type, or the subscription cancelled
     record SubscriptionCall(SubscriptionMember member, String eventPath, BoundExpression operand, SourceSpan span)
-            implements Invocation {
+            implements MemberCall {
+
+        @Override
+        public String memberName() {
+            return member.methodName();
+        }
 
         @Override
         public Type type() {
@@ -314,6 +335,72 @@ public sealed interface BoundExpression {
         /// Returns the name scripts call the member by.
         public String methodName() {
             return methodName;
+        }
+    }
+
+    /// `start f(args)` (milestone 10 design 2.2): a call of the start method of the coroutine function `function`,
+    /// of this module or imported, which creates the coroutine, runs it at once up to its first suspension or its
+    /// end, and yields its handle; or the start of the child of `wait f(args)` (design 2.3), which its waiter owns.
+    ///
+    /// @param function the coroutine function
+    /// @param arguments the arguments, each of its parameter's type
+    /// @param owned whether it starts the owned child of a `wait f(args)`, which keeps its result for its waiter
+    ///     (design 4.6), rather than a coroutine whose result no one takes
+    record Start(FunctionSymbol function, List<BoundExpression> arguments, boolean owned, SourceSpan span)
+            implements CoroutineInvocation {
+
+        public Start {
+            arguments = List.copyOf(arguments);
+        }
+
+        @Override
+        public Type type() {
+            return CoroutineType.COROUTINE;
+        }
+    }
+
+    /// The result of the child the `wait f(args)` right before it joined (milestone 10 design 4.6), which only the
+    /// binder places, right after that `wait`, as the value a `let`, a `var` or an assignment stores, or as a
+    /// discarded value. Taking it ends the join: it is delivered once, owned, as a call's result is, and a result
+    /// of a compound type comes back through the return registers. A result of the type `()` takes nothing.
+    ///
+    /// @param type the coroutine function's result type
+    record JoinResult(Type type, SourceSpan span) implements CoroutineInvocation {}
+
+    /// A member of a coroutine's handle (milestone 10 design 2.5), which runs no script code: `c.done`, a
+    /// property, or `c.cancel()`.
+    ///
+    /// @param member which member
+    /// @param operand the handle
+    record CoroutineCall(CoroutineMember member, BoundExpression operand, SourceSpan span) implements MemberCall {
+
+        @Override
+        public String memberName() {
+            return member.memberName();
+        }
+
+        @Override
+        public Type type() {
+            return member == CoroutineMember.DONE ? BuiltinType.BOOL : BuiltinType.UNIT;
+        }
+    }
+
+    /// The members of a coroutine's handle (milestone 10 design 2.5).
+    enum CoroutineMember {
+        /// `c.done`: whether the coroutine has ended.
+        DONE("done"),
+        /// `c.cancel()`: ends the coroutine if it has not ended.
+        CANCEL("cancel");
+
+        private final String memberName;
+
+        CoroutineMember(String memberName) {
+            this.memberName = memberName;
+        }
+
+        /// Returns the name scripts use for the member.
+        public String memberName() {
+            return memberName;
         }
     }
 

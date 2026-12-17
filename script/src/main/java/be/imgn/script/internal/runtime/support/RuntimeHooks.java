@@ -60,6 +60,14 @@ public final class RuntimeHooks {
     /// that a test fails the rollback itself.
     public static final String TRANSACTION_ROLLBACK = "transaction rollback";
 
+    /// Reached before each step of the cascades of coroutine ends (milestone 10 design 3.3), so that a test cuts a
+    /// cascade short.
+    public static final String CASCADE = "cascade";
+
+    /// Reached twice in each end of a coroutine (milestone 10 design 3.3): before the coroutine's status changes,
+    /// and after, so that a test fails an end halfway.
+    public static final String COROUTINE_END = "coroutine end";
+
     /// Reached for the work of a save, a restore and the round trip of a reload (milestone 7 design 4.3, FMT5,
     /// 5.13 "Bounded cost"), so that a test bounds that work by the size of the save rather than by the time it
     /// takes: once for each sequence the reader begins, each sequence the writer walks and each converted map key

@@ -1,5 +1,7 @@
 package be.imgn.script.internal.semantics;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.syntax.Block;
@@ -34,6 +36,10 @@ final class StatementBinder {
     /// their blocks or the body of one of their arms.
     private boolean inTrailingChain;
 
+    /// Whether the body of a `for var` loop is being bound, where a `wait` is not allowed (milestone 10
+    /// design 2.4).
+    private boolean inForVar;
+
     StatementBinder(BindingContext context, ExpressionBinder expressions) {
         this.context = context;
         this.expressions = expressions;
@@ -55,23 +61,62 @@ final class StatementBinder {
         return constants;
     }
 
+    /// Binds `statement`, which binds to one statement: any but a `wait` whose result is taken or discarded,
+    /// which only a block holds ([#bindInto]).
     BoundStatement bind(Statement statement) {
+        var statements = new ArrayList<BoundStatement>(1);
+        bindInto(statement, statements);
+        if (statements.size() != 1) {
+            throw new IllegalStateException("not a statement that binds to one: " + statement);
+        }
+        return statements.getFirst();
+    }
+
+    /// Binds `statement` into `statements`: one statement, or, for a `wait f(args)` (milestone 10 design 2.3), its
+    /// `wait`, then the statement that takes or discards the result of the child it joins.
+    private void bindInto(Statement statement, List<BoundStatement> statements) {
+        switch (statement) {
+            case Statement.WaitStatement wait -> expressions.coroutines().bindWait(wait, inForVar, statements);
+            case Statement.VariableDeclaration declaration
+            when !context.isAtTopLevel() && CoroutineBinder.waitIn(declaration.initializer()) != null ->
+                bindResultDeclaration(declaration, statements);
+            case Statement.Assignment assignment
+            when CoroutineBinder.waitIn(assignment.value()) != null ->
+                assignments.bindResult(assignment, inForVar, statements);
+            default -> statements.add(bindOne(statement));
+        }
+    }
+
+    private BoundStatement bindOne(Statement statement) {
         return switch (statement) {
             case Statement.ExpressionStatement _, Statement.DiscardStatement _ -> bindDiscarding(statement);
             case Statement.VariableDeclaration declaration -> bindVariableDeclaration(declaration);
-            // A top-level constant was bound before any statement.
-            case Statement.ConstantDeclaration declaration ->
-                context.isAtTopLevel() ? ConstantBinder.noCode(declaration) : constants.bindInBlock(declaration);
+            case Statement.ConstantDeclaration declaration -> bindConstantDeclaration(declaration);
             case Statement.Assignment assignment -> assignments.bind(assignment);
             case Statement.IfStatement ifStatement -> bindIfStatement(ifStatement.ifExpression());
             case Statement.MatchStatement matchStatement ->
                 expressions.matches().bindStatement(matchStatement.match());
             case Statement.WhileStatement whileStatement -> bindWhile(whileStatement);
             case Statement.ForStatement forStatement -> bindFor(forStatement);
+            case Statement.WaitStatement _, Statement.WaitUntilStatement _ -> bindWaitUntil(statement);
             case Statement.BlockStatement block -> new BoundStatement.BlockStatement(bindStatementBlock(block.block()));
             case Statement.BreakStatement _, Statement.ContinueStatement _, Statement.ReturnStatement _ ->
                 bindJump(statement);
         };
+    }
+
+    /// Binds `statement`, a `wait until` (milestone 10 design 2.3), where it stands; the other forms of `wait`
+    /// bind into a block ([#bindInto]).
+    private BoundStatement bindWaitUntil(Statement statement) {
+        if (!(statement instanceof Statement.WaitUntilStatement wait)) {
+            throw new IllegalArgumentException("not a wait until: " + statement);
+        }
+        return expressions.coroutines().bindWaitUntil(wait, inForVar);
+    }
+
+    /// Binds the declaration of a constant: a top-level one was bound before any statement.
+    private BoundStatement bindConstantDeclaration(Statement.ConstantDeclaration declaration) {
+        return context.isAtTopLevel() ? ConstantBinder.noCode(declaration) : constants.bindInBlock(declaration);
     }
 
     /// Binds `statement`, which discards a value: an expression statement, under the statement rule, or `let _ =
@@ -175,9 +220,11 @@ final class StatementBinder {
             var unreachableWarning = new UnreachableWarning(context);
             for (var statement : block.statements()) {
                 unreachableWarning.check(entryReachable && !completesNormally, statement.span());
-                var bound = bind(statement);
-                statements.add(bound);
-                completesNormally &= bound.completesNormally();
+                var first = statements.size();
+                bindInto(statement, statements);
+                for (var index = first; index < statements.size(); index++) {
+                    completesNormally &= statements.get(index).completesNormally();
+                }
                 context.setReachable(entryReachable && completesNormally);
             }
             BoundExpression value = null;
@@ -209,6 +256,36 @@ final class StatementBinder {
             return moduleVariables.bind(declaration);
         }
         var initializer = expressions.bindInitializer(declaration.initializer(), declaration.type());
+        return declareLocal(declaration, initializer);
+    }
+
+    /// Binds `let x = wait f(args);` or its `var` form (milestone 10 design 2.3) into `statements`: the `wait`,
+    /// then the declaration of the local, whose initialiser is the result of the child it joined.
+    private void bindResultDeclaration(Statement.VariableDeclaration declaration, List<BoundStatement> statements) {
+        var wait = requireNonNull(CoroutineBinder.waitIn(declaration.initializer()));
+        var join = expressions.coroutines().bindResultWait(wait, inForVar);
+        BoundExpression value = join == null ? new BoundExpression.ErrorExpression(wait.span()) : join.result();
+        if (join != null) {
+            statements.add(join.suspension());
+        }
+        var annotation = declaration.type();
+        var initializer = annotation == null
+                ? typedValue(context.requireValue(value))
+                : typedValue(context.resolveType(annotation), value);
+        statements.add(declareLocal(declaration, initializer));
+    }
+
+    private static ExpressionBinder.TypedInitializer typedValue(BoundExpression value) {
+        return new ExpressionBinder.TypedInitializer(value.type(), value);
+    }
+
+    private ExpressionBinder.TypedInitializer typedValue(Type type, BoundExpression value) {
+        return new ExpressionBinder.TypedInitializer(type, context.requireType(value, type));
+    }
+
+    /// Declares the local `declaration` declares, of the type of `initializer`, after its initialiser was bound.
+    private BoundStatement declareLocal(
+            Statement.VariableDeclaration declaration, ExpressionBinder.TypedInitializer initializer) {
         var kind = declaration.mutable() ? LocalKind.VAR : LocalKind.LET;
         var variable = new LocalVariable(declaration.name(), initializer.type(), kind, declaration.nameSpan());
         if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
@@ -264,6 +341,9 @@ final class StatementBinder {
     /// other value is E0228, and an erroneous statement once its body is bound. A `for var` loop needs its
     /// collection to be a place (E0284, E0216), and its element variable is an alias; `var` before the index is
     /// E0287, and so is a loop over a map without its key variable. The index variable of a map loop is its key.
+    /// In a coroutine, the element and key variables of a loop without `var` whose body can suspend own what they
+    /// hold (milestone 10 design 4.3), since they live in its frame across suspensions; a `wait` in the body of a
+    /// `for var` loop is E0313.
     private BoundStatement bindFor(Statement.ForStatement forStatement) {
         var iterable = forStatement.iterable();
         if (ExpressionBinder.withoutParentheses(iterable) instanceof Expression.RangeExpression range) {
@@ -279,14 +359,13 @@ final class StatementBinder {
                 : null;
         var elementType = collectionType == null ? BuiltinType.ERROR : collectionType.elementType();
         var mapWithoutKey = rejectMapWithoutKey(collectionType, forStatement);
-        var indexType = collectionType == null ? BuiltinType.I32 : CollectionBinder.indexTypeOf(collectionType);
-        var index = loopVariable(indexName, indexType, LocalKind.LOOP_VARIABLE);
-        var elementKind = aliasing ? LocalKind.ALIAS : LocalKind.LOOP_VARIABLE;
+        var elementKind = elementKindOf(forStatement);
+        var index = indexVariable(indexName, collectionType, elementKind);
         var element = loopVariable(forStatement.element(), elementType, elementKind);
         bindAlias(element, place);
         var target = new LoopTarget();
         var headCompletes = ExpressionCompletion.completesNormally(collection);
-        var body = bindLoopBody(forStatement, target, headCompletes, declared(index, element));
+        var body = bindCollectionLoopBody(forStatement, target, headCompletes, declared(index, element));
         var span = forStatement.span();
         if (collectionType == null || mapWithoutKey || (aliasing && place == null)) {
             return new BoundStatement.ExpressionStatement(new BoundExpression.ErrorExpression(span), span);
@@ -297,6 +376,45 @@ final class StatementBinder {
             LoopConflicts.reportForVar(place, element, body, context);
         }
         return new BoundStatement.CollectionFor(target, index, element, collection, place, body, span);
+    }
+
+    /// Returns the kind of the element variable of `forStatement`, a loop over a collection: an alias for a `for
+    /// var` loop; in a coroutine, a variable that owns what it holds when the body can suspend (milestone 10 design
+    /// 4.3), since it lives in the frame across suspensions; a plain loop variable otherwise.
+    private LocalKind elementKindOf(Statement.ForStatement forStatement) {
+        if (forStatement.element().alias()) {
+            return LocalKind.ALIAS;
+        }
+        return expressions.coroutines().suspends(forStatement.body())
+                ? LocalKind.HELD_LOOP_VARIABLE
+                : LocalKind.LOOP_VARIABLE;
+    }
+
+    /// Returns the index variable named `indexName` of a loop over a collection of type `collectionType`, whose
+    /// element variable is of the kind `elementKind`: a map's key, which is held as its element is.
+    private static @Nullable LocalVariable indexVariable(
+            Statement.@Nullable LoopName indexName, @Nullable CollectionType collectionType, LocalKind elementKind) {
+        var type = collectionType == null ? BuiltinType.I32 : CollectionBinder.indexTypeOf(collectionType);
+        var kind = collectionType instanceof MapType && elementKind == LocalKind.HELD_LOOP_VARIABLE
+                ? LocalKind.HELD_LOOP_VARIABLE
+                : LocalKind.LOOP_VARIABLE;
+        return loopVariable(indexName, type, kind);
+    }
+
+    /// Binds the body of `forStatement`, a loop over a collection, whose variables are `declared`: in the body of
+    /// a `for var` loop, a `wait` is E0313 (milestone 10 design 2.4).
+    private BoundBlock bindCollectionLoopBody(
+            Statement.ForStatement forStatement,
+            LoopTarget target,
+            boolean headCompletes,
+            List<LocalVariable> declared) {
+        var enclosingForVar = inForVar;
+        inForVar = enclosingForVar || forStatement.element().alias();
+        try {
+            return bindLoopBody(forStatement, target, headCompletes, declared);
+        } finally {
+            inForVar = enclosingForVar;
+        }
     }
 
     /// Records `element`, if it is the alias of a `for var` loop over `place`, so that the conflicts of the

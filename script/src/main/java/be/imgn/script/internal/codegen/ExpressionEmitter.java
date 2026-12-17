@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
 import java.lang.constant.ConstantDescs;
 import java.util.List;
+import java.util.Objects;
 
 /// Emits the code of an expression, which leaves the expression's value on the operand stack (nothing for a unit
 /// expression). Dispatches by node family to the emitters of each kind of construct.
@@ -117,6 +118,8 @@ final class ExpressionEmitter {
             case BoundExpression.BuiltinCall call -> emitBuiltinCall(call);
             case BoundExpression.HostFunctionCall call -> emitHostFunctionCall(call);
             case BoundExpression.SubscriptionCall call -> emitSubscriptionCall(call);
+            case BoundExpression.CoroutineInvocation coroutine -> emitCoroutineInvocation(coroutine);
+            case BoundExpression.CoroutineCall call -> emitCoroutineCall(call);
             case BoundExpression.JavaNew construction -> javaEmitter.emitNew(construction);
             case BoundExpression.JavaCall call -> javaEmitter.emitCall(call);
             case BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
@@ -187,6 +190,53 @@ final class ExpressionEmitter {
                         context.moduleClass(),
                         FunctionEmitter.methodNameOf(function),
                         context.descriptors().of(function));
+    }
+
+    private void emitCoroutineInvocation(BoundExpression.CoroutineInvocation coroutine) {
+        switch (coroutine) {
+            case BoundExpression.Start start -> emitStart(start);
+            case BoundExpression.JoinResult result ->
+                Objects.requireNonNull(context.resumeMethod(), "a join outside a coroutine")
+                        .emitJoinResult(result);
+        }
+    }
+
+    /// Emits `start f(args)` (milestone 10 design 4.1): the starter of the module whose code starts it, the
+    /// arguments, left to right, then the call of `f`'s start method, attributed to the line of the `start`: a
+    /// static call for a function of the module, or one through its script call site for an imported one. The
+    /// starting module is the unit's, or the module whose scope a console snippet is compiled in.
+    private void emitStart(BoundExpression.Start start) {
+        var scopeModule = context.scopeModule();
+        var startingModule = scopeModule == null ? context.moduleName() : scopeModule;
+        RuntimeReferences.loadCoroutineStarter(
+                context, new LinkageRequest.CoroutineStarter(startingModule, start.owned()));
+        // Stack: starter, arguments; then the handle.
+        for (var argument : start.arguments()) {
+            emit(argument);
+        }
+        context.markLine(start.span());
+        var function = start.function();
+        var module = function.module();
+        if (module != null && !module.equals(context.moduleName())) {
+            emitCallInto(module, function);
+            return;
+        }
+        context.code()
+                .invokestatic(
+                        context.moduleClass(),
+                        FunctionEmitter.methodNameOf(function),
+                        context.descriptors().of(function));
+    }
+
+    /// Emits a member of a coroutine's handle (milestone 10 design 2.5): the handle, then its `done` or its
+    /// `cancel`, which run no script code.
+    private void emitCoroutineCall(BoundExpression.CoroutineCall call) {
+        emit(call.operand());
+        context.markLine(call.span());
+        var member = call.member() == BoundExpression.CoroutineMember.DONE
+                ? CompilerRuntime.COROUTINE_FRAME_DONE
+                : CompilerRuntime.COROUTINE_FRAME_CANCEL;
+        RuntimeReferences.invokeVirtual(context.code(), member);
     }
 
     /// Emits the call of `function` of the module `module`, which is not the unit's: through the console's call site

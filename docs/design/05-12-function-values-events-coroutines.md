@@ -171,3 +171,57 @@ the boxed `Vm.raise`.
 returns, which makes a suspended coroutine ordinary saveable VM data. A suspended coroutine records the body
 fingerprint of its `coroutine fn`; if the current code's fingerprint differs on reload or restore, resuming it is
 refused with an error unless a host hook decides (cancel, restart, or migrate).
+
+*(M10)* **The transformation.** A coroutine function `f` compiles to two static methods of its module class.
+The **start method** `f$start(CoroutineStarter, P...)CoroutineFrame`, public when `f` is exported, is what `start
+f(args)` calls, through a cross-module call site like a function's when `f` is another module's: it creates the
+coroutine from `f`'s **resume slot** (a `FunctionSlot` of identity kind `COROUTINE`, whose layout is the frame's,
+linked like a named function's), stores the parameters into the frame and runs it to its first suspension through
+`CoroutineStarter.start`; the starter, a linkage entry of the module whose code runs `start` (or the module of a
+console line), is how the scheduler knows which module started it (7.2). The **resume method**
+`f$$resume(CoroutineFrame)int`, private, is the state machine: a `tableswitch` on the frame's state jumps to the
+body after the parameters are reloaded (state 0), or to the reload block of a suspension, which reloads the frame
+variables live there into their locals, restarts the chunk counters of the loops around it, and jumps back to the
+code after the suspension. A `wait` spills the live frame variables into the frame (`int`, `float` and reference
+slots, by type kind), records what it waits for (`suspendNext`, `suspendFor`) and returns `SUSPENDED`; the end of
+the body and each `return` return `FINISHED`. The reload blocks follow the body inside the range of its cleanup
+handler, so each local keeps one slot and one `LocalVariableTable` entry, and a debugger sees the coroutine's locals
+by name across resumes. The scheduler (`internal.runtime.support.Scheduler`, one per VM) holds the clock, the tick number and
+the live coroutines in start order; it calls resume methods through a `MethodHandles.exactInvoker` proxy, so no Java
+code of the engine catches what a resume lets out, and it ends a coroutine whose resume let a throwable out as
+trapped. While a transaction is open, it keeps a journal (`SchedulerJournal`, milestone 10 design 7.4) that every
+change of its list, its counts and its frames records first, and which a rollback writes back, made at the first
+such change so that a transaction without coroutine activity allocates none; a reload keeps one too, from its switch
+on (5.13).
+
+*(M10)* **Joins, results and ends.** `wait h;` and `wait f(args)` emit `frame.join(state, h, owned)` before
+the spill: it traps `invalid argument` when `h` is the frame itself, returns `true` when `h` has finished, so the code
+goes on without suspending, and otherwise records the join, appends the frame to `h`'s waiters and returns `false`,
+after which the code spills and returns `SUSPENDED`. A join to a coroutine that ended without finishing, or by a frame
+cancelled while it ran, flags the frame, which the scheduler ends as cancelled at once. `wait f(args)` calls the start
+method with the module's **owning starter**, the second `CoroutineStarter` linkage entry of a module, whose frames keep
+their result when they finish; a `start`'s frame drops it, since no one can take it. `return e` in a coroutine stores
+the result through `finishInt`, `finishFloat` or `finishReference`, the first scalar the argument and the others read
+from the return registers, as a callee returns a compound value; the statement after the join takes it with
+`takeResultInt`, `takeResultFloat` or `takeResultReference`, which return the first scalar and write the others into
+the registers, as a call returns them, or ends the join with `endJoin` for a result without scalars. The result scalars
+are part of the frame's bytes, and those of a result a finished child holds stay in the VM size until its owner takes
+or releases it. An end first takes from the frame its live waiters and its owned child, then drops its slot arrays and
+only then releases what it held, so an ended frame references no waiter, child, joined coroutine or slot array however
+a throwable leaves the scheduler. The waiters of a coroutine that finished during a tick go to the tick's work list,
+resumed in start order (the sort charged `k ceil(log2 k)` steps for `k` live waiters); those of one that finished
+outside a tick keep satisfied joins; those of one that ended otherwise, and the owned child, which no longer keeps its
+result, go to the cancellation work list: both cascades are work lists. A throwable that leaves either list drops what
+is left: a waiter left over still joins an ended coroutine, which the next tick resumes or cancels, and a child left
+over runs on unowned. A waiter whose module is held keeps a satisfied join, which the first tick that no longer holds
+it resumes.
+
+**A tick is a dispatch** (milestone 10 design 7.1): it pushes a tick record on the `DispatchStack` and handles a
+coroutine's trap as the dispatcher handles a handler's without a listener: unwound to the resume's pin depth, counted
+as a fault, charged in a metered VM, counted toward the allowance of the coroutine's **starting module**, which is
+blocked for the rest of the tick at its eighth (its coroutines are held), and kept as a suppressed exception of the
+tick's first trap, which `advance` throws at the end of the tick. A budget trap that spent the call's budget ends the
+tick at once. A coroutine whose function's module or starting module is disabled is held; `start` of a disabled
+module's coroutine traps `module disabled` through the start method's slot, as a call does. A failed installation
+cancels the coroutines its module started and those of the functions it retired, and `Vm.cancelCoroutines(module)`
+cancels those a module started or whose function it defines.

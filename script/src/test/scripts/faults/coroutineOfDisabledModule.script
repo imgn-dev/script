@@ -1,0 +1,30 @@
+// A coroutine of a disabled module is held: ticks skip it, until the module is enabled; starting one of its
+// coroutines traps `module disabled`.
+// module: lib
+export coroutine fn counter() {
+    var n = 0;
+    while true {
+        wait next;
+        n += 1;
+        print("lib ${n}");
+    }
+}
+
+// module: user
+import lib;
+let running = start lib.counter();
+// advance: 0.016
+// expect: lib 1
+// setup: disable lib
+// snippet: void
+print("disabled"); // expect: disabled
+// advance: 0.016 x3
+// setup: enable lib
+// snippet: void
+print("enabled"); // expect: enabled
+// advance: 0.016
+// expect: lib 2
+// setup: disable lib
+// snippet in user: void
+start lib.counter(); // expect trap: module disabled
+// expect coroutines: 1

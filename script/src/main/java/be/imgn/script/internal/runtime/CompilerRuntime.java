@@ -21,6 +21,8 @@ import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.CoroutineStarter;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.EventRegistry;
@@ -104,6 +106,8 @@ public final class CompilerRuntime {
     public static final ClassDesc EVENT_REGISTRY = describe(EventRegistry.class);
     public static final ClassDesc EVENT_SUBSCRIBER = describe(EventSubscriber.class);
     public static final ClassDesc SUBSCRIPTION = describe(Subscription.class);
+    public static final ClassDesc COROUTINE_FRAME = describe(CoroutineFrame.class);
+    public static final ClassDesc COROUTINE_STARTER = describe(CoroutineStarter.class);
 
     /// The type of a trap, which only the event bridge unit names: the catch type of its one handler (milestone
     /// 6 design 9.5, 12).
@@ -669,6 +673,105 @@ public final class CompilerRuntime {
     public static final RuntimeMember SUBSCRIPTION_CANCEL =
             new RuntimeMember(SUBSCRIPTION, "cancel", MethodTypeDesc.of(CD_void), MemberKind.INSTANCE_METHOD);
 
+    /// The creation of a coroutine (milestone 10 design 4.1), on the starter of the module whose code starts it, a
+    /// linkage entry, from the resume slot of its function and the number of its result's scalars of each kind,
+    /// which the start method then fills and starts.
+    public static final RuntimeMember COROUTINE_STARTER_CREATE = new RuntimeMember(
+            COROUTINE_STARTER,
+            "create",
+            MethodTypeDesc.of(COROUTINE_FRAME, FUNCTION_SLOT, CD_int, CD_int, CD_int),
+            MemberKind.INSTANCE_METHOD);
+
+    /// The first run of a coroutine the start method filled, which returns its handle.
+    public static final RuntimeMember COROUTINE_STARTER_START = new RuntimeMember(
+            COROUTINE_STARTER,
+            "start",
+            MethodTypeDesc.of(COROUTINE_FRAME, COROUTINE_FRAME),
+            MemberKind.INSTANCE_METHOD);
+
+    /// The state a resume method goes on from, which its prologue's `tableswitch` reads (milestone 10 design 4.3).
+    public static final RuntimeMember COROUTINE_FRAME_STATE =
+            new RuntimeMember(COROUTINE_FRAME, "state", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
+    /// The reads of a frame slot, by kind, which a reload makes.
+    public static final RuntimeMember COROUTINE_FRAME_INT_SLOT = new RuntimeMember(
+            COROUTINE_FRAME, "intSlot", MethodTypeDesc.of(CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_FLOAT_SLOT = new RuntimeMember(
+            COROUTINE_FRAME, "floatSlot", MethodTypeDesc.of(CD_float, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_REFERENCE_SLOT = new RuntimeMember(
+            COROUTINE_FRAME, "referenceSlot", MethodTypeDesc.of(CD_Object, CD_int), MemberKind.INSTANCE_METHOD);
+
+    /// The stores into a frame slot, by kind, which a spill and the start method make.
+    public static final RuntimeMember COROUTINE_FRAME_STORE_INT = new RuntimeMember(
+            COROUTINE_FRAME, "storeInt", MethodTypeDesc.of(CD_void, CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_STORE_FLOAT = new RuntimeMember(
+            COROUTINE_FRAME, "storeFloat", MethodTypeDesc.of(CD_void, CD_int, CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_STORE_REFERENCE = new RuntimeMember(
+            COROUTINE_FRAME,
+            "storeReference",
+            MethodTypeDesc.of(CD_void, CD_int, CD_Object),
+            MemberKind.INSTANCE_METHOD);
+
+    /// The suspensions of `wait next` and `wait seconds`, which return what the resume method returns.
+    public static final RuntimeMember COROUTINE_FRAME_SUSPEND_NEXT = new RuntimeMember(
+            COROUTINE_FRAME, "suspendNext", MethodTypeDesc.of(CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_SUSPEND_FOR = new RuntimeMember(
+            COROUTINE_FRAME, "suspendFor", MethodTypeDesc.of(CD_int, CD_int, CD_float), MemberKind.INSTANCE_METHOD);
+
+    /// The join of `wait handle;` and `wait f(args)` (milestone 10 design 4.5): the state, the coroutine joined and
+    /// whether the waiter owns it; whether the waiter goes on at once.
+    public static final RuntimeMember COROUTINE_FRAME_JOIN = new RuntimeMember(
+            COROUTINE_FRAME,
+            "join",
+            MethodTypeDesc.of(CD_boolean, CD_int, COROUTINE_FRAME, CD_boolean),
+            MemberKind.INSTANCE_METHOD);
+
+    /// The stores of a coroutine's result by a `return` (milestone 10 design 4.6), by the kind of its first scalar,
+    /// the others read from the return registers.
+    public static final RuntimeMember COROUTINE_FRAME_FINISH_INT = new RuntimeMember(
+            COROUTINE_FRAME, "finishInt", MethodTypeDesc.of(CD_void, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_FINISH_FLOAT = new RuntimeMember(
+            COROUTINE_FRAME, "finishFloat", MethodTypeDesc.of(CD_void, CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_FINISH_REFERENCE = new RuntimeMember(
+            COROUTINE_FRAME, "finishReference", MethodTypeDesc.of(CD_void, CD_Object), MemberKind.INSTANCE_METHOD);
+
+    /// The takes of the result of the child a `wait f(args)` joined, by the kind of its first scalar, which they
+    /// return, the others written into the return registers, as a call returns them; and the end of a join whose
+    /// child has no result.
+    public static final RuntimeMember COROUTINE_FRAME_TAKE_RESULT_INT =
+            new RuntimeMember(COROUTINE_FRAME, "takeResultInt", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_TAKE_RESULT_FLOAT = new RuntimeMember(
+            COROUTINE_FRAME, "takeResultFloat", MethodTypeDesc.of(CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_TAKE_RESULT_REFERENCE = new RuntimeMember(
+            COROUTINE_FRAME, "takeResultReference", MethodTypeDesc.of(CD_Object), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_END_JOIN =
+            new RuntimeMember(COROUTINE_FRAME, "endJoin", MethodTypeDesc.of(CD_void), MemberKind.INSTANCE_METHOD);
+
+    /// The members of a `Coroutine` handle (milestone 10 design 2.5): `c.done` and `c.cancel()`.
+    public static final RuntimeMember COROUTINE_FRAME_DONE =
+            new RuntimeMember(COROUTINE_FRAME, "done", MethodTypeDesc.of(CD_boolean), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember COROUTINE_FRAME_CANCEL =
+            new RuntimeMember(COROUTINE_FRAME, "cancel", MethodTypeDesc.of(CD_void), MemberKind.INSTANCE_METHOD);
+
+    /// The borrow checker's assertion at a suspension that the coroutine's call left nothing on the pin stack
+    /// (milestone 10 design 4.3), which only code compiled with it calls.
+    public static final RuntimeMember BORROW_CHECKS_CHECK_SUSPENSION = new RuntimeMember(
+            BORROW_CHECKS,
+            "checkSuspension",
+            MethodTypeDesc.of(CD_void, COROUTINE_FRAME, CD_int),
+            MemberKind.STATIC_METHOD);
+
     /// The members of an event's registry that the event bridge unit's dispatch methods call (milestone 6
     /// design 9.5): only the bridge unit may call them, not a module's code ([#findEventBridgeMember]).
     public static final RuntimeMember EVENT_REGISTRY_SNAPSHOT = new RuntimeMember(
@@ -1095,7 +1198,29 @@ public final class CompilerRuntime {
                             BORROW_CHECKS_CHECK_CAPTURE,
                             JAVA_ADAPTER_TO_JAVA,
                             EVENT_SUBSCRIBER_SUBSCRIBE,
-                            SUBSCRIPTION_CANCEL),
+                            SUBSCRIPTION_CANCEL,
+                            COROUTINE_STARTER_CREATE,
+                            COROUTINE_STARTER_START,
+                            COROUTINE_FRAME_STATE,
+                            COROUTINE_FRAME_INT_SLOT,
+                            COROUTINE_FRAME_FLOAT_SLOT,
+                            COROUTINE_FRAME_REFERENCE_SLOT,
+                            COROUTINE_FRAME_STORE_INT,
+                            COROUTINE_FRAME_STORE_FLOAT,
+                            COROUTINE_FRAME_STORE_REFERENCE,
+                            COROUTINE_FRAME_SUSPEND_NEXT,
+                            COROUTINE_FRAME_SUSPEND_FOR,
+                            COROUTINE_FRAME_JOIN,
+                            COROUTINE_FRAME_FINISH_INT,
+                            COROUTINE_FRAME_FINISH_FLOAT,
+                            COROUTINE_FRAME_FINISH_REFERENCE,
+                            COROUTINE_FRAME_TAKE_RESULT_INT,
+                            COROUTINE_FRAME_TAKE_RESULT_FLOAT,
+                            COROUTINE_FRAME_TAKE_RESULT_REFERENCE,
+                            COROUTINE_FRAME_END_JOIN,
+                            COROUTINE_FRAME_DONE,
+                            COROUTINE_FRAME_CANCEL,
+                            BORROW_CHECKS_CHECK_SUSPENSION),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -1194,6 +1319,8 @@ public final class CompilerRuntime {
             EventRegistry.class,
             EventSubscriber.class,
             Subscription.class,
+            CoroutineFrame.class,
+            CoroutineStarter.class,
             MethodHandle.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.

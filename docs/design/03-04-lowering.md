@@ -1,4 +1,4 @@
-### 3.4 Lowering *(M1, M4, M5)*
+### 3.4 Lowering *(M1, M4, M5, M10)*
 
 Rewrites the bound tree into a form the emitter can translate one node at a time: loops into one loop form, compound
 assignment into plain assignment, struct and sum-type values into their scalar components (4.1), `match` into decision
@@ -305,3 +305,27 @@ the protection rule when an element type has a script `toString`. On a struct or
 equality compares field by field following the types, and a sum type's fields only when the tags are equal (`&&`
 rather than M4's eager `&`), since a pool slot of storages may hold collections of different types in different
 variants.
+
+**Coroutines** *(M10)* (`CoroutineFrames`). The binder lowers `wait until condition;` to `while !condition { wait
+next; }`. Lowering a coroutine function's body keeps a stack of the variables its blocks declare, the parameters at
+the bottom: each block's locals, the bindings of a `match` or `if let` statement arm, a range `for`'s variable and
+end, and the held collection, counter, element and key of a suspending collection loop (below); a direct lambda's
+local stands for the snapshots of its captures, which live as long as it does. When R5 releases a counted local
+(`LastMentions`), it leaves the stack: its JVM local is `null`, so no later `wait` spills it. Each `wait` becomes a
+lowered `Suspend` statement carrying its state index, from 1 in source order, its **live set**, the variables on the
+stack at the `wait`, and its operand (`wait seconds`), which the spiller makes a temporary like any needy operand. The
+**frame variables** are the parameters, then every variable of a live set, each in the order it is first met, each
+with its scalars (a compound variable's are `ScalarExpansion.scalarsOf`'s), its frame name (a hidden variable's is
+`$name#ordinal`, after the statement that declares it), its role (a loop's counter is an index or an entry index of
+its held collection); the function's `BoundFunction` carries them as a `CoroutineFrameLayout`, with a `CaptureShape`
+that gives each scalar its slot among the frame's `int`, `float` and reference slots, the counted ones marked, and the
+body fingerprint of the function (`CanonicalSyntax`, milestone 10 design 6.2), which hashes its canonical syntax, its
+frame variables and its states' live sets.
+
+A **suspending collection loop**, a loop without `var` whose body holds a `wait`, takes the **held form**
+(`CollectionLoops`): neither a protection nor a borrow can outlive the call from the host, so the loop holds its
+collection, an owned value as it is and any other retained into an owned hidden local (which copies only a pinned
+one, a map as a list); each iteration copies every scalar of its element and key into their variables, of the kind
+`HELD_LOOP_VARIABLE`, which the binder gives them when the body holds a `wait`, retaining the counted ones and
+releasing them at the iteration's end, `break`, `continue` and `return` releasing them as they release any counted
+local of the loop.

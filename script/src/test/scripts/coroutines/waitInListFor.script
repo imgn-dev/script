@@ -1,0 +1,15 @@
+// A loop over a list may suspend: it holds the list and its index in the frame, and each element is its own.
+coroutine fn visit(names: List<string>) {
+    for i, name in names {
+        print("${i} ${name}");
+        wait next;
+    }
+    print("done");
+}
+
+start visit(["Olena", "Taras"]); // expect: 0 Olena
+// advance: 0.016
+// expect: 1 Taras
+// advance: 0.016
+// expect: done
+// expect coroutines: 0

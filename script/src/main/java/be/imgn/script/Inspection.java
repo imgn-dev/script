@@ -8,14 +8,15 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /// A description of a VM as it was when [Vm#inspect()] returned it: its installed modules with their definitions,
-/// its global definitions, and its event handlers, each variable with its value. It is a snapshot: it does not follow
-/// the VM's later changes.
+/// its global definitions, its event handlers and its live coroutines, each variable with its value. It is a
+/// snapshot: it does not follow the VM's later changes.
 ///
 /// A value is written as the language's text form writes it (language 6.10) where its type has one, and otherwise as
 /// script source would construct it: `Point { x: 1, y: 2 }`, `Shape.Circle { radius: 1.0 }`, `Some(3)`, `["a": 1]`,
-/// `fn combat.heal`, `subscription entity.hit`, `<Monster>` for a Java object of the declared class `Monster`. A
-/// collection shows its first 100 entries, then how many more it holds (`, … 900 more]`); a value nested deeper than
-/// 16 levels is written `…`. Inspecting runs no script code: a struct's declared `toString` is not called.
+/// `fn combat.heal`, `subscription entity.hit`, `<coroutine quests.ask>` for a coroutine handle, `<Monster>` for a
+/// Java object of the declared class `Monster`. A collection shows its first 100 entries, then how many more it holds
+/// (`, … 900 more]`); a value nested deeper than 16 levels is written `…`. Inspecting runs no script code: a
+/// struct's declared `toString` is not called.
 ///
 /// A function is named by its module, then its enclosing functions, outermost first, then its own name; a lambda is
 /// named `<lambda>`, and a lambda or a declared handler is followed by `#` and its position among its siblings
@@ -26,8 +27,10 @@ import org.jspecify.annotations.Nullable;
 ///     publications, then the events
 /// @param handlers the active subscriptions of every event, the events in declaration order, each event's in
 ///     dispatch order
+/// @param coroutines the live coroutines, suspended or running, in start order
 /// @since 0.1.0
-public record Inspection(List<Module> modules, List<Definition> globals, List<Handler> handlers) {
+public record Inspection(
+        List<Module> modules, List<Definition> globals, List<Handler> handlers, List<Coroutine> coroutines) {
 
     /// Creates an inspection.
     ///
@@ -37,6 +40,7 @@ public record Inspection(List<Module> modules, List<Definition> globals, List<Ha
         modules = List.copyOf(modules);
         globals = List.copyOf(globals);
         handlers = List.copyOf(handlers);
+        coroutines = List.copyOf(coroutines);
     }
 
     /// What a definition is.
@@ -100,6 +104,112 @@ public record Inspection(List<Module> modules, List<Definition> globals, List<Ha
         }
     }
 
+    /// A live coroutine: suspended, or running while a host function called from its code inspects the VM. A
+    /// coroutine is listed from its first suspension on: its first run, inside the `start` that created it, is part
+    /// of the code that started it. Its frame variables are not listed: a debug view watches module state instead.
+    ///
+    /// @since 0.1.0
+    public static final class Coroutine {
+
+        private final String function;
+        private final @Nullable String module;
+        private final String state;
+        private final String location;
+
+        /// Creates the description of a coroutine.
+        ///
+        /// @param function the name of its coroutine function, named as any function is (`quests.ask`)
+        /// @param module the name of the module whose code started it, with `start` or `wait f(args)`, whose
+        ///     limits it counts against; `null` if no installed module started it (a global-scope snippet)
+        /// @param state what it waits for: `waiting 1.25 s` (the seconds left before its deadline, as the
+        ///     text form of an `f32` writes them), `waiting for the next tick`, `waiting until a condition` or
+        ///     `waiting for quests.ask` (the function of the coroutine it joined); `running` while its code
+        ///     runs
+        /// @param location where it is suspended, as its source's name and the line of its `wait`
+        ///     (`quests.script:12`); while it runs, the line of the `wait` it resumed from; for a coroutine a
+        ///     restore reset to its start ([Resolution#reset()]), the line of its declaration
+        /// @throws NullPointerException if `function`, `state` or `location` is `null`
+        /// @since 0.1.0
+        public Coroutine(String function, @Nullable String module, String state, String location) {
+            this.function = requireNonNull(function, "function");
+            this.module = module;
+            this.state = requireNonNull(state, "state");
+            this.location = requireNonNull(location, "location");
+        }
+
+        /// Returns the name of its coroutine function.
+        ///
+        /// @return the function's name
+        /// @since 0.1.0
+        public String function() {
+            return function;
+        }
+
+        /// Returns the name of the module whose code started it, whose limits it counts against.
+        ///
+        /// @return the module, empty if no installed module started it
+        /// @since 0.1.0
+        public Optional<String> module() {
+            return Optional.ofNullable(module);
+        }
+
+        /// Returns what it waits for, or `running`.
+        ///
+        /// @return the state's text
+        /// @since 0.1.0
+        public String state() {
+            return state;
+        }
+
+        /// Returns where it is suspended, or the `wait` it resumed from while it runs.
+        ///
+        /// @return the source's name and the line
+        /// @since 0.1.0
+        public String location() {
+            return location;
+        }
+
+        /// Returns whether `other` is a coroutine with the same components.
+        ///
+        /// @return whether they are equal
+        /// @since 0.1.0
+        @Override
+        public boolean equals(@Nullable Object other) {
+            return other instanceof Coroutine that
+                    && function.equals(that.function)
+                    && Objects.equals(module, that.module)
+                    && state.equals(that.state)
+                    && location.equals(that.location);
+        }
+
+        /// Returns a hash code consistent with [#equals(Object)].
+        ///
+        /// @return the hash code
+        /// @since 0.1.0
+        @Override
+        public int hashCode() {
+            return Objects.hash(function, module, state, location);
+        }
+
+        /// Returns the coroutine as `function from module: state at location`, without `from` if no module started
+        /// it.
+        ///
+        /// @return the text
+        /// @since 0.1.0
+        @Override
+        public String toString() {
+            var text = new StringBuilder(function);
+            if (module != null) {
+                text.append(" from ").append(module);
+            }
+            return text.append(": ")
+                    .append(state)
+                    .append(" at ")
+                    .append(location)
+                    .toString();
+        }
+    }
+
     /// A definition: of a module, or global.
     ///
     /// @since 0.1.0
@@ -151,7 +261,8 @@ public record Inspection(List<Module> modules, List<Definition> globals, List<Ha
         }
 
         /// Returns the definition's type as script source writes it: a variable's, a constant's or a host array's,
-        /// a function's function type (`fn(i32) -> bool`), an event's handler type, a type's own name.
+        /// a function's function type (`fn(i32) -> bool`), with `coroutine` before a coroutine function's
+        /// (`coroutine fn(Npc) -> i32`), an event's handler type, a type's own name.
         ///
         /// @return the type
         /// @since 0.1.0

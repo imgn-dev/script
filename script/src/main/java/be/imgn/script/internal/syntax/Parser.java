@@ -24,6 +24,8 @@ import be.imgn.script.internal.syntax.Statement.LoopName;
 import be.imgn.script.internal.syntax.Statement.MatchStatement;
 import be.imgn.script.internal.syntax.Statement.ReturnStatement;
 import be.imgn.script.internal.syntax.Statement.VariableDeclaration;
+import be.imgn.script.internal.syntax.Statement.WaitStatement;
+import be.imgn.script.internal.syntax.Statement.WaitUntilStatement;
 import be.imgn.script.internal.syntax.Statement.WhileStatement;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -182,11 +184,11 @@ public final class Parser {
     }
 
     /// Returns whether the current `export` or `export global` is followed by a declaration that can be exported:
-    /// `fn`, `struct`, `enum`, `const`, `let` or `var`, but not `let _`, which declares nothing.
+    /// `fn`, `coroutine`, `struct`, `enum`, `const`, `let` or `var`, but not `let _`, which declares nothing.
     private boolean startsExportableDeclaration() {
         var length = exportLength();
         return switch (tokens.peek(length).kind()) {
-            case FN_KEYWORD, STRUCT_KEYWORD, ENUM_KEYWORD, CONST_KEYWORD, VAR_KEYWORD -> true;
+            case FN_KEYWORD, COROUTINE_KEYWORD, STRUCT_KEYWORD, ENUM_KEYWORD, CONST_KEYWORD, VAR_KEYWORD -> true;
             case LET_KEYWORD -> tokens.peek(length + 1).kind() != TokenKind.UNDERSCORE;
             default -> false;
         };
@@ -657,11 +659,14 @@ public final class Parser {
     }
 
     /// Returns whether the current token starts a function declaration: `fn` not followed by `(`, which starts a
-    /// lambda, or `export fn` or `export global fn`.
+    /// lambda, or `coroutine fn` (milestone 10 design 2.1), either after `export` or `export global`.
     private boolean startsFunction() {
-        return (tokens.at(TokenKind.FN_KEYWORD) && !startsLambda())
-                || (tokens.at(TokenKind.EXPORT_KEYWORD)
-                        && tokens.peek(exportLength()).kind() == TokenKind.FN_KEYWORD);
+        if (tokens.at(TokenKind.FN_KEYWORD)) {
+            return !startsLambda();
+        }
+        var keyword = tokens.peek(exportLength()).kind();
+        return keyword == TokenKind.COROUTINE_KEYWORD
+                || (tokens.at(TokenKind.EXPORT_KEYWORD) && keyword == TokenKind.FN_KEYWORD);
     }
 
     /// Returns whether the current token is the `fn` of a lambda: `fn(` (milestone 6 design 1.2 rule 4).
@@ -679,7 +684,14 @@ public final class Parser {
             var exportLength = exportLength();
             var exported = exportLength > 0;
             var published = exportLength == PUBLISHING_EXPORT_LENGTH;
-            for (var skipped = 0; skipped <= exportLength; skipped++) {
+            for (var skipped = 0; skipped < exportLength; skipped++) {
+                tokens.advance();
+            }
+            var coroutine = tokens.at(TokenKind.COROUTINE_KEYWORD);
+            if (coroutine) {
+                tokens.advance();
+                tokens.expect(TokenKind.FN_KEYWORD);
+            } else {
                 tokens.advance();
             }
             var name = tokens.expect(TokenKind.IDENTIFIER);
@@ -697,6 +709,7 @@ public final class Parser {
             return new FunctionDeclaration(
                     exported,
                     published,
+                    coroutine,
                     name.text(),
                     name.span(),
                     parameters,
@@ -804,10 +817,10 @@ public final class Parser {
             case MATCH_KEYWORD -> new MatchStatement(parseMatch());
             case WHILE_KEYWORD -> parseWhile();
             case FOR_KEYWORD -> parseFor();
-            case BREAK_KEYWORD -> new BreakStatement(parseJump());
-            case CONTINUE_KEYWORD -> new ContinueStatement(parseJump());
+            case BREAK_KEYWORD, CONTINUE_KEYWORD -> parseJump();
             case RETURN_KEYWORD -> parseReturn();
-            case FN_KEYWORD, EXPORT_KEYWORD -> parseStatementStartingWithFn(blockEnd);
+            case FN_KEYWORD, COROUTINE_KEYWORD, EXPORT_KEYWORD -> parseStatementStartingWithFn(blockEnd);
+            case WAIT_KEYWORD -> parseWait();
             case STRUCT_KEYWORD, ENUM_KEYWORD, IMPORT_KEYWORD, FROM_KEYWORD, ON_KEYWORD -> parseMisplacedItem();
             case LEFT_BRACE -> new BlockStatement(parseBlock());
             default -> parseExpressionOrAssignment(blockEnd);
@@ -1066,6 +1079,24 @@ public final class Parser {
         return new ReturnStatement(value, span);
     }
 
+    /// Parses `wait next;`, `wait until condition;` or `wait operand;` (milestone 10 design 2.3) from its `wait`.
+    private Statement parseWait() {
+        var keyword = tokens.advance();
+        if (expressions.atWaitUntil()) {
+            tokens.advance();
+            var condition = expressions.parseExpression();
+            var conditionSpan = keyword.span().to(expectStatementEnd());
+            return new WaitUntilStatement(
+                    tokens.statementHasError() ? new ErrorExpression(condition.span()) : condition, conditionSpan);
+        }
+        var operand = expressions.parseWaitOperand();
+        var span = keyword.span().to(expectStatementEnd());
+        if (operand != null && tokens.statementHasError()) {
+            operand = new ErrorExpression(operand.span());
+        }
+        return new WaitStatement(operand, span);
+    }
+
     /// Parses a statement starting with `fn` or `export`: `fn(` starts a lambda, the start of an expression
     /// (milestone 6 design 1.2 rule 4); anything else is a misplaced declaration.
     private Statement parseStatementStartingWithFn(@Nullable TokenKind blockEnd) {
@@ -1123,10 +1154,11 @@ public final class Parser {
         return erroneousStatement(keyword.span());
     }
 
-    /// Parses `break;` or `continue;` and returns its span.
-    private SourceSpan parseJump() {
+    /// Parses `break;` or `continue;`.
+    private Statement parseJump() {
         var keyword = tokens.advance();
-        return keyword.span().to(expectStatementEnd());
+        var span = keyword.span().to(expectStatementEnd());
+        return keyword.kind() == TokenKind.BREAK_KEYWORD ? new BreakStatement(span) : new ContinueStatement(span);
     }
 
     private Statement parseWhile() {

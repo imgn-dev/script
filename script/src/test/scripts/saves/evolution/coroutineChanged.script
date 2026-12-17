@@ -1,0 +1,58 @@
+// A restore whose code changed a coroutine function saved coroutines run asks a CoroutineChanged: unresolved,
+// the restore fails and the file goes on in the saved VM; with other parameter types only cancel applies, and a
+// cancelled coroutine's waiter is cancelled with it; an edited body may also be reset, which restarts the
+// coroutine with its saved parameters at the next tick.
+// module: quest
+coroutine fn walk(n: i32) {
+    while true {
+        print("walk ${n}");
+        wait next;
+    }
+}
+coroutine fn count(n: i32) {
+    wait next;
+    print("count ${n}");
+}
+coroutine fn watch(c: Coroutine) {
+    wait c;
+    print("watched");
+}
+// snippet in quest: void
+start walk(1); // expect: walk 1
+start watch(start count(2));
+// restore: quest
+// expect restore error: the save does not match the current code (2 unresolved):
+// expect: migration: coroutine 'quest.walk' was edited
+// expect: migration: coroutine 'quest.count' has other parameter types
+coroutine fn walk(n: i32) {
+    print("new walk ${n}");
+}
+coroutine fn count(s: string) {
+    print("count ${s}");
+}
+coroutine fn watch(c: Coroutine) {
+    wait c;
+    print("watched");
+}
+// snippet in quest: void
+print("not restored"); // expect: not restored
+// setup: migration reset coroutine quest.walk
+// setup: migration cancel coroutine quest.count
+// restore: quest
+// expect: migration: coroutine 'quest.walk' was edited
+// expect: migration: coroutine 'quest.count' has other parameter types
+coroutine fn walk(n: i32) {
+    print("new walk ${n}");
+}
+coroutine fn count(s: string) {
+    print("count ${s}");
+}
+coroutine fn watch(c: Coroutine) {
+    wait c;
+    print("watched");
+}
+// snippet in quest: void
+print("reloaded"); // expect: reloaded
+// advance: 0.016
+// expect: new walk 1
+// expect coroutines: 0

@@ -480,11 +480,11 @@ public final class Vm {
     /// @throws NullPointerException if an argument is `null`
     /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a
     ///     host interface, no module of that name is installed (a module whose top-level statements are running
-    ///     is not installed yet), the module exports no function of that name, the function's signature has a
-    ///     type the host cannot pass or receive (a sum type, an `Option`, a `Result`, a collection, a function
-    ///     type, a `Subscription`, or a struct without a primary record), or the interface's method does not
-    ///     match the function's signature, such as a record that is not the primary record of its struct; the
-    ///     message then shows both
+    ///     is not installed yet), the module exports no function of that name, the function is a coroutine
+    ///     function, which script code starts, the function's signature has a type the host cannot pass or
+    ///     receive (a sum type, an `Option`, a `Result`, a collection, a function type, a `Subscription`, or a
+    ///     struct without a primary record), or the interface's method does not match the function's signature,
+    ///     such as a record that is not the primary record of its struct; the message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         runtime.requireUsable();
@@ -519,11 +519,11 @@ public final class Vm {
     ///     `arguments` is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
-    ///     no function of that name, the function's signature has a type the host cannot pass or receive (a sum
-    ///     type, an `Option`, a `Result`, a collection, a function type, a `Subscription`, or a struct without a
-    ///     primary record), `arguments` has not one element per parameter, or an argument is not of its
-    ///     parameter's type: of the exact class of a built-in type, an instance of a Java class, or of exactly the
-    ///     primary record of a struct
+    ///     no function of that name, the function is a coroutine function, which script code starts, the
+    ///     function's signature has a type the host cannot pass or receive (a sum type, an `Option`, a `Result`,
+    ///     a collection, a function type, a `Subscription`, or a struct without a primary record), `arguments` has
+    ///     not one element per parameter, or an argument is not of its parameter's type: of the exact class of a
+    ///     built-in type, an instance of a Java class, or of exactly the primary record of a struct
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
@@ -814,8 +814,10 @@ public final class Vm {
     /// variables of script-value types (`i32`, `f32`, `bool`, `string`, their nullable forms, and structs whose
     /// fields are of such types), the collections, function values and subscriptions they reach, the
     /// subscriptions of its events, its random generator, the host arrays the engine opts into saves
-    /// ([Engine.Builder#saveHostArray(String)]), and the Java objects all of these hold, through the engine's
-    /// codecs ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names
+    /// ([Engine.Builder#saveHostArray(String)]), its coroutines (the clock and tick of [#advance(float)], each
+    /// live coroutine's function, starting module, wait and live frame variables, and the ended ones a handle or
+    /// an owner still names), and the Java objects all of these hold, through the engine's codecs
+    /// ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names
     /// and the types and identities of their functions are, so that the state can be matched to the code it is
     /// restored with. `let` and `var` module variables are state; their initialisers do not run again on a
     /// restore. Host variables of Java types are the host's: a save records their paths and types only. A
@@ -854,8 +856,9 @@ public final class Vm {
     /// @throws DefinitionsChangedException if a module does not match this VM's definitions, the VM unchanged
     /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
     ///     being saved or restored, or a restore failed in it; if, in a metered VM, a module owns more
-    ///     subscriptions in the save than [ResourceLimits#maxSubscriptions()] allows, refused before anything
-    ///     changed, the VM unchanged and usable; if the restore fails once it began changing the VM, which is then
+    ///     subscriptions in the save than [ResourceLimits#maxSubscriptions()] allows, or started more live
+    ///     coroutines than [ResourceLimits#maxCoroutines()] allows, refused before anything changed, the VM
+    ///     unchanged and usable; if the restore fails once it began changing the VM, which is then
     ///     unusable; among such failures, if code an initialiser ran used a variable before its
     ///     initialiser ran: the message names the variable used and the initialiser running
     /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
@@ -914,8 +917,9 @@ public final class Vm {
     ///     listed, the VM unchanged
     /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
     ///     being saved or restored, or a restore failed in it; if, in a metered VM, a module owns more
-    ///     subscriptions in the save than [ResourceLimits#maxSubscriptions()] allows, refused before anything
-    ///     changed, the VM unchanged and usable; if the restore fails once it began changing the VM, which is then
+    ///     subscriptions in the save than [ResourceLimits#maxSubscriptions()] allows, or started more live
+    ///     coroutines than [ResourceLimits#maxCoroutines()] allows, refused before anything changed, the VM
+    ///     unchanged and usable; if the restore fails once it began changing the VM, which is then
     ///     unusable; among such failures, if code an initialiser ran used a variable before its
     ///     initialiser ran: the message names the variable used and the initialiser running
     /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
@@ -1213,6 +1217,59 @@ public final class Vm {
         runtime.setLimits(limits);
     }
 
+    /// Advances this VM's clock by `seconds` and runs one **tick**: resumes, once each, in the order they were
+    /// started, the coroutines that were suspended when the tick began and are ready, those waiting for the next
+    /// tick, those whose wait for seconds is over and those waiting for a coroutine that finished while their
+    /// module was disabled. A coroutine waiting for another one is resumed when that one finishes, during the tick
+    /// that finishes it. A coroutine started during the tick waits for the next one. A coroutine whose module, or
+    /// the module whose code started it, is disabled is skipped, deadlines passing, until the module is enabled. A
+    /// host typically calls it once per frame with the frame's duration; `advance(0)` runs a tick without moving
+    /// the clock.
+    ///
+    /// The tick is one host entry into this VM, timed as the entry point `tick` ([#entryPointTimings()]), each
+    /// resume timed under the module of the coroutine's function. In a metered engine, it grants each module, as an
+    /// event raised from the host does, a share of the execution budget ([ResourceLimits]) that the coroutines the
+    /// module **started** spend, whichever module's function they run, and each resume counts its call depth from
+    /// the tick's. A coroutine that traps ends, and so do the coroutines waiting for it; the trap counts as a fault
+    /// of the module it names ([#faultCount(String)]), and the tick goes on with the others, as an event dispatch
+    /// goes on with the next handler: it skips the coroutines a module started once they trapped 8 times in the
+    /// tick, or spent the module's share. The first trap is thrown at the tick's end, with the later ones as
+    /// suppressed exceptions ([Throwable#getSuppressed()]). Called by a host function during a script call, the
+    /// tick is part of that call: it grants no share, and a trap that spent the call's budget ends it at once.
+    /// Called by a transaction's action, it grants shares as an outermost tick does, and a rollback undoes it with
+    /// the rest of the action ([#transaction(Runnable)]).
+    ///
+    /// @param seconds the time elapsed since the last tick, in seconds
+    /// @throws IllegalArgumentException if `seconds` is negative, infinite or NaN
+    /// @throws IllegalStateException if the VM is unusable, a tick runs (a host function a coroutine calls cannot
+    ///     advance the VM), or a reload is running
+    /// @throws ScriptTrap the first trap a coroutine ended with
+    /// @since 0.1.0
+    public void advance(float seconds) {
+        if (!(seconds >= 0) || Float.isInfinite(seconds)) {
+            throw new IllegalArgumentException("seconds must be finite and not negative, not " + seconds);
+        }
+        runtime.advance(seconds);
+    }
+
+    /// Cancels every live coroutine that the module `module` started or whose function it defines, and returns how
+    /// many it cancelled: the host's way to stop a misbehaving module's coroutines. A suspended coroutine ends at
+    /// once, and so do the coroutines waiting for it and the one its `wait f(args)` started; a running one, when
+    /// a host function a coroutine calls cancels it, ends at its next suspension or return. It is allowed whether
+    /// the module is enabled or disabled.
+    ///
+    /// @param module the name of an installed module
+    /// @return how many coroutines it cancelled
+    /// @throws NullPointerException if `module` is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed
+    /// @throws IllegalStateException if the VM is unusable, or a reload is running
+    /// @since 0.1.0
+    public int cancelCoroutines(String module) {
+        requireNonNull(module, "module");
+        runtime.requireUsable();
+        return runtime.cancelCoroutines(module);
+    }
+
     /// Runs `action` as one **transactional call**: if it returns, every change it made to this VM's state stays;
     /// if any throwable leaves it, a trap, an exception of the host or an [Error], this VM's state is first put
     /// back to what it was when the transaction began, then the throwable is rethrown, unchanged.
@@ -1226,12 +1283,14 @@ public final class Vm {
     /// ```
     ///
     /// The state is what [#save()] writes: the module variables, the writable host variables and everything they
-    /// reach, the event subscriptions, the random generator, and the contents of the host arrays the engine opts
-    /// into saves ([Engine.Builder#saveHostArray(String)]), whoever wrote them, the host included. **Not undone**,
-    /// because they are not the VM's state: writes to fields and objects of Java and to the elements of host arrays
-    /// the engine does not save, whatever else host functions did, printed output, the execution budget spent, and
-    /// the event trap listener set meanwhile. A host that needs its own effects undone catches the rethrown
-    /// throwable, the rollback done, and undoes them itself.
+    /// reach, the event subscriptions, the coroutines (those the action started, resumed with [#advance(float)],
+    /// cancelled or ended, their frames and the values they hold) with the clock and the tick, the random
+    /// generator, and the contents of the host arrays the engine opts into saves
+    /// ([Engine.Builder#saveHostArray(String)]), whoever wrote them, the host included. **Not undone**, because
+    /// they are not the VM's state: writes to fields and objects of Java and to the elements of host arrays the
+    /// engine does not save, whatever else host functions did, printed output, the execution budget spent, and the
+    /// event trap listener set meanwhile. A host that needs its own effects undone catches the rethrown throwable,
+    /// the rollback done, and undoes them itself.
     ///
     /// Every call into this VM that `action` makes, entry points, snippets, evaluations, event raises and Java
     /// callbacks alike, belongs to the transaction's one call: in a metered engine they share one execution
@@ -1239,7 +1298,8 @@ public final class Vm {
     /// `action` runs, the methods that change this VM's modules, definitions or limits throw an
     /// [IllegalStateException], and so do [#save()], [#restore(SavedVm, List, Migration)] and another transaction:
     /// a transaction starts only between calls. A transaction costs a record of each variable and subscription and
-    /// a copy of the saved host arrays at its start; a collection the action changes is copied once, where a plain
+    /// a copy of the saved host arrays at its start, and a copy of each coroutine the action changes, and of the
+    /// list of coroutines, before its first change; a collection the action changes is copied once, where a plain
     /// call would change it in place. If the rollback itself fails, this VM is unusable: every later call of a
     /// method of it or of its handles throws an [IllegalStateException].
     ///
@@ -1256,10 +1316,10 @@ public final class Vm {
 
     /// Returns a description of this VM as it is now ([Inspection]): its installed modules, in installation order,
     /// with their variables and values, functions, types and exported constants; its global definitions, in
-    /// definition order, with the values of its variables, constants and host arrays; and its active event
-    /// handlers. It runs no script code, so it cannot trap, change the VM or charge a budget. It can be called
-    /// between calls and during a call, from a host function. It allocates its result: it is meant for debugging
-    /// tools, not for every frame.
+    /// definition order, with the values of its variables, constants and host arrays; its active event handlers;
+    /// and its live coroutines, in start order, with what each waits for and where. It runs no script code, so it
+    /// cannot trap, change the VM or charge a budget. It can be called between calls and during a call, from a host
+    /// function. It allocates its result: it is meant for debugging tools, not for every frame.
     ///
     /// @return the description
     /// @throws IllegalStateException if the VM is unusable, saved, restored or reloaded

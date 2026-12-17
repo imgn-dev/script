@@ -1,0 +1,25 @@
+// In a metered engine, a loop that suspends charges its iterations in each tick that runs them, not all at once:
+// a long loop that waits at each iteration never exhausts a tick's budget.
+// setup: metered
+coroutine fn long() {
+    for i in 0..1000000 {
+        wait next;
+    }
+}
+
+coroutine fn listed(items: List<i32>) {
+    var sum = 0;
+    for item in items {
+        sum += item;
+        wait next;
+    }
+    print(sum);
+}
+
+let looping = start long();
+start listed([1, 2, 3]);
+// advance: 0.016 x3
+// expect: 6
+// snippet in meteredLoopAcrossWait: void
+looping.cancel();
+// expect coroutines: 0

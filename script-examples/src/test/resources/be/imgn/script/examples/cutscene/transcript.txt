@@ -1,0 +1,44 @@
+== The scene, played without interruption ==
+[The camera pans over the village at dusk.]
+Elder: Welcome, traveller. Wolves raid our flock every night.
+Elder: Will you hunt them for us?
+[The camera returns to the player.]
+> Hunt the wolves?
+>   1. I will.
+>   2. Not tonight.
+[tick 10] The player picks answer 1.
+Elder: Bless you. Three wolves, mind you.
+[tick 12] The player slays a wolf.
+A wolf falls (1 of 3).
+[tick 13] The player slays a wolf.
+A wolf falls (2 of 3).
+[tick 15] The player slays a wolf.
+A wolf falls (3 of 3).
+Elder: The flock is safe. Take this purse.
+[The party receives 50 gold.]
+The party holds 70 gold; 0 coroutines are left.
+== The same scene, saved after tick 4 and restored into a new VM ==
+[The camera pans over the village at dusk.]
+Elder: Welcome, traveller. Wolves raid our flock every night.
+The coroutines at the save:
+  village.cutscene: waiting for village.say at cutscene/village.script:14
+  village.wolfHunt: waiting for village.cutscene at cutscene/village.script:31
+  village.say: waiting 1.0 s at cutscene/village.script:8
+Saved after tick 4: 451 bytes.
+Elder: Will you hunt them for us?
+[The camera returns to the player.]
+> Hunt the wolves?
+>   1. I will.
+>   2. Not tonight.
+[tick 10] The player picks answer 1.
+Elder: Bless you. Three wolves, mind you.
+[tick 12] The player slays a wolf.
+A wolf falls (1 of 3).
+[tick 13] The player slays a wolf.
+A wolf falls (2 of 3).
+[tick 15] The player slays a wolf.
+A wolf falls (3 of 3).
+Elder: The flock is safe. Take this purse.
+[The party receives 50 gold.]
+The party holds 70 gold; 0 coroutines are left.
+Both games save to the same 137 bytes: true.

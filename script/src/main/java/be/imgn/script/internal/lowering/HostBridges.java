@@ -3,6 +3,7 @@ package be.imgn.script.internal.lowering;
 import be.imgn.script.internal.java.StructRecord;
 import be.imgn.script.internal.java.StructRecords;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.StructType;
@@ -26,7 +27,12 @@ public final class HostBridges {
     /// Returns the first type of the signature of `function`, in parameter order, then its result, that the
     /// host can neither pass nor receive: a collection, a function type or `Subscription` (milestone 6 design
     /// 10.1), or a compound type that is not a struct with a primary record in `records`; `null` if it has none.
+    /// A coroutine function's is `Coroutine`, the handle its start returns (milestone 10 design 2.5): only script
+    /// code starts it.
     public static @Nullable Type typeWithoutRecord(FunctionSymbol function, StructRecords records) {
+        if (function.coroutine()) {
+            return CoroutineType.COROUTINE;
+        }
         for (var type : signatureTypesOf(function)) {
             if (type instanceof CountedType
                     || type == SubscriptionType.SUBSCRIPTION

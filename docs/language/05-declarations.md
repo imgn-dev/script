@@ -537,4 +537,8 @@ trace as `Money.operator +`. It is not a value, and an operation that calls one 
 ### 5.8 Event handlers and coroutines
 
 *(M6)* An event handler, `on entityHit(target, damage) { ... }`, is declared at the top level of a module: see section
-12. Coroutines are M10's: see section 13.
+12.
+
+*(M10)* A coroutine function, `coroutine fn intro(name: string) { ... }`, is declared at the top level of a module,
+`export` included: see section 13. It is not a value, its result (`-> type`) is taken only by `wait f(args)`, and it
+cannot be published with `export global`.

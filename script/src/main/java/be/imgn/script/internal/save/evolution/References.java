@@ -4,9 +4,9 @@ import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
 /// The references a holder's values make, in file order (milestone 7 design 4.6): to an object, to an entry of
-/// the Java table, or to a function without an object (an installation constant or an unavailable value). Each
-/// with the entry of the value that holds it and the path step from that value to the reference. Kept in
-/// parallel arrays, so that a reference costs a few ints, not an object.
+/// the Java table, to a function without an object (an installation constant or an unavailable value), or to a
+/// coroutine. Each with the entry of the value that holds it and the path step from that value to the reference.
+/// Kept in parallel arrays, so that a reference costs a few ints, not an object.
 final class References {
 
     /// A reference to an object, by its index.
@@ -17,6 +17,9 @@ final class References {
 
     /// A reference to a function entry of the schema, without an object.
     static final int FUNCTION = 2;
+
+    /// A reference to an entry of `COROUTINES`, by its index (milestone 10 design 6.1).
+    static final int COROUTINE = 3;
 
     private static final int FIRST_CAPACITY = 4;
 

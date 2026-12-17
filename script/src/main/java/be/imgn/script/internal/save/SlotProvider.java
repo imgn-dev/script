@@ -3,6 +3,7 @@ package be.imgn.script.internal.save;
 import be.imgn.script.HostColumn;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
@@ -67,6 +68,27 @@ public interface SlotProvider {
     /// owned by the module `owner` in its installation `installation`, at position `sequence` among its
     /// subscriptions: not listed in the event's registry until the restore attaches it.
     Subscription subscription(String path, FunctionValue handler, String owner, long installation, long sequence);
+
+    /// Returns the resume slot of the restoring coroutine function `identity`, whose frames have the shape `frame`
+    /// (milestone 10 design 6.4).
+    FunctionSlot coroutineSlot(FunctionIdentity identity, CaptureShape frame);
+
+    /// Returns the index the restoring module `name` has in the VM.
+    int moduleIndex(String name);
+
+    /// Returns a coroutine of the function whose resume slot is `slot`, started by the module of index
+    /// `startingModule`, with a result of `resultInts`, `resultFloats` and `resultReferences` scalars, which keeps
+    /// its result if `keepsResult`: not started, the restore setting its state.
+    CoroutineFrame restoredCoroutine(
+            FunctionSlot slot,
+            int startingModule,
+            int resultInts,
+            int resultFloats,
+            int resultReferences,
+            boolean keepsResult);
+
+    /// Returns a coroutine that ended, finished if `finished` (holding a result if `withResult`), else cancelled.
+    CoroutineFrame endedCoroutine(boolean finished, boolean withResult);
 
     /// Returns what the VM defines at the global path `path`, as a saved host variable sees it.
     HostVariable hostVariable(String path);

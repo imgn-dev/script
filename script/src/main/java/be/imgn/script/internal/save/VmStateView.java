@@ -2,6 +2,7 @@ package be.imgn.script.internal.save;
 
 import be.imgn.script.HostColumn;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Subscription;
@@ -48,12 +49,22 @@ public interface VmStateView {
     @Nullable
     String declaredScriptName(Class<?> javaClass);
 
+    /// Returns the clock of the VM's scheduler, in seconds (milestone 10 design 3.2).
+    double clock();
+
+    /// Returns the number of ticks so far.
+    long ticks();
+
+    /// Returns the live coroutines, in start order (milestone 10 design 6.1).
+    List<CoroutineFrame> liveCoroutines();
+
     /// An installed module.
     ///
     /// @param name its name
     /// @param schema its state schema
     /// @param cells its cell of each linkage name of its variables' scalars
-    record ModuleState(String name, ModuleStateSchema schema, Function<String, Object> cells) {}
+    /// @param index its index, which its coroutines record as their starting module's (milestone 10 design 7.2)
+    record ModuleState(String name, ModuleStateSchema schema, Function<String, Object> cells, int index) {}
 
     /// A writable host variable.
     ///

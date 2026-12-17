@@ -1,0 +1,18 @@
+// A local holding a function value, a lambda with captures included, keeps it across a suspension.
+fn double(x: i32) -> i32 {
+    return x * 2;
+}
+
+coroutine fn apply(n: i32) {
+    let named = double;
+    let items = [n, n + 1];
+    let adder = fn(x: i32) => x + items.length;
+    let kept: fn(i32) -> i32 = adder;
+    wait next;
+    print(named(n));  // expect: 6
+    print(kept(n));   // expect: 5
+}
+
+start apply(3);
+// advance: 0.016
+// expect coroutines: 0

@@ -16,7 +16,8 @@ import java.util.List;
 /// ([SequenceListener]), then [#endObject(int)]; every object it refers to has ended before; the roots, each
 /// [#moduleVariable(int, int)] or [#hostVariable(int)] followed by the sequence of its one value; each
 /// [#registryList(int, int[])]; [#generator(long)]; each host array, [#beginHostArray(String, int)] and its
-/// columns; and [#end()].
+/// columns; [#coroutineClock(double, long)] and each coroutine, [#coroutine(int, SavedCoroutineEntry)] followed by
+/// its values; and [#end()].
 ///
 /// Every method but [#modules(List)] and the two of a reload's round trip ignores what it receives, so that an
 /// implementation overrides what it needs.
@@ -80,6 +81,21 @@ public interface SaveSink extends SequenceListener {
 
     /// Receives the `bool` column `name` of the host array begun last.
     default void hostColumn(String name, boolean[] values) {}
+
+    /// Receives the clock and the tick of the VM's scheduler (milestone 10 design 6.1): 0 and 0 in version 1.
+    default void coroutineClock(double clock, long tick) {}
+
+    /// Begins the entry `entry` of `COROUTINES`, `header` as read and checked: for a suspended one, the sequences of
+    /// its live variables follow, each after [#coroutineVariable(int, int)]; for one with a result, its sequence
+    /// follows, after [#coroutineResult(int)].
+    default void coroutine(int entry, SavedCoroutineEntry header) {}
+
+    /// Begins the value of the frame variable `variable`, a position among its function's frame variables, of the
+    /// suspended entry `entry`: a sequence of one value.
+    default void coroutineVariable(int entry, int variable) {}
+
+    /// Begins the result of the entry `entry`, an owned child that finished: a sequence of one value.
+    default void coroutineResult(int entry) {}
 
     /// Receives the Java table entry `index` of a reload's round trip: `object`, passed by identity (plan
     /// refinement 9). Only a reload's sinks read such bytes.

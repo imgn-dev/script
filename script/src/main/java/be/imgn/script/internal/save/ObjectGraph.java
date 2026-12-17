@@ -28,6 +28,7 @@ final class ObjectGraph {
     private final ObjectContents contents;
     private final SaveSchema schema;
     private final JavaTable javaTable;
+    private final CoroutineTable coroutines;
 
     /// Each object met, by identity: only answers whether an object was met before, never iterated.
     private final IdentityHashMap<Object, WalkedObject> walked = new IdentityHashMap<>();
@@ -37,10 +38,11 @@ final class ObjectGraph {
 
     private final List<WalkedObject> objects = new ArrayList<>();
 
-    ObjectGraph(ObjectContents contents, SaveSchema schema, JavaTable javaTable) {
+    ObjectGraph(ObjectContents contents, SaveSchema schema, JavaTable javaTable, CoroutineTable coroutines) {
         this.contents = contents;
         this.schema = schema;
         this.javaTable = javaTable;
+        this.coroutines = coroutines;
     }
 
     /// Returns the objects, in index order.
@@ -57,7 +59,7 @@ final class ObjectGraph {
 
     /// Walks the sequence of `root` and every object it reaches.
     void walkRoot(SaveRoot root) {
-        var collector = new ReferenceCollector(schema, javaTable);
+        var collector = new ReferenceCollector(schema, javaTable, coroutines);
         contents.walker().walk(root.fields(), root.source(), root.entries(), root.holder(), collector);
         for (var reference : collector.references()) {
             visit(reference);
@@ -102,7 +104,7 @@ final class ObjectGraph {
         }
         var object = new WalkedObject(reference.object(), reference.type(), reference.path(), reference.entry());
         (reference.type() instanceof ArrayType ? walkedArrays : walked).put(reference.object(), object);
-        var collector = new ReferenceCollector(schema, javaTable);
+        var collector = new ReferenceCollector(schema, javaTable, coroutines);
         contents.walk(object, collector);
         pending.push(new Frame(object, collector.references()));
     }

@@ -144,7 +144,12 @@ public final class ModuleClassEmitter {
                 metered ? new MeteringPlan(module.functions(), module.statements()) : null,
                 null);
         for (var function : module.functions()) {
-            FunctionEmitter.emit(classBuilder, classContext, function);
+            var frame = function.frame();
+            if (frame != null) {
+                CoroutineEmitter.emit(classBuilder, classContext, function, frame);
+            } else {
+                FunctionEmitter.emit(classBuilder, classContext, function);
+            }
             var symbol = function.symbol();
             var eventPath = symbol.eventPath();
             if (eventPath != null) {

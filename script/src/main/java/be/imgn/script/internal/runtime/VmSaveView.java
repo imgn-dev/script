@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.InstalledModule.State;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.save.CodecTable;
@@ -41,7 +42,7 @@ final class VmSaveView implements VmStateView {
                 throw new IllegalStateException("cannot save: module '" + module.name() + "' is being installed");
             }
             var links = module.links();
-            states.add(new ModuleState(module.name(), module.schema(), links::cell));
+            states.add(new ModuleState(module.name(), module.schema(), links::cell, links.moduleIndex()));
         }
         return states;
     }
@@ -113,6 +114,21 @@ final class VmSaveView implements VmStateView {
             states.add(new HostArrayState(binding.name(), elementType, binding.columns(), binding.storage()));
         }
         return states;
+    }
+
+    @Override
+    public double clock() {
+        return runtime.scheduler().clock();
+    }
+
+    @Override
+    public long ticks() {
+        return runtime.scheduler().ticks();
+    }
+
+    @Override
+    public List<CoroutineFrame> liveCoroutines() {
+        return runtime.scheduler().liveCoroutines();
     }
 
     @Override

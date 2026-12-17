@@ -241,6 +241,38 @@ class RegisterDisciplineTest {
         }
     }
 
+    /// The resume method of a coroutine (milestone 10 design 4.3) reads the registers of a struct call right after
+    /// it, with the borrow checker on, though a reload block or a spill stands around it: struct results stored
+    /// into frame variables before a suspension, read after it, in a suspending loop over a list of structs.
+    @Test
+    void theResumeMethodsOfCoroutinesKeepTheDiscipline() {
+        var text = """
+                struct Hit { at: i32, by: f32 }
+                fn hit(n: i32) -> Hit { return Hit { at: n, by: 0.5 }; }
+                coroutine fn walk(hits: List<Hit>) {
+                    var best = hit(0);
+                    for h in hits {
+                        wait next;
+                        let next = hit(h.at + 1);
+                        if next.by > best.by { best = next; }
+                        wait 0.5;
+                    }
+                    print(best.at);
+                }
+                start walk([hit(1), hit(2)]);
+                """;
+        var result = Compiler.compile(
+                Source.of("registers.script", text),
+                "registers",
+                GlobalScope.EMPTY,
+                CompilerSettings.PRODUCTION.withBorrowChecks());
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+
+        for (var compiled : result.classes()) {
+            assertThat(RegisterDiscipline.violations(compiled.classBytes())).isEmpty();
+        }
+    }
+
     /// An instruction between a call through a function value and the reads of its registers breaks the
     /// discipline.
     @Test

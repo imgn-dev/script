@@ -1,0 +1,9 @@
+// A trap in a coroutine's first run propagates to the code that starts it, as a call's trap does.
+coroutine fn faulty(n: i32) {
+    print(10 / n); // expect trap: integer division by zero
+    wait next;
+}
+
+// snippet in trapDuringStart: void
+start faulty(0);
+// expect coroutines: 0

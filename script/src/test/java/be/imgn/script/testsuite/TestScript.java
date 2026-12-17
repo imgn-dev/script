@@ -154,6 +154,13 @@ record TestScript(
                 .findFirst();
     }
 
+    Optional<Expectation.ExpectedCoroutines> expectedCoroutines() {
+        return expectations.stream()
+                .filter(Expectation.ExpectedCoroutines.class::isInstance)
+                .map(Expectation.ExpectedCoroutines.class::cast)
+                .findFirst();
+    }
+
     Optional<ExpectedTrapOwner> expectedTrapOwner() {
         return expectations.stream()
                 .filter(ExpectedTrapOwner.class::isInstance)
@@ -179,17 +186,20 @@ record TestScript(
     /// @param setup the setup steps the host performs before loading the module, in file order
     /// @param installTrap the trap its installation is expected to raise, if any (milestone 6 plan, refinement 3)
     /// @param inspections the definitions the host inspects after loading the module, in file order
+    /// @param advances the ticks the host runs after loading the module, before its inspections, in file order
     record ModuleSection(
             String moduleName,
             String text,
             List<SetupStep> setup,
             @Nullable ExpectedInstallTrap installTrap,
-            List<Inspect> inspections)
+            List<Inspect> inspections,
+            List<Advance> advances)
             implements Section {
 
         ModuleSection {
             setup = List.copyOf(setup);
             inspections = List.copyOf(inspections);
+            advances = List.copyOf(advances);
         }
     }
 
@@ -202,6 +212,7 @@ record TestScript(
     /// @param text the file's text with every line outside the section blanked
     /// @param setup the setup steps the host performs before evaluating the snippet, in file order
     /// @param inspections the definitions the host inspects after evaluating the snippet, in file order
+    /// @param advances the ticks the host runs after evaluating the snippet, before its inspections, in file order
     /// @param module the installed module in whose scope the snippet runs as a console line, from its
     ///     `// snippet in MODULE: TYPE` line (milestone 9 design 5); `null` for the global scope
     record SnippetSection(
@@ -210,6 +221,7 @@ record TestScript(
             String text,
             List<SetupStep> setup,
             List<Inspect> inspections,
+            List<Advance> advances,
             @Nullable String module)
             implements Section {
 
@@ -219,6 +231,7 @@ record TestScript(
             }
             setup = List.copyOf(setup);
             inspections = List.copyOf(inspections);
+            advances = List.copyOf(advances);
         }
 
         /// Returns the result the snippet must produce on an engine whose classes and records are `classes`: a
@@ -239,6 +252,14 @@ record TestScript(
     /// @param line the 1-based line of the directive
     /// @param name the definition's name
     record Inspect(int line, String name) {}
+
+    /// `// advance: SECONDS [xN]` (milestone 10): after its section ran, the host advances the VM by `seconds`
+    /// (`vm.advance`), `times` times.
+    ///
+    /// @param line the 1-based line of the directive
+    /// @param seconds the seconds of each tick
+    /// @param times the number of ticks, at least 1
+    record Advance(int line, float seconds, int times) {}
 
     /// The way a batch of sections replaces and adds modules (milestone 7 design 16.6).
     enum Route {

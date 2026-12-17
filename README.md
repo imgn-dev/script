@@ -9,8 +9,11 @@ global definitions, host functions, snippets, the random generator), 3 (Java int
 types, `if let`, Java exceptions as traps or results), 4 (data types: structs, sum types, `Option` and `Result`, pattern
 matching, vectors, records at the Java boundary), 5 (collections: arrays, lists and maps stored as columns, value
 semantics with copy-on-write, `for var`, host arrays), 6 (modules with imports and exports, the global scope, function
-values and lambdas, events, Java callbacks) and 7 (saves and restores of a VM's state in a binary format, codecs for
-Java objects, schema evolution with a host migration hook, hot reload of modules) are implemented. See
+values and lambdas, events, Java callbacks), 7 (saves and restores of a VM's state in a binary format, codecs for
+Java objects, schema evolution with a host migration hook, hot reload of modules), 8 (resource limits: execution and
+allocation budgets, caps on a VM's state, transactions, fault isolation of modules), 9 (tooling: inspection, change
+notifications, timing, a console, an editor API, debugging with a Java debugger) and 10 (coroutines: functions that
+suspend with `wait` and resume as the host advances the VM, saved and reloaded with it) are implemented. See
 [docs/MILESTONES.md](docs/MILESTONES.md) for where the project stands. Not released yet.
 
 ## Embedding
@@ -41,8 +44,33 @@ System.out.println(persuaded.getAsBoolean()); // true: a new VM's generator, see
 System.out.println(gold.getInt()); // 70
 ```
 
-The [examples](script-examples) show complete hosts: one with global definitions and snippets, one whose scripts call
-declared Java classes.
+Coroutines write logic that spans frames, such as cutscenes and quests, as straight-line code. The host advances the
+VM once per frame, and the VM saves them with the rest of its state:
+
+```java
+vm.load(Source.of("intro.script", """
+        coroutine fn opening(name: string) {
+            print("Where am I?");
+            wait 2.0;
+            print("${name} should find the village.");
+            wait next;
+            print("Off we go.");
+        }
+
+        export fn begin() {
+            start opening("Oksana");
+        }
+        """));
+vm.function("intro", "begin", Runnable.class).run(); // prints: Where am I?
+vm.advance(1.0f); // one second of game time
+System.out.println(vm.inspect().coroutines().getFirst().state()); // waiting 1.0 s
+byte[] save = vm.save(); // the suspended coroutine is saved with the VM
+vm.advance(1.0f); // prints: Oksana should find the village.
+vm.advance(1.0f); // prints: Off we go.
+```
+
+The [examples](script-examples) show complete hosts: global definitions and snippets, declared Java classes, data
+types, collections, events, saves, mods and a cutscene written as coroutines.
 
 ## Documents
 

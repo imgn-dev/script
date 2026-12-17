@@ -111,6 +111,21 @@ public abstract sealed class Counted permits Storage, FunctionValue {
     /// as it is, else its one frozen copy.
     abstract void freezeHeld(Freezing freezing);
 
+    /// Removes one holder from each counted object of `held`, references that a holder which is not a
+    /// counted object holds (a coroutine's frame, milestone 10 design 4.3), and clears them; then releases
+    /// what each object that lost its last holder holds, through the work list of
+    /// [#releaseContents(Counted)]. Its other references are cleared too.
+    static void releaseAll(@Nullable Object[] held) {
+        @Nullable Counted chain = null;
+        for (var index = 0; index < held.length; index++) {
+            chain = dropHeld(held[index], chain);
+            held[index] = null;
+        }
+        if (chain != null) {
+            releaseContents(chain);
+        }
+    }
+
     /// Releases what `first`, which has no holder left, holds, and what every object that loses its last holder
     /// that way holds, through a work list chained by `next`: neither recursion nor allocation, so a chain of
     /// any depth and of any mix of storages and function values is released (R6, F5). Kept apart from the

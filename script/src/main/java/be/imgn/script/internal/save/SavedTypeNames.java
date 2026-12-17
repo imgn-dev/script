@@ -76,6 +76,7 @@ public final class SavedTypeNames {
             case SaveFormat.TYPE_STRING -> "string";
             case SaveFormat.TYPE_NULLABLE_STRING -> "string?";
             case SaveFormat.TYPE_UNIT -> "()";
+            case SaveFormat.TYPE_COROUTINE -> "Coroutine";
             default -> "Subscription";
         };
     }

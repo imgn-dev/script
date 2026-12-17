@@ -1,0 +1,28 @@
+// A coroutine that a tick resumes changes a watched variable: the watch fires once the tick is over, after what the
+// tick printed, and not for a tick that changes nothing.
+var steps = 0;
+
+coroutine fn walk() {
+    wait next;
+    steps += 1;
+    print("stepped");
+    wait next;
+    wait next;
+    steps += 1;
+}
+
+start walk();
+// setup: watch steps in inCoroutines
+// snippet: void
+print("first"); // expect: first
+// advance: 0.1
+// expect: stepped
+// expect: changed steps
+// snippet: void
+print("second"); // expect: second
+// advance: 0.1
+// snippet: void
+print("third"); // expect: third
+// advance: 0.1
+// expect: changed steps
+// expect coroutines: 0

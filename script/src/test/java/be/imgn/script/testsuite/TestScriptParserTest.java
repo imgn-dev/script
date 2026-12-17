@@ -870,7 +870,7 @@ class TestScriptParserTest {
         assertThat(answers)
                 .startsWith("a migration answer is one of drop module X, rename module X to Y, ")
                 .contains("convert variable X by CONVERTER", "replace codec X with VALUE")
-                .endsWith(", drop host array X: ");
+                .endsWith(", drop host array X, cancel coroutine X, reset coroutine X: ");
         assertFails("// setup: migration\nprint(1); // expect: 1", "line 1: malformed setup directive");
         assertFails("// setup: migration drop m.x\nprint(1); // expect: 1", "line 1: " + answers + "drop m.x");
         assertFails(

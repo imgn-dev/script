@@ -89,6 +89,11 @@ export fn tick() -> i32 {
 The reload prints nothing: `base` stays 10 and `count` 2, `bonus` is new and initialised to 5, and `RATE` is now 3, so
 the next `tick()` returns 10 + 5 + 3 × 3 = 24. A restore of a save of version 1 into version 2 does the same.
 
+*(M10)* A restore or a reload keeps the module's suspended coroutines (13) too, since their frames are state: those of
+a coroutine function the new version leaves as it was go on where they stopped, now calling the new version's code; the
+host decides, once per edited coroutine function, whether its coroutines are cancelled or restarted with the arguments
+they were started with (13.6).
+
 *(M6)* **Loading order.** A module can import only modules already installed in its VM (11.3), so a host that loads
 modules one at a time loads each after the modules it imports. A host that loads several sources at once uses
 `vm.loadAll`, which orders them so that each comes after the ones it imports and installs them in that order,

@@ -1,4 +1,4 @@
-## 4. Data layout *(M4, M5, M6, M8, M9)*
+## 4. Data layout *(M4, M5, M6, M8, M9, M10)*
 
 ### 4.1 Scalarisation of structs and sum types *(M4)*
 
@@ -265,7 +265,7 @@ for Java keys); hash-ordered maps (iteration order and saves would depend on has
 storage through the foreign memory API (primitive arrays vectorise better and are simpler, and M5's benchmarks give
 no reason to revisit it).
 
-### 4.3 Value semantics, pins and loans *(M5, M6, M8)*
+### 4.3 Value semantics, pins and loans *(M5, M6, M8, M10)*
 
 Collections are values ([language 9.5](../language/09-collections.md)): assigning one, storing it in a field, an
 element or a map value, returning it or binding it in a pattern gives an independent value. The implementation shares
@@ -289,7 +289,11 @@ nested in one), a **counted local** (a named local, a pattern binding, the varia
 iteration, a hidden local holding an owned value), a counting protection on the pin stack (below), and the VM's
 reference to each host array's storage. *(M6)* Function values are counted objects too (5.12), held by the same kinds
 of references, and two more kinds hold one count: a counted capture of a function value, and an active subscription's
-reference to its function value. M10 adds coroutine frames.
+reference to its function value. *(M10)* A suspended coroutine's frame holds one count per counted reference in its
+slots: a counted local or parameter, the collection a suspending loop holds and the variables of its iteration, moved
+into the frame by the suspension's spill and back into the resume method's locals by the reload (which clears the
+slot); the start method retains each counted parameter as it writes it, and a coroutine that ends while suspended, by a
+cancel, releases what its frame holds.
 
 **Owned and borrowed values.** The lowering (3.4) classifies each collection scalar of each value an expression
 produces. **Owned** values carry one count and are held by a counted local from their production until they are moved or
@@ -395,11 +399,13 @@ and the host entry unwinds the pin stack (5.6). A JVM `Error` that is not a trap
 which by the order of effects leaves counts too high and storages consistent; so does `call depth exceeded`, which the
 host entry makes from a `StackOverflowError`, or the handler around a call of an equality helper does, at the
 comparison's line (`Overflows.trap`, 3.5). In both cases the host entry marks the VM's counts **dirty**, and the next
-outermost host entry first **recounts** (`internal.runtime.VmCounts`): a walk from the roots (installed modules' cells,
-host arrays' storages) with an explicit work list sets every reachable mortal storage's `holders` to the number of
-references found, `lends` to 0 and `pins` to 0 (1 for a host array), leaves immortal storages as they are, and
-neutralises the entries beyond each storage's length (an element written but not published). It costs nothing until an
-`Error` happens; in between, extra `holders` cost copies, never a wrong result, and `pins` and `lends` stay exact.
+outermost host entry first **recounts** (`internal.runtime.VmCounts`): a walk from the roots (`VmRoots`: installed
+modules' cells, host arrays' storages and, since M10, the counted slots of suspended coroutines and the results
+their finished owned children hold) with an explicit work list sets every reachable mortal storage's `holders`
+to the number of references found, `lends` to 0 and `pins` to 0 (1 for a host array), leaves immortal storages
+as they are, and neutralises the entries beyond each storage's length (an element written but not published). It
+costs nothing until an `Error` happens; in between, extra `holders` cost copies, never a wrong result, and `pins`
+and `lends` stay exact.
 *(M7)* A restore and a reload derive every count with the same recount (5.13.5, V8).
 
 **What allocates.** Element reads and writes, `length`, `get`, `contains`, map lookups and updates of present keys,
@@ -471,10 +477,17 @@ reads, releases and pin-stack exits included, and keeps the invariant: whatever 
 counted reference or covered by one. **M7** saves storages once each (5.13), **M8** meters them (5.7). **M9** reads
 storages through their shapes with explicit work lists, and detects changes of a watched collection after each call by
 comparing it with an uncounted mirror of its contents, so unwatched collections pay nothing and watching changes no
-count, copy or charge. **M10** keeps a coroutine's locals in its frame object, counted references and roots of the
-recount; since pins, loans and protections never outlive a call from the host, a `for var` loop whose body can suspend
-is a compile error, a loop without `var` whose body can suspend holds its collection in a frame slot with a retain (so
-it always iterates a snapshot), and a call that can suspend protects its arguments the same way.
+count, copy or charge. **M10** keeps a suspended coroutine's locals in its frame object, whose counted slots are counted
+references, and the frames of the suspended coroutines are roots of the recount and of the walk of the VM size (a
+string or a frozen copy in a slot counted in the frame's fixed bytes, not by itself); since pins, loans and protections
+never outlive a call from the host, a `for var` loop whose body can suspend is a compile error, and a loop without
+`var` whose body can suspend holds its collection in a frame slot with a retain (so it always iterates a snapshot),
+which the borrow checker asserts at each suspension by checking that the pin stack is back to its depth at the start
+of the run. The arguments of `wait f(args)` are held the same way, by the frame of the child it starts. A transaction
+journals each frame before its first change (milestone 10 design 7.4): its copy holds what the frame holds, as a
+transaction's record holds a cell's collection, so a resume that changes a collection of its frame in place copies it
+first; a rollback releases what the frame holds then and writes the copy back, and when the counts are dirty, drops
+without releasing and lets the recount that follows set every count.
 
 **Alternatives considered.** Copying on every store (the lowering stores operands into hidden locals in many places,
 so reading a struct that holds a list into a local would copy the list). Counts that may be too high, never

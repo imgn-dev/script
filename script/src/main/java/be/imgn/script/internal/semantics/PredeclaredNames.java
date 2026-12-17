@@ -1,39 +1,37 @@
 package be.imgn.script.internal.semantics;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// The names the language predeclares (design 2): built-in types, functions, namespaces and variants. A script cannot
-/// declare any of them, even those whose feature comes in a later milestone, so that no later milestone changes what
-/// a script's name means.
+/// declare any of them.
 public final class PredeclaredNames {
 
     private static final Map<String, PredeclaredName> NAMES = Map.ofEntries(
-            available("i32", NameKind.TYPE),
-            available("f32", NameKind.TYPE),
-            available("bool", NameKind.TYPE),
-            available("string", NameKind.TYPE),
-            available("print", NameKind.FUNCTION),
-            available("vec2", NameKind.TYPE),
-            available("vec3", NameKind.TYPE),
-            available("vec4", NameKind.TYPE),
-            available("quat", NameKind.TYPE),
-            available("Option", NameKind.TYPE),
-            available("Result", NameKind.TYPE),
-            available("Array", NameKind.TYPE),
-            available("List", NameKind.TYPE),
-            available("Map", NameKind.TYPE),
-            available("Subscription", NameKind.TYPE),
-            later("Coroutine", NameKind.TYPE),
-            available("math", NameKind.NAMESPACE),
-            available("random", NameKind.NAMESPACE),
-            available("events", NameKind.NAMESPACE),
-            available("Some", NameKind.VARIANT),
-            available("None", NameKind.VARIANT),
-            available("Ok", NameKind.VARIANT),
-            available("Err", NameKind.VARIANT));
+            predeclared("i32", NameKind.TYPE),
+            predeclared("f32", NameKind.TYPE),
+            predeclared("bool", NameKind.TYPE),
+            predeclared("string", NameKind.TYPE),
+            predeclared("print", NameKind.FUNCTION),
+            predeclared("vec2", NameKind.TYPE),
+            predeclared("vec3", NameKind.TYPE),
+            predeclared("vec4", NameKind.TYPE),
+            predeclared("quat", NameKind.TYPE),
+            predeclared("Option", NameKind.TYPE),
+            predeclared("Result", NameKind.TYPE),
+            predeclared("Array", NameKind.TYPE),
+            predeclared("List", NameKind.TYPE),
+            predeclared("Map", NameKind.TYPE),
+            predeclared("Subscription", NameKind.TYPE),
+            predeclared("Coroutine", NameKind.TYPE),
+            predeclared("math", NameKind.NAMESPACE),
+            predeclared("random", NameKind.NAMESPACE),
+            predeclared("events", NameKind.NAMESPACE),
+            predeclared("Some", NameKind.VARIANT),
+            predeclared("None", NameKind.VARIANT),
+            predeclared("Ok", NameKind.VARIANT),
+            predeclared("Err", NameKind.VARIANT));
 
     private PredeclaredNames() {}
 
@@ -59,23 +57,13 @@ public final class PredeclaredNames {
         };
     }
 
-    /// Returns every predeclared name that this milestone supports.
-    static List<PredeclaredName> availableNames() {
-        var names = new ArrayList<PredeclaredName>();
-        for (var name : NAMES.values()) {
-            if (name.available()) {
-                names.add(name);
-            }
-        }
-        return names;
+    /// Returns every predeclared name.
+    static List<PredeclaredName> names() {
+        return List.copyOf(NAMES.values());
     }
 
-    private static Map.Entry<String, PredeclaredName> available(String name, NameKind kind) {
-        return Map.entry(name, new PredeclaredName(name, kind, true));
-    }
-
-    private static Map.Entry<String, PredeclaredName> later(String name, NameKind kind) {
-        return Map.entry(name, new PredeclaredName(name, kind, false));
+    private static Map.Entry<String, PredeclaredName> predeclared(String name, NameKind kind) {
+        return Map.entry(name, new PredeclaredName(name, kind));
     }
 
     /// What a predeclared name is.
@@ -101,6 +89,5 @@ public final class PredeclaredNames {
     ///
     /// @param name the name
     /// @param kind what it is
-    /// @param available whether this milestone supports it; using a name whose feature comes later is an error
-    record PredeclaredName(String name, NameKind kind, boolean available) {}
+    record PredeclaredName(String name, NameKind kind) {}
 }

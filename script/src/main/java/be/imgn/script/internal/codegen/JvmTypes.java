@@ -3,6 +3,7 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
@@ -50,6 +51,7 @@ final class JvmTypes {
             case OpaqueType(var opaqueClass) -> describe(opaqueClass);
             case CountedType counted -> countedDescriptorOf(counted);
             case SubscriptionType _ -> CompilerRuntime.SUBSCRIPTION;
+            case CoroutineType _ -> CompilerRuntime.COROUTINE_FRAME;
             case JavaPrimitiveType(var kind) -> describe(kind.javaClass());
             case NullType _ -> ConstantDescs.CD_Object;
             case NeverType _ -> ConstantDescs.CD_void;
@@ -99,8 +101,13 @@ final class JvmTypes {
             case BuiltinType.STRING -> TypeKind.REFERENCE;
             case BuiltinType _ -> TypeKind.INT;
             case JavaPrimitiveType(var kind) -> TypeKind.from(describe(kind.javaClass()));
-            case JavaClassType _, NullableType _, OpaqueType _, NullType _, CountedType _, SubscriptionType _ ->
-                TypeKind.REFERENCE;
+            case JavaClassType _,
+                    NullableType _,
+                    OpaqueType _,
+                    NullType _,
+                    CountedType _,
+                    SubscriptionType _,
+                    CoroutineType _ -> TypeKind.REFERENCE;
             case NeverType _ -> TypeKind.VOID;
             case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };

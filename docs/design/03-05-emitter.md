@@ -1,4 +1,4 @@
-### 3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4, collections M5, metering M8)*
+### 3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4, collections M5, metering M8, coroutines M10)*
 
 Translates the lowered tree with `java.lang.classfile`. The emitter is organised by script construct
 (`emitBinaryArithmetic`, `emitPrintCall`, `emitStringConcatenation`...), each method commenting the operand stack where
@@ -226,6 +226,33 @@ Every release and every move sets its slot back to `null` (`release` returns `nu
 astore x`; a move stores `aconst_null` into its source), so the handler releases exactly the references held at the
 trap, each once. Pins, loans and protections are the host entry's to undo (5.6). The handler costs nothing on the
 normal path. A method without counted locals has neither pool nor handler.
+
+**Coroutines (M10)** (`CoroutineEmitter`). A coroutine function gets a start method and a resume method instead of one
+method (5.12). The start method loads the function's resume slot (a linkage entry), calls `CoroutineStarter.create`,
+stores each parameter into its frame slot, calls `start` and returns the handle; in a metered compile it enters and
+leaves the meter with the depth of its own frame, as an exported function does. The resume method's state switch and
+the reload blocks are emitted around the body by the `ResumeMethod` the emission context holds, which the statement
+emitter asks to emit each `Suspend` and the control-flow emitter each `return`: a suspension stores the live set
+through `storeInt`, `storeFloat` and `storeReference`, calls `suspendNext` or `suspendFor`, gives back its depth to the
+meter and returns the state; a reload block reads each slot back (`referenceSlot` clears it, so that a running
+coroutine's references are only in its locals), `checkcast`s a reference to its class, sets the counters of every
+enclosing chunked loop back to the start of a chunk (`MeterEmitter.restartChunks`), and jumps to the code after the
+suspension. The emission context keeps the chunk counters of the loops being emitted for that purpose, and a loop
+whose body suspends charges its iterations by chunks, never all at once before it starts, since they run in several
+calls. A coroutine function is always metered in a metered compile, since the scheduler, not a call of its own
+module, runs it.
+
+A suspension spills and a reload loads every scalar of each frame variable of its live set; a counted reference is
+**moved**, so the frame holds it while the coroutine waits and the resume method's pool slot once it runs. The start
+method **retains** each counted parameter as it stores it (a copy of a pinned storage or of a scoped function value),
+and the resume method keeps its counted parameters in slots of its pool, beside the counted locals of its body,
+which the cleanup handler releases on a trap and each end of the body (its end and each `return`) releases before it
+returns `FINISHED`. Compiled with the borrow checker, each suspension calls `BorrowChecks.checkSuspension`, which
+asserts that the pin stack is back to its depth at the start of the run. A **suspending collection loop**
+(`CollectionLoopEmitter`) hoists nothing, since no JVM local but a frame variable survives a suspension: its head reads
+the length, or a map's entry count and `removed` array, at each iteration, and its body reads its columns where it
+uses them. `CodeSizeEstimate` weighs each suspension's spill, record and reload block, and `ModuleSizeCheck` adds the
+resume method's state switch, its parameters' reload and its counted parameters' releases.
 
 **Class hierarchy for stack maps.** Generating stack map frames needs the superclass chain of every reference type
 that meets at a branch merge. Given the real hierarchy, the Class-File API would record the nearest common ancestor,

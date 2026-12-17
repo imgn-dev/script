@@ -155,8 +155,12 @@ final class ControlFlowEmitter {
         }
         if (chunks != null) {
             chunks.count(code);
+            context.startChunks(chunks);
         }
         emitBlock(loop.body());
+        if (chunks != null) {
+            context.endChunks();
+        }
         if (loop.body().completesNormally() || hasContinue(loop)) {
             code.labelBinding(labels.continueLabel());
             for (var step : loop.step()) {
@@ -212,7 +216,15 @@ final class ControlFlowEmitter {
     /// Emits a `return`; a metered method gives back its depth once the value is computed, and its calls returned.
     private void emitReturn(BoundStatement.Return returnStatement) {
         var value = returnStatement.value();
-        if (value == null) {
+        var resumeMethod = context.resumeMethod();
+        if (resumeMethod != null) {
+            // A coroutine's result goes into its frame (milestone 10 design 4.6): the first scalar from the stack,
+            // the others from the return registers, which the lowered `return` wrote.
+            if (value != null) {
+                resumeMethod.emitResult(value, expressions);
+            }
+            resumeMethod.emitFinish();
+        } else if (value == null) {
             context.leaveMeter();
             context.code().return_();
         } else {

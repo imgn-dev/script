@@ -4,12 +4,14 @@ import java.util.Arrays;
 import java.util.zip.CRC32C;
 
 /// Builds a save from the content of its sections, with any version, and with the CRC32C of what comes before
-/// the trailer, for hand-written hostile saves: each section defaults to the content of a VM without modules.
+/// the trailer, for hand-written hostile saves: each section defaults to the content of a VM without modules in
+/// format 1, the version it defaults to, which the reader still reads; a builder of a save keeps its version.
 final class SaveFileBuilder {
 
-    /// The number of sections of format 1.
+    /// The number of sections of formats 1 and 2.
     static final int SECTION_COUNT = 9;
 
+    private static final int VERSION_OFFSET = 8;
     private static final int HEADER_LENGTH = 12;
     private static final int TRAILER_LENGTH = 4;
     private static final int BYTE_MASK = 0xFF;
@@ -18,7 +20,7 @@ final class SaveFileBuilder {
     private static final int VARINT_BITS = 7;
 
     private final byte[][] sections = new byte[SECTION_COUNT + 1][];
-    private long version = SaveFormat.VERSION;
+    private long version = SaveFormat.VERSION_1;
 
     SaveFileBuilder() {
         for (var kind = 1; kind <= SECTION_COUNT; kind++) {
@@ -31,6 +33,10 @@ final class SaveFileBuilder {
     /// Returns a builder holding the sections of `save`, a well-framed save.
     static SaveFileBuilder of(byte[] save) {
         var builder = new SaveFileBuilder();
+        builder.version = 0;
+        for (var index = Integer.BYTES - 1; index >= 0; index--) {
+            builder.version = builder.version << Byte.SIZE | (save[VERSION_OFFSET + index] & BYTE_MASK);
+        }
         var position = HEADER_LENGTH;
         for (var kind = 1; kind <= SECTION_COUNT; kind++) {
             position++;

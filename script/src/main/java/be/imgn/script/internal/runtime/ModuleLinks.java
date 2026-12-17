@@ -38,6 +38,10 @@ final class ModuleLinks {
     private final Map<String, MutableCallSite> callSites = new HashMap<>();
     private final Map<FunctionIdentity, FunctionSlot> lambdaSlots = new LinkedHashMap<>();
 
+    /// The resume slots of the module's coroutine functions (milestone 10 design 4.1), in the order the linkage
+    /// made them.
+    private final Map<FunctionIdentity, FunctionSlot> coroutineSlots = new LinkedHashMap<>();
+
     /// The VM's meter, which the lambda slots take (milestone 8 design AL6); `null` in an unmetered VM.
     private final @Nullable Meter meter;
 
@@ -119,6 +123,13 @@ final class ModuleLinks {
         return slot;
     }
 
+    /// Returns the resume slot `identity` of a coroutine function of the module whose frames have the layout
+    /// `layout` (milestone 10 design 4.1), made the first time it is asked for.
+    FunctionSlot coroutineSlot(FunctionIdentity identity, CaptureLayout layout) {
+        return coroutineSlots.computeIfAbsent(
+                identity, _ -> FunctionSlot.unlinked(identity, layout, meter, moduleIndex));
+    }
+
     /// Returns the slots of the module's lambdas made so far, by identity; looked up only.
     Map<FunctionIdentity, FunctionSlot> lambdaSlots() {
         return lambdaSlots;
@@ -132,7 +143,8 @@ final class ModuleLinks {
 
     /// Returns the target of the slot of `request`, the module's own function or lambda constant: a function's
     /// method with the `FunctionValue` parameter dropped, through its script call site if it is exported, so
-    /// that a reload retargets one place; or a lambda's method as it is.
+    /// that a reload retargets one place; a lambda's method as it is; or a coroutine function's resume method
+    /// with the `FunctionValue` parameter dropped.
     SlotTarget targetOf(LinkageRequest request) {
         return switch (request) {
             case LinkageRequest.FunctionConstant function ->
@@ -145,6 +157,8 @@ final class ModuleLinks {
                 SlotTarget.ignoringValue(method(handler.methodName(), handler.descriptor()));
             case LinkageRequest.FunctionSlotEntry slot ->
                 SlotTarget.direct(method(slot.methodName(), slot.descriptor()));
+            case LinkageRequest.CoroutineSlot slot ->
+                SlotTarget.ignoringValue(method(slot.methodName(), slot.descriptor()));
             default -> throw new IllegalArgumentException("not the request of a function slot: " + request);
         };
     }
@@ -189,12 +203,13 @@ final class ModuleLinks {
     }
 
     /// Returns the slots of the module's own functions and lambdas made so far: those of the values made, then
-    /// the lambda slots, each group in no particular order, which retiring them, the one use, does not depend
-    /// on.
+    /// the lambda slots, then the resume slots of its coroutine functions, each group in no particular order,
+    /// which no use depends on.
     List<FunctionSlot> ownSlots() {
         var slots = new ArrayList<FunctionSlot>();
         values.values().forEach(value -> slots.add(value.slot()));
         slots.addAll(lambdaSlots.values());
+        slots.addAll(coroutineSlots.values());
         return slots;
     }
 

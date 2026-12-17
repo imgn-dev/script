@@ -182,6 +182,19 @@ public sealed interface Expression {
     record LambdaParameter(
             String name, SourceSpan nameSpan, @Nullable TypeSyntax type) {}
 
+    /// `start f(args)` (milestone 10 design 2.2): runs the coroutine function the call names at once, up to its
+    /// first suspension or its end, and yields its handle. The parser takes the primary after `start` and its
+    /// postfix operators up to the first call, so that `start f().done` reads the handle's member.
+    ///
+    /// @param call what follows `start`, which the binder requires to be a call of a coroutine function
+    record StartExpression(Expression call, SourceSpan span) implements Expression {}
+
+    /// `wait` where a value is expected (milestone 10 design 2.4), which the binder reports: `wait` is a
+    /// statement.
+    ///
+    /// @param operand what is waited for, or `null` for `wait next`
+    record WaitExpression(@Nullable Expression operand, SourceSpan span) implements Expression {}
+
     /// Stands for an expression that could not be parsed. Its error has already been reported (or deliberately not
     /// reported, after a lexical error), so later stages report nothing more about it.
     record ErrorExpression(SourceSpan span) implements Expression {}

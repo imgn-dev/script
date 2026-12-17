@@ -82,6 +82,12 @@ final class Traps {
         return ApiAccess.factory().newLimitTrap(TrapKind.TOO_MANY_SUBSCRIPTIONS, limit, null);
     }
 
+    /// Returns the trap of a coroutine its starting module could not have started, having started `limit` live
+    /// ones already, the most a metered VM's limits allow (milestone 10 design 7.2).
+    static ScriptTrap tooManyCoroutines(int limit) {
+        return ApiAccess.factory().newLimitTrap(TrapKind.TOO_MANY_COROUTINES, limit, null);
+    }
+
     /// Returns the trap of a string that would have been longer than `limit`, the longest a metered VM's limits
     /// allow.
     static ScriptTrap stringTooLarge(int limit) {

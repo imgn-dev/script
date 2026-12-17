@@ -17,28 +17,36 @@ class ResourceLimitsTest {
     void noneTurnsEveryLimitOff() {
         assertThat(ResourceLimits.NONE)
                 .isEqualTo(new ResourceLimits(
-                        UNLIMITED, UNLIMITED, Integer.MAX_VALUE, LONGEST, LONGEST, Integer.MAX_VALUE, UNLIMITED));
+                        UNLIMITED,
+                        UNLIMITED,
+                        Integer.MAX_VALUE,
+                        LONGEST,
+                        LONGEST,
+                        Integer.MAX_VALUE,
+                        Integer.MAX_VALUE,
+                        UNLIMITED));
         assertThat(UNLIMITED).isEqualTo(Long.MAX_VALUE);
     }
 
     @Test
-    void theDefaultLimitsOnlyTheCallDepthAndTheSubscriptions() {
+    void theDefaultLimitsOnlyTheCallDepthTheSubscriptionsAndTheCoroutines() {
         assertThat(ResourceLimits.DEFAULT)
-                .isEqualTo(new ResourceLimits(UNLIMITED, UNLIMITED, 4096, LONGEST, LONGEST, 65_536, UNLIMITED));
+                .isEqualTo(new ResourceLimits(UNLIMITED, UNLIMITED, 4096, LONGEST, LONGEST, 65_536, 65_536, UNLIMITED));
     }
 
     @Test
     void eachWitherChangesItsComponentOnly() {
-        var limits = new ResourceLimits(10, 20, 30, 40, 50, 55, 60);
+        var limits = new ResourceLimits(10, 20, 30, 40, 50, 55, 58, 60);
 
-        assertThat(limits.withExecutionBudget(1)).isEqualTo(new ResourceLimits(1, 20, 30, 40, 50, 55, 60));
-        assertThat(limits.withAllocationBudget(2)).isEqualTo(new ResourceLimits(10, 2, 30, 40, 50, 55, 60));
-        assertThat(limits.withCallDepth(3)).isEqualTo(new ResourceLimits(10, 20, 3, 40, 50, 55, 60));
-        assertThat(limits.withMaxCollectionLength(4)).isEqualTo(new ResourceLimits(10, 20, 30, 4, 50, 55, 60));
-        assertThat(limits.withMaxStringLength(5)).isEqualTo(new ResourceLimits(10, 20, 30, 40, 5, 55, 60));
-        assertThat(limits.withMaxVmSize(6)).isEqualTo(new ResourceLimits(10, 20, 30, 40, 50, 55, 6));
-        assertThat(limits.withMaxSubscriptions(7)).isEqualTo(new ResourceLimits(10, 20, 30, 40, 50, 7, 60));
-        assertThat(limits).isEqualTo(new ResourceLimits(10, 20, 30, 40, 50, 55, 60));
+        assertThat(limits.withExecutionBudget(1)).isEqualTo(new ResourceLimits(1, 20, 30, 40, 50, 55, 58, 60));
+        assertThat(limits.withAllocationBudget(2)).isEqualTo(new ResourceLimits(10, 2, 30, 40, 50, 55, 58, 60));
+        assertThat(limits.withCallDepth(3)).isEqualTo(new ResourceLimits(10, 20, 3, 40, 50, 55, 58, 60));
+        assertThat(limits.withMaxCollectionLength(4)).isEqualTo(new ResourceLimits(10, 20, 30, 4, 50, 55, 58, 60));
+        assertThat(limits.withMaxStringLength(5)).isEqualTo(new ResourceLimits(10, 20, 30, 40, 5, 55, 58, 60));
+        assertThat(limits.withMaxVmSize(6)).isEqualTo(new ResourceLimits(10, 20, 30, 40, 50, 55, 58, 6));
+        assertThat(limits.withMaxSubscriptions(7)).isEqualTo(new ResourceLimits(10, 20, 30, 40, 50, 7, 58, 60));
+        assertThat(limits.withMaxCoroutines(8)).isEqualTo(new ResourceLimits(10, 20, 30, 40, 50, 55, 8, 60));
+        assertThat(limits).isEqualTo(new ResourceLimits(10, 20, 30, 40, 50, 55, 58, 60));
     }
 
     @Test
@@ -51,7 +59,8 @@ class ResourceLimitsTest {
         assertNotPositive(limits -> limits.withMaxStringLength(-2), "maxStringLength must be positive: -2");
         assertNotPositive(limits -> limits.withMaxVmSize(0), "maxVmSize must be positive: 0");
         assertNotPositive(limits -> limits.withMaxSubscriptions(0), "maxSubscriptions must be positive: 0");
-        assertThat(new ResourceLimits(1, 1, 1, 1, 1, 1, 1)).isEqualTo(new ResourceLimits(1, 1, 1, 1, 1, 1, 1));
+        assertNotPositive(limits -> limits.withMaxCoroutines(0), "maxCoroutines must be positive: 0");
+        assertThat(new ResourceLimits(1, 1, 1, 1, 1, 1, 1, 1)).isEqualTo(new ResourceLimits(1, 1, 1, 1, 1, 1, 1, 1));
     }
 
     private static void assertNotPositive(UnaryOperator<ResourceLimits> change, String message) {

@@ -1,0 +1,27 @@
+// A loop over a map that suspends keeps iterating the map as it was across a save and restore, after keys were
+// removed: the saved entry index is the entry's position among the live ones.
+var scores: Map<string, i32> = ["a": 1, "b": 2, "c": 3, "d": 4];
+
+coroutine fn visit() {
+    for name, score in scores {
+        print("${name} ${score}");
+        wait next;
+    }
+    print(scores.length);
+}
+
+start visit(); // expect: a 1
+// snippet in waitInMapForAfterRemoveRoundTrip: void
+scores.remove("a");
+// advance: 0.016
+// expect: b 2
+// setup: save and restore
+// snippet in waitInMapForAfterRemoveRoundTrip: void
+scores.remove("c");
+// advance: 0.016
+// expect: c 3
+// advance: 0.016
+// expect: d 4
+// advance: 0.016
+// expect: 2
+// expect coroutines: 0

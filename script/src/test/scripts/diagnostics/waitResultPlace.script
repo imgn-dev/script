@@ -1,0 +1,24 @@
+// The result of `wait f(args)` can only be assigned to a `var` local, by a plain assignment: any other place, whose
+// indices would be evaluated before the suspension, and a compound assignment are E0313.
+struct Counter { value: i32 }
+
+coroutine fn number() -> i32 {
+    return 1;
+}
+
+coroutine fn compute() {
+    var total = 0;
+    var counters = [Counter { value: 0 }];
+    var values = [0];
+    total = wait number();
+    total += wait number(); // expect error E0313: the result of 'wait' can only be assigned to a local variable
+    values[0] = wait number(); // expect error E0313: the result of 'wait' can only be assigned to a local variable
+    counters[0].value = wait number(); // expect error E0313: the result of 'wait' can only be assigned to a local variable
+    print(1 + wait number()); // expect error E0313: 'wait' cannot be part of an expression
+    let fixed = 0;
+    fixed = wait number(); // expect error E0216: cannot assign to 'fixed' because it is a 'let' variable
+}
+
+fn plain() {
+    let x = wait number(); // expect error E0313: 'wait' is only allowed in a coroutine fn
+}

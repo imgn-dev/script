@@ -1,0 +1,15 @@
+// A child that finishes in its first run delivers its result at once: the waiter goes on without suspending.
+coroutine fn double(n: i32) -> i32 {
+    return n * 2;
+}
+
+coroutine fn main() {
+    let a = wait double(4);
+    print(a);           // expect: 8
+    var b = 0;
+    b = wait double(a);
+    print(b);           // expect: 16
+}
+
+start main();
+// expect coroutines: 0

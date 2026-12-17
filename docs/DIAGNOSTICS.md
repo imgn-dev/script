@@ -75,7 +75,7 @@ A string, its interpolations included, lies on one line; the rest of the line is
 
 ### E0101
 
-`expected an expression, found ')'`: an operand is missing, or a construct of a later milestone was used.
+`expected an expression, found ')'`: an operand is missing.
 
 ```
 print(1 + );
@@ -600,11 +600,6 @@ order, reports this error at the place of the 101st, and drops the rest, so a br
 error list grow without bound. The stages report in their own order (the lexer, the parser, then the checker's passes)
 and the list is sorted by position afterwards, so the errors kept are not always the first ones in the source, and
 this error appears where its place sorts. Fix the errors shown and compile again.
-
-### E0237
-
-`'Coroutine' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later
-milestone (`Coroutine`).
 
 ### E0238
 
@@ -1515,6 +1510,45 @@ resolves. Reported where the name is used: a value, a call, an assignment or a t
 print(spawnWave(3));
 ```
 
+### E0311
+
+`'ask' is a coroutine: start it with 'start ask(...)' or wait for it with 'wait ask(...)'`: a coroutine function
+is not a value. Naming it other than in `start ask(...)` or `wait ask(...)`, calling it plainly, or publishing it
+with `export global` is an error: start it, which runs its body at once up to its first `wait`, and keep the
+`Coroutine` handle `start` yields, or wait for it from a coroutine.
+
+```
+coroutine fn ask() { wait next; }
+ask();
+```
+
+### E0312
+
+`'start' takes a call of a coroutine fn`: the call after `start` does not call a coroutine function, by its name or
+through an imported module.
+
+The same code reports a `wait` on a value it cannot wait on: `cannot wait on a value of type 'i32'; wait takes
+seconds (f32), a Coroutine, or a coroutine call`. An integer literal gets the hint to write it as a float, since
+no value is converted implicitly: `wait 2;` adds `write 2.0`.
+
+### E0313
+
+`'wait' is only allowed in a coroutine fn`: a `wait` outside the body of a coroutine function: in a function, an
+operator definition, a handler, a lambda, a module initialiser, a snippet or a console line.
+
+The same code reports a `wait` inside an expression, `'wait' cannot be part of an expression`: an operand, an
+argument, a condition, or a block, `if` or `match` used as a value. A `wait` is a statement, so that nothing is
+left half-evaluated across a suspension.
+
+The same code reports the result of `wait f(args)` given to anything but a local, `the result of 'wait' can only be
+assigned to a local variable`: a field, an element, a module variable or a compound assignment, whose place would be
+evaluated before the suspension. A `let` or `var` local initialised with it, or a `var` local assigned it, is fine.
+
+```
+coroutine fn count() -> i32 { wait next; return 1; }
+coroutine fn run() { var total = 0; total += wait count(); }
+```
+
 ## Warnings
 
 A module with warnings but no errors compiles and runs.
@@ -1613,6 +1647,13 @@ interpolation.
 
 `module variables are not supported yet; use 'const' for a constant, or declare 'x' inside a block or function`:
 reported for a top-level `let` or `var` until milestone 2 brought module variables.
+
+### E0237
+
+`the built-in name 'Coroutine' is not supported yet`: reported for a predeclared name whose feature a later milestone
+brings, and during milestone 10 for the forms of `wait` its later steps completed (`a 'wait' inside a 'for' loop is
+not supported yet`). It is retired in milestone 10, which makes every predeclared name available and supports every
+form of `wait`.
 
 ### E0246
 

@@ -220,6 +220,23 @@ final class ScalarExpansion {
                 new BoundExpression.Call(call.function(), arguments.scalars(), call.span()), call.span());
     }
 
+    /// Lowers the start of a coroutine (milestone 10 design 4.1) whose function takes compound parameters: each
+    /// argument taken apart as a call's are (design 7.3), after rule 1.
+    BoundExpression lowerStart(BoundExpression.Start start) {
+        var operands = new ScalarOperands();
+        var parameterTypes = start.function().parameterTypes();
+        for (var index = 0; index < parameterTypes.size(); index++) {
+            addOperand(operands, start.arguments().get(index), parameterTypes.get(index));
+        }
+        var arguments = operands.toExpansion();
+        if (!arguments.completes()) {
+            return arguments.neverValue(start.type(), start.span());
+        }
+        return arguments.around(
+                new BoundExpression.Start(start.function(), arguments.scalars(), start.owned(), start.span()),
+                start.span());
+    }
+
     /// Lowers a call through a function value (milestone 6 design 2.3) whose result is a scalar: its callee,
     /// then its arguments, each compound one as its scalars, after rule 1. The operation frame that [Lowerer]
     /// opens for every invocation with a counted operand protects the callee as F6 says.
@@ -294,6 +311,17 @@ final class ScalarExpansion {
         return false;
     }
 
+    /// Returns whether a start of `function`, a coroutine function, passes some argument as several scalars, or
+    /// none.
+    static boolean takesCompoundParameters(FunctionSymbol function) {
+        for (var type : function.parameterTypes()) {
+            if (Layouts.isCompound(type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// Returns `compound`, an expression of a compound type, taken apart.
     Expansion expand(BoundExpression compound) {
         return switch (compound) {
@@ -305,7 +333,8 @@ final class ScalarExpansion {
             case BoundExpression.VariantConstruction construction -> expandVariantConstruction(construction);
             case BoundExpression.CompoundConstant constant -> Expansion.of(constantScalars(constant));
             case BoundExpression.FieldRead read -> expandFieldRead(read);
-            case BoundExpression.Call _, BoundExpression.ValueCall _ -> expandScriptCall(compound);
+            case BoundExpression.Call _, BoundExpression.ValueCall _, BoundExpression.JoinResult _ ->
+                expandScriptCall(compound);
             case BoundExpression.CollectionExpression collection ->
                 lowerer.collections().expand(collection);
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
@@ -723,6 +752,7 @@ final class ScalarExpansion {
         return switch (call) {
             case BoundExpression.Call direct -> expandFramedCall(direct);
             case BoundExpression.ValueCall throughValue -> expandValueCallOrDirect(throughValue);
+            case BoundExpression.JoinResult result -> expandJoinResult(result);
             default -> throw new IllegalArgumentException("not a call of a script function: " + call);
         };
     }
@@ -793,6 +823,13 @@ final class ScalarExpansion {
         var lowered = new BoundExpression.Call(call.function(), arguments.scalars(), call.span());
         var result = RegisterTransfers.callResult(arguments.prelude(), lowered, layouts.layoutOf(call.type()));
         return lowerer.ownership().adoptResult(result, call.type());
+    }
+
+    /// The result of a coroutine's child that a join delivers (milestone 10 design 4.6): taken as a call's, its
+    /// first scalar the take's value and the others from the return registers (rule 6), its counted ones owned.
+    private Expansion expandJoinResult(BoundExpression.JoinResult result) {
+        var taken = RegisterTransfers.callResult(List.of(), result, layouts.layoutOf(result.type()));
+        return lowerer.ownership().adoptResult(taken, result.type());
     }
 
     /// Returns the arguments of `call` taken apart: each compound one as its scalars (design 7.3), after rule 1.

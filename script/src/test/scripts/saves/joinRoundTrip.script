@@ -1,0 +1,33 @@
+// Joins survive a save and restore: a waiter on a handle, an owner waiting on the child its `wait f()` started,
+// and an owner whose child finished but whose result it has not taken yet, all resume as they would have.
+coroutine fn worker(n: i32) -> i32 {
+    wait next;
+    wait next;
+    return n * 2;
+}
+
+coroutine fn quick() -> string {
+    return "quick";
+}
+
+coroutine fn owner() {
+    let r = wait worker(21);
+    print("owner ${r}");
+}
+
+coroutine fn watcher(c: Coroutine) {
+    wait c;
+    print("watched");
+}
+
+let w = start worker(1);
+start watcher(w);
+start owner();
+// advance: 0.016
+// setup: save and restore
+// snippet: void
+print("restored"); // expect: restored
+// advance: 0.016
+// expect: watched
+// expect: owner 42
+// expect coroutines: 0

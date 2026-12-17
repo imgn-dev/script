@@ -1,0 +1,18 @@
+// A module has at most `maxCoroutines` live coroutines it started: the start past the cap traps `too many
+// coroutines`, and a coroutine that ended, here at once, frees its place. The trap fails the installation, which
+// cancels the coroutines the module started.
+// setup: limits maxCoroutines=2
+coroutine fn idle() {
+    wait 1000.0;
+}
+
+coroutine fn brief() {
+    print("brief");
+}
+
+start brief(); // expect: brief
+start brief(); // expect: brief
+start idle();
+start idle();
+start idle(); // expect trap: too many coroutines (limit 2)
+// expect coroutines: 0

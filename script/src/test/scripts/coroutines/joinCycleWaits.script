@@ -1,0 +1,24 @@
+// A cycle of joins waits until one of its coroutines is cancelled, which cancels the other: nothing detects it.
+var handles: List<Coroutine> = [];
+
+coroutine fn first() {
+    wait next;
+    wait handles[1];
+    print("never");
+}
+
+coroutine fn second() {
+    wait next;
+    wait handles[0];
+    print("never");
+}
+
+handles.add(start first());
+handles.add(start second());
+// advance: 0.016 x3
+// snippet in joinCycleWaits: void
+print(handles[0].done); // expect: false
+print(handles[1].done); // expect: false
+handles[0].cancel();
+print(handles[1].done); // expect: true
+// expect coroutines: 0

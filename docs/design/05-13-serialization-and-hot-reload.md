@@ -1,4 +1,4 @@
-### 5.13 Serialization and hot reload *(M7, M8, M9)*
+### 5.13 Serialization and hot reload *(M7, M8, M9, M10)*
 
 A VM's state outlives the VM and its code. `vm.save()` writes it in a binary format of the project's own,
 deterministic, compact, versioned and safe to read from an untrusted source; `vm.restore` puts it into a new VM with
@@ -96,14 +96,15 @@ code back to life and let a shared save inject code into the game (5.13.13). So:
   that a reload's journal covers every change.
 
 A running script's locals and pins live in JVM frames that cannot be captured, so saves are taken between calls;
-coroutines (M10) are the language's way to suspend in the middle of logic, and their frames will be VM data.
+coroutines (M10) are the language's way to suspend in the middle of logic, and their frames are VM data, saved in
+`COROUTINES` (5.13.3).
 
 #### 5.13.3 The binary format
 
 ```
 file     = magic , version , section* , crc
 magic    = 89 53 43 52 0D 0A 1A 0A          (8 bytes: 0x89 "SCR" CR LF SUB LF)
-version  = u32                              (1)
+version  = u32                              (2; a reader reads 1 too)
 section  = kind:u8 , length:varint , content[length]
 crc      = u32                              (CRC32C of every byte before it)
 ```
@@ -127,7 +128,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | 6    | `ROOTS`       | module variable values, host variable values, registry lists                     |
 | 7    | `GENERATOR`   | the random generator's state                                                     |
 | 8    | `HOST_ARRAYS` | the opted-in host arrays' contents                                               |
-| 9    | `COROUTINES`  | reserved: a count of 0 in version 1                                              |
+| 9    | `COROUTINES`  | the scheduler's clock and tick, then the coroutine entries (version 2)          |
 
 **Leaves** (one value of a scalar type):
 
@@ -143,6 +144,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | function value        | a varint `(n << 2) \| f`: `f` = 0 object `n`; 1 the installation constant of function `n` of the schema, only for a function without captures; 2 an unavailable value of function `n`; 3 is malformed |
 | `Subscription`        | a varint: object `n` itself (never null; there is no empty constant)                  |
 | `()` and a struct without fields | 1 byte, 0                                                                  |
+| `Coroutine`           | a varint: the index of an entry of `COROUTINES` (never null; version 2)              |
 
 Strings are written exactly, unpaired surrogates included, Latin-1 when every unit is at most `0xFF`, UTF-16LE
 otherwise. Every string of the file, names of the schema included, is written once, at its first occurrence in file
@@ -180,7 +182,8 @@ entries; the work is linear in the bytes written or read, the selection arrays a
 
 **The `SCHEMA` section** is the writer's schema: everything the data's encoding refers to, each entry referred to by
 its index. It holds five tables, each a count then its entries: types, functions, events, codec names (strings) and
-enum classes (script names, strings).
+enum classes (script names, strings); in version 2, it ends with the number of `COROUTINES` entries, so that `OBJECTS`
+and `ROOTS` can refer to coroutines before they are read.
 
 - **Types.** An entry is its kind byte, then:
 
@@ -195,6 +198,7 @@ enum classes (script names, strings).
   | 14   | a function type     | its parameter count, the parameters' type indices, a result byte, and the result's type index if it has one |
   | 15   | `Subscription`      | nothing                                                                      |
   | 16   | `()`                | nothing                                                                      |
+  | 17   | `Coroutine`         | nothing (version 2)                                                          |
 
   Types refer to each other by index, so recursive types through collections (`Node { children: List<Node> }`) are
   expressible. **FMT6. Each type once**: a named type once per qualified name, a structural type once per kind and
@@ -205,7 +209,14 @@ enum classes (script names, strings).
   global path), its module, its name as a stack frame names it, the index of its enclosing function + 1 (0 for none),
   its ordinal, its fingerprint (8 bytes; 0 for a named function), its function type's index, then a lambda's
   **logical captures** (a count, then each capture's name and type index, in capture order) or a handler's **body
-  fingerprint** (8 bytes). An enclosing function is numbered before the functions it encloses, outermost first, so an
+  fingerprint** (8 bytes). Kind 4 (version 2) is a **coroutine function**: enclosing 0, ordinal 0, its body
+  fingerprint (M10 design 6.2) in the fingerprint's place, then its **frame variables** (a count, then each one's
+  name, type index and role byte: 0 plain, 1 the index of a suspending list or array loop, 2 the entry index of a
+  suspending map loop, each of the last two followed by the index of the variable it holds) and its **states** (a
+  count `n`, then for each state 1..n its form byte: 0 `wait next` or `wait until`, 1 `wait seconds`, 2 `wait
+  handle`, 3 `wait f(args)` followed by the callee's function index, a kind-4 entry; then the count and increasing
+  indices of the frame variables live there). State 0, a coroutine a `reset` restarted, is implicit: the parameters
+  live, form 0. An enclosing function is numbered before the functions it encloses, outermost first, so an
   enclosing index is always smaller. Every enclosing function is an entry, so binding sees the whole chain from a
   lambda to its named function. Entries are numbered per description, so several descriptions of one identity (an
   unavailable value retired by one installation, a live value of another) keep their own.
@@ -233,7 +244,7 @@ any VM object exists, and a codec's bytes cannot refer to other entries (K3).
 | 1    | map             | its type index, its immortal flag, its entry count, the keys as a sequence, the values as a sequence, in insertion order |
 | 2    | function value  | its function's index, its captures as one value of their logical layout (each capture in capture order) |
 | 3    | subscription    | a flag byte: 1 active, then its event's index, its owner's module index (its position in `MODULES`, from 0) and its handler as one value of the event's handler type `fn(parameters)`; 0 cancelled, with nothing more; 2 is malformed in a file (5.13.10) |
-| 4    | reserved        | malformed in version 1                                                              |
+| 4    | none            | malformed: a coroutine is an entry of `COROUTINES`, not an object                   |
 
 - **FMT7. Once, in post-order.** Every storage, function value with captures and subscription reachable from the
   roots is written once, and every reference to it is its index. Objects come in **post-order** of the walk: an
@@ -269,8 +280,26 @@ dispatch order (by owner position, then in subscription order), declared handler
 
 **The `GENERATOR` section** holds the PCG32 state, 8 bytes (5.14). **The `HOST_ARRAYS` section** holds a count, then,
 for each host array the engine opted in, sorted by name: its name, its length, its column count, then each column's
-name (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`) and its `length` entries. **The
-`COROUTINES` section** holds a count, 0.
+name (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`) and its `length` entries.
+
+**The `COROUTINES` section** holds the scheduler's clock (8 bytes, a `double`) and tick (8 bytes), then each entry, as
+many as `SCHEMA` counts (none in version 1, whose files read as a VM without coroutines, clock and tick 0): a status
+byte, and
+
+| Status | Entry                                       | Content                                                    |
+|--------|---------------------------------------------|------------------------------------------------------------|
+| 0      | finished                                    | nothing                                                    |
+| 1      | suspended                                   | its function's index, its starting module's index (its position in `MODULES`), its state index, its suspension tick (8 bytes), its wait byte (0 next; 1 seconds, then the deadline, 8 bytes; 2 join, then the awaited entry's index and an owned byte), then the values of its state's live set as one value of their types, in variable order |
+| 2      | an owned child that finished, its result not taken | its function's index, its result as one value of the result type |
+| 3      | cancelled or trapped                        | nothing                                                    |
+
+Live coroutines come first, in start order, then the ended ones in the order the walk first meets them, through
+handles, joins and owners. Waiters are not written: each coroutine's waiters are the entries that join it, in entry
+order, which is their start order in the VM too. A join to a finished entry is a **satisfied join**, which the first
+tick its waiter is not held resumes; a join to a status-3 entry is a waiter the next tick cancels. A suspending map
+loop's entry index is written as the entry's ordinal among the live ones, since removed entries are not saved. A save
+runs between calls, so no coroutine is running and none has a pending cancellation: the four statuses are all a save
+meets.
 
 - **D1. Same state, same bytes.** The writer's order is fixed by the VM's state and by the file's own content:
   modules by position, variables by declaration, host variables and host arrays by name, registry lists by event
@@ -284,15 +313,14 @@ name (`position.x`), its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`) and it
   NaN). Equal bytes for equal states is a guarantee of the writer only, tested on its output and on the golden files.
 - **FMT9. Versions.** The version is the format's, not the project's: it changes whenever the bytes written for some
   state change, whatever the reason. A reader reads every version up to its own and rejects a later one (`this save
-  was written in format 2; this engine reads formats up to 1`). The committed golden files of every version stay and
-  keep loading.
-- **Fingerprints are part of the format.** A lambda's fingerprint (5.12) is frozen with format 1 and pinned by the
-  golden files: changing it would change every saved lambda identity, so it is a compatibility event, handled as a
-  version change.
-- **Coroutines (M10).** The `COROUTINES` section and object kind 4 are reserved. Frames can be cyclic (a coroutine's
-  locals may hold its own handle through a module variable), so they cannot be post-order objects: M10 writes them as
-  entries of `COROUTINES`, referenced by index as registry lists reference subscriptions, in version 2, whose reader
-  reads version 1 files unchanged.
+  was written in format 3; this engine reads formats up to 2`). The committed golden files of every version stay and
+  keep loading: version 2 (M10) added coroutines, and a version 1 file loads as a VM without them.
+- **Fingerprints are part of the format.** A lambda's fingerprint (5.12) is frozen with format 1 and a coroutine
+  function's body fingerprint with format 2, both pinned by the golden files: changing one would change every saved
+  identity of its kind, so it is a compatibility event, handled as a version change.
+- **Coroutines (M10).** Frames can be cyclic (a coroutine's locals may hold its own handle through a module variable),
+  so they cannot be post-order objects: they are entries of `COROUTINES`, referenced by index as registry lists
+  reference subscriptions, and `SCHEMA` gives their count first, so that any value may refer to any entry.
 
 #### 5.13.4 Writing
 
@@ -389,20 +417,38 @@ then checks the rest against the restoring engine and code, decoding the file ag
   are checked against the current code by B4.
 - **V12.** A tag is below its saved type's variant count; a `bool` byte is 0 or 1; a non-null position holds no
   `null`; a host variable carries a value exactly when its type is a script-value type; the byte of a struct without
-  fields, and of `()`, is 0; `COROUTINES` holds a count of 0.
+  fields, and of `()`, is 0.
+- **V12b. Coroutines** (version 2; M10 design 6.3). A coroutine function's frame description is never trusted on its
+  own: `parse` proves it well formed against the function type it names, by rules that need no code (the first `p`
+  frame variables are the parameters, of the type's parameter types and role 0, unique by name, and in every live
+  set; a role is 0 to 2; a loop index is an `i32` whose held variable is another, plain one, a list or an array for
+  role 1, a map for role 2, live wherever the index is; a form is 0 to 3; a form-3 callee is a kind-4 entry; a live set
+  is increasing); `restore` then requires it to equal the current function's, entry by entry, whenever the
+  fingerprints are equal (`has the current fingerprint but another frame`, an `InvalidSaveException`). The entries:
+  the clock is finite and not negative; the tick is in [0, 2⁶²); a status is 0 to 3; a suspension tick is at most
+  the saved tick; a deadline is not NaN and not negative (`+∞` is accepted); a function is a kind-4 entry; the
+  starting module names a saved module; the state is 0 to the state count; the live set's values are read under
+  their types, and each loop index is in `0..length` of its held collection; a result entry's function has a result;
+  the wait suits the state's form (form 0 and state 0 wait 0; form 1 wait 0 or 1; form 2 a join it does not own;
+  form 3 an owned join to a suspended or result entry of the callee, to a finished one when the callee returns `()`,
+  or to a cancelled one); a join names another entry, and its owned byte is 0 or 1; an entry has at most one owner,
+  a result entry exactly one; join cycles are accepted, being states the VM reaches. The entries' shells are made
+  lazily, from an array of `null`s as long as the count, which the bytes left bound. A metered restore refuses a
+  module that started more live coroutines than `maxCoroutines` (`IllegalStateException`, before anything changed),
+  as it refuses one over `maxSubscriptions`.
 
 **Errors.** **V13.** Malformed input throws `InvalidSaveException`, an `IllegalArgumentException`, whose `offset()` is
 the byte where decoding found the problem, with the message `invalid save at byte <offset> (<context>): <problem>`, the
 context naming the section, then the object, its type and the part being read (`invalid save at byte 1234 (OBJECTS,
 object 17, List<combat.Damage>, field 'amount'): 900000 entries need 3600000 bytes, 120 are left`). Other messages:
 `invalid save at byte 0: not a save of imgn script`, `this save was written in format <n>; this engine reads formats up
-to 1`, `invalid save at byte <offset of the trailer>: the checksum does not match; the file is damaged`. Nothing else
+to 2`, `invalid save at byte <offset of the trailer>: the checksum does not match; the file is damaged`. Nothing else
 escapes a load of malformed bytes: no `OutOfMemoryError`, `ArrayIndexOutOfBoundsException`, `NullPointerException`,
 `ClassCastException`, `AssertionError` or `StackOverflowError`. **V14.** A well-formed file that does not match the code
 throws `StateMismatchException` (5.13.8), never `InvalidSaveException`; a codec's failure is a mismatch
 (`ValueRejected`), since the bytes were well formed.
 
-**One decoder.** `SaveDecoder` checks every file rule itself (V1 to V5, V7 to V12) and delivers only checked data to
+**One decoder.** `SaveDecoder` checks every file rule itself (V1 to V5, V7 to V12b) and delivers only checked data to
 a **sink**. For V7, V10 and V11 it keeps each object's kind, type (its function, or its event) and owner, and checks
 each reference leaf as it reads it against the objects written before; for V9 it indexes each map's saved keys with
 the budgeted builder. `parse` decodes into a sink that keeps the module names; a restore decodes twice, first into a
@@ -432,6 +478,8 @@ part of the compiled module and of no interface fingerprint:
   method name and descriptor); every lambda literal (identity, fingerprint, type, logical captures, its physical
   capture layout, and, with a value form, its method); its declared handlers (identity, event, **body fingerprint**,
   computed as a lambda's is);
+- its **coroutine functions**, each with its body fingerprint, frame variables (names, types, roles, held variables)
+  and states (forms, callees, live sets), the description a save writes (5.13.3);
 - a **deep layout fingerprint** of each function's signature and captures and of each variable's type: the hash of
   its types with the layout of every struct and sum type they reach, through fields, variants, `Option`, `Result`,
   collections and function types, as the interface fingerprints of 5.8 compute for exports. Its capture part covers
@@ -500,7 +548,11 @@ by its identity:
   current code`, `names the module initialiser`, `names no function of module '<m>'`, `names a function of another
   type`.
 - **B7. No widening.** A value binds only to a function the current code defines, of exactly its holder's type.
-
+- **B8. Coroutine functions** (M10 design 6.2, 6.4) bind by module (after renames) and name, as named functions do,
+  and only with an equal body fingerprint and an equal frame description (V12b): their entries then resume through
+  the current function's resume slot, retargeted by a reload as any slot is. Otherwise the matcher asks
+  `CoroutineChanged` once per function (5.13.8); a frame is never bound to a function whose states or frame
+  variables could mean something else.
 A function value left without a binding while nothing is unresolved is a runtime bug (`IllegalStateException`).
 
 #### 5.13.7 Codecs for Java values
@@ -666,6 +718,7 @@ resolutions it accepts:
 | `EnumConstantMissing`     | a saved constant is not in the declared enum                     | replace                             | `enum 'E' has no constant 'C' (value at '<path>')`              |
 | `ValueRejected`           | a codec, converter or widening check rejected a value; two keys became equal (X7) | replace; drop (map keys) | `the value at '<path>' was rejected: <reason>`               |
 | `HostArrayMismatch`       | an opted-in host array cannot be restored                        | drop                                | `host array 'a': <reason>`                                      |
+| `CoroutineChanged`        | a coroutine function saved coroutines run does not bind (B8)     | cancel; reset (`was edited` only)   | `coroutine 'm.f' <reason>`                                    |
 
 - **X9. Host values.** `replace` and `convert` work on **scalar host values** only, as `vm.call` boxes them (design
   2): `Integer`, `Float`, `Boolean`, `String`, an object of a Java type, `null` for a nullable type. Structs,
@@ -678,21 +731,27 @@ resolutions it accepts:
   rename("hp") is no answer to it)`, `(not accepted: rebind("combat", "heal") names a function of another type)`). An
   exception from the hook propagates unchanged and the VM is left as it was; an exception from a converter is a
   `ValueRejected` at the value's path, as a codec's is (K2).
-- **X11.** `Mismatch` is sealed so that hosts can switch on it; M10 adds a record for suspended coroutines whose body
-  changed (cancel, restart or migrate, 5.12), which a host's exhaustive switch then has to handle.
+- **X11.** `Mismatch` is sealed so that hosts can switch on it. `CoroutineChanged` (M10 design 6.4) is asked once per
+  coroutine function, whatever the number of its coroutines, with the reason `is not in the current code`, `has other
+  parameter types`, `has other parameter names`, `has another result type` or `was edited`. `cancel` makes its
+  coroutines load cancelled; `reset`, accepted for `was edited` only, restarts its suspended ones at state 0 with their
+  saved parameters, waiting for the next tick. Every answer is known before any applies; then the cascades run once,
+  in entry order, skipping entries already ended: a cancelled coroutine cancels its waiters and its owned child, a
+  reset one abandons its wait, cancelling an owned child it was joining. The coroutines a dropped module started load
+  cancelled with the same cascade, as its subscriptions do (X8); those of a renamed one follow the rename.
 
 **Reports.** When any mismatch resolves to `fail`, the operation throws `StateMismatchException` (an
 `IllegalStateException`) after the whole match, so the host sees every problem at once: `unresolved()` lists the
-mismatches in the matcher's order (modules by position, then module variables, host variables, named types, holders
-whose types changed, fields and variants, functions, events, host arrays, then values as the decoder meets them: Java
-values, objects, roots), and the message is `the save does not match the current code (<n> unresolved):` followed by one
-line per mismatch, at most ten, `  - ` and its description, then `  ... and <k> more`. The report is bounded
-whatever the save: `unresolved()` lists the first 1,000 mismatches (`<n>` counts them all), and a description cuts each
-name, type, path and reason it shows at 200 characters, ending with `…`; the records keep them whole. A type name in a
-mismatch is cut at 80 characters and a function's display at 200. On success, `restore`,
-`installReload` and `reload` return the list of every mismatch resolved otherwise than by `fail`, accepted substitutions
-included, in the same order, so a host using `DEFAULT` sees what was substituted; a reload's list ends with the retired
-slots of 5.13.10.
+mismatches in the matcher's order (modules by position, coroutine functions in entry order, then module variables,
+host variables, named types, holders whose types changed, fields and variants, functions, events, host arrays, then
+values as the decoder meets them: Java values, objects, roots), and the message is `the save does not match the
+current code (<n> unresolved):` followed by one line per mismatch, at most ten, `  - ` and its description, then `
+... and <k> more`. The report is bounded whatever the save: `unresolved()` lists the first 1,000 mismatches (`<n>`
+counts them all), and a description cuts each name, type, path and reason it shows at 200 characters, ending with
+`…`; the records keep them whole. A type name in a mismatch is cut at 80 characters and a function's display at
+200. On success, `restore`, `installReload` and `reload` return the list of every mismatch resolved otherwise than
+by `fail`, accepted substitutions included, in the same order, so a host using `DEFAULT` sees what was substituted;
+a reload's list ends with the retired slots of 5.13.10.
 
 #### 5.13.9 Restore
 
@@ -719,7 +778,9 @@ anything. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
    throws, and an `Error` a converter throws, propagates as it is, the VM unchanged and usable; an exception a
    converter throws rejects its value instead (`ValueRejected`). *(M8)* In a metered VM, once the save is decoded, a module that
    owns more active subscriptions in it than `maxSubscriptions` refuses the restore (`IllegalStateException`: `the
-   save's module 'm' owns N subscriptions, more than maxSubscriptions C`), the VM unchanged and usable.
+   save's module 'm' owns N subscriptions, more than maxSubscriptions C`), the VM unchanged and usable; *(M10)* so does
+   a module that started more live coroutines in it than `maxCoroutines` (`the save's module 'm' started N live
+   coroutines, more than maxCoroutines C`).
 2. **Switch**: install the modules in list order **without running their initialisers**: define units, link, create
    cells, register dependants, reserve and publish their new paths, each module's interface joining the definitions with
    them, so that a snippet compiled in phase 3 finds the fingerprint of every publication it uses (plan amendment 145);
@@ -728,7 +789,11 @@ anything. A restore runs in four phases (`internal.runtime.RestoreInstaller`):
    variables and the host arrays; restore the generator; then recount (V8), the restored subscriptions phase 3 registers
    counted as roots, so that every script of phase 3 runs on exact counts. No script or host code runs. *(M8)* The
    loaded active subscriptions are added to their owners' subscription counts here, so that an initialiser of phase 3
-   that subscribes meets the cap as the saved VM would have.
+   that subscribes meets the cap as the saved VM would have. *(M10)* The scheduler takes the restored coroutines here,
+   before the recount, which counts their frames as roots: its clock and tick, the live coroutines in their saved
+   order with their sequence numbers given again from 0, each waiter joining the waiters of the coroutine it awaits,
+   and the per-module counts of the coroutines each module started. A coroutine the matcher reset waits in state 0
+   for the next tick; one it cancelled is ended, with the cascade it caused.
 3. **Initialise**, module by module in list order: run the module's new variables' initialisers in declaration order, or
    a new module's whole initialiser, through a host entry; then add the module's declared handlers and its restored
    subscriptions to the registries at their saved positions. So a handler never runs before its own module's new
@@ -882,10 +947,12 @@ out (5.13.17).
    `DefinitionsChangedException`) and the VM is unchanged; what the migration's `resolve` throws, and an `Error` a
    converter throws, propagates as it is, the VM unchanged.
 2. **Switch**, every change recorded in the **journal** (`internal.runtime.ReloadJournal`): write every module's cells
-   from the round trip, set each kept subscription's handler, retarget kept call sites and slots, retire the slots that
-   did not bind (before any new initialiser can call them) and the publications the reload changes or removes,
-   invalidate the redefinition switch point if any publication changes, so that snippet handles made in phase 3 link to
-   the new definitions; then recount. No script or host code runs.
+   from the round trip, set each kept subscription's handler, *(M10)* give the scheduler the coroutines of the round
+   trip, as a restore does (5.13.9), so that those of a function whose fingerprint the reload keeps resume on its new
+   class, retarget kept call sites and slots, retire the slots that did not bind (before any new initialiser can call
+   them) and the publications the reload changes or removes, invalidate the redefinition switch point if any
+   publication changes, so that snippet handles made in phase 3 link to the new definitions; then recount. No script or
+   host code runs.
 3. **Initialise**, module by module in batch dependency order, replaced and added alike: the module registers as a
    dependant of what it uses; its new variables' initialisers run in declaration order, or an addition's whole
    initialiser, through a host entry; then its declared handlers join the registries at its position (subscriptions
@@ -897,7 +964,8 @@ out (5.13.17).
    batch: unlike a restore's (5.13.9), whose subscriptions are listed module by module. Once every initialiser ran, the
    state is checked for nulls, as after a restore's phase 3; a use of a variable whose initialiser has not run fails at
    the use, as in a restore (5.13.9, **Reads before an initialiser**); either fails the reload, which is rolled back.
-4. **Commit**: drop the journal; the old units become unreachable once nothing targets them (5.3).
+4. **Commit**: drop the journal, the scheduler's included; the old units, and the frames the round trip replaced,
+   become unreachable once nothing targets them (5.3).
 
 The journal records, before phase 2 changes it, every mutable holder the switch touches, and at the start of phase 2
 the VM-wide holders phase 3's code may change:
@@ -916,6 +984,7 @@ the VM-wide holders phase 3's code may change:
 | the VM's path values, converters' caches                        | the old entries                                        |
 | struct-global bridge units and the cells of published struct variables | the old ones                                    |
 | the generator's state and the writable host variables' values  | the old values                                         |
+| *(M10)* the scheduler: its list, clock, tick, counts and each coroutine phases 2 and 3 change | the scheduler journal (M10 design 7.4): the list copied on its first change, each frame before its first change |
 
 **Rollback.** A throwable in phase 2 or 3, an `Error` included, replays the journal backwards, restoring each
 subscription's handler; then it withdraws only the subscriptions created after the journaled counters (never one that
@@ -1105,9 +1174,11 @@ Both were decided as recommended, and stay open to the owner's overruling:
   reads the state schema (5.18.1). Watches follow their variable by path, not cell, since a reload may give a variable
   new cells (5.18.2). Module-scope snippets link private cells and functions, which the switch point does not cover:
   they are dropped from the VM's cache when the installation they link ends (5.18.4).
-- **M10.** Coroutine frames are entries of `COROUTINES`, referenced by index, in format version 2 (FMT9); a coroutine
-  whose body fingerprint changed is a new `Mismatch` record with cancel, restart or migrate (5.12); frames are roots of
-  the walk and of the recount.
+- **M10.** Coroutine frames are entries of `COROUTINES`, referenced by index, in format version 2 (FMT9, V12b); a
+  coroutine function whose body fingerprint or frame changed is a `CoroutineChanged`, answered with cancel or reset
+  (X11); frames are roots of the walk and of the recount, and a reload's rollback covers the scheduler through its
+  journal (5.13.10). Migrating a suspended frame to edited code was left out: a state index of old code has no meaning
+  in new code.
 - **Not planned:** unloading a module; making `loadAll` all or nothing (a batch of additions through `installReload`
   is atomic); rollback of a failed restore; saving snippets, host bindings or Java proxies; compression; streaming
   saves larger than memory; saving inside a call.

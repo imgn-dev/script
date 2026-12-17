@@ -29,8 +29,14 @@ final class MethodDescriptors {
         return layouts;
     }
 
-    /// Returns the type of the static method `function` compiles to.
+    /// Returns the type of the static method `function` compiles to; for a coroutine function, its start method
+    /// (milestone 10 design 4.1): `(CoroutineStarter, P...)CoroutineFrame`, its parameters scalarised.
     MethodTypeDesc of(FunctionSymbol function) {
+        if (function.coroutine()) {
+            return MethodTypeDesc.of(
+                    CompilerRuntime.COROUTINE_FRAME,
+                    scalarClassesOf(List.of(CompilerRuntime.COROUTINE_STARTER), function.parameterTypes()));
+        }
         return MethodTypeDesc.of(
                 resultOf(function.returnType()), scalarClassesOf(List.of(), function.parameterTypes()));
     }
@@ -38,6 +44,11 @@ final class MethodDescriptors {
     /// Returns the type of a static method of the function type `type`: `(P...)R`, scalarised.
     MethodTypeDesc of(FunctionType type) {
         return MethodTypeDesc.of(resultOf(type.resultType()), scalarClassesOf(List.of(), type.parameterTypes()));
+    }
+
+    /// Returns the type of the resume method of a coroutine function (milestone 10 design 4.1): `(CoroutineFrame)I`.
+    static MethodTypeDesc resumeType() {
+        return MethodTypeDesc.of(ConstantDescs.CD_int, CompilerRuntime.COROUTINE_FRAME);
     }
 
     /// Returns the type of `MethodHandle.invokeExact` in a call through a value of `type`, the type of the

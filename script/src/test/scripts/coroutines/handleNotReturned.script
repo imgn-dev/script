@@ -1,0 +1,4 @@
+// A handle cannot be a snippet's value: it does not cross to the host.
+coroutine fn idle() {}
+// snippet in handleNotReturned: any
+start idle() // expect error E0279: a value of type 'Coroutine' cannot be returned to the host

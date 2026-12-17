@@ -1,0 +1,18 @@
+// A wait of zero, a negative or a NaN number of seconds is a `wait next`: it resumes at the next tick.
+coroutine fn quick() {
+    wait 0.0;
+    print("zero");
+    wait -1.0;
+    print("negative");
+    wait 0.0 / 0.0;
+    print("nan");
+}
+
+start quick();
+// advance: 0.016
+// expect: zero
+// advance: 0.016
+// expect: negative
+// advance: 0.016
+// expect: nan
+// expect coroutines: 0

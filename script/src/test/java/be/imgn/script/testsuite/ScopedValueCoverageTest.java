@@ -158,6 +158,12 @@ class ScopedValueCoverageTest {
                     "map literal", "", "map = [\"k\": f];", "if let Some(g) = map.get(\"k\") {\nprint(g());\n}", false),
             new Site("capture of an allocating lambda", "", "kept = fn() => f();", "print(kept());", false),
             new Site("capture of a direct lambda", "", "let h = fn() => f();\nprint(h());", "", true),
+            new Site(
+                    "parameter of a coroutine",
+                    "coroutine fn hold(g: fn() -> string) {\nkept = g;\nwait next;\nprint(g());\n}",
+                    "start hold(f);",
+                    "print(kept());",
+                    false),
             new Site("capture of a scoped lambda", "", "print(call(fn() => f()));", "", true),
             new Site(
                     "capture of an inlined lambda",

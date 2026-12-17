@@ -216,6 +216,12 @@ A loop without `var` iterates the collection as it was when the loop began, a va
 the elements in place (9.6). For hot loops, `for var` and `for e in c` compile to a plain indexed loop over the columns
 the body uses; `for i in 0..c.length` with `c[i]` checks the index at each access.
 
+In a coroutine (13.3), a loop without `var` may suspend in its body: it then holds the collection it iterates, as a
+copy would, so that a change other code makes to the collection, or to the variable it was read from, while the
+coroutine waits copies first and does not reach the loop; its element and key variables own what they hold for their
+iteration. A `for var` loop cannot suspend: its alias is a place, which a change made meanwhile could move or remove
+(E0313).
+
 ### 9.5 Value semantics
 
 Assigning a collection, storing it in a field, an element or a map value, returning it, binding it in a pattern and
@@ -379,6 +385,11 @@ make a stale reference to an element impossible:
    grid { for var x in row { ... } }`, the inner alias writes into an element of `grid`, so an operand that reads
    `grid` before one that writes `x` is the same error. A `match` is such an operation too, its scrutinee read first
    and each guard a later operand: `match xs { l if { x += 1; true } => l.length, _ => 0 }` is the same error.
+7. **Nothing stays pinned or lent across a suspension** (13.3). A `wait` in the body of a `for var` loop is a compile
+   error (`'wait' is not allowed in a 'for var' loop: its alias cannot outlive the suspension`), at any depth, since
+   the code that runs while the coroutine waits could otherwise not change the pinned collections. A loop without
+   `var` whose body suspends holds its collection instead of borrowing it (9.4): changing the collection meanwhile
+   neither traps nor reaches the loop.
 
 **Removing while iterating.** `for i, e in list { if e.dead { list.removeAt(i); } }` is W0007 and wrong: the loop
 iterates the old value, so after the first removal `i` no longer indexes the same element. Remove with a backward

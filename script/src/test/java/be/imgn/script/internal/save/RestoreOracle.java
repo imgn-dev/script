@@ -9,6 +9,7 @@ import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
 import be.imgn.script.Resolution;
 import be.imgn.script.SavedVm;
+import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
 import be.imgn.script.StateMismatchException;
 import be.imgn.script.Vm;
@@ -39,6 +40,12 @@ final class RestoreOracle {
         case Mismatch.FunctionMissing _ -> Resolution.unavailable();
         default -> Resolution.fail();
     };
+
+    /// The ticks a VM restored again runs.
+    private static final int TICKS = 3;
+
+    /// The seconds of a tick of a 60 Hz game.
+    private static final float FRAME = 1f / 60;
 
     /// Looked up only, never iterated.
     private static final IdentityHashMap<SaveSeeds.Seed, Target> TARGETS = new IdentityHashMap<>();
@@ -109,11 +116,33 @@ final class RestoreOracle {
     }
 
     /// Checks a VM a hostile save restored into: its invariants, and that its save, restored again, saves the
-    /// same bytes. Under a meter, the restore again counts; each save is bounded apart, by the bytes it writes
-    /// ([WorkMeter#measureSave(Supplier)]), so that a restore's budget does not pay for the oracle's saves.
+    /// same bytes; then that the VM restored again, every module enabled, runs [#TICKS] ticks with its invariants
+    /// holding after each, a trap of a tick included, and that its save then round-trips too (milestone 10: the
+    /// restored coroutines run). Under a meter, the first restore again counts, the one after the ticks not; each
+    /// save is bounded apart, by the bytes it writes ([WorkMeter#measureSave(Supplier)]), so that a restore's
+    /// budget does not pay for the oracle's saves.
     private static void checkRestored(Target target, Vm vm) {
         VmInvariants.check(vm);
         var saved = WorkMeter.measureSave(vm::save);
+        var again = checkRoundTrip(target, saved);
+        for (var module : target.modules()) {
+            again.enableModule(module.moduleName());
+        }
+        VmInvariants.check(again);
+        for (var tick = 0; tick < TICKS; tick++) {
+            try {
+                again.advance(FRAME);
+            } catch (ScriptTrap _) {
+                // A restored coroutine may trap: the tick ends it, and the VM goes on.
+            }
+            VmInvariants.check(again);
+        }
+        WorkMeter.unmetered(() -> checkRoundTrip(target, WorkMeter.measureSave(again::save)));
+    }
+
+    /// Restores `saved` into a new VM of `target`, checks that the restore reports nothing, that the VM's
+    /// invariants hold and that its save is `saved` again, and returns the VM.
+    private static Vm checkRoundTrip(Target target, byte[] saved) {
         var again = target.newVm();
         assertThat(again.restore(SavedVm.parse(saved), target.modules(), FAIL_EVERYTHING))
                 .as("the report of restoring a restored VM's save")
@@ -122,6 +151,7 @@ final class RestoreOracle {
         assertThat(WorkMeter.measureSave(again::save))
                 .as("the save of the VM restored again")
                 .isEqualTo(saved);
+        return again;
     }
 
     /// What a restore under the oracle gave.

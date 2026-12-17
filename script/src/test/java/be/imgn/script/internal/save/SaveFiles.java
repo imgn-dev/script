@@ -40,9 +40,9 @@ final class SaveFiles {
     }
 
     /// Returns the contents of the nine sections of `save`, as hexadecimal text, after checking its frame: the
-    /// magic, version 1, sections 1 to 9 in order, and the CRC32C of everything before the trailer.
+    /// magic, version 2, sections 1 to 9 in order, and the CRC32C of everything before the trailer.
     static List<String> sections(byte[] save) {
-        assertThat(Arrays.copyOf(save, HEADER_LENGTH)).isEqualTo(bytes("89 53 43 52 0D 0A 1A 0A 01 00 00 00"));
+        assertThat(Arrays.copyOf(save, HEADER_LENGTH)).isEqualTo(bytes("89 53 43 52 0D 0A 1A 0A 02 00 00 00"));
         var crc = new CRC32C();
         crc.update(save, 0, save.length - CRC_LENGTH);
         var trailer = Arrays.copyOfRange(save, save.length - CRC_LENGTH, save.length);

@@ -1,0 +1,39 @@
+// A suspended map loop whose position passes the end of its map once a restore drops colliding keys: the keys of
+// its map become equal when their struct loses a field, dropping the later entry keeps the first, and the loop
+// resumes, finishes its iteration with the element it held and ends, as at the end of the map.
+// module: book
+export struct Key { row: i32, col: i32 }
+export var cells = [Key { row: 1, col: 1 }: "a", Key { row: 1, col: 2 }: "b", Key { row: 2, col: 1 }: "c"];
+coroutine fn walk() {
+    for key, value in cells {
+        wait next;
+        print("${key.row} ${value}");
+    }
+    print("walked");
+}
+start walk();
+// snippet: void
+print("going"); // expect: going
+// advance: 0.016 x2
+// expect: 1 a
+// expect: 1 b
+// setup: migration drop field book.Key.col
+// setup: migration drop value book.cells
+// restore: book
+// expect: migration: 'book.Key' has no field 'col' in the current code
+// expect: migration: the value at 'book.cells' was rejected: two of its keys are equal once converted
+export struct Key { row: i32 }
+export var cells: Map<Key, string> = [:];
+coroutine fn walk() {
+    for key, value in cells {
+        wait next;
+        print("${key.row} ${value}");
+    }
+    print("walked");
+}
+// snippet in book: void
+print(cells.length); // expect: 2
+// advance: 0.016
+// expect: 2 c
+// expect: walked
+// expect coroutines: 0

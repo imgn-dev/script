@@ -210,6 +210,14 @@ final class LambdaLowering {
         return new BoundExpression.BlockValue(block, call.type());
     }
 
+    /// Returns the snapshot locals of the captures of `local` if it is a `let` local bound to a direct lambda,
+    /// declared with it: what lives as long as it does (milestone 10 design 4.2); `null` for any other local.
+    @Nullable
+    List<LocalVariable> snapshotsOfDirect(LocalVariable local) {
+        var direct = directLocals.get(local);
+        return direct == null ? null : direct.snapshots();
+    }
+
     /// Returns the releases of what `local`, a `let` local bound to a direct lambda, holds, at the end of its use
     /// on the line of `span` (R5): its snapshot locals; `null` if `local` is not such a local.
     @Nullable

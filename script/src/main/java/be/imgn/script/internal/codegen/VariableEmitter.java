@@ -8,6 +8,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
@@ -326,13 +327,14 @@ final class VariableEmitter {
     }
 
     /// Returns whether a variable of `type` lives in a `ReferenceCell`: a Java reference, a counted object
-    /// (milestone 5 design 2.2) or a subscription (milestone 6 design 9.3).
+    /// (milestone 5 design 2.2), a subscription (milestone 6 design 9.3) or a coroutine's handle.
     private static boolean isReference(Type type) {
         return type instanceof JavaClassType
                 || type instanceof NullableType
                 || type instanceof OpaqueType
                 || type instanceof CountedType
-                || type instanceof SubscriptionType;
+                || type instanceof SubscriptionType
+                || type instanceof CoroutineType;
     }
 
     private static IllegalStateException notLowered(BoundStatement statement) {

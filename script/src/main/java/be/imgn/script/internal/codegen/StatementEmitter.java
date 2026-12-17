@@ -7,6 +7,7 @@ import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.classfile.TypeKind;
 import java.util.List;
+import java.util.Objects;
 
 /// Emits statements. Each statement starts a new line-number entry, so stack traces and debuggers see script lines.
 ///
@@ -67,8 +68,10 @@ final class StatementEmitter {
             case BoundStatement.GlobalVariableStore store ->
                 expressions.variables().emitStore(store);
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
-            case BoundStatement.FieldStore _, BoundStatement.Discard _, BoundStatement.ElementStore _ ->
-                throw notLowered(statement);
+            case BoundStatement.FieldStore _,
+                    BoundStatement.Discard _,
+                    BoundStatement.ElementStore _,
+                    BoundStatement.Wait _ -> throw notLowered(statement);
             case BoundStatement.Lowered lowered -> emitLowered(lowered);
             case BoundStatement.Branching branching -> emitBranching(branching);
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
@@ -121,6 +124,9 @@ final class StatementEmitter {
             case BoundStatement.MaterialisedCall call -> expressions.java().emitMaterialised(call);
             case BoundStatement.ColumnWrite write -> expressions.collections().emitColumnWrite(write);
             case BoundStatement.ExitCleanup cleanup -> expressions.collections().emitExitCleanup(cleanup);
+            case BoundStatement.Suspend suspend ->
+                Objects.requireNonNull(context.resumeMethod(), "a suspension outside a coroutine")
+                        .emitSuspend(suspend, expressions);
         }
     }
 

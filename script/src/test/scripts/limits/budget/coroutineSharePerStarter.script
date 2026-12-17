@@ -1,0 +1,36 @@
+// In a tick, the coroutines a module started share that module's budget, whichever module's function they run: b's
+// three coroutines of the library spend b's share, which the third exhausts, blocking b for the rest of the tick and
+// naming b as the trap's owner, while a's two coroutines of the same function, before and after b's in start order,
+// run on a's share, untouched. `spin(400)` fits a share twice, not three times.
+// setup: limits executionBudget=1200
+// expect trap owner: b
+// expect: a1
+// expect: b1
+// expect: b2
+// expect: a2
+// module: library
+export fn spin(n: i32) -> i32 {
+    var i = 0;
+    while i < n { // expect trap: execution budget exceeded (limit 1200 steps)
+        i += 1;
+    }
+    return i;
+}
+export coroutine fn work(label: string) {
+    while true {
+        wait next;
+        spin(400);
+        print(label);
+    }
+}
+// module: a
+import library;
+start library.work("a1");
+// module: b
+import library;
+start library.work("b1");
+start library.work("b2");
+start library.work("b3");
+// snippet in a: void
+start library.work("a2");
+// advance: 0.016

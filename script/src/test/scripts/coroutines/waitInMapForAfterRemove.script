@@ -1,0 +1,21 @@
+// A loop over a map that suspends iterates the map as it was: removing a key while it waits does not skip it.
+var scores: Map<string, i32> = ["a": 1, "b": 2, "c": 3];
+
+coroutine fn visit() {
+    for name, score in scores {
+        print("${name} ${score}");
+        wait next;
+    }
+    print(scores.length);
+}
+
+start visit(); // expect: a 1
+// snippet in waitInMapForAfterRemove: void
+scores.remove("b");
+// advance: 0.016
+// expect: b 2
+// advance: 0.016
+// expect: c 3
+// advance: 0.016
+// expect: 2
+// expect coroutines: 0

@@ -1,0 +1,17 @@
+// A `wait` may stand in the branches of an `if let`; its binding is a frame variable.
+coroutine fn greet(name: Option<string>) {
+    if let Some(n) = name {
+        wait next;
+        print("hello ${n}");
+    } else {
+        wait next;
+        print("nobody");
+    }
+}
+
+start greet(Some("Olena"));
+start greet(None);
+// advance: 0.016
+// expect: hello Olena
+// expect: nobody
+// expect coroutines: 0

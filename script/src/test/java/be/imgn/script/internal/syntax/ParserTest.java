@@ -230,13 +230,13 @@ class ParserTest {
 
     @Test
     void laterOperatorsAndKeywordsAreSyntaxErrors() {
-        parse("print(1?);\nstart x;\nprint(_);");
+        parse("print(1?);\nmodule x;\nprint(_);");
 
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly(
                         "expected ')', found '?'",
-                        "expected an expression, found 'start'",
+                        "expected an expression, found 'module'",
                         "expected an expression, found '_'");
     }
 
@@ -1364,7 +1364,7 @@ class ParserTest {
 
     @Test
     void aStatementStartingWithAnUnexpectedTokenIsSkippedWhole() {
-        var module = parse("start 1 + 2;\nprint(3);");
+        var module = parse("module 1 + 2;\nprint(3);");
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
         assertThat(module.items()).hasSize(1);

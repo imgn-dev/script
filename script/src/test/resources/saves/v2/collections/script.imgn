@@ -1,0 +1,30 @@
+// Arrays, lists and maps: nested, shared by several holders, held as a list and as an array, empty, and
+// changed in place, with entries removed from a map.
+// module: collections
+struct Key { a: i32, b: string, }
+enum Kind { Small, Big(i32) }
+var numbers = [3, 1, 2];
+numbers.add(4);
+numbers.removeAt(0);
+var same = numbers;
+var asArray = numbers.toArray();
+var nested = [numbers, numbers, [7]];
+var empty: List<string> = [];
+var emptyArray: Array<bool> = [];
+var words = ["a", "bb", "ccc"].toArray();
+var byKey: Map<Key, Kind> = [Key { a: 1, b: "x" }: Kind.Small, Key { a: 2, b: "y" }: Kind.Big(5)];
+var counts: Map<string, i32> = ["one": 1, "two": 2, "three": 3];
+counts.remove("two");
+counts["four"] = 4;
+var byKind: Map<Kind, List<f32>> = [Kind.Small: [0.5], Kind.Big(1): []];
+var options = [Some(1), None, Some(3)];
+export fn resume() {
+    same.add(5);
+    print("${numbers.length} ${same.length} ${asArray.length} ${nested[1][0]} ${nested[2][0]}");
+    print("${empty.length} ${emptyArray.length} ${words[2]} ${byKey.length} ${byKey[Key { a: 2, b: "y" }] == Kind.Big(5)}");
+    print("${counts.length} ${counts["four"]} ${counts.contains("two")} ${byKind[Kind.Small][0]}");
+    for key, value in counts {
+        print("${key} ${value}");
+    }
+    print(options.length);
+}

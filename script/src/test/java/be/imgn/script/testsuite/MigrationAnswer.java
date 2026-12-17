@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
 /// @param action what the answer does
 /// @param target what it answers about: a module `m`, a module variable `m.x`, a host variable's path, a type
 ///     `m.T`, a field `m.T.f`, a variant `m.T.V`, a function `m.f` or a lambda as its mismatch names it, an
-///     event's path, a codec, an enum constant `E.C`, the path of a rejected value or a host array
+///     event's path, a codec, an enum constant `E.C`, the path of a rejected value, a host array or a coroutine
+///     function `m.f`
 /// @param argument the new name of a rename, the function of a rebind, the converter of a convert or the value of
 ///     a replace, as written; `null` for the other actions
 record MigrationAnswer(
@@ -92,7 +93,11 @@ record MigrationAnswer(
         /// `replace value PATH with VALUE`: a `ValueRejected` at the path takes the value.
         REPLACE_VALUE("replace value", Form.REPLACE, Mismatch.ValueRejected.class),
         /// `drop host array h`: a `HostArrayMismatch` is dropped.
-        DROP_HOST_ARRAY("drop host array", Form.TARGET, Mismatch.HostArrayMismatch.class);
+        DROP_HOST_ARRAY("drop host array", Form.TARGET, Mismatch.HostArrayMismatch.class),
+        /// `cancel coroutine m.f`: a `CoroutineChanged` is cancelled: its coroutines load cancelled.
+        CANCEL_COROUTINE("cancel coroutine", Form.TARGET, Mismatch.CoroutineChanged.class),
+        /// `reset coroutine m.f`: a `CoroutineChanged` is reset: its suspended coroutines restart.
+        RESET_COROUTINE("reset coroutine", Form.TARGET, Mismatch.CoroutineChanged.class);
 
         private final String words;
         private final Form form;
@@ -134,7 +139,7 @@ record MigrationAnswer(
         return switch (action) {
             case DROP_MODULE, DROP_VARIABLE, DROP_HOST_VARIABLE, DROP_TYPE, DROP_FIELD, DROP_VALUE, DROP_HOST_ARRAY ->
                 Resolution.drop();
-            case RESET_VARIABLE, RESET_HOST_VARIABLE, RESET_FIELD -> Resolution.reset();
+            case RESET_VARIABLE, RESET_HOST_VARIABLE, RESET_FIELD, RESET_COROUTINE -> Resolution.reset();
             case RENAME_TYPE -> Resolution.rename(qualified(requiredArgument()));
             case RENAME_MODULE,
                     RENAME_VARIABLE,
@@ -148,7 +153,7 @@ record MigrationAnswer(
                 Resolution.replace(AnswerValues.valueOf(requiredArgument(), line));
             case REBIND -> rebinding();
             case UNAVAILABLE -> Resolution.unavailable();
-            case CANCEL_FUNCTION, CANCEL_EVENT -> Resolution.cancel();
+            case CANCEL_FUNCTION, CANCEL_EVENT, CANCEL_COROUTINE -> Resolution.cancel();
             case ACCEPT -> Resolution.accept();
         };
     }
@@ -173,6 +178,7 @@ record MigrationAnswer(
             case Mismatch.EnumConstantMissing missing -> missing.enumClass() + "." + missing.constant();
             case Mismatch.ValueRejected rejected -> rejected.path();
             case Mismatch.HostArrayMismatch mismatched -> mismatched.hostArray();
+            case Mismatch.CoroutineChanged changed -> changed.coroutine();
         };
     }
 

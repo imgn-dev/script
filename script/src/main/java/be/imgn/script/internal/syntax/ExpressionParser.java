@@ -24,8 +24,10 @@ import be.imgn.script.internal.syntax.Expression.NewExpression;
 import be.imgn.script.internal.syntax.Expression.NullLiteral;
 import be.imgn.script.internal.syntax.Expression.ParenthesizedExpression;
 import be.imgn.script.internal.syntax.Expression.RangeExpression;
+import be.imgn.script.internal.syntax.Expression.StartExpression;
 import be.imgn.script.internal.syntax.Expression.StringLiteral;
 import be.imgn.script.internal.syntax.Expression.UnaryExpression;
+import be.imgn.script.internal.syntax.Expression.WaitExpression;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -60,6 +62,13 @@ final class ExpressionParser {
 
     /// The magnitude of `i32.min`, the one integer literal that is only valid directly after a `-`.
     private static final long MINIMUM_I32_MAGNITUDE = 2_147_483_648L;
+
+    /// The contextual word of `wait next;` (milestone 10 design 2.3), which is no keyword: a local may be named
+    /// `next`, and is waited on as `wait (next);`.
+    private static final String WAIT_NEXT_WORD = "next";
+
+    /// The contextual word of `wait until condition;`, unless `;` follows it.
+    private static final String WAIT_UNTIL_WORD = "until";
 
     private final TokenStream tokens;
     private final Parser statements;
@@ -456,18 +465,65 @@ final class ExpressionParser {
     private Expression parsePrimary() {
         var token = tokens.current();
         return switch (token.kind()) {
-            case IDENTIFIER -> new NameExpression(tokens.advance().text(), token.span());
             // `self` reads the parameter of that name, which only a method declares (milestone 4 design 1.5).
-            case SELF_KEYWORD -> new NameExpression(tokens.advance().text(), token.span());
+            case IDENTIFIER, SELF_KEYWORD -> new NameExpression(tokens.advance().text(), token.span());
             case LEFT_PARENTHESIS -> parseParenthesized();
             case LEFT_BRACE -> tokens.inCondition() ? reportExpectedExpression() : parseBlockExpression();
             case IF_KEYWORD -> statements.parseIf();
             case MATCH_KEYWORD -> statements.parseMatch();
             case NEW_KEYWORD -> parseNew();
             case FN_KEYWORD -> statements.startsLambda() ? parseLambda() : reportExpectedExpression();
+            case START_KEYWORD, WAIT_KEYWORD -> parseStartOrWait();
             case LEFT_BRACKET -> parseCollectionLiteral();
             default -> parseLiteral();
         };
+    }
+
+    /// Parses the `start` or the `wait` (milestone 10 design 2.2, 2.4) at the current token.
+    private Expression parseStartOrWait() {
+        return tokens.current().kind() == TokenKind.START_KEYWORD ? parseStart() : parseWaitExpression();
+    }
+
+    /// Parses `start` and the call after it (milestone 10 design 2.2): the primary after `start` and its postfix
+    /// operators up to the first call, so that a postfix operator after the call applies to the handle.
+    private Expression parseStart() {
+        var keyword = tokens.advance();
+        var call = parsePrimary();
+        while (!(call instanceof CallExpression) && atPostfixOperator(call) && !tokens.abandoned()) {
+            call = parsePostfix(call);
+        }
+        return new StartExpression(call, keyword.span().to(call.span()));
+    }
+
+    /// Parses `wait` where a value is expected, which the binder reports (milestone 10 design 2.4), from its
+    /// `wait`.
+    private Expression parseWaitExpression() {
+        var keyword = tokens.advance();
+        var operand = parseWaitOperand();
+        var end = operand == null ? tokens.previous().span() : operand.span();
+        return new WaitExpression(operand, keyword.span().to(end));
+    }
+
+    /// Returns whether the tokens after a `wait` start `until condition`: the contextual word `until` not
+    /// followed by `;` (milestone 10 design 2.3).
+    boolean atWaitUntil() {
+        return tokens.at(TokenKind.IDENTIFIER)
+                && tokens.current().text().equals(WAIT_UNTIL_WORD)
+                && tokens.peek(1).kind() != TokenKind.SEMICOLON;
+    }
+
+    /// Parses what follows `wait` (milestone 10 design 2.3): `null` for the contextual word `next` followed by
+    /// `;`, which it consumes, else an expression.
+    @Nullable
+    Expression parseWaitOperand() {
+        var atNext = tokens.at(TokenKind.IDENTIFIER)
+                && tokens.current().text().equals(WAIT_NEXT_WORD)
+                && tokens.peek(1).kind() == TokenKind.SEMICOLON;
+        if (atNext) {
+            tokens.advance();
+            return null;
+        }
+        return parseExpression();
     }
 
     /// Parses a literal, or reports that an expression was expected.

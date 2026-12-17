@@ -1,0 +1,11 @@
+// A coroutine that waits for its own handle traps `invalid argument`.
+var handles: List<Coroutine> = [];
+
+coroutine fn selfish() {
+    wait next;
+    wait handles[0]; // expect trap: invalid argument
+}
+
+handles.add(start selfish());
+// advance: 0.016
+// expect coroutines: 0

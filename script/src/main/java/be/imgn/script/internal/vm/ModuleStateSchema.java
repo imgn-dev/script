@@ -3,7 +3,9 @@ package be.imgn.script.internal.vm;
 import be.imgn.script.internal.layout.LayoutDescription;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.CaptureShape;
+import be.imgn.script.internal.semantics.CoroutineFrameLayout;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.constant.MethodTypeDesc;
@@ -24,13 +26,15 @@ import org.jspecify.annotations.Nullable;
 ///     the enclosing function of the lambdas written at the top level
 /// @param lambdas every lambda literal written in it, inlined and direct ones included, in source order
 /// @param handlers its declared event handlers, in source order
+/// @param coroutines its coroutine functions, in source order (milestone 10 design 6.1)
 public record ModuleStateSchema(
         String moduleName,
         List<Variable> variables,
         List<TypeLayout> types,
         List<NamedFunction> functions,
         List<Lambda> lambdas,
-        List<Handler> handlers) {
+        List<Handler> handlers,
+        List<Coroutine> coroutines) {
 
     public ModuleStateSchema {
         variables = List.copyOf(variables);
@@ -38,6 +42,7 @@ public record ModuleStateSchema(
         functions = List.copyOf(functions);
         lambdas = List.copyOf(lambdas);
         handlers = List.copyOf(handlers);
+        coroutines = List.copyOf(coroutines);
     }
 
     /// Returns the variable `name`, or `null` if the module has none.
@@ -45,6 +50,17 @@ public record ModuleStateSchema(
         for (var variable : variables) {
             if (variable.name().equals(name)) {
                 return variable;
+            }
+        }
+        return null;
+    }
+
+    /// Returns the coroutine function whose resume slot has the identity `identity`, or `null` if the module has
+    /// none.
+    public @Nullable Coroutine coroutineOf(FunctionIdentity identity) {
+        for (var coroutine : coroutines) {
+            if (coroutine.identity().equals(identity)) {
+                return coroutine;
             }
         }
         return null;
@@ -155,4 +171,60 @@ public record ModuleStateSchema(
             long bodyFingerprint,
             MethodRef method,
             long layoutFingerprint) {}
+
+    /// A coroutine function (milestone 10 design 6.1): what a save writes of it, and what a restore proves a saved
+    /// description of it equal to.
+    ///
+    /// @param identity its identity, of kind [FunctionIdentity.Kind#COROUTINE]
+    /// @param type its function type: its parameters and its result
+    /// @param fingerprint its body fingerprint (design 6.2)
+    /// @param variables its frame variables, the parameters first
+    /// @param states its states 1 to n, in order: state `k` is `states.get(k - 1)`
+    /// @param frameLayout the layout of its frame variables' scalars in the frame's arrays, in variable order
+    /// @param line the source line of its declaration, which inspection shows for a coroutine a restore reset to
+    ///     its start (design 8); not saved
+    public record Coroutine(
+            FunctionIdentity identity,
+            FunctionType type,
+            long fingerprint,
+            List<FrameVariable> variables,
+            List<FrameState> states,
+            CaptureShape frameLayout,
+            int line) {
+
+        public Coroutine {
+            variables = List.copyOf(variables);
+            states = List.copyOf(states);
+        }
+    }
+
+    /// A frame variable of a coroutine function.
+    ///
+    /// @param name its name in the frame
+    /// @param type its type
+    /// @param role what it is to its loop
+    /// @param held the position of its loop's held collection among the frame variables, for a loop's counter;
+    ///     -1 otherwise
+    public record FrameVariable(String name, Type type, CoroutineFrameLayout.FrameRole role, int held) {}
+
+    /// A state of a coroutine function.
+    ///
+    /// @param form its `wait`'s form
+    /// @param callee the identity of the coroutine function a `wait f(args)` starts, of kind
+    ///     [FunctionIdentity.Kind#COROUTINE]; `null` for any other form
+    /// @param liveSet the positions of the frame variables live there, increasing
+    /// @param line the source line of its `wait`, which inspection shows (design 8); not saved
+    /// @param until whether its `wait` is a `wait until c;`, which inspection describes as waiting until a
+    ///     condition; not saved
+    public record FrameState(
+            BoundStatement.WaitForm form,
+            @Nullable FunctionIdentity callee,
+            List<Integer> liveSet,
+            int line,
+            boolean until) {
+
+        public FrameState {
+            liveSet = List.copyOf(liveSet);
+        }
+    }
 }

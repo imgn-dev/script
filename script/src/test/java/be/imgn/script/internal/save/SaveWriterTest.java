@@ -31,6 +31,12 @@ class SaveWriterTest {
     /// The four empty tables of `SCHEMA` after the types: functions, events, codecs, enum classes.
     private static final String NO_FUNCTION_EVENT_CODEC_OR_ENUM = "00 00 00 00";
 
+    /// The end of `SCHEMA` when no coroutine is saved: the count of `COROUTINES` entries, 0.
+    private static final String NO_COROUTINE = " 00";
+
+    /// `COROUTINES` without coroutines, before any tick: the clock, 0.0, and the tick, 0.
+    private static final String NO_COROUTINES = "00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00";
+
     private static Engine.Builder builder() {
         return Engine.builder()
                 .declareStruct(SaveFixtures.Marker.class)
@@ -65,8 +71,8 @@ class SaveWriterTest {
         var vm = builder().build().newVm(_ -> {});
 
         assertThat(SaveFiles.hex(vm.save())).isEqualTo(SaveFiles.normalised("""
-                        89 53 43 52 0d 0a 1a 0a  01 00 00 00
-                        01 05  00 00 00 00 00
+                        89 53 43 52 0d 0a 1a 0a  02 00 00 00
+                        01 06  00 00 00 00 00 00
                         02 01  00
                         03 01  00
                         04 01  00
@@ -74,8 +80,8 @@ class SaveWriterTest {
                         06 01  00
                         07 08  32 6d ba 84 11 ee 08 1a
                         08 01  00
-                        09 01  00
-                        22 40 d1 ab
+                        09 10  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+                        26 5a 10 bd
                         """));
     }
 
@@ -85,7 +91,7 @@ class SaveWriterTest {
 
         assertSections(
                 vm,
-                "01 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "01 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 // One module "m" of one variable "gold", mutable, of type 0.
                 "01 05 6d 01 11 67 6f 6c 64 01 00",
                 NONE,
@@ -94,7 +100,7 @@ class SaveWriterTest {
                 "05 00 00 00" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// One string table serves the whole file: a string met again, in the data or as a name of the schema, is a
@@ -111,7 +117,7 @@ class SaveWriterTest {
         assertSections(
                 vm,
                 // string, string?
-                "02 03 04" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "02 03 04" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 // Strings 0 to 4: m, a, b, c, e.
                 "01 05 6d 04  05 61 01 00  05 62 01 00  05 63 00 01  05 65 01 00",
                 NONE,
@@ -121,7 +127,7 @@ class SaveWriterTest {
                 "09 68 69  0c  00  04" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// A string is written in the JDK's compact form: Latin-1 when every unit fits a byte, UTF-16LE otherwise,
@@ -137,7 +143,7 @@ class SaveWriterTest {
 
         assertSections(
                 vm,
-                "01 03" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "01 03" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 "01 05 6d 04  05 65 01 00  05 6c 01 00  05 75 01 00  05 73 01 00",
                 NONE,
                 NONE,
@@ -146,7 +152,7 @@ class SaveWriterTest {
                 "01  05 e9  07 e5 65  0b 00 d8 78 00" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     @Test
@@ -159,7 +165,7 @@ class SaveWriterTest {
 
         assertSections(
                 vm,
-                "01 01" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "01 01" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 "01 05 6d 03  05 7a 01 00  05 6e 01 00  05 77 01 00",
                 NONE,
                 NONE,
@@ -167,7 +173,7 @@ class SaveWriterTest {
                 "00 00 00 80  00 00 c0 7f  00 00 c0 7f" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// Host variables are listed by path with their types, and only those of script-value types carry a value;
@@ -188,7 +194,7 @@ class SaveWriterTest {
         assertSections(
                 vm,
                 // Item, not nullable; i32. Item's codec is not needed: hero is the host's.
-                "02 05 11 49 74 65 6d 00 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "02 05 11 49 74 65 6d 00 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 NONE,
                 // hero, type 0, not saved; player.gold, type 1, saved. The read-only limit is not state.
                 "02 11 68 65 72 6f 00 00  2d 70 6c 61 79 65 72 2e 67 6f 6c 64 01 01",
@@ -198,7 +204,7 @@ class SaveWriterTest {
                 GENERATOR,
                 // speeds, length 2, one column "value" of f32: the canonical NaN and 1.5.
                 "01 19 73 70 65 65 64 73 02 01 15 76 61 6c 75 65 01  00 00 c0 7f  00 00 c0 3f",
-                NONE);
+                NO_COROUTINES);
     }
 
     @Test
@@ -211,7 +217,8 @@ class SaveWriterTest {
         assertSections(
                 vm,
                 // m.P with fields x (type 1) and name (type 2); i32; string.
-                "03  07 0d 6d 2e 50 02 05 78 01 11 6e 61 6d 65 02  00  03" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "03  07 0d 6d 2e 50 02 05 78 01 11 6e 61 6d 65 02  00  03" + NO_FUNCTION_EVENT_CODEC_OR_ENUM
+                        + NO_COROUTINE,
                 "01 05 6d 01 05 70 01 00",
                 NONE,
                 NONE,
@@ -219,7 +226,7 @@ class SaveWriterTest {
                 "03 00 00 00 05 61" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// A sum value is its tag, then the fields of the selected variant only: nothing of the others (FMT5).
@@ -235,7 +242,7 @@ class SaveWriterTest {
                 vm,
                 // m.E: A unit; B positional, one field of type 1; C named, field s of type 2. i32; string.
                 "03  08 0d 6d 2e 45 03 05 41 00 05 42 01 01 01 05 43 02 01 05 73 02  00  03"
-                        + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                        + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 "01 05 6d 02 05 65 01 00 05 66 01 00",
                 NONE,
                 NONE,
@@ -244,7 +251,7 @@ class SaveWriterTest {
                 "01 07 00 00 00  00" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// An engine struct without fields is one 0 byte per value, as a field and as an element.
@@ -260,7 +267,7 @@ class SaveWriterTest {
                 vm,
                 // m.H (field m of type 1, v of type 2); Marker, no field; i32; List<Marker>.
                 "04  07 0d 6d 2e 48 02 05 6d 01 05 76 02  07 19 4d 61 72 6b 65 72 00  00  0c 01"
-                        + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                        + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 // The module's name is the field name m, string 1.
                 "01 04 02 05 68 01 00 05 6e 01 03",
                 NONE,
@@ -271,7 +278,7 @@ class SaveWriterTest {
                 "00 01 00 00 00  01" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     @Test
@@ -283,7 +290,7 @@ class SaveWriterTest {
 
         assertSections(
                 vm,
-                "02 0c 01 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "02 0c 01 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 "01 05 6d 02 05 61 01 00 05 62 01 00",
                 NONE,
                 NONE,
@@ -291,7 +298,7 @@ class SaveWriterTest {
                 "01 01" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// A map is its live entries in insertion order: a key removed then inserted again comes last.
@@ -306,7 +313,7 @@ class SaveWriterTest {
         assertSections(
                 vm,
                 // Map<string, i32>; string; i32.
-                "03 0d 01 02 03 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "03 0d 01 02 03 00" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 "01 05 6d 01 15 73 74 6f 63 6b 01 00",
                 NONE,
                 NONE,
@@ -315,7 +322,7 @@ class SaveWriterTest {
                 "01" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// A capturing lambda is an object: its function's index, then its captures; the function's entry lists its
@@ -338,7 +345,7 @@ class SaveWriterTest {
                         // Function 1: a lambda of m in function 0, ordinal 1, its fingerprint, of type 0,
                         // capturing k of type 1.
                         + "    02 02 21 3c 6c 61 6d 62 64 61 3e 01 01 1b 44 a6 fe 80 df fc 14 00 01 05 6b 01"
-                        + "00 00 00",
+                        + "00 00 00" + NO_COROUTINE,
                 "01 02 01 05 66 01 00",
                 NONE,
                 NONE,
@@ -347,7 +354,7 @@ class SaveWriterTest {
                 "00" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// A function value of a module whose installation failed is unavailable: written as a reference to its
@@ -382,7 +389,7 @@ class SaveWriterTest {
                         + "    00 02 11 6d 61 6b 65 00 00 00 00 00 00 00 00 00 00 03"
                         // Function 2: the lambda of make, of type 0, capturing n of type 1.
                         + "    02 02 21 3c 6c 61 6d 62 64 61 3e 02 01 f4 f5 8e 93 17 fc 23 85 00 01 05 6e 01"
-                        + "00 00 00",
+                        + "00 00 00" + NO_COROUTINE,
                 // Only k is installed: kept of type 0, lambdas of type 2.
                 "01 05 6b 02 11 6b 65 70 74 01 00 1d 6c 61 6d 62 64 61 73 01 02",
                 NONE,
@@ -393,7 +400,7 @@ class SaveWriterTest {
                 "02 01" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// A cancelled subscription is one object for all its handles, with nothing but its state: no event, no
@@ -408,7 +415,7 @@ class SaveWriterTest {
 
         assertSections(
                 vm,
-                "01 0f" + NO_FUNCTION_EVENT_CODEC_OR_ENUM,
+                "01 0f" + NO_FUNCTION_EVENT_CODEC_OR_ENUM + NO_COROUTINE,
                 "01 05 6d 02 05 73 01 00 05 74 01 00",
                 NONE,
                 NONE,
@@ -416,7 +423,7 @@ class SaveWriterTest {
                 "00 00" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// A constant of a declared enum class without a codec is saved by its class's script name and its own name
@@ -428,7 +435,7 @@ class SaveWriterTest {
         assertSections(
                 vm,
                 // Direction, not nullable; no function, event or codec; one enum class, Direction (string 0).
-                "01 05 25 44 69 72 65 63 74 69 6f 6e 00  00 00 00  01 02",
+                "01 05 25 44 69 72 65 63 74 69 6f 6e 00  00 00 00  01 02" + NO_COROUTINE,
                 "01 05 6d 01 05 64 01 00",
                 NONE,
                 // An enum constant of enum class 0: NORTH.
@@ -437,7 +444,7 @@ class SaveWriterTest {
                 "01" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// One Java object held twice is written once, by its codec, and referred to twice (K6).
@@ -451,7 +458,7 @@ class SaveWriterTest {
         assertSections(
                 vm,
                 // Item, not nullable; no function or event; one codec, item; no enum class.
-                "01 05 11 49 74 65 6d 00  00 00  01 11 69 74 65 6d  00",
+                "01 05 11 49 74 65 6d 00  00 00  01 11 69 74 65 6d  00" + NO_COROUTINE,
                 "01 05 6d 02 05 69 01 00 05 6a 01 00",
                 NONE,
                 // A codec value of codec 0, its block of 4 bytes: the id 4, big-endian.
@@ -460,7 +467,7 @@ class SaveWriterTest {
                 "01 01" + NO_REGISTRY_LIST,
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 
     /// Events are numbered in the engine's declaration order, `b` before `a`, whatever order the walk meets them
@@ -485,7 +492,7 @@ class SaveWriterTest {
                         + "    02 02 06 01 01 9c 40 ad a7 6d 61 72 c5 00 00"
                         // Events: b (one parameter of type 2), then a.
                         + "02  05 62 01 02  05 61 00"
-                        + "00 00",
+                        + "00 00" + NO_COROUTINE,
                 "01 02 00",
                 NONE,
                 NONE,
@@ -495,6 +502,6 @@ class SaveWriterTest {
                 "02  00 01 00  01 01 01",
                 GENERATOR,
                 NONE,
-                NONE);
+                NO_COROUTINES);
     }
 }

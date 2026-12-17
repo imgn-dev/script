@@ -66,8 +66,8 @@ public final class SymbolInfo {
 
     /// Returns the symbol's type as a script writes it: a variable's, a constant's, a field's or a host array's
     /// type (`List<Monster>`); a function's, a method's or an operator's function type (`fn(i32) -> bool`), `self`
-    /// first for a method; an event's handler type; a type's, a variant's or a Java class's own type; a module's
-    /// name, a namespace's path.
+    /// first for a method, and `coroutine` before a coroutine function's (`coroutine fn(Npc)`); an event's handler
+    /// type; a type's, a variant's or a Java class's own type; a module's name, a namespace's path.
     ///
     /// @return the type
     /// @since 0.1.0

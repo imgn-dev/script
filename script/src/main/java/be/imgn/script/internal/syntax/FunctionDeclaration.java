@@ -3,7 +3,8 @@ package be.imgn.script.internal.syntax;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// `fn name(parameters) -> type { body }`, possibly preceded by `export` (design 4).
+/// `fn name(parameters) -> type { body }`, possibly preceded by `export` (design 4), or a coroutine function,
+/// `coroutine fn ...` (milestone 10 design 2.1).
 ///
 /// A declaration whose header could not be parsed after its name, or whose body was nested too deeply to parse, is
 /// kept with `broken` set, so that its name is still declared and its calls report nothing more.
@@ -11,11 +12,13 @@ import org.jspecify.annotations.Nullable;
 /// @param exported whether `export` precedes it
 /// @param published whether `export global` precedes it, which publishes it into the global scope (milestone 6
 ///     design 7.2); a published function is exported too
+/// @param coroutine whether `coroutine` precedes `fn`: a coroutine function, which only `start` runs
 /// @param returnType the declared return type, or `null` for a function that returns no value
 /// @param broken whether the parameters or the return type had a syntax error, or the body was abandoned (then empty)
 public record FunctionDeclaration(
         boolean exported,
         boolean published,
+        boolean coroutine,
         String name,
         SourceSpan nameSpan,
         List<Parameter> parameters,
@@ -34,7 +37,7 @@ public record FunctionDeclaration(
         var emptyBody =
                 new Block(List.of(), null, SourceSpan.emptyAt(body.span().start()));
         return new FunctionDeclaration(
-                exported, published, name, nameSpan, parameters, returnType, emptyBody, true, span);
+                exported, published, coroutine, name, nameSpan, parameters, returnType, emptyBody, true, span);
     }
 
     /// A parameter: a name and its type, or `self`, which has no type written (milestone 4 design 1.5).

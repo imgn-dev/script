@@ -23,7 +23,7 @@ public final class CollectionForms {
     /// Returns whether two values of `type`, both valid, can be compared with `==` and `!=` (milestone 4 design
     /// 1.3, milestone 5 design 1.6). A type that is neither a collection nor holds one has `==` when the
     /// operator table says so, which this does not decide: it returns `true` for any such type. A type that
-    /// holds a function type or `Subscription`, at any depth, has no `==`.
+    /// holds a function type, `Subscription` or `Coroutine`, at any depth, has no `==`.
     public static boolean hasEquality(Type type) {
         // A walk with a work list: recursive data reaches its own types again, each seen once in each position.
         var pending = new ArrayDeque<Position>();
@@ -36,6 +36,7 @@ public final class CollectionForms {
             }
             if (position.type() instanceof FunctionType
                     || position.type() == SubscriptionType.SUBSCRIPTION
+                    || position.type() == CoroutineType.COROUTINE
                     || (position.element() && !elementHasEquality(position.type()))) {
                 return false;
             }

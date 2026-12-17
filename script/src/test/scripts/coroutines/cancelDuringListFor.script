@@ -1,0 +1,19 @@
+// Cancelling a coroutine suspended in a loop over a list releases the list it holds and its element; an element
+// that is itself a collection of the list keeps its holder.
+// setup: function check as invariants.check
+var grid: List<List<i32>> = [[1, 2], [3]];
+
+coroutine fn walk() {
+    for row in grid {
+        print(row.length);
+        wait next;
+    }
+}
+
+let walker = start walk(); // expect: 2
+// snippet in cancelDuringListFor: void
+walker.cancel();
+invariants.check();
+grid[0].add(9);
+print(grid[0].length); // expect: 3
+// expect coroutines: 0

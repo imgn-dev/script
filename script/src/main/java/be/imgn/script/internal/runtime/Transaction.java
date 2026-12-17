@@ -17,17 +17,19 @@ import org.jspecify.annotations.Nullable;
 ///
 /// **Start.** It records each root's value: each module variable's and writable host variable's cell, each
 /// registry's array and number of subscriptions made, the handler of each entry of those arrays, the generator's
-/// state and a copy of the contents of each host array the engine opts into saves. Then it **retains** each
-/// counted object a root references directly: each cell's storage or function value, each entry's handler. So
-/// every object reachable from the roots keeps a second holder or a holder that never changes, and copy-on-write
-/// never changes it in place (TX5): the objects the recorded values reach are intact at the end.
+/// state and a copy of the contents of each host array the engine opts into saves, and opens the journal of the
+/// scheduler of coroutines, which records each coroutine before its first change (milestone 10 design 7.4). Then it
+/// **retains** each counted object a root references directly: each cell's storage or function value, each entry's
+/// handler. So every object reachable from the roots keeps a second holder or a holder that never changes, and
+/// copy-on-write never changes it in place (TX5): the objects the recorded values reach are intact at the end.
 ///
-/// **Commit** releases the retains. **Rollback**, in TX4's order: writes each recorded cell back, releasing what
-/// it holds now (the transaction's retain becomes the cell's); withdraws the subscriptions made since, releasing
-/// their handlers, gives back their handlers to the recorded entries the action cancelled (the transaction's
-/// retain becomes the entry's), releases the retains of the others, and puts each registry's array and counter
-/// back; restores the generator and the host arrays' contents, and sets the VM's size back. Counts that a
-/// throwable made dirty are not released into, but recounted at the end, which sets the size too.
+/// **Commit** releases the retains and closes the scheduler's journal. **Rollback**, in TX4's order: writes each
+/// recorded cell back, releasing what it holds now (the transaction's retain becomes the cell's); withdraws the
+/// subscriptions made since, releasing their handlers, gives back their handlers to the recorded entries the
+/// action cancelled (the transaction's retain becomes the entry's), releases the retains of the others, and puts
+/// each registry's array and counter back; rolls the scheduler back through its journal; restores the generator
+/// and the host arrays' contents, and sets the VM's size back. Counts that a throwable made dirty are not released
+/// into, but recounted at the end, which sets the size too.
 ///
 /// Used on the VM's thread, for one transaction, by [VmRuntime#transaction(Runnable)], which checks that it can
 /// start and refuses meanwhile what would change the VM's modules, definitions or limits ([HostEntryState]).
@@ -88,6 +90,7 @@ final class Transaction {
             hostArrays.add(new RecordedHostArray(binding, binding.length(), binding.contents()));
         }
         retainAll();
+        roots.scheduler().openJournal();
     }
 
     /// Runs `action` as a transaction on the VM whose roots are `roots`: commits if it returns, and rolls back if a
@@ -122,6 +125,7 @@ final class Transaction {
 
     /// Releases the retains: an object the action replaced is freed as usual.
     private void commit() {
+        roots.scheduler().closeJournal(true, !entryState.countsDirty());
         if (entryState.countsDirty()) {
             // The next recount sets the counts from the roots, which the retains are not.
             return;
@@ -164,6 +168,7 @@ final class Transaction {
             reinstate(entries[index], handlers[index], release);
         }
         registries.forEach(VmRoots.RecordedRegistry::reinstate);
+        roots.scheduler().closeJournal(false, release);
         roots.generator().restoreState(generatorState);
         hostArrays.forEach(RecordedHostArray::restore);
         if (release) {

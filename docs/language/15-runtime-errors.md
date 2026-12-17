@@ -8,7 +8,7 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 | `index out of bounds`                   | `substring` outside the string (M1); an array or list index outside `0..length`, `insert` outside `0..=length`, `removeAt` or `swapRemove` outside `0..length` (M5, 9.3) | M1, M5    |
 | `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9); an exception other than a trap thrown by the host's event trap listener during a raise from a script (M6, 12.5) | M2, M3, M4, M6 |
 | `java returned null`                    | `null` returned by a host function for a `string` (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a `null` record, or a `null` component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1) | M2, M3, M4 |
-| `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2) | M2, M5 |
+| `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2); a coroutine waiting for its own handle (M10, 13.4) | M2, M5, M10 |
 | `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5) | M3 |
 | `key not found`                         | `map[key]` read, or updated with `op=` or through a field, for an absent key (9.3) | M5 |
 | `collection modified during iteration`  | a change of the length of a collection a `for var` loop pins, or its replacement (9.6), or of a collection `removeWhere` or `sortBy` is calling its function for (M6, 9.3) | M5, M6 |
@@ -20,8 +20,9 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 | `vm size exceeded`                      | a change that would take the live data of the VM past its maximum size (M8, below); the message gives the limit (`vm size exceeded (limit 1000 bytes)`) | M8        |
 | `allocation budget exceeded`            | the call from the host allocated more bytes than the allocation budget of its VM (M8, below); the message gives the limit (`allocation budget exceeded (limit 100000 bytes)`) | M8 |
 | `string too large`                      | in a metered engine, a string longer than the longest its VM's limits allow, before it is built (M8, below); the message gives the limit (`string too large (limit 1000 units)`) | M8 |
-| `module disabled`                       | a call of a function, method or operator of a module the host disabled (`vm.disableModule`, M8, below), from the host, another module, a snippet, a function value or a Java callback; it names the disabled module | M8 |
+| `module disabled`                       | a call of a function, method or operator of a module the host disabled (`vm.disableModule`, M8, below), from the host, another module, a snippet, a function value or a Java callback, or a `start` of one of its coroutine functions (M10, 13.5); it names the disabled module | M8 |
 | `too many subscriptions`               | in a metered engine, a `subscribe` by a module that owns as many active subscriptions as its VM's `maxSubscriptions` allows (12.3); the message gives the limit (`too many subscriptions (limit 65536)`) | M8 |
+| `too many coroutines`                  | in a metered engine, a `start` by a module that started as many live coroutines as its VM's `maxCoroutines` allows, whatever module declares the coroutine function (13.2); the message gives the limit (`too many coroutines (limit 65536)`) | M10 |
 
 The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
 the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function
@@ -49,8 +50,9 @@ did before it threw is the host's. *(M5)* The changes made to collections stay t
 partial loops included, and no collection stays pinned or lent after a trap: the next call may change any of them.
 *(M8)* Unless the host made the call inside a **transaction** (`vm.transaction`): a trap that leaves the transaction
 undoes everything the calls inside it wrote to the VM's state, its module, global and host variables and what they
-hold, its subscriptions, its random generator and the host arrays the host saves with it. What is not the VM's state
-stays as it is: Java objects, host arrays the host does not save, what host functions did, and what was printed.
+hold, its subscriptions, *(M10)* its coroutines and their clock (13.5), its random generator and the host arrays the
+host saves with it. What is not the VM's state stays as it is: Java objects, host arrays the host does not save, what
+host functions did, and what was printed.
 
 *(M5)* **Collections too large for the heap.** Without a cap on collection lengths (*(M8)* in an engine without
 metering, or under a cap larger than the heap holds), a collection so large that the JVM cannot allocate it (`List.filled(2000000000, "x")` on a small heap) reaches the host as an `OutOfMemoryError`, not a trap.
@@ -87,10 +89,10 @@ host set traps before it is made, so the data never exceeds the maximum, not eve
 never larger than it allows. The size is a model of what the data takes, the same on every machine: each collection 64
 bytes, 24 per column of its elements and a row per element (1 byte per `bool` or tag, 4 per `i32` or `f32`, 8 per
 reference, 21 more per map entry); each string 48 bytes and 2 per UTF-16 unit, once per variable, element or capture
-that holds it; each function value with captures 96 bytes and 8 per capture; each variable its width. A collection or a
-function value counts once however many places hold it, from its creation until nothing holds it, so a call's
-temporaries count too while they live. Between calls the size depends on the state alone; the host reads it with
-`vm.size()`.
+that holds it; each function value with captures 96 bytes and 8 per capture; *(M10)* each live coroutine 96 bytes and
+4 or 8 per frame variable and result value (13.5); each variable its width. A collection or a function value counts
+once however many places hold it, from its creation until nothing holds it, so a call's temporaries count too while
+they live. Between calls the size depends on the state alone; the host reads it with `vm.size()`.
 
 **Allocation budget**, in a metered engine, bounds the bytes a call from the host allocates, whether its data lives
 on or not: each allocation is charged before it is made, by a model the same on every machine (a string 48 bytes and 2
@@ -102,7 +104,7 @@ The model prepays a collection's growth, so what a call allocates stays within w
 **longest collection** and the **longest string** cap lengths: a change that would make a collection longer, or a
 string operation whose result would be longer, traps with `collection too large` or `string too large` before it builds
 anything. Every limit's trap gives the limit in its message, in steps, bytes, elements or units, or as a
-count for `too many subscriptions`.
+count for `too many subscriptions` and `too many coroutines`.
 
 *(M8)* **Fault isolation.** The VM counts, for each installed module, the traps that name it: `vm.faultCount(module)`
 returns how many left a call from the host (a callback's trap that Java code then caught included) or a handler of an
@@ -125,6 +127,11 @@ leaves modules disabled or enabled as they are.
 A handler's trap is counted once as a fault, as above, costs its dispatch one of its module's 8 reported traps per
 dispatch in every engine, and 8,192 steps and 2,048 bytes in a metered one (12.5); a module that spends its share of a host raise is counted once and skipped for the
 rest of the raise.
+*(M10)* A coroutine's trap in a tick is handled as a handler's (13.5): counted once as a fault of the module whose
+code trapped, it costs the tick one of the reported traps of the coroutine's **starting** module, the module whose
+code ran `start`, and the tick resumes none of that module's other coroutines after its eighth. In a metered engine,
+the coroutines a module started spend its share of the tick, as handlers spend a share of a host raise: a module that
+spends it is counted once and skipped for the rest of the tick.
 
 **Call depth without metering.** In an engine without metering, and in a metered one whose thread stack is smaller
 than its call depth assumes, `call depth exceeded` is raised when script code overflows the JVM's thread stack, so runaway recursion still reaches the host as a trap. The depth at which it

@@ -41,6 +41,8 @@ class SchemaEvolutionTest {
 
     private static final String NOT_IN_THE_CODE = "was retired by a reload: it is not in the current code";
 
+    private static final float FRAME = 1f / 60;
+
     private final Metering metering;
     private final Engine engine;
     private final List<String> printed = new ArrayList<>();
@@ -1782,6 +1784,307 @@ class SchemaEvolutionTest {
                 "function 'm.f' of type 'fn(i32) -> i32' is not in the current code, held at 'm.g'",
                 "lambda 'm.<module initialiser>.<lambda>#1' is bound to the edited lambda"
                         + " 'm.<module initialiser>.<lambda>#2'");
+    }
+
+    // Coroutines (milestone 10 design 6.4).
+
+    @ParameterizedTest
+    @EnumSource
+    void anEditedCoroutineFunctionFailsByDefaultAndMayBeCancelledOrReset(Route route) {
+        var old = save(route, """
+                m:
+                coroutine fn walk(n: i32) {
+                    while true {
+                        wait next;
+                        print("old ${n}");
+                    }
+                }
+                start walk(1);
+                start walk(2);
+                """);
+        var current = """
+                m:
+                coroutine fn walk(n: i32) {
+                    wait next;
+                    print("new ${n}");
+                }
+                """;
+        assertUnresolved(old, Migration.DEFAULT, current, "coroutine 'm.walk' was edited");
+
+        var cancelled = restore(old, _ -> Resolution.cancel(), current);
+        cancelled.vm().advance(FRAME);
+        assertThat(printed).isEmpty();
+        var reset = restore(old, _ -> Resolution.reset(), current);
+        reset.vm().advance(FRAME);
+        reset.vm().advance(FRAME);
+
+        assertThat(cancelled.report()).containsExactly(new Mismatch.CoroutineChanged("m.walk", "was edited"));
+        assertThat(reset.report()).containsExactly(new Mismatch.CoroutineChanged("m.walk", "was edited"));
+        assertThat(printed).containsExactly("new 1", "new 2");
+        VmInvariants.check(cancelled.vm());
+        VmInvariants.check(reset.vm());
+    }
+
+    /// A coroutine function whose parameters changed, or that the current code lacks, accepts only `cancel`: a
+    /// reset could not hand it its parameters. Its coroutines' waiters are cancelled with them.
+    @ParameterizedTest
+    @EnumSource
+    void aCoroutineFunctionWithOtherParametersOrNoneAcceptsOnlyCancel(Route route) {
+        var old = save(route, """
+                m:
+                coroutine fn walk(n: i32) {
+                    wait 10.0;
+                }
+                coroutine fn gone() {
+                    wait 10.0;
+                }
+                coroutine fn watch(c: Coroutine) {
+                    wait c;
+                    print("watched");
+                }
+                start watch(start walk(1));
+                start gone();
+                """);
+        var current = """
+                m:
+                coroutine fn walk(s: string) {
+                    wait 10.0;
+                }
+                coroutine fn watch(c: Coroutine) {
+                    wait c;
+                    print("watched");
+                }
+                """;
+        assertUnresolved(
+                old,
+                _ -> Resolution.reset(),
+                current,
+                "coroutine 'm.walk' has other parameter types (not accepted: reset() is no answer to it)",
+                "coroutine 'm.gone' is not in the current code (not accepted: reset() is no answer to it)");
+
+        var cancelled = restore(old, _ -> Resolution.cancel(), current);
+        cancelled.vm().advance(FRAME);
+
+        assertThat(cancelled.report())
+                .containsExactly(
+                        new Mismatch.CoroutineChanged("m.walk", "has other parameter types"),
+                        new Mismatch.CoroutineChanged("m.gone", "is not in the current code"));
+        assertThat(printed).isEmpty();
+        assertThat(VmInvariants.liveCoroutines(cancelled.vm())).isZero();
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aThousandCoroutinesOfOneEditedFunctionMakeOneQuestion(Route route) {
+        var old = save(route, """
+                m:
+                coroutine fn walk(n: i32) {
+                    wait next;
+                }
+                for i in 0..1000 {
+                    start walk(i);
+                }
+                """);
+        var current = "m: coroutine fn walk(n: i32) { wait next; wait next; }";
+        var recorder = new Recorder(_ -> Resolution.reset());
+
+        var restored = restore(old, recorder, current);
+
+        assertThat(recorder.asked).containsExactly(new Mismatch.CoroutineChanged("m.walk", "was edited"));
+        assertThat(VmInvariants.liveCoroutines(restored.vm())).isEqualTo(1000);
+    }
+
+    /// A callee whose result type changed edits the fingerprint of the coroutine that waits on it, though its
+    /// text is the same: both are mismatches, which a migration resolves, never a crash.
+    @ParameterizedTest
+    @EnumSource
+    void aCalleeOfAnotherResultTypeIsAMismatchOfItsCaller(Route route) {
+        var old = save(route, """
+                lib:
+                export coroutine fn child() -> i32 {
+                    wait next;
+                    return 1;
+                }
+                """, """
+                m:
+                import lib;
+                coroutine fn owner() {
+                    let r = wait lib.child();
+                    print(r);
+                }
+                start owner();
+                """);
+        var lib = """
+                lib:
+                export coroutine fn child() -> string {
+                    wait next;
+                    return "one";
+                }
+                """;
+        var m = """
+                m:
+                import lib;
+                coroutine fn owner() {
+                    let r = wait lib.child();
+                    print(r);
+                }
+                """;
+        assertUnresolved(
+                old,
+                Migration.DEFAULT,
+                modules(lib, m),
+                "coroutine 'lib.child' has another result type",
+                "coroutine 'm.owner' was edited");
+
+        var reset = restore(
+                old,
+                mismatch -> ((Mismatch.CoroutineChanged) mismatch).coroutine().equals("m.owner")
+                        ? Resolution.reset()
+                        : Resolution.cancel(),
+                lib,
+                m);
+        reset.vm().advance(FRAME);
+        reset.vm().advance(FRAME);
+        reset.vm().advance(FRAME);
+
+        assertThat(printed).containsExactly("one");
+    }
+
+    /// A reset owner restarts and abandons its join: its owned child, of a function the current code lacks, is
+    /// cancelled without cancelling the owner; an owned child that is unchanged is cancelled by the reset.
+    @ParameterizedTest
+    @EnumSource
+    void aResetOwnerAbandonsItsOwnedChild(Route route) {
+        var old = save(route, """
+                m:
+                coroutine fn removed() -> i32 {
+                    wait next;
+                    return 1;
+                }
+                coroutine fn kept() -> i32 {
+                    wait next;
+                    print("kept finished");
+                    return 2;
+                }
+                coroutine fn owner() {
+                    let r = wait removed();
+                    print(r);
+                }
+                coroutine fn other() {
+                    let r = wait kept();
+                    print(r);
+                }
+                start owner();
+                start other();
+                """);
+        var current = """
+                m:
+                coroutine fn kept() -> i32 {
+                    wait next;
+                    print("kept finished");
+                    return 2;
+                }
+                coroutine fn owner() {
+                    wait next;
+                    print("owner again");
+                }
+                coroutine fn other() {
+                    wait next;
+                    print("other again");
+                }
+                """;
+
+        var restored = restore(
+                old,
+                mismatch -> ((Mismatch.CoroutineChanged) mismatch).reason().equals("was edited")
+                        ? Resolution.reset()
+                        : Resolution.cancel(),
+                current);
+        restored.vm().advance(FRAME);
+        restored.vm().advance(FRAME);
+
+        assertThat(restored.report())
+                .containsExactlyInAnyOrder(
+                        new Mismatch.CoroutineChanged("m.owner", "was edited"),
+                        new Mismatch.CoroutineChanged("m.other", "was edited"),
+                        new Mismatch.CoroutineChanged("m.removed", "is not in the current code"));
+        assertThat(printed).containsExactly("owner again", "other again");
+        assertThat(VmInvariants.liveCoroutines(restored.vm())).isZero();
+    }
+
+    /// A struct that gained a field of a type with a default value converts the values coroutines hold in their
+    /// frames as it converts the module's variables, without a question; the coroutine goes on with the converted
+    /// value.
+    @ParameterizedTest
+    @EnumSource
+    void aFrameVariableOfAStructThatGainedAFieldIsConverted(Route route) {
+        var old = save(route, """
+                m:
+                struct P { x: i32 }
+                var keep = P { x: 0 };
+                fn make() -> P {
+                    return P { x: 4 };
+                }
+                fn show(p: P) {
+                    print("${p.x}");
+                }
+                coroutine fn hold() {
+                    let p = make();
+                    wait next;
+                    show(p);
+                }
+                start hold();
+                """);
+        var current = """
+                m:
+                struct P { x: i32, y: i32 }
+                var keep = P { x: 0, y: 0 };
+                fn make() -> P {
+                    return P { x: 4, y: 0 };
+                }
+                fn show(p: P) {
+                    print("${p.x} ${p.y}");
+                }
+                coroutine fn hold() {
+                    let p = make();
+                    wait next;
+                    show(p);
+                }
+                """;
+
+        var restored = restore(old, Migration.DEFAULT, current);
+        restored.vm().advance(FRAME);
+
+        assertThat(restored.report()).isEmpty();
+        assertThat(printed).containsExactly("4 0");
+    }
+
+    /// A module that started coroutines and that the restore drops (X8) leaves its coroutines cancelled; renamed,
+    /// it keeps them running.
+    @Test
+    void theCoroutinesOfADroppedStartingModuleAreCancelledAndThoseOfARenamedOneGoOn() {
+        var lib = """
+                lib:
+                export coroutine fn work() {
+                    while true {
+                        wait next;
+                        print("working");
+                    }
+                }
+                """;
+        var bytes = save(lib, "starter: import lib;\nstart lib.work();");
+
+        var dropped = restore(bytes, _ -> Resolution.drop(), lib);
+        dropped.vm().advance(FRAME);
+        assertThat(printed).isEmpty();
+        assertThat(VmInvariants.liveCoroutines(dropped.vm())).isZero();
+        var renamed = restore(bytes, _ -> Resolution.rename("boot"), lib, "boot: import lib;");
+        renamed.vm().advance(FRAME);
+
+        assertThat(dropped.report()).containsExactly(new Mismatch.ModuleMissing("starter"));
+        assertThat(renamed.report()).containsExactly(new Mismatch.ModuleMissing("starter"));
+        assertThat(printed).containsExactly("working");
+        assertThat(VmInvariants.liveCoroutines(renamed.vm())).isEqualTo(1);
     }
 
     /// How the state of an old version of the code meets the current code.

@@ -414,6 +414,8 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
 
     @Override
     public void registryList(int event, int[] subscriptions) {
+        // The skeleton has a root per entry of the list, which the coroutines' roots follow.
+        roots += subscriptions.length;
         var path = context.decisions().eventPaths()[event];
         if (path == null) {
             return;
@@ -429,6 +431,16 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
 
     private static boolean isActive(Subscription subscription) {
         return !subscription.isCancelled();
+    }
+
+    @Override
+    public void coroutineVariable(int entry, int variable) {
+        beginRoot(Purpose.COROUTINE_VARIABLE);
+    }
+
+    @Override
+    public void coroutineResult(int entry) {
+        beginRoot(Purpose.COROUTINE_RESULT);
     }
 
     @Override
@@ -655,6 +667,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
                         ? context.fillers().emptyStorage((CollectionType) leaf.current())
                         : objects[reference - 1];
             case SUBSCRIPTION -> objects[reference];
+            case COROUTINE -> context.coroutines().frame(reference);
             default -> functionOf(leaf.current(), reference);
         };
     }
@@ -755,7 +768,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
     void onEnd(Frame<Build> frame) {
         var build = Objects.requireNonNull(frame.state());
         var purpose = build.purpose();
-        var isRoot = purpose == Purpose.MODULE_VARIABLE || purpose == Purpose.HOST_VARIABLE;
+        var isRoot = purpose != Purpose.CONTENTS && purpose != Purpose.NOTHING;
         if (frame.field() >= 0 || !isRoot || !(build.target() instanceof ScalarTarget.Box box)) {
             return;
         }
@@ -771,6 +784,13 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
             }
             case HOST_VARIABLE ->
                 hostValues.add(new DetachedState.HostValue(Objects.requireNonNull(name), box.scalars()));
+            case COROUTINE_VARIABLE -> {
+                var savedRoot = context.skeleton().roots().get(root);
+                context.coroutines().storeVariable(savedRoot.owner(), savedRoot.position(), box.scalars());
+            }
+            case COROUTINE_RESULT ->
+                context.coroutines()
+                        .storeResult(context.skeleton().roots().get(root).owner(), box.scalars());
             default -> {
                 // A capture's or a handler's value, taken when its object ends.
             }
@@ -789,6 +809,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
     /// @param log the migration log
     /// @param layouts the layouts of the current types
     /// @param inputLength the length of the save, which bounds the work of indexing maps
+    /// @param coroutines the coroutines rebuilt
     record Context(
             SaveSkeleton skeleton,
             ValueWalk walk,
@@ -799,7 +820,8 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
             Decisions decisions,
             MigrationLog log,
             Layouts layouts,
-            int inputLength) {}
+            int inputLength,
+            RestoredCoroutines coroutines) {}
 
     /// The state of one sequence: its values' plan, the positions of their scalars in the layout of the target
     /// they go to, the holder whose path names them (an object's index, or a root's plus the number of objects),
@@ -846,6 +868,8 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         CONTENTS,
         MODULE_VARIABLE,
         HOST_VARIABLE,
+        COROUTINE_VARIABLE,
+        COROUTINE_RESULT,
         NOTHING
     }
 }

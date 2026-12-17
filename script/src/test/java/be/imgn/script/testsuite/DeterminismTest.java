@@ -155,6 +155,7 @@ class DeterminismTest {
                         snippet.text(),
                         setup,
                         snippet.inspections(),
+                        snippet.advances(),
                         snippet.module()));
             } else {
                 sections.add(section);

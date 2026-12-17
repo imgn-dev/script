@@ -1,0 +1,16 @@
+// A trap in a tick ends its coroutine only: the coroutines resumed before it in the tick ran, and the tick throws
+// the trap.
+coroutine fn steady() {
+    wait next;
+    print("steady"); // expect: steady
+}
+
+coroutine fn faulty(n: i32) {
+    wait next;
+    print(10 / n); // expect trap: integer division by zero
+}
+
+start steady();
+start faulty(0);
+// advance: 0.016
+// expect coroutines: 0

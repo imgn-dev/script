@@ -1,0 +1,21 @@
+// setup: transactional
+// setup: function advance
+// A cancel inside a rolled-back transaction is undone, and so is the tick that then dropped the cancelled coroutine
+// from the list: the coroutine is back in the list, waiting for the next tick.
+// expect: a 1
+var resumes = 0;
+coroutine fn looping() {
+    while true {
+        wait next;
+        resumes += 1;
+        print("a ${resumes}");
+    }
+}
+let handle = start looping();
+// advance: 0.016
+// snippet in rollbackCancel: void
+handle.cancel();
+advance(0.016);
+let empty: List<i32> = [];
+print(empty[0]); // expect trap: index out of bounds
+// expect coroutines: 1

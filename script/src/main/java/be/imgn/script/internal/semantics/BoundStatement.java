@@ -288,6 +288,69 @@ public sealed interface BoundStatement {
         }
     }
 
+    /// A suspension of a coroutine (milestone 10 design 2.3): `wait next;`, `wait seconds;`, `wait handle;` or the
+    /// `wait` of `wait f(args)`, a statement of a coroutine function's body only, which lowering turns into a
+    /// [Suspend]; `wait until c;` is bound as a loop of `wait next;`, and the result of `wait f(args)` as a
+    /// [BoundExpression.JoinResult] right after it. It completes normally: the coroutine goes on after it when it
+    /// resumes.
+    ///
+    /// @param form which wait
+    /// @param operand the seconds, an `f32`, for [WaitForm#SECONDS]; the handle, a `Coroutine`, for
+    ///     [WaitForm#HANDLE]; the [BoundExpression.Start] of the owned child for [WaitForm#CALL]; `null` for
+    ///     [WaitForm#NEXT]
+    /// @param until whether it is the `wait next;` of a `wait until c;`, which inspection describes as waiting
+    ///     until a condition (milestone 10 design 8)
+    record Wait(WaitForm form, @Nullable BoundExpression operand, boolean until, SourceSpan span)
+            implements BoundStatement {
+
+        @Override
+        public boolean completesNormally() {
+            return operand == null || ExpressionCompletion.completesNormally(operand);
+        }
+    }
+
+    /// The forms of [Wait] (milestone 10 design 2.3).
+    enum WaitForm {
+        /// `wait next;`: resumes at the next tick.
+        NEXT,
+        /// `wait seconds;`: resumes at the first tick whose clock reaches the deadline.
+        SECONDS,
+        /// `wait handle;`: resumes once the coroutine finished, and is cancelled if it ends otherwise.
+        HANDLE,
+        /// `wait f(args)`: starts the owned child, then waits for it as [#HANDLE] does.
+        CALL
+    }
+
+    /// A lowered [Wait] (milestone 10 design 4.2, 4.3), which only lowering creates: it records the wait, spills
+    /// the frame variables of its live set into the frame and returns from the resume method; the resume of its
+    /// state reloads them and goes on after it.
+    ///
+    /// @param state its state index, from 1, in source order
+    /// @param liveSet the frame variables live here (milestone 10 design 4.2), in frame order, which the spill
+    ///     and the reload move
+    /// @param form which wait
+    /// @param operand the operand of the [Wait], lowered; `null` for [WaitForm#NEXT]
+    /// @param checksPins whether the borrow checker asserts here that the coroutine's call left nothing on the pin
+    ///     stack (milestone 10 design 4.3)
+    record Suspend(
+            int state,
+            List<CoroutineFrameLayout.FrameVariable> liveSet,
+            WaitForm form,
+            @Nullable BoundExpression operand,
+            boolean checksPins,
+            SourceSpan span)
+            implements Lowered {
+
+        public Suspend {
+            liveSet = List.copyOf(liveSet);
+        }
+
+        @Override
+        public boolean completesNormally() {
+            return true;
+        }
+    }
+
     /// Releases what a jump leaves (milestone 5 design 5.4 rule 4), which only lowering creates, right before the
     /// jump, or before the register writes of a `return`: each counted local of the blocks left, innermost first,
     /// then the pin stack unwound to the depth recorded by the outermost operation left. The code generator finds

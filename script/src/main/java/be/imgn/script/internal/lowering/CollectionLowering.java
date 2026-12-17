@@ -320,8 +320,10 @@ final class CollectionLowering {
             case BoundExpression.FunctionConstant _ -> Value.borrowed(expression, Protections.Source.STABLE);
             case BoundExpression.Lambda lambda -> lowerer.lambdas().create(lambda);
             case BoundExpression.ValueCall call -> callValue(call);
-            case BoundExpression.Call _, BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
-                produced(lowerer.lowerOrdinary(expression));
+            case BoundExpression.Call _,
+                    BoundExpression.OperatorCall _,
+                    BoundExpression.UnaryOperatorCall _,
+                    BoundExpression.JoinResult _ -> produced(lowerer.lowerOrdinary(expression));
             default -> retained(lowerer.lowerOrdinary(expression));
         };
     }

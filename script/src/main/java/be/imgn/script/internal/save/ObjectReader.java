@@ -88,7 +88,8 @@ final class ObjectReader {
             case SaveFormat.OBJECT_FUNCTION -> readFunction(index, offset, sink);
             case SaveFormat.OBJECT_SUBSCRIPTION -> readSubscription(index, offset, sink);
             case SaveFormat.OBJECT_COROUTINE ->
-                throw input.failure(offset, "a coroutine object: format " + SaveFormat.VERSION + " saves none");
+                throw input.failure(
+                        offset, "a coroutine object: no format saves one, a coroutine being an entry of COROUTINES");
             default -> throw input.failure(offset, "unknown object kind " + kind);
         }
     }
@@ -112,6 +113,7 @@ final class ObjectReader {
         var immortal = input.readFlag("an immortal");
         var length = input.readLength(ColumnStorage.maximumLength(), 1, "elements");
         objects.define(index, offset, SaveFormat.OBJECT_LIST, type);
+        objects.setLength(index, length);
         sink.beginList(index, type, immortal, length);
         sequences.read(((SavedType.Sequence) schema.type(type)).element(), length, sink);
     }
@@ -122,6 +124,7 @@ final class ObjectReader {
         var immortal = input.readFlag("an immortal");
         var count = input.readLength(MapStorage.maximumEntries(), ENTRY_BYTES, "entries");
         objects.define(index, offset, SaveFormat.OBJECT_MAP, type);
+        objects.setLength(index, count);
         sink.beginMap(index, type, immortal, count);
         var keysOffset = input.position();
         input.context().setPart("keys");

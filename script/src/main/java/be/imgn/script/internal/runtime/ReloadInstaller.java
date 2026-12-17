@@ -105,6 +105,7 @@ final class ReloadInstaller {
                     UninitialisedReads.check(runtime);
                 }
                 entryState.settle();
+                journal.commit();
                 completed = true;
             } finally {
                 if (!completed) {
@@ -575,6 +576,8 @@ final class ReloadInstaller {
         for (var subscription : state.keptSubscriptions()) {
             reloadSwitch.setHandler(subscription.subscription(), subscription.handler());
         }
+        var coroutines = state.coroutines();
+        runtime.scheduler().restore(coroutines.clock(), coroutines.tick(), coroutines.live());
         reloadSwitch.recount();
     }
 

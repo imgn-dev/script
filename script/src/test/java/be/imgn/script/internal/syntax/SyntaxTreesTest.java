@@ -74,6 +74,9 @@ class SyntaxTreesTest {
                 return Some(1);
             }
 
+            coroutine fn walk(steps: i32) { wait next; wait 0.5; wait until steps > 0; let late = wait 1; }
+            fn begin() { let walking = start walk(1); }
+
             on tick(dt) { print(dt); }
             let broken = ;
             """;

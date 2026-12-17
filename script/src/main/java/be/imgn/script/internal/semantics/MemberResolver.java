@@ -13,11 +13,10 @@ import org.jspecify.annotations.Nullable;
 
 /// Resolves member accesses (design 6.3, 6.4, 7): by receiver, the constants of the built-in types and namespaces
 /// (`i32.max`, `math.pi`), the functions of namespaces (`math.sqrt(x)`), the members of global namespaces
-/// (`character.current.MOD`, through [GlobalPathResolver]), and the methods and properties of values
-/// (`x.isNaN()`, `s.length`). A reserved name of a later milestone as the receiver is reported as such, before
-/// any member is looked up. The static members of a declared Java class named as the receiver, and the members of a
-/// value of a declared class or nullable type, are bound by [JavaMemberBinder] (milestone 3 design 4.1). The
-/// conversion forms of `i32` and `f32` are bound by [JavaConversionFormBinder] (milestone 3 design 4.5).
+/// (`character.current.MOD`, through [GlobalPathResolver]), and the methods and properties of values (`x.isNaN()`,
+/// `s.length`). The static members of a declared Java class named as the receiver, and the members of a value of a
+/// declared class or nullable type, are bound by [JavaMemberBinder] (milestone 3 design 4.1). The conversion forms of
+/// `i32` and `f32` are bound by [JavaConversionFormBinder] (milestone 3 design 4.5).
 final class MemberResolver {
 
     /// How diagnostics describe a method named through its type: `'Money.dollars' is a method, not a value`.
@@ -80,9 +79,8 @@ final class MemberResolver {
         if (receiver.type() instanceof CollectionType type) {
             return expressions.collections().bindProperty(receiver, type, access);
         }
-        if (receiver.type() == SubscriptionType.SUBSCRIPTION) {
-            reportSubscriptionMember(receiver, access);
-            return new BoundExpression.ErrorExpression(access.span());
+        if (receiver.type() == SubscriptionType.SUBSCRIPTION || receiver.type() == CoroutineType.COROUTINE) {
+            return bindHandleProperty(receiver, access);
         }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
@@ -229,14 +227,11 @@ final class MemberResolver {
         if (CollectionBinder.namesFilled(predeclared, access)) {
             return expressions.collections().bindFilled(predeclared.name(), call, expected);
         }
-        var conversionForm =
-                predeclared.available() ? JavaConversionForm.lookup(predeclared.name(), access.name()) : null;
+        var conversionForm = JavaConversionForm.lookup(predeclared.name(), access.name());
         if (conversionForm != null) {
             return conversionForms.bind(conversionForm, call);
         }
-        var forms = predeclared.available()
-                ? BuiltinTable.namespaceFunction(predeclared.name(), access.name())
-                : List.<BuiltinFunction>of();
+        var forms = BuiltinTable.namespaceFunction(predeclared.name(), access.name());
         return forms.isEmpty() ? expressions.bindCallOfValue(access, call) : bindNamespaceCall(forms, access, call);
     }
 
@@ -251,6 +246,9 @@ final class MemberResolver {
         }
         if (receiver.type() == SubscriptionType.SUBSCRIPTION) {
             return bindSubscriptionCall(receiver, access, call);
+        }
+        if (receiver.type() == CoroutineType.COROUTINE) {
+            return bindCoroutineCall(receiver, access, call);
         }
         return receiver.type() instanceof CollectionType type
                 ? expressions.collections().bindMethodCall(receiver, type, access, call)
@@ -272,6 +270,56 @@ final class MemberResolver {
             return new BoundExpression.ErrorExpression(call.span());
         }
         return new BoundExpression.SubscriptionCall(cancel, "", receiver, call.span());
+    }
+
+    /// Binds `receiver.name` where the receiver is a `Subscription` or a `Coroutine` handle: the handle's property
+    /// `done` (milestone 10 design 2.5), or a report of anything else, a subscription having no property.
+    private BoundExpression bindHandleProperty(BoundExpression receiver, Expression.MemberAccess access) {
+        if (receiver.type() == SubscriptionType.SUBSCRIPTION) {
+            reportSubscriptionMember(receiver, access);
+            return new BoundExpression.ErrorExpression(access.span());
+        }
+        if (access.name().equals(BoundExpression.CoroutineMember.DONE.memberName())) {
+            return new BoundExpression.CoroutineCall(BoundExpression.CoroutineMember.DONE, receiver, access.span());
+        }
+        reportCoroutineMember(receiver, access);
+        return new BoundExpression.ErrorExpression(access.span());
+    }
+
+    /// Binds `receiver.name(arguments)` where the receiver is a `Coroutine` handle (milestone 10 design 2.5): its
+    /// method `cancel()`, or a report of anything else, the arguments still bound for their own errors: calling
+    /// `done` calls a `bool` (E0208).
+    private BoundExpression bindCoroutineCall(
+            BoundExpression receiver, Expression.MemberAccess access, Expression.CallExpression call) {
+        var arguments = expressions.bindArgumentValues(call.arguments(), List.of());
+        var cancel = BoundExpression.CoroutineMember.CANCEL;
+        if (access.name().equals(BoundExpression.CoroutineMember.DONE.memberName())) {
+            context.report(DiagnosticCode.NOT_CALLABLE, access.span(), BuiltinType.BOOL.displayName());
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        if (!access.name().equals(cancel.memberName())) {
+            reportCoroutineMember(receiver, access);
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        if (!arguments.isEmpty()) {
+            expressions.reportArgumentCount(cancel.memberName(), 0, arguments.size(), call.span());
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        return new BoundExpression.CoroutineCall(cancel, receiver, call.span());
+    }
+
+    /// Reports `access`, a member of the handle `receiver` that is neither its property `done` read nor its method
+    /// `cancel` called: `cancel` must be called (E0207), and a handle has no other member (E0230).
+    private void reportCoroutineMember(BoundExpression receiver, Expression.MemberAccess access) {
+        if (access.name().equals(BoundExpression.CoroutineMember.CANCEL.memberName())) {
+            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), access.name());
+        } else {
+            context.report(
+                    DiagnosticCode.MEMBER_NOT_FOUND,
+                    access.nameSpan(),
+                    receiver.type().displayName(),
+                    access.name());
+        }
     }
 
     /// Reports `access`, a member of the subscription `receiver` that is not called, or not `cancel`: `cancel`
@@ -418,9 +466,7 @@ final class MemberResolver {
     }
 
     private void reportPredeclaredMemberAssigned(PredeclaredName receiver, Expression.MemberAccess access) {
-        if (!receiver.available()) {
-            context.report(DiagnosticCode.NOT_SUPPORTED_YET, access.receiver().span(), receiver.name());
-        } else if (BuiltinTable.constant(receiver.name(), access.name()) != null) {
+        if (BuiltinTable.constant(receiver.name(), access.name()) != null) {
             context.reportNotAssignable(access.span(), qualifiedName(access), "a constant");
         } else if (!BuiltinTable.namespaceFunction(receiver.name(), access.name())
                 .isEmpty()) {
@@ -473,7 +519,7 @@ final class MemberResolver {
             return null;
         }
         var predeclared = PredeclaredNames.lookup(name.name());
-        if (predeclared != null && predeclared.available()) {
+        if (predeclared != null) {
             context.recordName(name.name(), name.span());
             context.recordPredeclaredMembers(access.nameSpan(), name.name());
         }
@@ -482,10 +528,6 @@ final class MemberResolver {
 
     /// Binds a member of a predeclared type or namespace used as a value: one of its constants.
     private BoundExpression bindPredeclaredMember(PredeclaredName receiver, Expression.MemberAccess access) {
-        if (!receiver.available()) {
-            context.report(DiagnosticCode.NOT_SUPPORTED_YET, access.receiver().span(), receiver.name());
-            return new BoundExpression.ErrorExpression(access.span());
-        }
         var constant = BuiltinTable.constant(receiver.name(), access.name());
         if (constant != null) {
             var type = constant instanceof Integer ? BuiltinType.I32 : BuiltinType.F32;

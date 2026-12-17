@@ -60,7 +60,7 @@ public final class Resolution {
     }
 
     /// Resets what changed: a module variable runs its initialiser, a field takes its default or its type's zero
-    /// value, a host variable keeps the host's value.
+    /// value, a host variable keeps the host's value, a changed coroutine function's saved coroutines restart.
     ///
     /// @return the resolution
     /// @since 0.1.0
@@ -131,7 +131,8 @@ public final class Resolution {
     }
 
     /// Cancels: the subscriptions whose handler is a missing function, or that are active on a missing event,
-    /// load cancelled; other holders of a missing function's values get unavailable values.
+    /// load cancelled; other holders of a missing function's values get unavailable values; the saved coroutines of
+    /// a changed coroutine function load cancelled.
     ///
     /// @return the resolution
     /// @since 0.1.0

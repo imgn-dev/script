@@ -1,0 +1,17 @@
+// The alias of a `for var` loop cannot outlive a suspension: a `wait` in its body is not allowed, at any depth
+// (E0313).
+var items: List<i32> = [1, 2];
+
+coroutine fn bump() {
+    for var item in items {
+        item += 1;
+        wait next; // expect error E0313: 'wait' is not allowed in a 'for var' loop: its alias cannot outlive the suspension
+    }
+    for var item in items {
+        for i in 0..2 {
+            if i == 1 {
+                wait until item > 0; // expect error E0313: 'wait' is not allowed in a 'for var' loop: its alias cannot outlive the suspension
+            }
+        }
+    }
+}

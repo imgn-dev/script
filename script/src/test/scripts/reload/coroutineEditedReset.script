@@ -1,0 +1,32 @@
+// A reload that edits the body of a coroutine function, answered with reset, restarts each of its coroutines in
+// the new code with the parameters it was started with, at the next tick; its locals start over.
+// module: quest
+coroutine fn walk(n: i32) {
+    var step = 0;
+    while true {
+        print("old ${n} ${step}");
+        step += 1;
+        wait next;
+    }
+}
+// snippet in quest: void
+start walk(1); // expect: old 1 0
+// advance: 0.016
+// expect: old 1 1
+// setup: migration reset coroutine quest.walk
+// reload: quest
+// expect: migration: coroutine 'quest.walk' was edited
+coroutine fn walk(n: i32) {
+    var step = 10;
+    while step < 12 {
+        print("new ${n} ${step}");
+        step += 1;
+        wait next;
+    }
+}
+// snippet in quest: void
+print("reloaded"); // expect: reloaded
+// advance: 0.016 x3
+// expect: new 1 10
+// expect: new 1 11
+// expect coroutines: 0

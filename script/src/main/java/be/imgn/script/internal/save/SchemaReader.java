@@ -37,18 +37,24 @@ final class SchemaReader {
     private int[] typeOffsets = new int[0];
     private int typeCount;
 
-    private SchemaReader(SaveInput input) {
+    /// The format version of the save: version 1 has no coroutine type, function or count.
+    private final int version;
+
+    private SchemaReader(SaveInput input, int version) {
         this.input = input;
         this.context = input.context();
+        this.version = version;
     }
 
     /// Reads the section's content from `input` and returns the schema with its type table's lookups. A struct
     /// without fields must have a name `fieldlessStructs` accepts, if it is not `null` (V4's engine-struct rule,
-    /// which only a restoring engine can check).
+    /// which only a restoring engine can check). In version 2, the section ends with the number of coroutines, at
+    /// most `bytesAfter`, the bytes after the section, since each takes at least one (milestone 10 design 6.1).
     ///
     /// @throws be.imgn.script.InvalidSaveException if the section is malformed
-    static CheckedSchema read(SaveInput input, @Nullable Predicate<String> fieldlessStructs) {
-        var reader = new SchemaReader(input);
+    static CheckedSchema read(
+            SaveInput input, @Nullable Predicate<String> fieldlessStructs, int version, long bytesAfter) {
+        var reader = new SchemaReader(input, version);
         var table = reader.readTypes();
         if (fieldlessStructs != null) {
             reader.checkFieldlessStructs(fieldlessStructs);
@@ -59,7 +65,8 @@ final class SchemaReader {
         var codecs = reader.readNames("codec");
         var enumClasses = reader.readNames("enum class");
         context(input).clearPart();
-        var schema = new SavedSchema(reader.types, functions, events, codecs, enumClasses);
+        var coroutineCount = version == SaveFormat.VERSION_1 ? 0 : reader.readCoroutineCount(bytesAfter);
+        var schema = new SavedSchema(reader.types, functions, events, codecs, enumClasses, coroutineCount);
         return new CheckedSchema(schema, table);
     }
 
@@ -107,6 +114,12 @@ final class SchemaReader {
                     SaveFormat.TYPE_NULLABLE_STRING,
                     SaveFormat.TYPE_SUBSCRIPTION,
                     SaveFormat.TYPE_UNIT -> SavedType.Simple.of(kind);
+            case SaveFormat.TYPE_COROUTINE -> {
+                if (version == SaveFormat.VERSION_1) {
+                    throw input.failure(offset, "unknown type kind " + kind);
+                }
+                yield SavedType.Simple.of(kind);
+            }
             case SaveFormat.TYPE_DECLARED_CLASS, SaveFormat.TYPE_OPAQUE_CLASS ->
                 new SavedType.JavaClass(kind, input.readString("a class name"), input.readFlag("a nullable"));
             case SaveFormat.TYPE_STRUCT -> readStruct(offset);
@@ -220,10 +233,44 @@ final class SchemaReader {
         var lambdaDepths = new int[count];
         for (var index = 0; index < count; index++) {
             context.setPart("function", null, index);
-            functions.add(new FunctionEntryReader(input, types, functions, lambdaDepths).read(index));
+            functions.add(new FunctionEntryReader(input, types, functions, lambdaDepths, version).read(index));
         }
+        checkCallees(functions);
         context.clearPart();
         return functions;
+    }
+
+    /// Checks that the callee of each `wait f(args)` state of each coroutine function of `functions` is a coroutine
+    /// function entry (milestone 10 design 6.3), which may come after its caller.
+    private void checkCallees(List<SavedFunctionEntry> functions) {
+        for (var index = 0; index < functions.size(); index++) {
+            var coroutine = functions.get(index).coroutine();
+            if (coroutine == null) {
+                continue;
+            }
+            for (var state = 0; state < coroutine.states().size(); state++) {
+                var callee = coroutine.states().get(state).callee();
+                if (callee >= 0
+                        && (callee >= functions.size()
+                                || functions.get(callee).kind() != SaveFormat.FUNCTION_COROUTINE)) {
+                    context.setPart("function", null, index);
+                    throw input.failure(
+                            coroutine.offset(),
+                            "the callee " + callee + " of state " + (state + 1) + " is no coroutine function");
+                }
+            }
+        }
+    }
+
+    /// Reads the number of coroutines, which ends the section in version 2, at most `bytesAfter`.
+    private int readCoroutineCount(long bytesAfter) {
+        var offset = input.position();
+        var count = input.readVarint();
+        if (count > bytesAfter) {
+            throw input.failure(offset, count + " coroutines, but only " + bytesAfter + " bytes follow the section");
+        }
+        SaveWork.charge(count + 1);
+        return (int) count;
     }
 
     private List<SavedEvent> readEvents() {

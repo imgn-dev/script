@@ -27,6 +27,7 @@ final class OutcomeComparison {
         compareTrap(script.expectedTrap().orElse(null), outcome.trap(), mismatches);
         compareTrapOwner(script.expectedTrapOwner().orElse(null), outcome.trap(), mismatches);
         compareFaults(script.expectedFaults().orElse(null), outcome.faultCounts(), mismatches);
+        compareCoroutines(script.expectedCoroutines().orElse(null), outcome.liveCoroutines(), mismatches);
         return mismatches;
     }
 
@@ -118,6 +119,15 @@ final class OutcomeComparison {
                         + ", but " + (found == null ? "it is not installed" : "its count is " + found));
             }
         });
+    }
+
+    /// Compares the live coroutines the file expects at its end with the VM's (milestone 10).
+    private static void compareCoroutines(
+            Expectation.@Nullable ExpectedCoroutines expected, int actual, List<String> mismatches) {
+        if (expected != null && expected.count() != actual) {
+            mismatches.add("expected coroutines at line " + expected.commentLine() + ": " + expected.count() + ", but "
+                    + actual + " live");
+        }
     }
 
     /// Compares the install trap each module section expects with the trap its installation raised, by module.

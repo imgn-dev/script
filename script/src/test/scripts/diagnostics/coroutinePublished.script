@@ -1,0 +1,4 @@
+// A coroutine function cannot be published into the global scope (E0311).
+export global coroutine fn ask() { // expect error E0311: 'ask' is a coroutine: it cannot be published into the global scope
+    wait next;
+}

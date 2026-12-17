@@ -1,0 +1,17 @@
+// A collection parameter is the coroutine's own: the caller's later changes do not reach it, and it lives across
+// every suspension.
+var items: List<i32> = [1, 2];
+
+coroutine fn hold(list: List<i32>) {
+    wait next;
+    print(list.length); // expect: 2
+    wait next;
+    print(list[1]);     // expect: 2
+}
+
+start hold(items);
+// snippet in collectionParameterSurvives: void
+items[1] = 20;
+items.add(3);
+// advance: 0.016 x2
+// expect coroutines: 0

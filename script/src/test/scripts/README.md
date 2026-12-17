@@ -36,33 +36,38 @@ listener and what a trap leaves pinned or borrowed, and the allowance of 8 repor
 `subscriptions/` for subscriptions: the `Subscription` type and
 its rules, `subscribe` and `cancel`, their order among declared handlers, the changes a handler makes during a
 dispatch, and the subscriptions of a failed installation), `saves/` for saves and restores in the middle of a
-file (`// setup: save and restore`): values of every kind, sharing, subscriptions, the generator, host arrays and
-fixture objects, one behaviour per file, and `evolution/` for restores of changed code (`// restore:`): one file per
-kind of mismatch, its report when unresolved and the effect of each answer; `reload/` for reloads of modules in the
-running VM (`// reload:`): batches, additions, rollback, handlers, retired functions and cycles, with `evolution/`
-for one file per kind of mismatch a reload meets; `limits/` for the resource limits of a metered
+file (`// setup: save and restore`): values of every kind, sharing, subscriptions, the generator, host arrays,
+fixture objects and coroutines, one behaviour per file, and `evolution/` for restores of changed code (`// restore:`):
+one file per kind of mismatch, its report when unresolved and the effect of each answer; `reload/` for reloads of
+modules in the running VM (`// reload:`): batches, additions, rollback, handlers, retired functions, cycles and
+coroutines, with `evolution/` for one file per kind of mismatch a reload meets;
+`limits/` for the resource limits of a metered
 engine, one directory per limit: `budget/` for the execution budget, its charges at entries, heavy branches and every
 kind of loop, the line its traps are reported at, and the charges of runtime work: string operations, searches,
 creations, copies, shifts, sorts, `removeWhere`, subscriptions and the metered map index (colliding keys, rebuilds,
-removals inside a cluster), each with data large enough that only its charge stops it;
+removals inside a cluster), each with data large enough that only its charge stops it, and a coroutine's budget per
+resume and the tick's share of each starting module;
 `size/` for the VM size: what each place that holds data adds
 and takes back, growth over many calls, and the trap's point; `depth/` for the call depth: recursion through every
 call path, the counted twins of the `StackOverflowError` fallback's files at the same lines, and the depth a call
 gives back; `events/` for event dispatch under limits: the subscription cap and what frees or keeps a
-subscription, a script raise's scan and budget trap, and storms of trapping handlers (a host raise's per-module shares,
-which no suite file can make, are `FaultIsolationTest`'s); `allocation/` for the allocation budget and the caps:
+subscription, a script raise's scan and budget trap, and storms of trapping handlers (a host raise's per-module
+shares, which no suite file can make, are `FaultIsolationTest`'s), and the cap of coroutines per starting module; `allocation/` for the allocation budget and the caps:
 the byte charges of growth, strings, creations,
 copies, maps and sort scratch, a cleared list's copies, kept substrings against the VM size, and the longest collection
 and string, checked before anything is built; `transactions/` for transactional calls
-(`// setup: transactional`): what a rollback restores, through every kind of holder, what a commit keeps, and what a
+(`// setup: transactional`): what a rollback restores, through every kind of holder, coroutines started, resumed
+and cancelled included, what a commit keeps, and what a
 rollback does not undo; `faults/` for fault counts and disabled modules (`// setup: disable`, `// expect faults:`): every
 way into a disabled module's code, its skipped handlers, its readable data, and which traps count, once, against
-which module; `inspection/` for the inspection text of each kind of value (`// inspect:`), one text form per file,
-and the definitions a module and the global scope list; `watches/` for change notifications (`// setup: watch`):
+which module, coroutines held by a disabled module and the traps of a tick; `inspection/` for the inspection text of each kind of value (`// inspect:`), one text form per file,
+and the definitions a module and the global scope list, the live coroutines (`// inspect: <coroutines>`); `watches/` for change notifications (`// setup: watch`):
 changes in functions, handlers, snippets and initialisers, field paths, unchanged values, a trap, a transaction's
-rollback and a reload; `console/` for snippets in a module's scope (`// snippet in MODULE: TYPE`): private reads,
+rollback, a reload and a tick's coroutines; `console/` for snippets in a module's scope (`// snippet in MODULE: TYPE`): private reads,
 writes, calls and types, imports and globals, the snippet's diagnostics, a trap, a value after a loop that never
-ends and a disabled module.
+ends, a disabled module and a coroutine started from the console; `coroutines/` for coroutines (`// advance:`): starts, waits (`wait until` too), the frame variables a
+wait keeps, of every kind, waits in loops, arms and nested blocks, handles, `done` and `cancel`, joins (`wait handle;`,
+`wait f(args)`) and the results they take, the cascades of an end, and traps in ticks and starts.
 A file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword), because
 the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
@@ -70,9 +75,10 @@ Only `.script` files and this README may live under this directory.
 ## Directives
 
 Directives are line comments. A comment is a directive when, after `//` and optional spaces, it starts with the word
-`expect`, `setup`, `module` or `snippet` followed by a space or a colon, or with `reload`, `restore` or `inspect`
-followed by a colon. A directive that does not parse fails the test, so a typo cannot silently drop an expectation.
-Ordinary comments must therefore not start with those words, nor with `reload:`, `restore:` or `inspect:`.
+`expect`, `setup`, `module` or `snippet` followed by a space or a colon, or with `reload`, `restore`, `inspect` or
+`advance` followed by a colon. A directive that does not parse fails the test, so a typo cannot silently drop an
+expectation. Ordinary comments must therefore not start with those words, nor with `reload:`, `restore:`, `inspect:`
+or `advance:`.
 
 | Comment                                    | Meaning                                                                    |
 |--------------------------------------------|----------------------------------------------------------------------------|
@@ -115,7 +121,10 @@ Ordinary comments must therefore not start with those words, nor with `reload:`,
 | `// expect restore error: message`       | inside a restore batch: the restore fails with this message, and the file goes on in the VM it saved (see below) |
 | `// setup: restore engine EDIT`          | the engine of the file's restore batches differs from the file's by `EDIT` (see below) |
 | `// inspect: NAME`                       | after its section, the host prints `NAME: TYPE = TEXT`, the definition `NAME` as `vm.inspect()` gives it (see below) |
+| `// inspect: <coroutines>`               | after its section, the host prints each live coroutine as `vm.inspect()` gives it (see below) |
 | `// setup: watch PATH [in MODULE]`       | the host watches the global `PATH`, or the variable `PATH` of `MODULE` (`vm.watch`), and prints `changed PATH` each time the watch fires (see below) |
+| `// advance: SECONDS [xN]`               | after its section, the host advances the VM by `SECONDS` (`vm.advance`), `N` times (default 1) (see below) |
+| `// expect coroutines: N`                 | at the end of the file, `N` coroutines live: running or suspended; at most one per file |
 
 **Output.** Each call of `print` may print several lines: the printed text is split at every `\n`, empty lines
 included. `print("a\n")` prints `a` and an empty line. The expected lines are compared, in file order, with all the
@@ -229,6 +238,7 @@ first such directive performed so far that names it, else `Migration.DEFAULT`'s.
 | `replace enum E.K with VALUE`            | `EnumConstantMissing`          | `replace`                     |
 | `drop value PATH`, `replace value PATH with VALUE` | `ValueRejected`    | `drop`, `replace`             |
 | `drop host array a`                      | `HostArrayMismatch`            | `drop`                        |
+| `cancel coroutine m.f`, `reset coroutine m.f` | `CoroutineChanged`      | `cancel`, `reset`             |
 
 A target is named as the mismatch names it: `rename type m.T to U` (`U` in the module of `m.T`, or `n.U`), `rebind m.f
 to g` (`g` in the module of `m.f`, or `n.g`), a lambda or handler with its ordinal (`m.make.<lambda>#1`, `m.on
@@ -308,6 +318,7 @@ test. The fixtures are:
 | `probeReceived(Probe) -> string` | what the probe received, in order, separated by `, ` |
 | `callTwice(Callback)`        | runs the callback, a function the script passes as the host functional interface `Callback`, twice |
 | `callingBack() -> Failing`  | a `Failing` whose `callBack(module, function)` calls that exported function of the VM, without arguments |
+| `advance(f32)`               | advances the VM by that many seconds (`vm.advance`), as the host does between frames, from inside the call: a nested host entry, so its tick shares the call's budget, and inside a transaction's action it is rolled back with it |
 | `spawnPoint() -> vec3`       | the record `Position(1, 2, 3)`                    |
 | `offset(vec3, f32) -> vec3`  | the record `Position` of each component of its first argument, received as a `Position`, plus the second |
 | `nullPosition() -> vec3`     | returns `null` for a `Position` (a `java returned null` trap) |
@@ -329,7 +340,7 @@ fn`), which replaces it. A malformed directive fails the test, and so does a ref
 directives. `// setup: limits NAME=VALUE ...` sets the VM's limits (`vm.setLimits`) when it runs, as the other global
 directives do, from the next call from the host: the components named take their values, positive decimals that fit the
 component (`executionBudget=10000 callDepth=64 maxVmSize=4096`, and `allocationBudget`, `maxCollectionLength`,
-`maxStringLength` and `maxSubscriptions`), and the others are unlimited, as in
+`maxStringLength`, `maxSubscriptions` and `maxCoroutines`), and the others are unlimited, as in
 `ResourceLimits.NONE`; `// setup: limits none` sets `NONE`. A file with a limits directive runs metered. The host sets
 `NONE` on every VM of a metered file before it runs, so a metered file without limits behaves as an unmetered one. An
 unknown component, a value that is not positive or does not fit, or a second metered directive fails the test. The
@@ -342,15 +353,16 @@ the snippets. `// expect trap owner: NAME`, in a file that expects a trap, check
 differs from the module the trap is reported in (milestone 8 design TR2); a trap whose owner is empty fails it. At most
 one per file.
 
-**Transactions.** `// setup: transactional`, before every section, every other setup directive and all code, runs
-each snippet section of the file in a transaction of its own (`vm.transaction`, milestone 8 design 10), its setup
-directives outside it: module sections are loaded outside any transaction, since a transaction refuses loads. When a
-snippet section traps, the transaction rolls the VM's state back, and the runner checks that the VM then saves the
-bytes it saved before the section (Java objects and subscriptions by identity, as a reload's round trip does) and keeps
-its invariants. Since nothing runs after an expected trap, the work is in exported functions that snippet sections
-call, and the output of a file whose trap ends it comes first, as `expect:` lines before the module sections. A
-second transactional directive fails the test. `LimitSweepTest`'s transactional leg runs every file with snippet
-sections this way too.
+**Transactions.** `// setup: transactional`, before every section, every other setup directive and all code,
+runs each snippet section of the file in a transaction of its own (`vm.transaction`, milestone 8 design 10),
+its setup directives outside it: module sections are loaded outside any transaction, since a transaction refuses
+loads. When a snippet section traps, the transaction rolls the VM's state back, and the runner checks that the VM
+then saves the bytes it saved before the section (Java objects and subscriptions by identity, as a reload's round
+trip does), that its scheduler of coroutines is as it was (its clock, tick, counts and every coroutine's frame,
+which the bytes cannot show: a frame slot out of its live set), and keeps its invariants. Since nothing runs
+after an expected trap, the work is in exported functions that snippet sections call, and the output of a file
+whose trap ends it comes first, as `expect:` lines before the module sections. A second transactional directive
+fails the test. `LimitSweepTest`'s transactional leg runs every file with snippet sections this way too.
 
 **Event traps.** `// setup: event traps continue` has the host set a listener of the traps of event handlers
 (`vm.setEventTrapListener`, milestone 6 design 9.5) when it runs, as the other global directives do (above), which
@@ -475,7 +487,20 @@ rejects fails the test.
 being the definition's type and inspection text (`= TEXT` left out for a definition without a value). `NAME` is looked
 up among the definitions of a module section's module, then among the globals, then as `MODULE.NAME`; a name the
 inspection lacks fails the test. Several directives of one section print in file order, after the section's own
-output and its result line.
+output and its result line. `// inspect: <coroutines>` prints the VM's live coroutines instead (milestone 10 design
+8), one line each in start order, `coroutine FUNCTION from MODULE: STATE at LOCATION` (without `from MODULE` for a
+coroutine no installed module started), or `coroutines: none`.
+
+**Advancing time.** `// advance: SECONDS [xN]`, alone on its line inside a module or snippet section, has the host
+advance the VM by `SECONDS`, a decimal number, `N` times (default 1) once the section has run, before its inspections
+(`vm.advance`, milestone 10 design 3.2): each call runs one tick, which resumes the coroutines that are ready. Several
+directives of one section run in file order. What the ticks print is compared with the `// expect:` lines in file
+order, as a section's output is; a trap of a tick is expected with `// expect trap:` on the line of the coroutine's
+code, and ends the file, as a section's trap does: the tick has run every other coroutine by then, so what they
+print is expected before it. With several traps, the expected one is the tick's first, which `advance` throws. The runner checks the VM's invariants after each advance
+(`VmInvariants`). `// expect coroutines: N`, at most once per file, checks that `N` coroutines live at the end of the
+file: running or suspended, those that finished, were cancelled or trapped not counted. The round trip of the file's
+end state saves and restores its coroutines too.
 
 **Watches.** `// setup: watch PATH`, a setup directive performed as the others are (above), has the host watch a
 global variable or a struct field of one (`vm.watch(PATH, listener)`), and `// setup: watch PATH in MODULE` a variable

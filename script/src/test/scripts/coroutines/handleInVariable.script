@@ -1,0 +1,19 @@
+// A handle is a value of type `Coroutine`: kept in a variable, copied, passed and returned, every copy refers to the
+// same coroutine.
+coroutine fn idle() {
+    wait next;
+}
+
+fn stop(handle: Coroutine) -> Coroutine {
+    handle.cancel();
+    return handle;
+}
+
+var current: Coroutine = start idle();
+let copy = current;
+let returned = stop(copy);
+print(current.done);  // expect: true
+print(returned.done); // expect: true
+current = start idle();
+print(current.done);  // expect: false
+// expect coroutines: 1

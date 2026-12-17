@@ -89,6 +89,7 @@ descriptor:
 | `ColumnStorage.checkUnpinned()V`, `markForRemoval(IZ)V`, `removeMarked()I`, `setIntKey(II)V`, `setFloatKey(IF)V`, `setReferenceKey(ILObject;)V`, `sortByKeys(Z)V`, `sortElements(Z)V` | `removeWhere`, `sortBy`, `sort()` and `sortDescending()` (4.3): the check of a resolved list before any script code runs, `removeWhere`'s marks, written set or cleared for every index so that no mark of an abandoned pass survives, and its compaction, `sortBy`'s keys, and the sorts | M6 |
 | `JavaAdapter.toJava(FunctionValue)Object`       | a function value passed to Java as a host functional interface, on the interface's converter, a linkage entry (5.12); the `checkcast` that follows names a declared class | M6 |
 | `EventSubscriber.subscribe(FunctionValue)Subscription`, `Subscription.cancel()V` | `events.e.subscribe(f)` on the subscriber of the event for the unit's installation, a linkage entry, and `s.cancel()` (5.12) | M6 |
+| `CoroutineStarter.create(FunctionSlot, I, I, I)CoroutineFrame`, `start(CoroutineFrame)CoroutineFrame`; `CoroutineFrame.state()I`, `intSlot`, `floatSlot`, `referenceSlot`, `storeInt`, `storeFloat`, `storeReference`, `suspendNext(I)I`, `suspendFor(IF)I`, `join(I, CoroutineFrame, Z)Z`, `finishInt(I)V`, `finishFloat(F)V`, `finishReference(Object)V`, `takeResultInt()I`, `takeResultFloat()F`, `takeResultReference()Object`, `endJoin()V`, `done()Z`, `cancel()V` | `start f(args)` and `wait f(args)` through the starter, or the owning starter, of the module whose code runs it, a linkage entry, and the start method's creation with the counts of the result's scalars, parameter stores and first run; the resume method's state switch, reloads, spills, suspensions and joins; a `return`'s result and its take after a `wait f(args)`; a handle's `c.done` and `c.cancel()` (5.12) | M10 |
 | `EventRegistry.snapshot()`, `size`, `activeValue`, `enter`, `trapped`, `leave`, `finish` (`CompilerRuntime.eventBridgeMembers()`) | the dispatch of the event bridge unit (5.12), **which only that unit may call**: a module's class that references one is rejected | M6 |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
 
@@ -110,7 +111,9 @@ Milestone 6 adds the operand types `MethodHandle` (for `invokeExact` only), `Fun
 `JavaAdapter`, `EventRegistry`, `EventSubscriber` and `Subscription`, the bridge-only `ScriptTrap`, and the members of
 the M6 rows above; the `Linkage.callSite` bootstrap also links the calls of another module's functions, through
 `invokedynamic`s named `$script$<module>$<method>` (5.5), and `Counted`, the abstract sealed base of `Storage` and
-`FunctionValue`, is not listed. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter
+`FunctionValue`, is not listed. Milestone 10 adds the operand types `CoroutineStarter` and
+`CoroutineFrame` and the members of the M10 row above; a cross-module start links the start method `f$start` through
+the same call sites. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter
 unit holds one static method (5.12). `Storage`, the sealed base of the two storage classes, is not listed: generated
 code names only the final classes, as owners and in descriptors. Nor are the runtime classes behind them (`Columns`,
 `RuntimeHooks`, `VmCounts`). The column arrays are admitted by the row "arrays of any of these, and of primitives". The

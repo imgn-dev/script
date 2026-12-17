@@ -5,8 +5,11 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.semantics.ArrayType;
+import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CompilingModule;
+import be.imgn.script.internal.semantics.CoroutineFrameLayout;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ListType;
@@ -83,6 +86,15 @@ final class SaveSchema {
 
     /// Each enum class's index, by script name. Looked up only, never iterated.
     private final Map<String, Integer> enumIndices = new HashMap<>();
+
+    /// The description of each coroutine function entry, by entry index. Looked up only, never iterated.
+    private final Map<Integer, ModuleStateSchema.Coroutine> coroutineEntries = new HashMap<>();
+
+    /// Each coroutine function's entry index, by identity. Looked up only, never iterated.
+    private final Map<FunctionIdentity, Integer> coroutineIndices = new HashMap<>();
+
+    /// The number of entries of `COROUTINES`, which the section ends with (milestone 10 design 6.1).
+    private int coroutineCount;
 
     /// Whether the section is written: nothing may be numbered any more.
     private boolean sealed;
@@ -211,6 +223,53 @@ final class SaveSchema {
         }
         return index;
     }
+    /// Returns the entry index of the coroutine function `identity`, numbering it, then the callees of its
+    /// `wait f(args)` states, and theirs, if it is new (milestone 10 design 6.1): a callee may come after its
+    /// caller, since callees can call each other in a cycle.
+    int coroutineIndex(FunctionIdentity identity) {
+        var known = coroutineIndices.get(identity);
+        if (known != null) {
+            return known;
+        }
+        var pending = new ArrayDeque<FunctionIdentity>();
+        pending.add(identity);
+        while (!pending.isEmpty()) {
+            var next = pending.poll();
+            if (coroutineIndices.containsKey(next)) {
+                continue;
+            }
+            requireOpen(next.displayText());
+            var coroutine = functions.coroutine(next);
+            var index = functionEntries.size();
+            functionEntries.add(new SavedFunction(next, coroutine.type(), List.of(), 0));
+            enclosingEntries.add(-1);
+            coroutineEntries.put(index, coroutine);
+            coroutineIndices.put(next, index);
+            SaveWork.charge(coroutine.variables().size() + coroutine.states().size() + 1L);
+            typeIndex(coroutine.type());
+            for (var variable : coroutine.variables()) {
+                typeIndex(variable.type());
+            }
+            for (var state : coroutine.states()) {
+                var callee = state.callee();
+                if (callee != null) {
+                    pending.add(callee);
+                }
+            }
+        }
+        return requireNonNull(coroutineIndices.get(identity), "coroutine index");
+    }
+
+    /// Returns the description of the coroutine function entry `index`.
+    ModuleStateSchema.Coroutine coroutine(int index) {
+        return requireNonNull(coroutineEntries.get(index), "coroutine entry");
+    }
+
+    /// Sets the number of entries of `COROUTINES`, once the walk numbered them.
+    void setCoroutineCount(int count) {
+        coroutineCount = count;
+    }
+
     /// Numbers `used`, the registries of the events the data refers to, in the engine's declaration order.
     void numberEvents(List<VmStateView.RegistryState> used) {
         for (var registry : used) {
@@ -252,8 +311,8 @@ final class SaveSchema {
         return index;
     }
 
-    /// Writes the section's content: the types, the functions, the events, the codecs and the enum classes,
-    /// each a count followed by its entries in index order.
+    /// Writes the section's content: the types, the functions, the events, the codecs and the enum classes, each a
+    /// count followed by its entries in index order, then the number of entries of `COROUTINES`.
     void write(SaveOutput output) {
         output.writeCount(types.size());
         for (var type : types) {
@@ -273,6 +332,7 @@ final class SaveSchema {
         }
         writeNames(output, codecNames);
         writeNames(output, enumClasses);
+        output.writeCount(coroutineCount);
     }
 
     private static void writeNames(SaveOutput output, List<String> names) {
@@ -292,6 +352,7 @@ final class SaveSchema {
             case StructType struct -> writeStruct(output, struct);
             case SumType sum -> writeSum(output, sum);
             case SubscriptionType _ -> output.writeByte(SaveFormat.TYPE_SUBSCRIPTION);
+            case CoroutineType _ -> output.writeByte(SaveFormat.TYPE_COROUTINE);
             case BuiltinType.UNIT -> output.writeByte(SaveFormat.TYPE_UNIT);
             case FunctionType function -> writeFunctionType(output, function);
             default -> writeGenericType(output, type);
@@ -398,13 +459,62 @@ final class SaveSchema {
         output.writeString(identity.name());
         output.writeCount(enclosingEntries.get(index) + 1);
         output.writeCount(identity.ordinal());
-        output.writeLong(identity.fingerprint());
+        var coroutine = coroutineEntries.get(index);
+        output.writeLong(coroutine == null ? identity.fingerprint() : coroutine.fingerprint());
         output.writeCount(typeIndex(function.type()));
-        if (identity.kind() == FunctionIdentity.Kind.LAMBDA) {
+        if (coroutine != null) {
+            writeCoroutine(output, coroutine);
+        } else if (identity.kind() == FunctionIdentity.Kind.LAMBDA) {
             writeCaptures(output, function.captures());
         } else if (identity.kind() == FunctionIdentity.Kind.HANDLER) {
             output.writeLong(function.bodyFingerprint());
         }
+    }
+
+    /// Writes the frame of `coroutine` (milestone 10 design 6.1): its frame variables, each a name, a type index and
+    /// a role, a loop counter's followed by its held variable's position; then its states, each a form, a
+    /// `wait f(args)`'s followed by its callee's entry index, and its live set, a count and increasing positions.
+    private void writeCoroutine(SaveOutput output, ModuleStateSchema.Coroutine coroutine) {
+        var variables = coroutine.variables();
+        output.writeCount(variables.size());
+        for (var variable : variables) {
+            output.writeString(variable.name());
+            output.writeCount(typeIndex(variable.type()));
+            output.writeByte(roleOf(variable.role()));
+            if (variable.held() >= 0) {
+                output.writeCount(variable.held());
+            }
+        }
+        var states = coroutine.states();
+        output.writeCount(states.size());
+        for (var state : states) {
+            output.writeByte(waitFormOf(state.form()));
+            var callee = state.callee();
+            if (callee != null) {
+                output.writeCount(requireNonNull(coroutineIndices.get(callee), "callee"));
+            }
+            output.writeCount(state.liveSet().size());
+            for (var position : state.liveSet()) {
+                output.writeCount(position);
+            }
+        }
+    }
+
+    private static int roleOf(CoroutineFrameLayout.FrameRole role) {
+        return switch (role) {
+            case PLAIN -> SaveFormat.ROLE_PLAIN;
+            case INDEX -> SaveFormat.ROLE_INDEX;
+            case ENTRY_INDEX -> SaveFormat.ROLE_ENTRY_INDEX;
+        };
+    }
+
+    private static int waitFormOf(BoundStatement.WaitForm form) {
+        return switch (form) {
+            case NEXT -> SaveFormat.FORM_NEXT;
+            case SECONDS -> SaveFormat.FORM_SECONDS;
+            case HANDLE -> SaveFormat.FORM_HANDLE;
+            case CALL -> SaveFormat.FORM_CALL;
+        };
     }
 
     private void writeCaptures(SaveOutput output, List<ModuleStateSchema.Capture> captures) {
@@ -421,6 +531,7 @@ final class SaveSchema {
             case HANDLER -> SaveFormat.FUNCTION_HANDLER;
             case LAMBDA -> SaveFormat.FUNCTION_LAMBDA;
             case GLOBAL_PATH -> SaveFormat.FUNCTION_GLOBAL_PATH;
+            case COROUTINE -> SaveFormat.FUNCTION_COROUTINE;
         };
     }
 

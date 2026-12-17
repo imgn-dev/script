@@ -190,6 +190,8 @@ final class SequenceReader {
             case SaveFormat.TYPE_BOOL -> listener.boolColumn(readBools(count));
             case SaveFormat.TYPE_SUBSCRIPTION ->
                 listener.referenceColumn(readReferences(count, typeIndex, Reference.SUBSCRIPTION));
+            case SaveFormat.TYPE_COROUTINE ->
+                listener.referenceColumn(readReferences(count, typeIndex, Reference.COROUTINE));
             default -> listener.stringColumn(readStrings(count, kind == SaveFormat.TYPE_NULLABLE_STRING));
         }
     }
@@ -248,6 +250,7 @@ final class SequenceReader {
             case NULLABLE_JAVA -> objects.checkJavaValue(value, true, offset);
             case COLLECTION -> objects.checkCollection(value, type, offset);
             case FUNCTION -> objects.checkFunctionValue(value, type, offset);
+            case COROUTINE -> objects.checkCoroutine(value, offset);
             default -> objects.checkSubscription(value, offset);
         }
     }
@@ -289,7 +292,8 @@ final class SequenceReader {
         NULLABLE_JAVA,
         COLLECTION,
         FUNCTION,
-        SUBSCRIPTION
+        SUBSCRIPTION,
+        COROUTINE
     }
 
     /// A struct or a set of variants being read.

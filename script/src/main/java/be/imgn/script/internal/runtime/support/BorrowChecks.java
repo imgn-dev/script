@@ -129,6 +129,19 @@ public final class BorrowChecks {
         advance(storage);
     }
 
+    /// Checks, at a suspension of `frame` on line `line` (milestone 10 design 4.3), that its call left nothing on
+    /// the pin stack: no pin, loan or protection outlives a call from the host, and the coroutine resumes in
+    /// another.
+    ///
+    /// @throws AssertionError if the pin stack is deeper than when the call began
+    public static void checkSuspension(CoroutineFrame frame, int line) {
+        if (frame.pinStackDepth() != frame.pinDepthAtRun()) {
+            throw new AssertionError("borrow check: the suspension on line "
+                    .concat(Integer.toString(line))
+                    .concat(" leaves entries of its call on the pin stack"));
+        }
+    }
+
     private static int versionOf(@Nullable Counted counted) {
         return counted == null ? 0 : counted.version();
     }

@@ -1,0 +1,20 @@
+// `wait f(args);` starts the child at once, then waits for it to finish, and goes on in the tick that finishes it.
+coroutine fn child(n: i32) {
+    print(n);
+    wait next;
+    print(n + 1);
+}
+
+coroutine fn parent() {
+    print("before");
+    wait child(1);
+    print("after");
+}
+
+start parent();
+// expect: before
+// expect: 1
+// advance: 0.016
+// expect: 2
+// expect: after
+// expect coroutines: 0

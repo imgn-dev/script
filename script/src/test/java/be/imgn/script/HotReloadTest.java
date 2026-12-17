@@ -23,6 +23,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 @EnumSource(Metering.class)
 class HotReloadTest {
 
+    private static final float FRAME = 1f / 60;
+
     private final Engine engine;
 
     private final List<String> printed = new ArrayList<>();
@@ -703,5 +705,63 @@ class HotReloadTest {
 
         assertThat(refused).singleElement().isInstanceOf(IllegalStateException.class);
         assertThat(vm.call("m", "run")).isEqualTo(5);
+    }
+
+    /// A coroutine of a function the reload leaves as it was keeps its frame, now resumed by the new version of its
+    /// module's class: a function it calls runs its new code, and the coroutine's locals go on.
+    @Test
+    void aCoroutineOfAnUnchangedFunctionKeepsRunningInTheNewCode() {
+        var counting = """
+                coroutine fn count() {
+                    var n = 0;
+                    while n < 3 {
+                        wait next;
+                        n += 1;
+                        print("${label()} ${n}");
+                    }
+                }
+                export fn begin() {
+                    start count();
+                }
+                """;
+        load("m: fn label() -> string { return \"old\"; }\n" + counting);
+        vm.call("m", "begin");
+        vm.advance(FRAME);
+
+        var report = reload("m: fn label() -> string { return \"new\"; }\n" + counting);
+        vm.advance(FRAME);
+        vm.advance(FRAME);
+
+        assertThat(report).isEmpty();
+        assertThat(printed).containsExactly("old 1", "new 2", "new 3");
+        VmInvariants.check(vm);
+    }
+
+    /// A reset coroutine that was joining an owned child cancels the child: the child's code never runs again,
+    /// and the owner restarts in the new code.
+    @Test
+    void aResetOfACoroutineJoiningAnOwnedChildCancelsTheChild() {
+        var child = """
+                coroutine fn child() -> i32 {
+                    wait next;
+                    print("child finished");
+                    return 1;
+                }
+                export fn begin() {
+                    start owner();
+                }
+                """;
+        load("m:\n" + child + "coroutine fn owner() {\n    let r = wait child();\n    print(r);\n}\n");
+        vm.call("m", "begin");
+
+        reload(
+                _ -> Resolution.reset(),
+                "m:\n" + child + "coroutine fn owner() {\n    wait next;\n    print(\"again\");\n}\n");
+        vm.advance(FRAME);
+        vm.advance(FRAME);
+
+        assertThat(printed).containsExactly("again");
+        assertThat(VmInvariants.liveCoroutines(vm)).isZero();
+        VmInvariants.check(vm);
     }
 }

@@ -82,7 +82,8 @@ final class StackDepthWalker {
                     BoundStatement.MatchStatement _,
                     BoundStatement.While _,
                     BoundStatement.For _,
-                    BoundStatement.CollectionFor _ -> violations.add("not lowered: " + statement);
+                    BoundStatement.CollectionFor _,
+                    BoundStatement.Wait _ -> violations.add("not lowered: " + statement);
         }
     }
 
@@ -115,6 +116,7 @@ final class StackDepthWalker {
             }
             case BoundStatement.RegisterWrite write -> expression(write.value(), true);
             case BoundStatement.MaterialisedCall call -> expression(call.call(), pending);
+            case BoundStatement.Suspend suspend -> optional(suspend.operand(), pending);
             case BoundStatement.ColumnWrite write ->
                 operands(List.of(write.storage(), write.index(), write.value()), pending, false);
             case BoundStatement.ExitCleanup _ -> {

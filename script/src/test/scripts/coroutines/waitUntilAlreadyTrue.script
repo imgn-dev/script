@@ -1,0 +1,11 @@
+// `wait until` on a condition that already holds does not suspend: the coroutine goes on at once.
+coroutine fn eager() {
+    print("before");
+    wait until true;
+    print("after");
+}
+
+start eager();
+// expect: before
+// expect: after
+// expect coroutines: 0

@@ -1,0 +1,16 @@
+// A coroutine runs at once up to its first `wait next`, then one step per tick.
+coroutine fn intro() {
+    print("one");
+    wait next;
+    print("two");
+    wait next;
+    print("three");
+}
+
+start intro(); // expect: one
+// advance: 0.016
+// expect: two
+// advance: 0.016
+// expect: three
+// advance: 0.016
+// expect coroutines: 0

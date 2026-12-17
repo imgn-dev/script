@@ -53,6 +53,10 @@ final class StandardTestHost {
     /// sweep's reruns ignore: a trap injected early may leave an end state that round-trips.
     static final String NEEDLESS_OPT_OUT = "the file opts out of the round trip";
 
+    /// The name of `// inspect:` that prints the live coroutines rather than a definition (milestone 10 design 8):
+    /// no definition has a name in angle brackets.
+    static final String COROUTINES_INSPECTION = "<coroutines>";
+
     private final List<String> output = new ArrayList<>();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<String> classProblems = new ArrayList<>();
@@ -171,7 +175,8 @@ final class StandardTestHost {
                 host.roundTripProblems,
                 host.batches,
                 host.unmeteredClasses,
-                host.faultCounts(script));
+                host.faultCounts(script),
+                host.vm.inspect().coroutines().size());
     }
 
     /// Returns the fault count of each module of `script` installed in the VM now, by name, in section order
@@ -199,11 +204,33 @@ final class StandardTestHost {
         section.setup().forEach(this::perform);
         return switch (section) {
             case TestScript.ModuleSection module ->
-                loadSection(script.sourceName(), module) && inspect(module.inspections(), module.moduleName());
+                loadSection(script.sourceName(), module)
+                        && advance(module.advances())
+                        && inspect(module.inspections(), module.moduleName());
             case TestScript.SnippetSection snippet ->
-                evaluateSection(script.sourceName(), snippet) && inspect(snippet.inspections(), null);
+                evaluateSection(script.sourceName(), snippet)
+                        && advance(snippet.advances())
+                        && inspect(snippet.inspections(), null);
             case TestScript.BatchSection _ -> throw new IllegalStateException("a batch runs at its first section");
         };
+    }
+
+    /// Runs the ticks `advances` give, in order (milestone 10), and checks the VM after each; returns whether the
+    /// next section should run: not after a tick trapped.
+    private boolean advance(List<TestScript.Advance> advances) {
+        for (var advance : advances) {
+            for (var count = 0; count < advance.times(); count++) {
+                try {
+                    vm.advance(advance.seconds());
+                } catch (ScriptTrap raised) {
+                    trapped(raised);
+                    return false;
+                } finally {
+                    VmInvariants.check(vm);
+                }
+            }
+        }
+        return true;
     }
 
     /// Prints each definition `inspections` name as the VM's inspection describes it (milestone 9 design 2), looked
@@ -215,6 +242,10 @@ final class StandardTestHost {
         }
         var inspection = vm.inspect();
         for (var inspect : inspections) {
+            if (inspect.name().equals(COROUTINES_INSPECTION)) {
+                printCoroutines(inspection);
+                continue;
+            }
             var definition = findDefinition(inspection, inspect.name(), moduleName);
             if (definition == null) {
                 throw new TestScriptException(
@@ -224,6 +255,17 @@ final class StandardTestHost {
             capturePrintedText(inspect.name() + ": " + definition.type() + value);
         }
         return true;
+    }
+
+    /// Prints the live coroutines of `inspection` (milestone 10 design 8), one line each in start order, or that
+    /// there is none.
+    private void printCoroutines(Inspection inspection) {
+        if (inspection.coroutines().isEmpty()) {
+            capturePrintedText("coroutines: none");
+        }
+        for (var coroutine : inspection.coroutines()) {
+            capturePrintedText("coroutine " + coroutine);
+        }
     }
 
     /// Returns the definition `name` of `inspection`: of the module `moduleName`, if any, else a global one, else
@@ -442,7 +484,7 @@ final class StandardTestHost {
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
         }
-        var before = script.transactional() ? VmInvariants.stateBytes(vm) : null;
+        var before = script.transactional() ? RecordedState.of(vm) : null;
         try {
             var result = runSnippet(compiled, module);
             if (result != null) {
@@ -489,16 +531,22 @@ final class StandardTestHost {
         return module == null ? runtime.snippets().run(compiled) : runtime.runInModule(module, compiled);
     }
 
-    /// Checks that the VM's state is `before`, its bytes before a transaction that rolled back, unless `before` is
+    /// Checks that the VM's state is `before`, its state before a transaction that rolled back, unless `before` is
     /// `null`: the section ran outside any transaction.
-    private void requireRolledBack(byte @Nullable [] before) {
+    private void requireRolledBack(@Nullable RecordedState before) {
         if (before == null) {
             return;
         }
-        var after = VmInvariants.stateBytes(vm);
-        if (!Arrays.equals(before, after)) {
+        var after = RecordedState.of(vm);
+        var beforeBytes = before.bytes();
+        var afterBytes = after.bytes();
+        if (!Arrays.equals(beforeBytes, afterBytes)) {
             classProblems.add("a rolled-back transaction changed the VM: its state differs from before, first at byte "
-                    + Arrays.mismatch(before, after));
+                    + Arrays.mismatch(beforeBytes, afterBytes));
+        }
+        if (!before.scheduler().equals(after.scheduler())) {
+            classProblems.add("a rolled-back transaction changed the VM's coroutines:\n" + before.scheduler()
+                    + "\nbecame\n" + after.scheduler());
         }
     }
 
@@ -993,5 +1041,31 @@ final class StandardTestHost {
         EXPECTED_TRAP,
         /// It trapped unexpectedly: the file stops.
         STOPPED
+    }
+
+    /// The state of a VM that a rolled-back transaction must leave as it was: the bytes of its state, and the
+    /// description of its scheduler of coroutines, which also shows what the bytes do not: frame slots out of their
+    /// live sets.
+    private static final class RecordedState {
+
+        private final byte[] bytes;
+        private final String scheduler;
+
+        private RecordedState(byte[] bytes, String scheduler) {
+            this.bytes = bytes;
+            this.scheduler = scheduler;
+        }
+
+        static RecordedState of(Vm vm) {
+            return new RecordedState(VmInvariants.stateBytes(vm), VmInvariants.schedulerState(vm));
+        }
+
+        byte[] bytes() {
+            return bytes;
+        }
+
+        String scheduler() {
+            return scheduler;
+        }
     }
 }

@@ -1,0 +1,14 @@
+// A counted local released after its last use before a `wait` is not kept in the frame: its collection is gone by
+// the suspension, and only what is still used lives on.
+// setup: function check as invariants.check
+coroutine fn work() {
+    let scratch = [1, 2, 3];
+    let total = scratch[0] + scratch[2];
+    wait next;
+    print(total); // expect: 4
+}
+
+start work();
+invariants.check();
+// advance: 0.016
+// expect coroutines: 0

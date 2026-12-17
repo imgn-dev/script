@@ -96,6 +96,19 @@ public sealed interface Statement extends TopLevelItem {
     /// `return;` or `return value;`.
     record ReturnStatement(@Nullable Expression value, SourceSpan span) implements Statement {}
 
+    /// `wait next;` or `wait operand;` (milestone 10 design 2.3): suspends a coroutine. `next` is a contextual
+    /// word: `wait next;` is the tick form when `next` is followed by `;`.
+    ///
+    /// @param operand what is waited for: the seconds, a handle or a coroutine call; `null` for `wait next;`
+    record WaitStatement(@Nullable Expression operand, SourceSpan span) implements Statement {}
+
+    /// `wait until condition;` (milestone 10 design 2.3): suspends a coroutine until `condition` holds, tested
+    /// at once and then at each tick. `until` is a contextual word: `wait until` is this form unless `;`
+    /// follows `until`.
+    ///
+    /// @param condition the condition, a `bool`
+    record WaitUntilStatement(Expression condition, SourceSpan span) implements Statement {}
+
     /// A block that starts a statement.
     record BlockStatement(Block block) implements Statement {
 

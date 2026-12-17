@@ -1,0 +1,17 @@
+// A range `for` may suspend: its variable and its end are frame variables, so the loop goes on where it left off.
+coroutine fn count(n: i32) {
+    for i in 0..n {
+        print(i);
+        wait next;
+    }
+    print("done");
+}
+
+start count(3); // expect: 0
+// advance: 0.016
+// expect: 1
+// advance: 0.016
+// expect: 2
+// advance: 0.016
+// expect: done
+// expect coroutines: 0

@@ -1,0 +1,19 @@
+// Each live coroutine adds 96 bytes and 4 per `f32` frame variable to the VM size, given back when it ends. Three
+// coroutines make 100 + 100 + 96 = 296 bytes; at the first tick the first ends, which gives its 100 back, so the
+// third starts one more, which fits, and then another, which traps as it starts and ends the third.
+// setup: limits maxVmSize=300
+coroutine fn idle(seconds: f32) {
+    wait seconds;
+}
+
+coroutine fn spawner() {
+    wait next;
+    start idle(1000.0);
+    start idle(1000.0); // expect trap: vm size exceeded (limit 300 bytes)
+}
+
+start idle(0.0);
+start idle(1000.0);
+start spawner();
+// advance: 0.016
+// expect coroutines: 2

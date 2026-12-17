@@ -1,9 +1,13 @@
 package be.imgn.script.internal.save;
 
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.NullableType;
@@ -21,13 +25,17 @@ final class ValueEncoder implements SequenceSink {
     private final SaveSchema schema;
     private final JavaTable javaTable;
     private final ObjectGraph objects;
+    private final CoroutineTable coroutines;
 
-    /// Creates the encoder writing into `output`, the objects being those the walk `objects` met.
-    ValueEncoder(SaveOutput output, SaveSchema schema, JavaTable javaTable, ObjectGraph objects) {
+    /// Creates the encoder writing into `output`, the objects being those the walk `objects` met and the coroutines
+    /// those of `coroutines`.
+    ValueEncoder(
+            SaveOutput output, SaveSchema schema, JavaTable javaTable, ObjectGraph objects, CoroutineTable coroutines) {
         this.output = output;
         this.schema = schema;
         this.javaTable = javaTable;
         this.objects = objects;
+        this.coroutines = coroutines;
     }
 
     /// Returns the exception of a `null` where the type has none, which only a runtime bug causes.
@@ -60,6 +68,7 @@ final class ValueEncoder implements SequenceSink {
             case CollectionType _ -> writeStorages(type, source, slot, entries);
             case FunctionType function -> writeFunctions(function, source, slot, entries);
             case SubscriptionType _ -> writeSubscriptions(source, slot, entries);
+            case CoroutineType _ -> writeCoroutines(source, slot, entries);
             default -> throw new IllegalStateException("cannot save: a value of type " + type.displayName());
         }
     }
@@ -127,6 +136,12 @@ final class ValueEncoder implements SequenceSink {
             flag = SaveFormat.REFERENCE_OBJECT;
         }
         return (number << SaveFormat.REFERENCE_FLAG_BITS) | flag;
+    }
+
+    private void writeCoroutines(ScalarSource source, int slot, int[] entries) {
+        for (var entry : entries) {
+            output.writeCount(coroutines.indexOf((CoroutineFrame) requireNonNull(source.referenceAt(slot, entry))));
+        }
     }
 
     private void writeSubscriptions(ScalarSource source, int slot, int[] entries) {

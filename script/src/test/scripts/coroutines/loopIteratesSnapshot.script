@@ -1,0 +1,21 @@
+// A loop that suspends iterates the collection as it was when the loop started: a change made while it waits,
+// to the variable or through it, does not reach the loop.
+var items: List<i32> = [1, 2];
+
+coroutine fn visit() {
+    for item in items {
+        print(item);
+        wait next;
+    }
+    print(items.length);
+}
+
+start visit(); // expect: 1
+// snippet in loopIteratesSnapshot: void
+items.add(3);
+items[1] = 20;
+// advance: 0.016
+// expect: 2
+// advance: 0.016
+// expect: 3
+// expect coroutines: 0

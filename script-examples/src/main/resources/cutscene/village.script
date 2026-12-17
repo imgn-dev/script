@@ -1,0 +1,52 @@
+// The elder's welcome, written as coroutines: a cutscene timed in seconds, then a quest whose dialogue waits for the
+// player's choice, which the game's UI writes into `dialogue.choice`, and for the wolves the player slays.
+var wolvesSlain = 0;
+
+// Shows one line of the cutscene, then holds it on screen for `seconds`.
+coroutine fn say(speaker: string, line: string, seconds: f32) {
+    print("${speaker}: ${line}");
+    wait seconds;
+}
+
+coroutine fn cutscene() {
+    print("[The camera pans over the village at dusk.]");
+    wait 1.0;
+    wait say("Elder", "Welcome, traveller. Wolves raid our flock every night.", 2.0);
+    wait say("Elder", "Will you hunt them for us?", 1.0);
+    print("[The camera returns to the player.]");
+}
+
+// Asks the player a question and returns the number of the answer they pick.
+coroutine fn choose(question: string, answers: List<string>) -> i32 {
+    dialogue.choice = 0;
+    print("> ${question}");
+    for index, answer in answers {
+        print(">   ${index + 1}. ${answer}");
+    }
+    wait until dialogue.choice > 0 && dialogue.choice <= answers.length;
+    return dialogue.choice;
+}
+
+coroutine fn wolfHunt() {
+    wait cutscene();
+    let answer = wait choose("Hunt the wolves?", ["I will.", "Not tonight."]);
+    if answer != 1 {
+        print("Elder: Then may the shepherd's dogs be enough.");
+        return;
+    }
+    print("Elder: Bless you. Three wolves, mind you.");
+    wait until wolvesSlain >= 3;
+    wait say("Elder", "The flock is safe. Take this purse.", 0.5);
+    party.gold += 50;
+    print("[The party receives 50 gold.]");
+}
+
+// Starts the scene: its coroutines run as the game advances the VM.
+export fn begin() {
+    start wolfHunt();
+}
+
+export fn slayWolf() {
+    wolvesSlain += 1;
+    print("A wolf falls (${wolvesSlain} of 3).");
+}

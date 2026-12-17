@@ -1,0 +1,5 @@
+// `wait` takes seconds as an `f32`: an integer is not converted, and the message tells how to write it (E0312).
+coroutine fn pause(label: string) {
+    wait 2; // expect error E0312: cannot wait on a value of type 'i32'; wait takes seconds (f32), a Coroutine, or a coroutine call; write 2.0
+    wait label; // expect error E0312: cannot wait on a value of type 'string'; wait takes seconds (f32), a Coroutine, or a coroutine call
+}

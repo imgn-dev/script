@@ -114,6 +114,20 @@ final class RoundTrip {
         return this;
     }
 
+    /// Advances both VMs by `seconds`, running their coroutines, and checks that both print the same and save the
+    /// same bytes.
+    RoundTrip advanceBoth(float seconds) {
+        var printedBefore = originalOutput.size();
+        var restoredBefore = restoredOutput.size();
+        original.advance(seconds);
+        restored.advance(seconds);
+        assertThat(restoredOutput.subList(restoredBefore, restoredOutput.size()))
+                .as("what advancing printed")
+                .isEqualTo(originalOutput.subList(printedBefore, originalOutput.size()));
+        assertSameState();
+        return this;
+    }
+
     /// Checks that both VMs save the same bytes and that the restored VM's invariants hold.
     RoundTrip assertSameState() {
         VmInvariants.check(restored);

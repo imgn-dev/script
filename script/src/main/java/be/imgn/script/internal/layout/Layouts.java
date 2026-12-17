@@ -3,12 +3,14 @@ package be.imgn.script.internal.layout;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
@@ -64,6 +66,9 @@ public final class Layouts {
     /// The JVM class of a function's only scalar (milestone 6 design 2.1).
     private static final ClassDesc FUNCTION_VALUE = describe(FunctionValue.class);
     private static final ClassDesc SUBSCRIPTION = describe(Subscription.class);
+
+    /// The JVM class of a `Coroutine` handle's only scalar (milestone 10 design 2.5).
+    private static final ClassDesc COROUTINE_FRAME = describe(CoroutineFrame.class);
 
     /// The layouts computed so far. Only looked up, never iterated, so its order does not matter.
     private final Map<Type, Layout> layouts = new HashMap<>();
@@ -132,11 +137,17 @@ public final class Layouts {
             case MapType _ -> new Scalar("", ScalarKind.REFERENCE, MAP_STORAGE, type);
             case CollectionType _ -> new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE, type);
             case FunctionType _ -> new Scalar("", ScalarKind.REFERENCE, FUNCTION_VALUE, type);
-            case SubscriptionType _ -> new Scalar("", ScalarKind.REFERENCE, SUBSCRIPTION, type);
+            case SubscriptionType _, CoroutineType _ -> new Scalar("", ScalarKind.REFERENCE, handleClassOf(type), type);
             case NullableType(var base) ->
                 new Scalar("", ScalarKind.REFERENCE, scalarOf(base).jvmClass(), type);
             default -> throw new IllegalArgumentException("no layout for the type " + type.displayName());
         };
+    }
+
+    /// Returns the JVM class of a handle of type `type`: a subscription's (milestone 6 design 9.3) or a coroutine's
+    /// (milestone 10 design 2.5).
+    private static ClassDesc handleClassOf(Type type) {
+        return type == SubscriptionType.SUBSCRIPTION ? SUBSCRIPTION : COROUTINE_FRAME;
     }
 
     private Layout structLayout(StructType struct) {
@@ -313,10 +324,12 @@ public final class Layouts {
         }
 
         /// Returns the type of a reference pool slot holding values of `type`: nullable, since the variants
-        /// that do not use the slot store `null` in it; a counted type or `Subscription`, which cannot be
-        /// nullable, is kept as it is.
+        /// that do not use the slot store `null` in it; a counted type, `Subscription` or `Coroutine`,
+        /// which cannot be nullable, is kept as it is.
         private static Type nullableFormOf(Type type) {
-            if (type instanceof CountedType || type == SubscriptionType.SUBSCRIPTION) {
+            if (type instanceof CountedType
+                    || type == SubscriptionType.SUBSCRIPTION
+                    || type == CoroutineType.COROUTINE) {
                 return type;
             }
             return new NullableType(NullableType.nonNullBase(type));

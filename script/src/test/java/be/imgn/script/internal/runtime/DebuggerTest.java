@@ -20,8 +20,9 @@ class DebuggerTest {
 
     /// What the probe sees, in order: a breakpoint by line in a module's class, with its parameter and locals by
     /// their source names, a struct local as one variable per scalar; a step over; a step into another module's
-    /// function through its call site; the stack's script frames with their source names and lines; and a
-    /// breakpoint on a snippet's trailing value.
+    /// function through its call site; the stack's script frames with their source names and lines; a breakpoint
+    /// on a snippet's trailing value; and a breakpoint after a coroutine's `wait`, in its resume method, which a
+    /// tick reached (milestone 10 design 8), with its parameter and locals by their source names.
     private static final List<String> EXPECTED = List.of(
             "prepared script.combat combat.script",
             "breakpoint combat.script:6 script.combat.update",
@@ -41,6 +42,12 @@ class DebuggerTest {
             "prepared script.$snippet <snippet>",
             "breakpoint <snippet>:2 script.$snippet.$snippet",
             "variable base = 4",
+            "prepared script.quests quests.script",
+            "breakpoint quests.script:5 script.quests.intro$$resume",
+            "variable greeting = welcome",
+            "variable hero = hero",
+            "variable line = welcome, hero",
+            "frame quests.script:5 script.quests.intro$$resume",
             "done");
 
     @Test

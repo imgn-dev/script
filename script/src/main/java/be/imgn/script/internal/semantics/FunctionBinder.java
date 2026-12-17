@@ -83,7 +83,7 @@ final class FunctionBinder {
                 declaration.nameSpan(),
                 new FunctionSymbol.DeclaredIn(context.moduleName(), owner));
         checkParameterSlots(symbol);
-        return symbol;
+        return declaration.coroutine() ? symbol.asCoroutine(declaration) : symbol;
     }
 
     /// Returns the types of the parameters of `declaration`. A `self` has the type `selfType`, when that is not

@@ -210,6 +210,33 @@ class RuntimeChargeAuditTest {
                 "EventRegistry.finish(Lbe/imgn/script/ScriptTrap;)V",
                 Treatment.bounded("the live values of the entries, set again as a dispatch that blocked a module ends:"
                         + " in an unmetered VM only, once per dispatch that reached a module's eighth trap"));
+        treatments.put(
+                "CoroutineStarter.create(LFunctionSlot;III)LCoroutineFrame;",
+                Treatment.bounded("the frame variables of the coroutine's function and the scalars of its result, as"
+                        + " many as its source declares"));
+        treatments.put(
+                "CoroutineFrame.join(ILCoroutineFrame;Z)Z",
+                Treatment.bounded("amortised growth of the joined coroutine's waiters, purged of ended ones as they"
+                        + " grow, and of the scheduler's list of waiters a tick sorts, charged by the tick (5.12)"));
+        var resultScalars = "the scalars of the coroutine's result, as many as its source's result type has";
+        for (var name : List.of("finishInt(I)V", "finishFloat(F)V", "finishReference(LObject;)V")) {
+            treatments.put("CoroutineFrame." + name, Treatment.bounded(resultScalars));
+        }
+        for (var name : List.of("takeResultInt()I", "takeResultFloat()F", "takeResultReference()LObject;")) {
+            treatments.put("CoroutineFrame." + name, Treatment.bounded(resultScalars));
+        }
+        treatments.put("CoroutineFrame.endJoin()V", Treatment.bounded(resultScalars));
+        treatments.put(
+                "CoroutineFrame.cancel()V",
+                Treatment.bounded(
+                        "clears the frame variables of the coroutine's function, as many as its source declares"));
+        treatments.put(
+                "CoroutineStarter.start(LCoroutineFrame;)LCoroutineFrame;",
+                Treatment.bounded("amortised growth of the scheduler's list of live coroutines (AL1)"));
+        var journalled = "the journal's copy of the frame before its first change in a transaction (milestone 10"
+                + " design 7.4): the frame variables of the coroutine's function, as many as its source declares";
+        treatments.put("CoroutineFrame.suspendNext(I)I", Treatment.bounded(journalled));
+        treatments.put("CoroutineFrame.suspendFor(IF)I", Treatment.bounded(journalled));
         return treatments;
     }
 

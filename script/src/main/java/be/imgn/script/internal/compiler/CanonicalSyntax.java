@@ -3,8 +3,10 @@ package be.imgn.script.internal.compiler;
 import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.CompilingModule;
+import be.imgn.script.internal.semantics.CoroutineFrameLayout;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.LambdaSymbol;
+import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.OverloadableOperator;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.EventHandler;
@@ -16,11 +18,14 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// The identities of lambdas (milestone 6 design 1.6): a lambda's module, its enclosing function's identity, its
-/// ordinal and its fingerprint, the first 64 bits of the SHA-256 of its canonical text, in UTF-8.
+/// ordinal and its fingerprint, the first 64 bits of the SHA-256 of its canonical text, in UTF-8; and the body
+/// fingerprints of declared handlers (milestone 7 design 7.3) and of coroutine functions (milestone 10 design 6.2).
 ///
 /// The canonical text names the lambda's parameter types, the names and types of its captures, and its syntax
 /// tree: each node by its kind, then its parts in order (names, literals, written types, nested nodes, lists of
@@ -81,6 +86,77 @@ public final class CanonicalSyntax {
     /// handler's own code changes it.
     public static long handlerFingerprintOf(String moduleName, List<Type> parameterTypes, EventHandler handler) {
         return hashOf(CompilingModule.compile(moduleName, () -> handlerTextOf(parameterTypes, handler)));
+    }
+
+    /// Returns the body fingerprint of `function`, a coroutine function of the module being compiled whose frame
+    /// is `frame` (milestone 10 design 6.2): the first 64 bits of the SHA-256 of [#coroutineTextOf], with the types
+    /// written as its own module names them.
+    public static long coroutineFingerprintOf(FunctionSymbol function, CoroutineFrameLayout frame) {
+        var module = Objects.requireNonNull(function.module(), "a coroutine function of no module");
+        return hashOf(CompilingModule.compile(module, () -> coroutineTextOf(function, frame)));
+    }
+
+    /// Returns the canonical text of `function`, a coroutine function of the module being compiled whose frame is
+    /// `frame` (milestone 10 design 6.2): its parameter and result types; its frame variables, each with its name,
+    /// its type, its role and, for a loop's counter, the position of its held collection; its states, each with
+    /// its form, a `wait f(args)`'s callee by qualified name and result type, and the positions of the variables of
+    /// its live set; then its syntax. So it changes whenever a saved state index or frame slot could mean something
+    /// else, an import that makes `f` another function included, and not for an edit of another function or of the
+    /// formatting.
+    public static String coroutineTextOf(FunctionSymbol function, CoroutineFrameLayout frame) {
+        var declaration = Objects.requireNonNull(function.coroutineDeclaration(), "not a coroutine of the module");
+        var text = new StringBuilder("coroutine parameters(");
+        appendTypes(text, function.parameterTypes());
+        text.append(") result(").append(function.returnType().displayName()).append(") variables(");
+        var variables = frame.variables();
+        var positions = new IdentityHashMap<LocalVariable, Integer>();
+        for (var index = 0; index < variables.size(); index++) {
+            positions.put(variables.get(index).variable(), index);
+        }
+        for (var index = 0; index < variables.size(); index++) {
+            var variable = variables.get(index);
+            if (index > 0) {
+                text.append(',');
+            }
+            text.append(variable.name())
+                    .append(':')
+                    .append(variable.variable().type().displayName())
+                    .append(':')
+                    .append(variable.role());
+            var held = variable.held();
+            if (held != null) {
+                text.append(':').append(positions.get(held));
+            }
+        }
+        text.append(") states(");
+        var states = frame.states();
+        for (var index = 0; index < states.size(); index++) {
+            var state = states.get(index);
+            if (index > 0) {
+                text.append(';');
+            }
+            text.append(state.form());
+            var callee = state.callee();
+            if (callee != null) {
+                text.append(' ')
+                        .append(callee.module())
+                        .append('.')
+                        .append(callee.qualifiedName())
+                        .append(':')
+                        .append(callee.returnType().displayName());
+            }
+            text.append('[');
+            for (var live = 0; live < state.liveSet().size(); live++) {
+                if (live > 0) {
+                    text.append(',');
+                }
+                text.append(positions.get(state.liveSet().get(live).variable()));
+            }
+            text.append(']');
+        }
+        text.append(") ");
+        appendSyntax(text, declaration);
+        return text.toString();
     }
 
     private static String handlerTextOf(List<Type> parameterTypes, EventHandler handler) {

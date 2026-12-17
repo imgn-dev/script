@@ -8,6 +8,7 @@ import be.imgn.script.internal.runtime.ScriptClassLoader;
 import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
+import be.imgn.script.internal.runtime.support.Scheduler;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -38,12 +39,21 @@ final class LimitSweep implements RuntimeHooks.Hook, StandardTestHost.Transactio
     /// into a collection, for one.
     static final Site HOST_CODE = new Site("<host code>", "", -1);
 
+    /// The site of every charge the scheduler of coroutines makes itself, below no script code (milestone 10 design
+    /// 3.3, 7.1): a tick's dispatch depth, a coroutine's trap, whose script code the trap ended, and the sort of
+    /// the waiters of a coroutine that finished.
+    static final Site TICK = new Site("<tick>", "", -1);
+
     /// The limits whose traps the sweep injects, as of plan step 7.
     static final Set<TrapKind> LIMITS = Set.of(
             TrapKind.EXECUTION_BUDGET_EXCEEDED,
             TrapKind.CALL_DEPTH_EXCEEDED,
             TrapKind.VM_SIZE_EXCEEDED,
             TrapKind.ALLOCATION_BUDGET_EXCEEDED);
+
+    /// The methods of the scheduler whose own charges have the site [#TICK]: the dispatch depth of a tick, a
+    /// coroutine's trap and the sort of waiters.
+    private static final Set<String> TICK_CHARGES = Set.of("tick", "trapped", "chargeSort");
 
     private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 
@@ -187,8 +197,8 @@ final class LimitSweep implements RuntimeHooks.Hook, StandardTestHost.Transactio
 
     /// Returns the site of the charge of `limit` being reported, from the meter's frames down: the stack is walked
     /// only as far as the site, since a charge of a deep recursion lies thousands of frames above the host's. A
-    /// growth of the VM size below no script code has the site [#HOST_CODE]; any other charge must have script code
-    /// below it.
+    /// growth of the VM size below no script code has the site [#HOST_CODE], a charge the scheduler makes itself
+    /// the site [#TICK]; any other charge must have script code below it.
     private static Site siteOfCharge(TrapKind limit) {
         return WALKER.walk(frames -> {
             var hostEntry = false;
@@ -199,6 +209,9 @@ final class LimitSweep implements RuntimeHooks.Hook, StandardTestHost.Transactio
                     hostEntry |= frame.getMethodName().equals("enterHost");
                 } else if (hostEntry) {
                     return HOST_ENTRY;
+                } else if (frame.getDeclaringClass() == Scheduler.class
+                        && TICK_CHARGES.contains(frame.getMethodName())) {
+                    return TICK;
                 } else if (frame.getDeclaringClass().getClassLoader() instanceof ScriptClassLoader) {
                     return new Site(frame.getClassName(), frame.getMethodName(), frame.getByteCodeIndex());
                 }

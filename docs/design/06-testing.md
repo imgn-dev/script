@@ -213,6 +213,15 @@
   over, a step into another module, the script frames and a snippet's breakpoint (5.3). The test waits at most two
   minutes (the probe takes about two seconds), always destroys the probe and the debuggee, and puts the probe's output
   in its failure messages. `LocalVariableTableTest` checks the attributes of snippet and handler methods.
+  *(M10)* The fixture also starts a coroutine, and the probe stops at a breakpoint after its `wait`, in the resume
+  method a tick runs, with its variables and its script frame.
+- *(M10)* **Coroutines.** `// advance: SECONDS [xN]` ticks the VM after a section and `// expect coroutines: N` counts
+  the live coroutines `vm.inspect()` lists; `// inspect: <coroutines>` prints them. The files are under `coroutines/`,
+  and coroutines are covered in the other directories too: their saves and reloads (`saves/`, `reload/`), limits,
+  transactions, faults, tooling. Every file's end state, its suspended coroutines included, passes the suite's round
+  trip of a save. `InspectionTest`, `ConsoleTest`, `SourceAnalysisTest` and `DebuggerTest` cover the tooling (5.18,
+  3.8, 5.3).
 - **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4), `ParticlesExampleTest` (M5),
-  `EventsExampleTest` (M6) and `ModsExampleTest` (M8) compare the turrets, particles, events and mods examples' output
-  with their transcripts.
+  `EventsExampleTest` (M6), `ModsExampleTest` (M8) and `CutsceneExampleTest` (M10) compare the turrets, particles,
+  events, mods and cutscene examples' output with their transcripts; the cutscene's test also saves and restores after
+  every tick and compares with the uninterrupted run.

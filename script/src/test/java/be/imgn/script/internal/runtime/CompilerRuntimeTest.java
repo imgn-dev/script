@@ -198,7 +198,8 @@ class CompilerRuntimeTest {
                         "check",
                         "held",
                         "recordCaptures",
-                        "checkCapture");
+                        "checkCapture",
+                        "checkSuspension");
         assertThat(CompilerRuntime.operandClasses())
                 .contains(ColumnShape.class, ColumnStorage.class, MapStorage.class, PinStack.class, BorrowChecks.class);
         assertThat(CompilerRuntime.READ_ONLY_COLUMN_ACCESSORS)

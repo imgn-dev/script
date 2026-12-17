@@ -1,0 +1,16 @@
+// Cancelling a suspended coroutine ends it at once: it never resumes, and its handle is done.
+coroutine fn forever() {
+    while true {
+        print("tick");
+        wait next;
+    }
+}
+
+let looping = start forever(); // expect: tick
+// advance: 0.016
+// expect: tick
+// snippet in cancelSuspended: void
+looping.cancel();
+print(looping.done); // expect: true
+// advance: 0.016 x3
+// expect coroutines: 0

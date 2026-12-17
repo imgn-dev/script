@@ -1,4 +1,4 @@
-### 5.18 Tooling *(M9)*
+### 5.18 Tooling *(M9, M10)*
 
 Debug UIs read a VM through two host-side features that run no script code: an **inspection** of everything the VM
 holds, and **change notifications** on variables. Both use one walker over values by their semantic type. A third,
@@ -17,15 +17,28 @@ for (Inspection.Module module : inspection.modules()) {          // installation
 }
 inspection.globals();      // the global scope in definition order, publications with their owner module
 inspection.handlers();     // every live subscription in dispatch order: event path, owner module, function
+inspection.coroutines();   // (M10) every live coroutine in start order: function, module, state, location
 ```
 
-`Inspection` is a record of three lists. `Inspection.Module` gives a module's name, its enabled flag and its fault
+`Inspection` is a record of four lists. `Inspection.Module` gives a module's name, its enabled flag and its fault
 count (5.6, M8) and its definitions: its variables (`VARIABLE` for `var`, `READ_ONLY_VARIABLE` for `let`) with their
 values, its named functions, methods and operators (the initialiser left out), its structs and enums, and its exported
 constants; each with the flag saying whether the module exports it. Private constants are folded at compile time and
 not kept. `globals` lists host and engine variables and constants, host functions, published definitions (whose
 `owner` names the publishing module), host arrays and events (`events.PATH`); a name is a full path, and namespaces
 are not entries. `Inspection.Handler` names a subscription's event, the module that owns it and its function.
+
+*(M10)* `Inspection.Coroutine` names a live coroutine's function (`quests.ask`), its starting module (5.7; `module()` is
+empty when no installed module has the frame's starting index, rather than naming the function's module), its state
+and its location, `source:line` of the function's module. The states are `waiting 1.25 s` (the time left on the
+VM's clock), `waiting for the next tick`, `waiting until a condition`, `waiting for quests.ask` (a join; `waiting for a
+coroutine that ended` when the joined one is an ended coroutine a restore rebuilt) and `running`, for one whose code
+runs when a host function it calls inspects the VM. The location is the line of the wait it suspended at, or resumed
+from while it runs; a coroutine a reset restarted (5.13) is at its declaration's line. A coroutine is listed from its
+first suspension: during its first run it is not in the scheduler's list yet. Its frame variables are not listed. A
+coroutine function is a `FUNCTION` definition whose type reads `coroutine fn(i32) -> i32`. The texts come from the
+scheduler's frames and the installation's state schema (`ModuleStateSchema.Coroutine` and its `FrameState`s, which
+keep each wait's line and whether it is a `wait until`), so listing coroutines runs no script code either.
 
 `Inspection.Definition` is a final class rather than a record: its `owner` and `value` are absent for most kinds, and
 `Optional` stays a return type only, so the class keeps nullable fields behind `Optional` getters.
@@ -43,6 +56,7 @@ otherwise the value as script source would construct it.
 | array, list, map | as 6.10 (`[1, 2]`, `["a": 1]`, `[:]`), at most 100 elements, then `, … 900 more]`; 1,000 entries, 100,000 removed map entries skipped and 10,000 characters per text |
 | function value | `fn` and its stable identity (5.13.6): `fn combat.heal`, `fn combat.make.<lambda>#2` |
 | `Subscription` | `subscription entity.hit`, or `subscription cancelled` |
+| `Coroutine` (M10) | `<coroutine quests.intro>`, its function; `<coroutine ended>` for an ended coroutine a restore rebuilt |
 | Java reference | `<Monster>`, the script name of the declared type; `null` |
 | `()` | `()` |
 
@@ -65,7 +79,8 @@ field and variant name through `Layouts` (4.1), and drives a `ValueVisitor`. It 
 (`ScalarSource`, `CellScalars` for a variable's cells, `StorageScalars` for the rows of a column storage), which it
 keeps per nesting level and reuses, and caches each struct's field offsets and each sum type's variant layouts.
 `InspectionText` is the visitor that writes the text above. `internal.runtime.InspectionBuilder` assembles the result
-from each installation's state schema (5.13.17), the global scope, the host arrays and the event registries.
+from each installation's state schema (5.13.17), the global scope, the host arrays, the event registries and,
+*(M10)*, the scheduler's live coroutines.
 
 **What the host can hold.** No `ScriptType` names a collection, a function type, a sum type or a struct without a
 record, and `vm.variable`, `vm.function` and `vm.call` refuse them with `IllegalArgumentException`. The message points
@@ -87,12 +102,13 @@ a global variable is the variable and the rest are fields. Each field must belon
 throws `IllegalArgumentException`. The listener reads what it needs through `inspect()`, `vm.variable` or a snippet.
 
 - **When.** At the end of each **outermost host operation**: an outermost host entry (an exported function, a snippet,
-  `evaluate`, a raise, a callback, the initialiser of an `install` or `load`), a transaction after its commit or
-  rollback, and a host write outside a call (`GlobalVariable.set`, `setInt`, `setFloat`, `setBoolean`, and
-  `defineVariable` or `defineReadOnlyVariable` of an existing path). `loadAll`, `install`, `load`, `reload`,
-  `installReload` and `restore` are **batches**: the initialisers they run are host entries, but delivery waits for
-  the batch to end and then happens once, after the new modules are published. Inside a call nothing is delivered; a
-  host write during a call is seen at the call's end.
+  `evaluate`, a raise, a callback, the initialiser of an `install` or `load`, *(M10)* a tick, `advance`), a
+  transaction after its commit or rollback, and a host write outside a call (`GlobalVariable.set`, `setInt`,
+  `setFloat`, `setBoolean`, and `defineVariable` or `defineReadOnlyVariable` of an existing path). `loadAll`,
+  `install`, `load`, `reload`, `installReload` and `restore` are **batches**: the initialisers they run are host
+  entries, but delivery waits for the batch to end and then happens once, after the new modules are published. Inside
+  a call nothing is delivered; a host write during a call is seen at the call's end. *(M10)* The changes the
+  coroutines of a tick make are delivered once, when `advance` returns.
 - **What.** A watch fires when its value differs from its value at the previous comparison, or at its creation.
   Equality is **sameness**: bit patterns for `f32` (`NaN` equals itself, `-0.0` differs from `0.0`), `equals` for
   strings, identity for Java objects, function values and subscriptions, element by element for collections, tag
@@ -170,8 +186,8 @@ counted in a metered engine only, 0 otherwise.
 `vm.call`), `initializer combat` (an installation, and a restore's variable initialisers), `event entity.hit` (a host
 raise), `callback combat.onHit` (a Java call of a function value, named by its function as inspection names it),
 `snippet` (every global-scope snippet and evaluation together, since entries per text would grow without bound) and
-`transaction`; the console adds `console combat` and `console` (milestone 9 design 5). An entry point counts
-everything its call consumed, nested calls included.
+`transaction`; the console adds `console combat` and `console` (milestone 9 design 5), and `vm.advance` adds `tick`
+(M10). An entry point counts everything its call consumed, nested calls included.
 
 **Attribution: the module whose code was entered last is charged**, inclusive of what that code calls (other modules'
 functions, function values of other modules, host functions, Java code). The current module changes, and is restored
@@ -181,7 +197,9 @@ host and script raises alike (the handler's function's module, or its owner's wh
 budget's key, 5.12). A snippet, a transaction and a raise have no module: until a handler or an entry with an owner
 runs, their time goes to their entry point only. So a slow handler of a mod raised by another module's script is
 charged to the mod, while the budget rules of 5.7 are unchanged: a script raise's handlers still spend the raiser's
-share. A module's `calls` counts how often its code was entered: an entry with it as owner, a callback of its function,
+share. *(M10)* A tick's resumes are its handlers: each is charged to the module of the coroutine's function, the code
+that runs, while its budget is the share of the coroutine's starting module (5.7, `DispatchStack.startCoroutine`). A
+module's `calls` counts how often its code was entered: an entry with it as owner, a callback of its function,
 a handler. Exclusive time per module would need a wrapper on every cross-module call site and function-value call,
 which 5.5 keeps unwrapped; it is not offered.
 
@@ -194,8 +212,9 @@ and with the steps and bytes left in the meter's running share that decreased si
 
 - **Host entries.** `HostEntry.wrap` takes an `EntryPoint`, a record of the entry point's name and its owner (the
   module a metered VM grants the call's share to); `wrapCallback` builds a callback's entry, whose module and name the
-  timer reads from the function value; `wrapRaise` takes the event's path. In a timed VM, each composes a **timing
-  layer** inside the entry: after its `enter`, so after an outermost metered entry granted the share, and before its
+  timer reads from the function value; `wrapRaise` takes the event's path, and `wrapTick` (M10) the entry point `tick`.
+  In a timed VM, each composes a **timing layer** inside the entry: after its `enter`, so after an outermost metered
+  entry granted the share, and before its
   `exit`, so before watch delivery (5.18.2), which no module is charged for. The layer is a `tryFinally`:
   `Timer.enterEntry` (or `enterCallback`) returns the depth of the timer's stack it found, pushes the current module
   and switches to the owner's, if any; `exitEntry` charges and restores that depth however the entry ends, which also
@@ -260,6 +279,11 @@ installed module throws `IllegalArgumentException`. In a **disabled module** (`V
 variables stay readable and writable, and every call of the module's functions, methods and operators traps `module
 disabled`, as every other way into its code does.
 
+*(M10)* **Coroutines.** A module's line may start one of its coroutines (`vm.console("quests", "start
+intro(\"hero\")")`), the module being its starting module (5.7), and shows the handle as `<coroutine quests.intro>`;
+the coroutine runs to its first `wait` during the line, then on the VM's ticks. A global line cannot name a coroutine
+function, which no global publishes, and `wait` in any console line is E0313, as in every snippet.
+
 **Binding.** A compiled module keeps its `Source` (`CompilationResult.source()`, which `CompiledModule` and
 `InstalledModule` reach). `Compiler.compileInModule` checks the module's source again against the VM's current
 definitions, under the module's name, to rebuild its top-level scope (`ModuleScope`: the checker's `BindingContext`
@@ -303,6 +327,7 @@ values, private types constructed and matched, imports and globals, results of a
 an `i32`, the snippet's diagnostics only (E0216, E0110, E0309, E0294, no module warning), an unknown module, traps and
 their faults, the budget's owner, a disabled module and its re-enabling, no counted object nor size left afterwards
 (`VmInvariants`), a cache hit, a reload purging the module's lines and its old loader collected, a reload of an import
-purging the lines that link it, a restore. `ModuleScopeChecksTest`: a function, variable or type bound otherwise than
-installed, and a source that no longer compiles. `SandboxAuditTest`: console classes, metered and not. The suite's
-`console/` files (`// snippet in MODULE: TYPE`, 6).
+purging the lines that link it, a restore; *(M10)* a coroutine a module's line starts, its handle, E0313.
+`ModuleScopeChecksTest`: a function, variable or type bound otherwise than installed, and a source that no longer
+compiles. `SandboxAuditTest`: console classes, metered and not. The suite's `console/` files (`// snippet in MODULE:
+TYPE`, 6).

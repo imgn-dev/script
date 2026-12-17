@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
-/// The calls between the functions of a module, a named function taken as a value counting as a call (milestone
-/// 6 design 1.4), and the module variables each function uses (reads or assigns) directly, for
-/// [InitialisationOrder]. The bodies of the lambdas written in a function, at any depth, count as its own, since
-/// nothing bounds when a function value runs. Functions and variables are numbered: functions in source order,
-/// variables in
-/// declaration order, so that a set of variables is a [BitSet] whose ascending order is the declaration order.
+/// The calls between the functions of a module, a named function taken as a value counting as a call (milestone 6
+/// design 1.4), and so does a `start` (milestone 10 design 2.2), and the module variables each function uses (reads
+/// or assigns) directly, for [InitialisationOrder]. The bodies of the lambdas written in a function, at any depth,
+/// count as its own, since nothing bounds when a function value runs. Functions and variables are numbered:
+/// functions in source order, variables in declaration order, so that a set of variables is a [BitSet] whose
+/// ascending order is the declaration order.
 final class CallGraph {
 
     private final IdentityHashMap<FunctionSymbol, Integer> functionIndices = new IdentityHashMap<>();
@@ -52,11 +52,12 @@ final class CallGraph {
         }
     }
 
-    /// Returns the function of the module whose module variables `expression` uses: the function it calls, if
-    /// it is a call of a function or a method, or an operation that calls an operator definition (milestone 4
-    /// design 5); or the function it takes as a value (milestone 6 design 1.4), which may run whenever the
-    /// value is called, so that taking it counts as calling it. A function of another module uses none of this
-    /// module's variables: that module was installed before this one, so it imports nothing of it.
+    /// Returns the function of the module whose module variables `expression` uses: the function it calls, if it is
+    /// a call of a function or a method, a `start` of a coroutine function, which runs it at once (milestone 10
+    /// design 2.2), or an operation that calls an operator definition (milestone 4 design 5); or the function it
+    /// takes as a value (milestone 6 design 1.4), which may run whenever the value is called, so that taking it
+    /// counts as calling it. A function of another module uses none of this module's variables: that module was
+    /// installed before this one, so it imports nothing of it.
     static @Nullable FunctionSymbol usedFunction(BoundExpression expression) {
         var function = calledOrTaken(expression);
         return function == null || CompilingModule.isForeign(function) ? null : function;
@@ -65,6 +66,7 @@ final class CallGraph {
     private static @Nullable FunctionSymbol calledOrTaken(BoundExpression expression) {
         return switch (expression) {
             case BoundExpression.Call call -> call.function();
+            case BoundExpression.Start start -> start.function();
             case BoundExpression.FunctionConstant(FunctionSymbol function, var _, var _) -> function;
             case BoundExpression.OperatorCall call -> call.operator();
             case BoundExpression.UnaryOperatorCall call -> call.operator();

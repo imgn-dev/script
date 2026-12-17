@@ -2,7 +2,7 @@ package be.imgn.script.internal.semantics;
 
 /// A type of the script language: the built-in types, the types of Java values (milestone 3 design 3.1), the
 /// struct, sum, `Option` and `Result` types (milestone 4), the counted types: collections (milestone 5) and
-/// functions (milestone 6), and `Subscription` (milestone 6).
+/// functions (milestone 6), `Subscription` (milestone 6) and `Coroutine` (milestone 10).
 public sealed interface Type
         permits BuiltinType,
                 JavaClassType,
@@ -16,6 +16,7 @@ public sealed interface Type
                 OptionType,
                 NeverType,
                 SubscriptionType,
+                CoroutineType,
                 CountedType {
 
     /// Returns the name diagnostics use for this type, as a script writes it (`i32`, `string`, `Monster?`), or as

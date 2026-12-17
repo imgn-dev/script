@@ -1,0 +1,21 @@
+// A `wait` in nested blocks keeps the locals of every enclosing block; the locals of a block that ended are not
+// kept.
+coroutine fn nest(n: i32) {
+    let outer = [n];
+    {
+        let middle = "m${n}";
+        {
+            let inner = n * 3;
+            wait next;
+            print("${outer[0]} ${middle} ${inner}"); // expect: 2 m2 6
+        }
+        wait next;
+        print(middle); // expect: m2
+    }
+    wait next;
+    print(outer.length); // expect: 1
+}
+
+start nest(2);
+// advance: 0.016 x3
+// expect coroutines: 0

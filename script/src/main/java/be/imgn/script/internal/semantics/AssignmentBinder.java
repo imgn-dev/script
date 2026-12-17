@@ -62,6 +62,30 @@ final class AssignmentBinder {
         return target.store(stored, assignment.span());
     }
 
+    /// Binds `x = wait f(args);` (milestone 10 design 2.3) into `statements`, `inForVar` when in the body of a
+    /// `for var` loop: the `wait`, then the store of the result of the child it joined. The place must be a `var`
+    /// local and the assignment plain; any other place, and a compound assignment, is E0313, since the place's
+    /// indices would be evaluated before the suspension.
+    void bindResult(Statement.Assignment assignment, boolean inForVar, List<BoundStatement> statements) {
+        var wait = requireNonNull(CoroutineBinder.waitIn(assignment.value()));
+        var coroutines = expressions.coroutines();
+        var target = resolveTarget(assignment.target());
+        if (!(target instanceof LocalTarget local) || assignment.operator().binaryOperator() != null) {
+            if (target != null) {
+                coroutines.reportResultPlace(wait);
+            }
+            statements.add(CoroutineBinder.erroneous(assignment.span()));
+            return;
+        }
+        var join = coroutines.bindResultWait(wait, inForVar);
+        if (join == null) {
+            statements.add(CoroutineBinder.erroneous(assignment.span()));
+            return;
+        }
+        statements.add(join.suspension());
+        statements.add(local.store(context.requireType(join.result(), local.type()), assignment.span()));
+    }
+
     /// Returns the value of a plain assignment to `target` as the place accepts it, or an erroneous expression after
     /// reporting why it does not: a Java field accepts what a Java parameter of its type does.
     private BoundExpression checkStoredValue(AssignmentTarget target, BoundExpression value) {
@@ -421,8 +445,6 @@ final class AssignmentBinder {
             context.reportNotAssignable(target.span(), target.name(), ExpressionBinder.MODULE_DESCRIPTION);
         } else if (predeclared == null) {
             context.reportUnknown(DiagnosticCode.UNKNOWN_NAME, target.span(), target.name());
-        } else if (!predeclared.available()) {
-            context.report(DiagnosticCode.NOT_SUPPORTED_YET, target.span(), target.name());
         } else if (predeclared.kind() == NameKind.FUNCTION) {
             context.reportNotAssignable(target.span(), target.name(), NameKind.FUNCTION.description());
         } else {

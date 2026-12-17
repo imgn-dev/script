@@ -1,0 +1,30 @@
+// A coroutine suspended in a save goes on in the restored VM where it stopped, with its parameters and locals of
+// every kind, a struct and a list copied from a module variable among them, which stays a copy of its own, and the
+// scheduler's clock and tick go on.
+struct Point { x: i32, y: i32 }
+var shared: List<i32> = [1];
+
+coroutine fn walk(steps: i32, label: string) {
+    var total = 0;
+    let p = Point { x: 2, y: 3 };
+    var list = shared;
+    for i in 0..steps {
+        total += i + p.x;
+        list.add(i);
+        print("${label} ${i}");
+        wait next;
+    }
+    print("${label} ${total} ${shared.length} ${p.y}");
+}
+
+start walk(3, "w"); // expect: w 0
+// advance: 0.016
+// expect: w 1
+// setup: save and restore
+// snippet in suspendedCoroutineRoundTrip: void
+shared.add(9);
+// advance: 0.016
+// expect: w 2
+// advance: 0.016
+// expect: w 9 2 3
+// expect coroutines: 0

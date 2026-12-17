@@ -168,7 +168,15 @@ public enum TrapKind {
     /// frees one. Its [ScriptTrap#limit()] is the limit: `too many subscriptions (limit 65536)`.
     ///
     /// @since 0.1.0
-    TOO_MANY_SUBSCRIPTIONS("too many subscriptions");
+    TOO_MANY_SUBSCRIPTIONS("too many subscriptions"),
+
+    /// A script started a coroutine while its module had already started as many live coroutines as the limits
+    /// allow ([ResourceLimits#maxCoroutines()]), in an engine built with metering
+    /// ([Engine.Builder#metering(boolean)]). The trap is raised before the coroutine is created; a coroutine that
+    /// ends frees one. Its [ScriptTrap#limit()] is the limit: `too many coroutines (limit 65536)`.
+    ///
+    /// @since 0.1.0
+    TOO_MANY_COROUTINES("too many coroutines");
 
     private final String description;
 

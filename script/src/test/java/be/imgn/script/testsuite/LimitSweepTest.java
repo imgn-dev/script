@@ -32,11 +32,12 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 ///   would leave half done, and every host entry restores the depth it found; the invariants include "the VM's
 ///   size equals the walk" (milestone 8 design VS5). The default build samples the sites of most files
 ///   ([#sampling], [#sweepsSizes]); `-Dlimits.sweep=full` reruns every site.
-/// - **The transactional leg** (design 16.2 point 3, plan refinement 6), for a file with snippet sections: the file
-///   runs again with each snippet section in a transaction of its own (`// setup: transactional`), which must meet
-///   its expectations too; the sites of the charges inside the transactions get injected traps as above, and one
-///   more rerun has the host abort every transaction after its section. After each rollback the VM must save the
-///   bytes it saved before the transaction and keep its invariants, as the standard test host checks.
+/// - **The transactional leg** (design 16.2 point 3, plan refinement 6), for a file with snippet sections: the
+///   file runs again with each snippet section in a transaction of its own (`// setup: transactional`), which must
+///   meet its expectations too; the sites of the charges inside the transactions get injected traps as above, and
+///   one more rerun has the host abort every transaction after its section. After each rollback the VM must save
+///   the bytes it saved before the transaction, its scheduler of coroutines be as it was, and it must keep its
+///   invariants, as the standard test host checks.
 @ResourceLock(SuiteFiles.SUITE_RUN)
 class LimitSweepTest {
 

@@ -44,7 +44,9 @@ import org.jspecify.annotations.Nullable;
 /// which has ten subscriptions (design 9.7); [#STORED] for as many calls of `store`, which stores a capturing
 /// lambda; [#STORED_IN_JAVA] for as many function values of the same layout made by Java, the reference for what
 /// `store` must allocate; and [#WATCHED_INT] and [#WATCHED_LIST] for as many calls of [#WATCHED_MODULE]'s `touch` in
-/// a VM that watches its `i32` or its `List<f32>`, which no call changes (milestone 9 design 3.3).
+/// a VM that watches its `i32` or its `List<f32>`, which no call changes (milestone 9 design 3.3); and [#TICKS] for
+/// the ticks of a VM of its own in which [#COROUTINES] coroutines of [#COROUTINES_MODULE] wait for the next tick in a
+/// loop, a tick per [#COROUTINES] calls (milestone 10 design 4.3).
 public final class AllocationProbe {
 
     static final String STEP = "step";
@@ -60,6 +62,7 @@ public final class AllocationProbe {
     static final String STORED_IN_JAVA = "storedInJava";
     static final String WATCHED_INT = "watchedInt";
     static final String WATCHED_LIST = "watchedList";
+    static final String TICKS = "ticks";
 
     /// The names of the lines, in order.
     static final List<String> NAMES = List.of(
@@ -75,7 +78,8 @@ public final class AllocationProbe {
             STORED,
             STORED_IN_JAVA,
             WATCHED_INT,
-            WATCHED_LIST);
+            WATCHED_LIST,
+            TICKS);
 
     /// The module of the watched workloads (milestone 9 design 3.3): `touch` reads its variables and changes none, so
     /// that each call compares a watched value that did not change.
@@ -84,6 +88,33 @@ public final class AllocationProbe {
             var speeds: List<f32> = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5];
             export fn touch(n: i32) -> i32 { return n + hp + i32(speeds[n % 8]); }
             """;
+
+    /// The coroutines of the tick workload (milestone 10 design 4.3): `launch` starts [#COROUTINES] of them, each
+    /// suspended in a loop that waits for the next tick, with a counted local and a loop over a list across its
+    /// suspension; a tick resumes each, which reloads, spills and suspends again.
+    static final String COROUTINES_MODULE = """
+            coroutine fn pulse(n: i32) {
+                let items = [n, n + 1];
+                var total = 0;
+                while true {
+                    for item in items {
+                        total += item;
+                        wait next;
+                    }
+                }
+            }
+            export fn launch(count: i32) -> i32 {
+                var started = 0;
+                while started < count {
+                    start pulse(started);
+                    started += 1;
+                }
+                return started;
+            }
+            """;
+
+    /// The coroutines that each tick of the tick workload resumes.
+    static final int COROUTINES = 1000;
 
     /// The module `rules`, which `functions` imports: a call of an exported function and one returning a struct
     /// go through script call sites (milestone 6 design 6.6).
@@ -178,6 +209,9 @@ public final class AllocationProbe {
 
     /// How many calls of the code each measured run makes.
     static final int MEASURED_CALLS = 100_000;
+
+    /// The seconds of a tick of a 60 Hz game.
+    private static final float TICK_SECONDS = 1f / 60;
 
     private static final int WARM_UP_CALLS = 200_000;
 
@@ -340,7 +374,22 @@ public final class AllocationProbe {
         workloads.put(STORED_IN_JAVA, AllocationProbe::newValuesInJava);
         workloads.put(WATCHED_INT, watchedCalls("hp"));
         workloads.put(WATCHED_LIST, watchedCalls("speeds"));
+        workloads.put(TICKS, ticks());
         return workloads;
+    }
+
+    /// Returns ticks of a VM of its own in which [#COROUTINES] coroutines wait for the next tick in a loop: each run
+    /// of `count` calls runs `count / COROUTINES` ticks, so that it resumes `count` coroutines.
+    private static IntConsumer ticks() {
+        var vm = Engine.builder().build().newVm(_ -> {});
+        vm.load(Source.of("ticking.script", COROUTINES_MODULE));
+        var launch = vm.function("ticking", "launch", IntUnaryOperator.class);
+        results += launch.applyAsInt(COROUTINES);
+        return count -> {
+            for (var tick = 0; tick < count / COROUTINES; tick++) {
+                vm.advance(TICK_SECONDS);
+            }
+        };
     }
 
     /// Returns calls of `touch` in a VM of its own whose variable `variable` is watched and never changes: each

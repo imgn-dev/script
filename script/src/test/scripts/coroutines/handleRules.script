@@ -1,0 +1,16 @@
+// A handle has no `==` and no text form, cannot be nullable, and a list of handles has no `contains`.
+coroutine fn idle() {}
+
+fn rules() {
+    let a = start idle();
+    let b = start idle();
+    print(a == b); // expect error E0202: operator '==' cannot be applied to 'Coroutine' and 'Coroutine'
+    print(a); // expect error E0205: cannot print a value of type 'Coroutine'
+    print("${a}"); // expect error E0232: cannot convert 'Coroutine' to 'string'
+    let maybe: Coroutine? = null; // expect error E0253: only Java class types and 'string' can be nullable
+    let handles = [a, b];
+    print(handles.contains(a)); // expect error E0230: 'List<Coroutine>' has no member 'contains'
+    print(a.done()); // expect error E0208: a value of type 'bool' cannot be called
+    a.cancel; // expect error E0207: 'cancel' is a function and must be called; to use it as a value, wrap it in a lambda
+    a.stop(); // expect error E0230: 'Coroutine' has no member 'stop'
+}

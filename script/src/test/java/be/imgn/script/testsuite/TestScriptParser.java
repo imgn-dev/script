@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 final class TestScriptParser {
 
     private static final Pattern DIRECTIVE_START =
-            Pattern.compile("^(expect|setup|module|snippet)[ :].*|(reload|restore|inspect):.*");
+            Pattern.compile("^(expect|setup|module|snippet)[ :].*|(reload|restore|inspect|advance):.*");
     private static final Pattern OUTPUT = Pattern.compile("^expect:(.*)$");
     private static final Pattern ESCAPED_OUTPUT = Pattern.compile("^expect escaped:(.*)$");
     private static final Pattern DIAGNOSTIC =
@@ -47,6 +47,8 @@ final class TestScriptParser {
     private static final Pattern BATCH_ERROR = Pattern.compile("^expect (reload|restore) error: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
     private static final Pattern INSPECT = Pattern.compile("^inspect: (\\S+)$");
+    private static final Pattern ADVANCE = Pattern.compile("^advance: ([0-9]+(?:\\.[0-9]+)?)(?: x([1-9][0-9]*))?$");
+    private static final Pattern COROUTINES = Pattern.compile("^expect coroutines: ([0-9]+)$");
     private static final Pattern SNIPPET = Pattern.compile("^snippet(?: in (\\w+))?: (\\w+)$");
     private static final Pattern BATCH = Pattern.compile("^(reload|restore): (\\S+)( removed)?$");
     private static final Pattern LOAD_TOGETHER = Pattern.compile("^setup: load together\\s*$");
@@ -69,6 +71,7 @@ final class TestScriptParser {
     private final List<SectionStart> sectionStarts = new ArrayList<>();
     private final List<SetupStep> setupSteps = new ArrayList<>();
     private final List<TestScript.Inspect> inspections = new ArrayList<>();
+    private final List<TestScript.Advance> advances = new ArrayList<>();
     private final List<ClassDirective> classDirectives = new ArrayList<>();
     private final List<StructDirective> structDirectives = new ArrayList<>();
     private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.classes());
@@ -135,6 +138,8 @@ final class TestScriptParser {
             parseSetupDirective(line, comment, lineNumber);
         } else if (comment.startsWith("inspect")) {
             parseInspectDirective(line, comment, lineNumber);
+        } else if (comment.startsWith("advance")) {
+            parseAdvanceDirective(line, comment, lineNumber);
         } else {
             expectations.add(parseExpectDirective(comment, lineNumber));
         }
@@ -144,12 +149,26 @@ final class TestScriptParser {
     private static Expectation parseExpectDirective(String comment, int lineNumber) {
         if (BATCH_ERROR.matcher(comment).matches()) {
             return parseBatchError(comment, lineNumber);
-        } else if (FAULTS.matcher(comment).matches()) {
-            return parseFaults(comment, lineNumber);
+        }
+        var counts = parseCounts(comment, lineNumber);
+        if (counts != null) {
+            return counts;
         } else if (TRAP_OWNER.matcher(comment).matches()) {
             return new ExpectedTrapOwner(lineNumber, comment.substring(comment.indexOf(':') + 2));
         }
         return parseExpectation(comment, lineNumber);
+    }
+
+    /// Reads `// expect faults: NAME=N ...` or `// expect coroutines: N`; returns `null` for any other directive.
+    private static @Nullable Expectation parseCounts(String comment, int lineNumber) {
+        if (FAULTS.matcher(comment).matches()) {
+            return parseFaults(comment, lineNumber);
+        }
+        if (COROUTINES.matcher(comment.stripTrailing()).matches()) {
+            var count = comment.substring(comment.indexOf(':') + 1).strip();
+            return new Expectation.ExpectedCoroutines(lineNumber, Integer.parseInt(count));
+        }
+        return null;
     }
 
     /// Reads `// expect faults: NAME=N ...` (milestone 8 design 16.1).
@@ -296,6 +315,19 @@ final class TestScriptParser {
         inspections.add(new TestScript.Inspect(lineNumber, inspect.group(1)));
     }
 
+    /// Reads `// advance: SECONDS [xN]` (milestone 10), alone on its line inside a module or snippet section.
+    private void parseAdvanceDirective(String line, String comment, int lineNumber) {
+        var advance = ADVANCE.matcher(comment.stripTrailing());
+        if (!line.strip().startsWith("//") || !advance.matches()) {
+            throw new TestScriptException("line " + lineNumber + ": malformed advance directive, which gives the "
+                    + "seconds of a tick and optionally its count, alone on its line: // advance: 0.5 x3: // "
+                    + comment);
+        }
+        var times = advance.group(2);
+        advances.add(new TestScript.Advance(
+                lineNumber, Float.parseFloat(advance.group(1)), times == null ? 1 : Integer.parseInt(times)));
+    }
+
     /// Reads `// setup: load together`, which makes the file's module sections load as one batch (milestone 6
     /// design 6.4, 13): it comes before every section, every other setup directive and all code, once.
     private void parseLoadTogether(int lineNumber) {
@@ -424,7 +456,12 @@ final class TestScriptParser {
                         checkSectionName(module.line(), module.moduleName(), names);
                     }
                     sections.add(new ModuleSection(
-                            module.moduleName(), text, setup, installTrapIn(region), inspectionsIn(region)));
+                            module.moduleName(),
+                            text,
+                            setup,
+                            installTrapIn(region),
+                            inspectionsIn(region),
+                            advancesIn(region)));
                 }
                 case SnippetStart snippet -> {
                     if (installTrapIn(region) != null) {
@@ -437,6 +474,7 @@ final class TestScriptParser {
                             text,
                             setup,
                             inspectionsIn(region),
+                            advancesIn(region),
                             snippet.module()));
                 }
                 case BatchStart batch -> {
@@ -459,6 +497,7 @@ final class TestScriptParser {
         }
         requireBatchErrorsInBatches(sections);
         requireInspectionsInSections(sections);
+        requireAdvancesInSections(sections);
         return sections;
     }
 
@@ -511,6 +550,30 @@ final class TestScriptParser {
         return inspections.stream()
                 .filter(inspect -> inspect.line() >= region.first() && inspect.line() <= region.last())
                 .toList();
+    }
+
+    /// Returns the advances of `region`'s section, which the host performs after the section ran.
+    private List<TestScript.Advance> advancesIn(Region region) {
+        return advances.stream()
+                .filter(advance -> advance.line() >= region.first() && advance.line() <= region.last())
+                .toList();
+    }
+
+    /// Checks that every advance directive is inside a module or snippet section.
+    private void requireAdvancesInSections(List<Section> sections) {
+        var assigned = sections.stream()
+                .flatMap(section -> switch (section) {
+                    case ModuleSection module -> module.advances().stream();
+                    case SnippetSection snippet -> snippet.advances().stream();
+                    case BatchSection _ -> Stream.<TestScript.Advance>empty();
+                })
+                .toList();
+        for (var advance : advances) {
+            if (!assigned.contains(advance)) {
+                throw new TestScriptException("line " + advance.line() + ": an advance directive must be inside a "
+                        + "module or snippet section");
+            }
+        }
     }
 
     /// Checks that every inspect directive is inside a module or snippet section.

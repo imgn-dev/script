@@ -1,0 +1,16 @@
+// `wait until condition;` suspends until the condition holds, which each tick tests again.
+var ready = false;
+
+coroutine fn waiter() {
+    print("waiting");
+    wait until ready;
+    print("ready");
+}
+
+start waiter(); // expect: waiting
+// advance: 0.016 x2
+// snippet in waitUntil: void
+ready = true;
+// advance: 0.016
+// expect: ready
+// expect coroutines: 0

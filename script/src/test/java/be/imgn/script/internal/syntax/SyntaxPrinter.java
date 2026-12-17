@@ -86,13 +86,10 @@ final class SyntaxPrinter {
                 print(assignment.target()) + " " + assignment.operator().text() + " " + print(assignment.value()) + ";";
             case Statement.IfStatement ifStatement -> print(ifStatement.ifExpression());
             case Statement.MatchStatement matchStatement -> print(matchStatement.match());
-            case Statement.WhileStatement whileStatement ->
-                "while " + print(whileStatement.condition()) + " " + print(whileStatement.body());
-            case Statement.ForStatement forStatement ->
-                "for " + printLoopNames(forStatement) + " in " + print(forStatement.iterable()) + " "
-                        + print(forStatement.body());
+            case Statement.WhileStatement _, Statement.ForStatement _ -> printLoop(statement);
             case Statement.BreakStatement _, Statement.ContinueStatement _, Statement.ReturnStatement _ ->
                 printJump(statement);
+            case Statement.WaitStatement _, Statement.WaitUntilStatement _ -> printWaitStatement(statement);
             case Statement.BlockStatement block -> print(block.block());
         };
     }
@@ -104,6 +101,30 @@ final class SyntaxPrinter {
             parts.add(print(trailing));
         }
         return "{" + String.join(" ", parts) + "}";
+    }
+
+    private static String printLoop(Statement statement) {
+        return switch (statement) {
+            case Statement.WhileStatement whileStatement ->
+                "while " + print(whileStatement.condition()) + " " + print(whileStatement.body());
+            case Statement.ForStatement forStatement ->
+                "for " + printLoopNames(forStatement) + " in " + print(forStatement.iterable()) + " "
+                        + print(forStatement.body());
+            default -> throw new IllegalArgumentException("not a loop: " + statement);
+        };
+    }
+
+    /// Prints `wait next`, or `wait` and its operand.
+    private static String printWaitStatement(Statement statement) {
+        return switch (statement) {
+            case Statement.WaitStatement wait -> printWait(wait.operand()) + ";";
+            case Statement.WaitUntilStatement wait -> "wait until " + print(wait.condition()) + ";";
+            default -> throw new IllegalArgumentException("not a wait: " + statement);
+        };
+    }
+
+    private static String printWait(@Nullable Expression operand) {
+        return operand == null ? "wait next" : "wait " + print(operand);
     }
 
     private static String printDiscarding(Statement statement) {
@@ -139,6 +160,7 @@ final class SyntaxPrinter {
                 .collect(Collectors.joining(", "));
         var returnType = function.returnType();
         return exportPrefix(function.exported(), function.published())
+                + (function.coroutine() ? "coroutine " : "")
                 + "fn " + function.name() + "(" + parameters + ")"
                 + (returnType == null ? "" : " -> " + printType(returnType))
                 + (function.broken() ? " <broken>" : "")
@@ -408,6 +430,8 @@ final class SyntaxPrinter {
                 "#[" + literal.elements().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", ")) + "]";
             case Expression.MapLiteral literal -> printMapLiteral(literal);
             case IndexExpression index -> print(index.receiver()) + "#[" + print(index.index()) + "]";
+            case Expression.StartExpression start -> "start " + print(start.call());
+            case Expression.WaitExpression wait -> printWait(wait.operand());
             case ErrorExpression _ -> "<error>";
             default -> throw new IllegalArgumentException("printed by print: " + expression);
         };

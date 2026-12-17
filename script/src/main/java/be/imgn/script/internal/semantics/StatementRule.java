@@ -25,7 +25,7 @@ final class StatementRule {
         if (value.type().isError() || NeverOperands.isNever(value) || isCollectionMethodCall(value)) {
             return null;
         }
-        if (!(value instanceof BoundExpression.Invocation call) || isOperatorCall(value)) {
+        if (!(value instanceof BoundExpression.Invocation call) || isOperatorCall(value) || isHandleProperty(value)) {
             return new Violation(DiagnosticCode.UNUSED_EXPRESSION, value.span(), List.of());
         }
         if (!(value.type() instanceof ResultType result)) {
@@ -42,6 +42,12 @@ final class StatementRule {
             case BoundExpression.CollectionCall call -> !call.member().property();
             default -> false;
         };
+    }
+
+    /// Returns whether `value` reads `done` of a coroutine's handle (milestone 10 design 2.5), a property.
+    private static boolean isHandleProperty(BoundExpression value) {
+        return value instanceof BoundExpression.CoroutineCall call
+                && call.member() == BoundExpression.CoroutineMember.DONE;
     }
 
     /// Returns whether `value` is an operation that calls an operator definition (milestone 4 design 5): it is
@@ -68,8 +74,8 @@ final class StatementRule {
             case BoundExpression.BuiltinCall builtinCall ->
                 builtinCall.function().name();
             case BoundExpression.HostFunctionCall hostCall -> hostCall.path();
-            case BoundExpression.SubscriptionCall subscription ->
-                subscription.member().methodName();
+            case BoundExpression.MemberCall memberCall -> memberCall.memberName();
+            case BoundExpression.CoroutineInvocation coroutine -> calleeName(coroutine);
             case BoundExpression.JavaCall javaCall -> javaCall.method().name();
             case BoundExpression.JavaNew construction -> MappedCalls.displayName(construction.constructor());
             case BoundExpression.Print _ -> "print";
@@ -77,6 +83,14 @@ final class StatementRule {
                 operatorCall.operator().qualifiedName();
             case BoundExpression.UnaryOperatorCall operatorCall ->
                 operatorCall.operator().qualifiedName();
+        };
+    }
+
+    /// Returns the name of the coroutine function `coroutine` starts, or `wait` for a join's result.
+    private static String calleeName(BoundExpression.CoroutineInvocation coroutine) {
+        return switch (coroutine) {
+            case BoundExpression.Start start -> start.function().name();
+            case BoundExpression.JoinResult _ -> "wait";
         };
     }
 

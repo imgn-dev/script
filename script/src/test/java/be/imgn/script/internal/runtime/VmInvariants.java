@@ -4,6 +4,7 @@ import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /// The test oracle of value semantics (milestone 5 design 13, plan refinements 4 and 7; milestone 6 design 3,
 /// F11 rule 8): it recounts a VM's counted objects, storages and function values, from its roots with
@@ -73,6 +75,8 @@ public final class VmInvariants {
         checkSize(runtime);
         checkModuleIndices(runtime);
         checkSubscriptionCounts(runtime);
+        checkEndedCoroutines(runtime);
+        checkCoroutineCounts(runtime);
         var dispatches = runtime.entryState().dispatches();
         if (!dispatches.isIdle()) {
             throw new AssertionError("the dispatch stack holds " + dispatches.depth()
@@ -261,6 +265,110 @@ public final class VmInvariants {
             for (var index = 0; index < value.slot().layout().referenceCount(); index++) {
                 if (value.referenceCapture(index) instanceof Subscription subscription) {
                     held.add(subscription);
+                }
+            }
+        }
+    }
+
+    /// Checks the coroutines of `runtime` (milestone 10 design 3.3, 4.1): each one a root, a storage, a capture or a
+    /// coroutine's slots or result reach, and each one the scheduler lists, if it ended, references no waiter, no
+    /// joined coroutine and no slot array, and keeps result arrays only while it holds its result.
+    static void checkEndedCoroutines(VmRuntime runtime) {
+        var violations = new ArrayList<String>();
+        var pending = new ArrayDeque<CoroutineFrame>(runtime.scheduler().liveCoroutines());
+        for (var root : runtime.countRoots()) {
+            if (root.value() instanceof CoroutineFrame frame) {
+                pending.add(frame);
+            }
+        }
+        for (var found : VmCounts.count(runtime.countRoots())) {
+            collectCoroutines(found.object(), pending);
+        }
+        var seen = Collections.newSetFromMap(new IdentityHashMap<CoroutineFrame, Boolean>());
+        while (!pending.isEmpty()) {
+            var frame = pending.poll();
+            if (!seen.add(frame)) {
+                continue;
+            }
+            for (var value : frame.referencedValues()) {
+                if (value instanceof CoroutineFrame other) {
+                    pending.add(other);
+                } else if (value instanceof Counted counted) {
+                    collectCoroutines(counted, pending);
+                }
+            }
+            var joined = frame.joined();
+            if (joined != null) {
+                pending.add(joined);
+            }
+            if (frame.done()) {
+                checkEnded(frame, violations);
+            }
+        }
+        failOn(violations);
+    }
+
+    /// Checks the per-module counts of live coroutines of `runtime` (milestone 10 design 7.2): unless the counts
+    /// are dirty, which the next outermost host entry's recount rebuilds, each module index's count is the number
+    /// of live coroutines the scheduler lists that it started.
+    static void checkCoroutineCounts(VmRuntime runtime) {
+        if (runtime.entryState().countsDirty()) {
+            return;
+        }
+        var scheduler = runtime.scheduler();
+        var live = new HashMap<Integer, Integer>();
+        for (var frame : scheduler.liveCoroutines()) {
+            live.merge(frame.startingModule(), 1, Integer::sum);
+        }
+        var violations = new ArrayList<String>();
+        for (var index = 0; index <= runtime.faults().lastIndex(); index++) {
+            var expected = live.getOrDefault(index, 0);
+            if (scheduler.counts().count(index) != expected) {
+                violations.add(
+                        "the module of index " + index + " started " + expected + " live coroutines, but its count is "
+                                + scheduler.counts().count(index));
+            }
+        }
+        failOn(violations);
+    }
+
+    /// Returns the count of live coroutines the module `module` of `vm` started, as its scheduler keeps it.
+    public static int coroutineCount(Vm vm, String module) {
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        var installed = Objects.requireNonNull(runtime.installedModuleOrNull(module), module);
+        return runtime.scheduler().counts().count(installed.links().moduleIndex());
+    }
+
+    private static void checkEnded(CoroutineFrame frame, List<String> violations) {
+        var name = frame.resumeSlot().identity() + " (ended)";
+        if (frame.holdsWaiterList()) {
+            violations.add(name + " still lists waiters");
+        }
+        if (frame.joined() != null) {
+            violations.add(name + " still references the coroutine it joined");
+        }
+        if (frame.slotArraysLength() != 0) {
+            violations.add(name + " still has slot arrays");
+        }
+        if (frame.hasResultArrays() && !frame.holdsResult()) {
+            violations.add(name + " has result arrays without holding its result");
+        }
+    }
+
+    private static void collectCoroutines(Counted object, ArrayDeque<CoroutineFrame> pending) {
+        if (object instanceof Storage storage) {
+            for (var index = 0; index < storage.shape().referenceColumns(); index++) {
+                var column = storage.referenceColumn(index);
+                for (var entry = 0; entry < storage.entryCount(); entry++) {
+                    if (storage.isLive(entry) && column[entry] instanceof CoroutineFrame frame) {
+                        pending.add(frame);
+                    }
+                }
+            }
+        } else if (object instanceof FunctionValue value && !value.isScoped() && !value.isPopped()) {
+            for (var index = 0; index < value.slot().layout().referenceCount(); index++) {
+                if (value.referenceCapture(index) instanceof CoroutineFrame frame) {
+                    pending.add(frame);
                 }
             }
         }
@@ -482,6 +590,29 @@ public final class VmInvariants {
     /// Equal states give equal bytes: what a rolled-back transaction must leave (milestone 8 design 16.2 point 3).
     public static byte[] stateBytes(Vm vm) {
         return ApiAccess.factory().runtimeOf(vm).roundTrip(new IdentityTable());
+    }
+
+    /// Returns a description of `vm`'s scheduler of coroutines ([Scheduler#describe()]): its clock, tick and
+    /// counts, and the state of each coroutine of its list, the cancelled waiters a save drops included.
+    public static String schedulerState(Vm vm) {
+        return ApiAccess.factory().runtimeOf(vm).scheduler().describe();
+    }
+
+    /// Returns the value of the reference variable `variable` of `vm`'s installed module `module`: a storage, a
+    /// string, a function value or a coroutine; for tests that look at what a variable holds.
+    ///
+    /// @throws IllegalArgumentException if the module is not installed or the variable is not a reference cell
+    public static @Nullable Object moduleVariable(Vm vm, String module, String variable) {
+        var installed = ApiAccess.factory().runtimeOf(vm).installedModuleOrNull(module);
+        if (installed == null || !(installed.links().cell(variable) instanceof ReferenceCell cell)) {
+            throw new IllegalArgumentException("no reference variable " + module + "." + variable);
+        }
+        return cell.get();
+    }
+
+    /// Returns the number of `vm`'s live coroutines: running or suspended.
+    public static int liveCoroutines(Vm vm) {
+        return ApiAccess.factory().runtimeOf(vm).scheduler().liveCount();
     }
 
     /// Returns whether the counts of `vm` may be too high, until its next outermost host entry recounts them.

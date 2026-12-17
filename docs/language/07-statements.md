@@ -3,8 +3,9 @@
 ```
 statement = variable-declaration | constant-declaration | discard-statement | expression-statement | assignment
           | if-statement | match-expression | while-statement | for-statement | "break" , ";" | "continue" , ";"
-          | return-statement | block ;
+          | return-statement | wait-statement | block ;
 discard-statement = "let" , "_" , "=" , expression , ";" ;
+wait-statement = "wait" , ( "next" | "until" , expression | expression ) , ";" ;
 block     = "{" , { statement } , [ expression ] , "}" ;
 ```
 
@@ -77,5 +78,10 @@ block     = "{" , { statement } , [ expression ] , "}" ;
   used as a value (6.6).
 - **return**: `return expression;` or `return;`, only inside a function (5.3); top-level code and snippets (11.2)
   cannot `return`.
+- *(M10)* **wait**: `wait seconds;`, `seconds` an `f32`, and `wait next;` suspend a coroutine until a later tick of the
+  VM's clock, and `wait until condition;` until `condition` holds (13.3). A `wait` stands only in the body of a
+  `coroutine fn`, as a statement: never in an ordinary function, a handler, a lambda, top-level code or a snippet,
+  nor inside an expression or the body of a `for var` loop. A coroutine's `return` ends
+  it. `c.cancel()` on a handle satisfies the statement rule, as a call does.
 - **Unreachable code**: a statement after one that cannot complete normally (5.3), or a block's final value after it,
   gets a warning (`unreachable code`, once per block). It is still checked for errors, but never runs.

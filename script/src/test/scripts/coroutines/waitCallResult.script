@@ -1,0 +1,61 @@
+// `let`, `var` and an assignment to a `var` local take the result of `wait f(args)`, of every kind: an `i32`, a
+// string, a struct, a sum type and a list, each delivered once.
+struct Point { x: f32, y: f32, label: string }
+enum Shape { Circle(f32), Group(List<i32>), Empty }
+
+coroutine fn number(n: i32) -> i32 {
+    wait next;
+    return n * 2;
+}
+
+coroutine fn text(s: string) -> string {
+    wait next;
+    return "${s}!";
+}
+
+coroutine fn point(x: f32) -> Point {
+    wait next;
+    return Point { x: x, y: x + 1.0, label: "p" };
+}
+
+coroutine fn shape(n: i32) -> Shape {
+    wait next;
+    if n > 0 {
+        return Shape.Group([n, n + 1]);
+    }
+    return Shape.Circle(0.5);
+}
+
+coroutine fn items(n: i32) -> List<i32> {
+    var list = [n];
+    wait next;
+    list.add(n + 1);
+    return list;
+}
+
+coroutine fn main() {
+    let a = wait number(21);
+    print(a);                                   // expect: 42
+    var b: string = wait text("hi");
+    print(b);                                   // expect: hi!
+    b = wait text("again");
+    print(b);                                   // expect: again!
+    let p = wait point(1.5);
+    print("${p.x} ${p.y} ${p.label}");          // expect: 1.5 2.5 p
+    var s = wait shape(3);
+    match s {
+        Shape.Group(values) => print(values.length), // expect: 2
+        _ => print("wrong"),
+    }
+    s = wait shape(0);
+    match s {
+        Shape.Circle(r) => print(r),            // expect: 0.5
+        _ => print("wrong"),
+    }
+    let list = wait items(7);
+    print(list[1]);                             // expect: 8
+}
+
+start main();
+// advance: 0.016 x7
+// expect coroutines: 0

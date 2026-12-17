@@ -1,0 +1,18 @@
+// A coroutine that cancels itself runs on to its next suspension and ends there: it is not done until then, and it
+// never resumes.
+var handles: List<Coroutine> = [];
+
+coroutine fn quitter() {
+    wait next;
+    handles[0].cancel();
+    print("still running"); // expect: still running
+    print(handles[0].done); // expect: false
+    wait next;
+    print("never");
+}
+
+handles.add(start quitter());
+// advance: 0.016 x3
+// snippet in selfCancel: void
+print(handles[0].done);     // expect: true
+// expect coroutines: 0

@@ -4,6 +4,7 @@ import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.EventRegistry;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
+import be.imgn.script.internal.runtime.support.Scheduler;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.vm.Cells;
@@ -24,10 +25,15 @@ import org.jspecify.annotations.Nullable;
 /// - every event registry, in the order the engine declares its events, with its entries, and the restored
 ///   subscriptions a restore has not listed yet ([#pendingSubscriptions()]);
 /// - the generator;
-/// - the host arrays, those the engine opts into saves among them ([#savedHostArrays()]).
+/// - the host arrays, those the engine opts into saves among them ([#savedHostArrays()]);
+/// - the scheduler of coroutines ([#scheduler()]): the counted references its suspended coroutines hold, and the
+///   results their finished owned children hold, which a transaction journals coroutine by coroutine.
 ///
 /// A view, read when a consumer asks: it copies nothing.
 final class VmRoots {
+
+    /// The name of the root of the live coroutines' frames: not an identifier, so no module's.
+    private static final String COROUTINES_ROOT = "<coroutines>";
 
     private final VmRuntime runtime;
     private final Map<String, InstalledModule> modules;
@@ -71,6 +77,12 @@ final class VmRoots {
         return entry.scalarCells().isEmpty() ? List.of(entry.cell()) : entry.scalarCells();
     }
 
+    /// Returns the VM's scheduler of coroutines, whose list, counts and frames a transaction journals (milestone 10
+    /// design 7.4).
+    Scheduler scheduler() {
+        return runtime.scheduler();
+    }
+
     /// Returns the event registries, in the order the engine declares their events.
     List<EventRegistry> registries() {
         return runtime.events().registries();
@@ -111,8 +123,11 @@ final class VmRoots {
     /// Returns the counted references outside storages (milestone 5 design 2.3), the roots of a recount and of the
     /// walk of the VM's size (milestone 8 design VS5): the VM's references to the storages of its host arrays, each
     /// named after its host array and holding its permanent pin, then the module cells, then the cells of the
-    /// writable host variables, then the handlers of the active entries of the registries (milestone 6 design
-    /// 9.6), then the restored subscriptions not listed yet. Each cell is a root with its width, whatever it holds.
+    /// writable host variables, then the handlers of the active entries of the registries (milestone 6 design 9.6),
+    /// then the restored subscriptions not listed yet, then the frames of the live coroutines (milestone 10 design
+    /// 7.2), one root of their bytes, then one root per counted reference their slots hold while they wait (a
+    /// frozen copy left out, as a string is: their bytes are the frames' fixed ones). Each cell is a root with its
+    /// width, whatever it holds.
     List<VmCounts.Root> countRoots() {
         var roots = new ArrayList<VmCounts.Root>();
         for (var binding : hostArrays()) {
@@ -147,7 +162,20 @@ final class VmRoots {
             var name = "restored events." + subscription.eventPath() + " (module " + subscription.owner() + ")";
             roots.add(new VmCounts.Root(name, subscription.value(), 0, subscriptionBytes(subscription)));
         }
+        addCoroutineRoots(roots);
         return roots;
+    }
+
+    /// Adds to `roots` those of the live coroutines' frames: one of their bytes, then one per counted reference
+    /// their slots hold while they wait.
+    private void addCoroutineRoots(List<VmCounts.Root> roots) {
+        var coroutineBytes = runtime.scheduler().liveBytes();
+        if (coroutineBytes > 0) {
+            roots.add(new VmCounts.Root(COROUTINES_ROOT, null, 0, coroutineBytes));
+        }
+        for (var held : runtime.scheduler().heldReferences()) {
+            roots.add(new VmCounts.Root(COROUTINES_ROOT, held));
+        }
     }
 
     /// Returns the bytes of `entry`, an active entry of a registry, in the VM's size (milestone 8 design VS1): a

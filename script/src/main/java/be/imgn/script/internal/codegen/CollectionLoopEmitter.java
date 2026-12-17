@@ -29,7 +29,9 @@ import java.util.List;
 /// ```
 ///
 /// The hoisted columns stay valid for the whole loop: lowering keeps the storage unchanged while it runs, or, for a
-/// `for var` loop, pins it, so that its columns are never replaced (milestone 5 design 3.2).
+/// `for var` loop, pins it, so that its columns are never replaced (milestone 5 design 3.2). A loop of a coroutine
+/// whose body suspends keeps no JVM local across a suspension but its frame variables, so it hoists nothing
+/// (milestone 10 design 4.4).
 final class CollectionLoopEmitter {
 
     private final EmissionContext context;
@@ -41,6 +43,10 @@ final class CollectionLoopEmitter {
     }
 
     void emit(BoundStatement.CollectionLoop loop) {
+        if (CoroutineEmitter.suspends(loop.body())) {
+            emitHeld(loop);
+            return;
+        }
         var code = context.code();
         var slots = context.slots();
         slots.enterBlock();
@@ -99,6 +105,67 @@ final class CollectionLoopEmitter {
         }
         code.labelBinding(labels.exit());
         context.restoreColumns(loop.storage(), enclosing);
+        slots.exitBlock();
+    }
+
+    /// Emits `loop`, a loop of a coroutine whose body suspends (milestone 10 design 4.4): its storage and index are
+    /// frame variables, and no other JVM local survives a suspension, so it hoists nothing; the head reads the
+    /// length, and a map's `removed` array, at each iteration, and the body reads its columns where it uses them.
+    /// The storage, which the loop holds, never changes, so each read finds what the first one would have.
+    ///
+    /// ```
+    ///     iconst_0; istore index
+    /// head:
+    ///     iload index; aload storage; invokevirtual length()I; if_icmpge exit
+    ///     ...body...
+    /// next:
+    ///     iinc index 1; goto head
+    /// exit:
+    /// ```
+    private void emitHeld(BoundStatement.CollectionLoop loop) {
+        var code = context.code();
+        var slots = context.slots();
+        slots.enterBlock();
+        var storage = slots.slotOf(loop.storage());
+        var isMap = JvmTypes.descriptorOf(loop.storage().type()).equals(CompilerRuntime.MAP_STORAGE);
+        var index = slots.declare(loop.index());
+        code.iconst_0();
+        code.istore(index);
+        slots.startScope(loop.index());
+        var head = code.newLabel();
+        var labels = new EmissionContext.LoopLabels(
+                code.newLabel(), code.newLabel(), CleanupHandlerEmitter.slotsLeftBy(slots, loop), slots.blockDepth());
+        context.registerLoop(loop.target(), labels);
+        var chunks = context.chargeLoop(loop, loop.body(), null);
+        code.labelBinding(head);
+        code.iload(index);
+        code.aload(storage);
+        RuntimeReferences.invokeVirtual(
+                code, isMap ? CompilerRuntime.MAP_STORAGE_ENTRY_COUNT : CompilerRuntime.COLUMN_STORAGE_LENGTH);
+        // Stack: index, length.
+        code.if_icmpge(labels.exit());
+        if (isMap) {
+            code.aload(storage);
+            RuntimeReferences.invokeVirtual(code, CompilerRuntime.MAP_STORAGE_REMOVED_COLUMN);
+            code.iload(index);
+            // Stack: removed, index.
+            code.baload();
+            code.ifne(labels.continueLabel());
+        }
+        if (chunks != null) {
+            chunks.count(code);
+            context.startChunks(chunks);
+        }
+        controlFlow.emitBlock(loop.body());
+        if (chunks != null) {
+            context.endChunks();
+        }
+        if (isMap || loop.body().completesNormally() || hasContinue(loop)) {
+            code.labelBinding(labels.continueLabel());
+            code.iinc(index, 1);
+            code.goto_(head);
+        }
+        code.labelBinding(labels.exit());
         slots.exitBlock();
     }
 

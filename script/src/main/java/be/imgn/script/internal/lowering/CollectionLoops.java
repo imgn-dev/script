@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CoroutineFrameLayout.FrameRole;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ElementPlace;
 import be.imgn.script.internal.semantics.ElementPlace.PlaceStep;
@@ -50,6 +51,12 @@ import org.jspecify.annotations.Nullable;
 /// iteration, releasing them at its end and at every exit (R5), since an alias write may replace them. An element
 /// read through literal or local indices is read in place for that test and retained only when the loop is not
 /// live; any other element read is retained first, which copies a pinned storage.
+///
+/// A loop without `var` of a coroutine whose body suspends (milestone 10 design 4.4) cannot keep a protection or
+/// a borrow across a suspension, when other code runs: it **holds** its collection instead, an owned value as it is
+/// and any other retained into an owned hidden local, so that a change by others copies first; its held collection,
+/// its counter, and its element and key variables are frame variables. Each iteration copies every scalar of the
+/// element and the key, retaining the counted ones, which its end, `break`, `continue` and `return` release.
 ///
 /// A `for var` loop reads its place without resolving it, and ends there when the collection is empty; otherwise it
 /// resolves its place (design 2.4) and pins each collection on its path, root first. Its element is an alias
@@ -103,7 +110,113 @@ final class CollectionLoops {
     /// or pinned if it must be, then the loop, then the end of its frame.
     List<BoundStatement> lower(BoundStatement.CollectionFor loop) {
         var place = loop.place();
-        return place == null ? lowerSnapshot(loop) : lowerForVar(loop, place);
+        if (place != null) {
+            return lowerForVar(loop, place);
+        }
+        var coroutine = lowerer.coroutineFrames();
+        return coroutine != null && CoroutineFrames.suspends(loop.body())
+                ? lowerHeld(loop, coroutine)
+                : lowerSnapshot(loop);
+    }
+
+    /// Returns the statements of `loop`, a loop without `var` of the coroutine whose frame variables are
+    /// `coroutine`, whose body suspends (milestone 10 design 4.4): it takes no pin-stack entry, but holds its
+    /// collection in an owned hidden local, retained if borrowed (a copy if pinned), so that it iterates a
+    /// snapshot that no change reaches across suspensions. Its held collection, its counter, and its element and
+    /// key variables, which copy every scalar and own their counted ones, are frame variables.
+    private List<BoundStatement> lowerHeld(BoundStatement.CollectionFor loop, CoroutineFrames coroutine) {
+        var span = loop.span();
+        var frame = frames.open(span);
+        var statements = new ArrayList<BoundStatement>();
+        var collection = loop.collection();
+        var value = collections.value(collection);
+        statements.addAll(value.prelude());
+        if (value.completes()) {
+            var held = value.owner();
+            if (held == null) {
+                held = frames.ownedTemp(collection.type(), span);
+                statements.add(new BoundStatement.Assignment(held, RuntimeCalls.retain(value.read()), span));
+            }
+            var counter = counterOf(loop, null);
+            var isMap = collection.type() instanceof MapType;
+            coroutine.enterBlock();
+            var ordinal = coroutine.nextOrdinal();
+            coroutine.declareHidden(held, ordinal, FrameRole.PLAIN, null);
+            var counterRole = isMap ? FrameRole.ENTRY_INDEX : FrameRole.INDEX;
+            if (counter.isHidden()) {
+                coroutine.declareHidden(counter, ordinal, counterRole, held);
+            } else {
+                coroutine.declare(counter, counterRole, held);
+            }
+            var key = loop.index();
+            if (isMap && key != null) {
+                coroutine.declare(key);
+            }
+            var element = loop.element();
+            if (element != null) {
+                coroutine.declare(element);
+            }
+            var body = lowerHeldBody(loop, held, counter);
+            coroutine.exitBlock();
+            statements.add(new BoundStatement.CollectionLoop(loop.target(), held, counter, body, span));
+        }
+        return frames.closeStatements(frame, statements);
+    }
+
+    /// Returns the lowered body of `loop`, a suspending loop over the collection `held` holds with `counter`:
+    /// every scalar of its key and element copied into its variables, each counted one retained, then the body,
+    /// then the release of those counted ones, which a `break`, a `continue` and a `return` release too.
+    private BoundBlock lowerHeldBody(BoundStatement.CollectionFor loop, LocalVariable held, LocalVariable counter) {
+        var body = lowerer.lowerBlock(loop.body());
+        var span = loop.span();
+        var statements = new ArrayList<BoundStatement>();
+        var owned = new ArrayList<LocalVariable>();
+        var key = loop.index();
+        if (loop.collection().type() instanceof MapType map && key != null) {
+            var columns = ColumnLayout.ofMap(map, expansion.layouts()).keyLayout();
+            copyScalars(scalarLocalsOf(key), columns, held, counter, statements, owned, span);
+        }
+        var element = loop.element();
+        if (element != null) {
+            var columns = collections.elementColumns(
+                    (CollectionType) loop.collection().type());
+            copyScalars(scalarLocalsOf(element), columns, held, counter, statements, owned, span);
+        }
+        statements.addAll(body.statements());
+        if (body.completesNormally()) {
+            for (var local : owned) {
+                statements.add(RuntimeCalls.release(local, span));
+            }
+        }
+        return new BoundBlock(statements, body.value(), body.completesNormally(), body.span());
+    }
+
+    /// Adds to `statements` the copy of each scalar of the entry at `counter` of the storage `held` holds, laid out
+    /// by `columns`, into `targets`, each counted one retained, and adds those to `owned`.
+    private static void copyScalars(
+            List<LocalVariable> targets,
+            ColumnLayout columns,
+            LocalVariable held,
+            LocalVariable counter,
+            List<BoundStatement> statements,
+            List<LocalVariable> owned,
+            SourceSpan span) {
+        for (var position = 0; position < targets.size(); position++) {
+            var target = targets.get(position);
+            BoundExpression column = CollectionLowering.columnRead(
+                    RuntimeCalls.read(held, span),
+                    columns,
+                    position,
+                    RuntimeCalls.read(counter, span),
+                    false,
+                    target.type(),
+                    span);
+            if (target.isCounted()) {
+                column = RuntimeCalls.retain(column);
+                owned.add(target);
+            }
+            statements.add(new BoundStatement.VariableDeclaration(target, column, span));
+        }
     }
 
     private List<BoundStatement> lowerSnapshot(BoundStatement.CollectionFor loop) {
@@ -270,6 +383,7 @@ final class CollectionLoops {
                 || kind == LocalKind.PARAMETER
                 || kind == LocalKind.CAPTURE
                 || kind == LocalKind.LOOP_VARIABLE
+                || kind == LocalKind.HELD_LOOP_VARIABLE
                 || kind == LocalKind.HIDDEN
                 || kind == LocalKind.OWNED;
     }

@@ -5,6 +5,9 @@ import be.imgn.script.Inspection.Definition;
 import be.imgn.script.Inspection.Kind;
 import be.imgn.script.internal.inspect.InspectionText;
 import be.imgn.script.internal.inspect.ValueWalker;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
+import be.imgn.script.internal.runtime.support.Scheduler;
+import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.save.CellScalars;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CompilingModule;
@@ -19,7 +22,9 @@ import be.imgn.script.internal.vm.ModuleInterface;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import be.imgn.script.internal.vm.Signature;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -28,6 +33,9 @@ import org.jspecify.annotations.Nullable;
 /// [InspectionText]. It reads the VM's state and runs no script code. Module definitions name types as their module's
 /// code does, global definitions as code outside every module does.
 final class InspectionBuilder {
+
+    /// The state of a coroutine whose code runs: a host function it called inspects the VM.
+    private static final String RUNNING_STATE = "running";
 
     private final VmRuntime runtime;
     private final ValueWalker walker = new ValueWalker();
@@ -44,7 +52,7 @@ final class InspectionBuilder {
             }
         }
         var globals = CompilingModule.outsideEveryModule(this::globals);
-        return new Inspection(modules, globals, handlers());
+        return new Inspection(modules, globals, handlers(), coroutines());
     }
 
     private Inspection.Module moduleOf(InstalledModule module) {
@@ -65,7 +73,7 @@ final class InspectionBuilder {
                 definitions.add(new Definition(
                         function.identity().displayText(),
                         Kind.FUNCTION,
-                        function.type().displayName(),
+                        functionTypeText(schema, function),
                         function.exported(),
                         null,
                         null));
@@ -94,6 +102,17 @@ final class InspectionBuilder {
         }
         var name = module.name();
         return new Inspection.Module(name, runtime.isModuleEnabled(name), runtime.faultCount(name), definitions);
+    }
+
+    /// Returns the type of the named function `function` of `schema` as script source writes it: a coroutine
+    /// function's with `coroutine` before it (milestone 10 design 8).
+    private static String functionTypeText(ModuleStateSchema schema, ModuleStateSchema.NamedFunction function) {
+        var identity = function.identity();
+        var coroutine = identity.enclosing() == null
+                && identity.kind() == FunctionIdentity.Kind.FUNCTION
+                && schema.coroutineOf(FunctionIdentity.coroutine(identity.module(), identity.name())) != null;
+        var type = function.type().displayName();
+        return coroutine ? "coroutine " + type : type;
     }
 
     private static boolean isInitializer(ModuleStateSchema.NamedFunction function) {
@@ -248,6 +267,69 @@ final class InspectionBuilder {
             }
         }
         return handlers;
+    }
+
+    /// Returns the live coroutines, in start order (milestone 10 design 8).
+    private List<Inspection.Coroutine> coroutines() {
+        var modulesByIndex = new HashMap<Integer, InstalledModule>();
+        for (var module : runtime.modules()) {
+            modulesByIndex.put(module.links().moduleIndex(), module);
+        }
+        var coroutines = new ArrayList<Inspection.Coroutine>();
+        for (var frame : runtime.scheduler().liveCoroutines()) {
+            coroutines.add(coroutineOf(frame, modulesByIndex));
+        }
+        return coroutines;
+    }
+
+    private Inspection.Coroutine coroutineOf(CoroutineFrame frame, Map<Integer, InstalledModule> modulesByIndex) {
+        var identity = frame.resumeSlot().identity();
+        var starting = modulesByIndex.get(frame.startingModule());
+        var defining = runtime.installedModuleOrNull(identity.module());
+        var coroutine = defining == null ? null : defining.schema().coroutineOf(identity);
+        var state = frame.isSuspended() ? waitingText(frame, coroutine) : RUNNING_STATE;
+        var location = defining == null || coroutine == null
+                ? identity.module()
+                : defining.compiled().sourceName() + ":" + lineOf(frame, coroutine);
+        return new Inspection.Coroutine(
+                InspectionText.functionName(identity), starting == null ? null : starting.name(), state, location);
+    }
+
+    /// Returns what the suspended coroutine `frame`, of the coroutine function `coroutine`, waits for.
+    private String waitingText(CoroutineFrame frame, ModuleStateSchema.@Nullable Coroutine coroutine) {
+        return switch (frame.waitKind()) {
+            case CoroutineFrame.WAIT_DEADLINE -> {
+                var secondsLeft = (float)
+                        Math.max(0, frame.deadline() - runtime.scheduler().clock());
+                yield "waiting " + TextForms.of(secondsLeft) + " s";
+            }
+            case CoroutineFrame.WAIT_JOIN -> {
+                var joined = Objects.requireNonNull(frame.joined(), "joined");
+                yield Scheduler.isEndedShell(joined)
+                        ? "waiting for a coroutine that ended"
+                        : "waiting for "
+                                + InspectionText.functionName(
+                                        joined.resumeSlot().identity());
+            }
+            default -> isWaitUntil(frame, coroutine) ? "waiting until a condition" : "waiting for the next tick";
+        };
+    }
+
+    private static boolean isWaitUntil(CoroutineFrame frame, ModuleStateSchema.@Nullable Coroutine coroutine) {
+        var state = frame.state();
+        return coroutine != null
+                && state > 0
+                && state <= coroutine.states().size()
+                && coroutine.states().get(state - 1).until();
+    }
+
+    /// Returns the source line of the `wait` the coroutine `frame`, of the coroutine function `coroutine`, is
+    /// suspended at or resumed from, or of its declaration before its first suspension.
+    private static int lineOf(CoroutineFrame frame, ModuleStateSchema.Coroutine coroutine) {
+        var state = frame.state();
+        return state > 0 && state <= coroutine.states().size()
+                ? coroutine.states().get(state - 1).line()
+                : coroutine.line();
     }
 
     /// Returns the slots `0` to `count - 1`, in order: those of a variable's cells, one per scalar.

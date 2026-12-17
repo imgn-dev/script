@@ -1,0 +1,29 @@
+// Locals of sum types and of `Option`, a collection payload included, keep their variant and payload across a
+// suspension.
+enum Shape { Circle(f32), Square(i32), Group(List<i32>), Empty }
+
+coroutine fn keep(n: i32) {
+    let circle = Shape.Circle(1.5);
+    let group = Shape.Group([n, n + 1]);
+    let empty = Shape.Empty;
+    let some = Some([n]);
+    let none: Option<i32> = None;
+    wait next;
+    match circle {
+        Shape.Circle(r) => print(r), // expect: 1.5
+        _ => print("wrong"),
+    }
+    match group {
+        Shape.Group(items) => print(items.length), // expect: 2
+        _ => print("wrong"),
+    }
+    print(empty == Shape.Empty); // expect: true
+    if let Some(items) = some {
+        print(items[0]);         // expect: 4
+    }
+    print(none == None);         // expect: true
+}
+
+start keep(4);
+// advance: 0.016
+// expect coroutines: 0

@@ -20,7 +20,7 @@ final class SaveSeeds {
     static final int MAXIMUM_SIZE = 2 * 1024;
 
     private static final List<Seed> SEEDS =
-            List.of(empty(), filled(), sums(), keys(), sharing(), handlers(), host(), javaValues());
+            List.of(empty(), filled(), sums(), keys(), sharing(), handlers(), host(), javaValues(), coroutines());
 
     private static final List<byte[]> BYTES = bytesOf(SEEDS);
 
@@ -135,6 +135,52 @@ final class SaveSeeds {
                 """, _ -> {});
     }
 
+    /// Coroutines (milestone 10 design 6.1): suspended at a deadline, inside a range loop and inside a loop over a
+    /// map with a hole, joined to another, an owner waiting for its owned child, which finished holding its result
+    /// while the owner's starting module was disabled, and handles to a finished and a cancelled coroutine.
+    private static Seed coroutines() {
+        var library = Source.of("lib.script", """
+                export coroutine fn child(n: i32) -> List<i32> {
+                    wait next;
+                    return [n, n + 1];
+                }
+                export coroutine fn parent() {
+                    let items = wait child(2);
+                    print("${items.length}");
+                }
+                """);
+        var game = Source.of("m.script", """
+                import lib;
+                var scores = ["a": 1, "b": 2, "c": 3];
+                coroutine fn quick() -> i32 { return 1; }
+                coroutine fn sleeper() { wait 3.0; }
+                coroutine fn counter() {
+                    for i in 0..4 {
+                        wait next;
+                    }
+                }
+                coroutine fn visit() {
+                    for name, score in scores {
+                        wait next;
+                    }
+                }
+                coroutine fn joiner(other: Coroutine) { wait other; }
+                scores.remove("a");
+                var walking = start visit();
+                var counting = start counter();
+                var slow = start sleeper();
+                var joining = start joiner(slow);
+                var owner = start lib.parent();
+                var finished = start quick();
+                var cancelled = start sleeper();
+                cancelled.cancel();
+                """);
+        return Seed.ofSources(SaveDeterminismTest.engine(), _ -> {}, List.of(library, game), vm -> {
+            vm.disableModule("m");
+            vm.advance(1f / 60);
+        });
+    }
+
     private static Seed script(String text, Consumer<Vm> afterLoading) {
         return Seed.of(SaveDeterminismTest.engine(), _ -> {}, text, afterLoading);
     }
@@ -155,7 +201,11 @@ final class SaveSeeds {
         }
 
         static Seed of(Engine engine, Consumer<Vm> host, @Nullable String text, Consumer<Vm> afterLoading) {
-            var sources = text == null ? List.<Source>of() : List.of(Source.of("m.script", text));
+            return ofSources(
+                    engine, host, text == null ? List.of() : List.of(Source.of("m.script", text)), afterLoading);
+        }
+
+        static Seed ofSources(Engine engine, Consumer<Vm> host, List<Source> sources, Consumer<Vm> afterLoading) {
             var vm = engine.newVm(_ -> {});
             host.accept(vm);
             vm.loadAll(sources);

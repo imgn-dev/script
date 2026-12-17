@@ -1,0 +1,18 @@
+// A `return` after a suspension, inside loops, ends the coroutine and releases everything its frame holds.
+coroutine fn find(lists: List<List<i32>>, wanted: i32) {
+    for list in lists {
+        for value in list {
+            wait next;
+            if value == wanted {
+                print("found ${value}");
+                return;
+            }
+        }
+    }
+    print("missing");
+}
+
+start find([[1, 2], [3]], 2);
+// advance: 0.016 x2
+// expect: found 2
+// expect coroutines: 0

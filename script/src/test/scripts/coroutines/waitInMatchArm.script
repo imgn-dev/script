@@ -1,0 +1,23 @@
+// A `wait` may stand in an arm of a `match` statement; the arm's bindings are frame variables.
+coroutine fn react(value: Option<List<i32>>) {
+    match value {
+        Some(items) => {
+            wait next;
+            print(items.length);
+        },
+        None => {
+            wait next;
+            print("none");
+        },
+    }
+    print("after");
+}
+
+start react(Some([1, 2, 3]));
+start react(None);
+// advance: 0.016
+// expect: 3
+// expect: after
+// expect: none
+// expect: after
+// expect coroutines: 0

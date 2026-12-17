@@ -9,6 +9,7 @@ import be.imgn.script.internal.save.SavedTypeNames;
 import be.imgn.script.internal.semantics.ArrayType;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CompilingModule;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ListType;
@@ -449,6 +450,7 @@ final class TypeMatcher {
             case SaveFormat.TYPE_STRING -> BuiltinType.STRING;
             case SaveFormat.TYPE_NULLABLE_STRING -> new NullableType(BuiltinType.STRING);
             case SaveFormat.TYPE_UNIT -> BuiltinType.UNIT;
+            case SaveFormat.TYPE_COROUTINE -> CoroutineType.COROUTINE;
             default -> SubscriptionType.SUBSCRIPTION;
         };
     }
@@ -473,6 +475,7 @@ final class TypeMatcher {
             case SaveFormat.TYPE_STRING -> current == BuiltinType.STRING;
             case SaveFormat.TYPE_NULLABLE_STRING -> isNullableString(current);
             case SaveFormat.TYPE_UNIT -> current == BuiltinType.UNIT;
+            case SaveFormat.TYPE_COROUTINE -> current == CoroutineType.COROUTINE;
             default -> current == SubscriptionType.SUBSCRIPTION;
         };
         if (same) {

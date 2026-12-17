@@ -1,7 +1,9 @@
 package be.imgn.script.internal.inspect;
 
 import be.imgn.script.internal.runtime.FunctionIdentity;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.Scheduler;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -29,7 +31,8 @@ import org.jspecify.annotations.Nullable;
 
 /// The inspection text of a value (milestone 9 design 2.2): the language's canonical text form (language 6.10) where
 /// the type has one, and otherwise the value as script source would construct it: `Point { x: 1, y: 2 }`,
-/// `Shape.Circle { radius: 1.0 }`, `Some(3)`, `["a": 1]`, `fn combat.heal`, `subscription entity.hit`, `<Monster>`.
+/// `Shape.Circle { radius: 1.0 }`, `Some(3)`, `["a": 1]`, `fn combat.heal`, `subscription entity.hit`,
+/// `<coroutine quests.ask>`, `<Monster>`.
 /// A collection shows its first [#MAX_ENTRIES] entries, then how many more it holds; a value nested deeper than
 /// [#MAX_DEPTH] levels is written `…`. A text has three totals besides, so that collections sharing their
 /// storages, nesting many levels or holding many removed entries never cost more than a debug view can show:
@@ -315,8 +318,17 @@ public final class InspectionText implements ValueVisitor {
             case BoundExpression.FunctionConstant constant -> "fn " + constantFunctionName(constant);
             case Subscription subscription ->
                 subscription.isCancelled() ? "subscription cancelled" : "subscription " + subscription.eventPath();
+            case CoroutineFrame coroutine -> coroutineText(coroutine);
             default -> "<" + javaClassName(type, value) + ">";
         };
+    }
+
+    /// Returns the text of a coroutine handle (milestone 10 design 2.5): its function, which a coroutine that
+    /// ended before a save was taken no longer has once restored.
+    private static String coroutineText(CoroutineFrame coroutine) {
+        return Scheduler.isEndedShell(coroutine)
+                ? "<coroutine ended>"
+                : "<coroutine " + functionName(coroutine.resumeSlot().identity()) + ">";
     }
 
     /// Returns how inspection names the function a folded constant denotes: its module and name, or a lambda's

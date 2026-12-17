@@ -1,0 +1,20 @@
+// Cancelling a coroutine waiting in `wait f(args)` cancels the child it started, which no one else can reach.
+coroutine fn child() {
+    while true {
+        print("child");
+        wait next;
+    }
+}
+
+coroutine fn parent() {
+    wait child();
+    print("never");
+}
+
+let p = start parent(); // expect: child
+// advance: 0.016
+// expect: child
+// snippet in cancelOwnedChild: void
+p.cancel();
+// advance: 0.016 x2
+// expect coroutines: 0

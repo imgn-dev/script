@@ -1,0 +1,23 @@
+// A coroutine waiting for a number of seconds keeps its deadline across a save and restore, the restored clock
+// counting from where the saved one was; one waiting forever stays suspended.
+coroutine fn delayed() {
+    print("waiting");
+    wait 0.5;
+    print("done");
+}
+
+coroutine fn forever() {
+    wait 1.0 / 0.0;
+    print("never");
+}
+
+start delayed(); // expect: waiting
+start forever();
+// advance: 0.2 x2
+// setup: save and restore
+// snippet: void
+print("between"); // expect: between
+// advance: 0.2
+// expect: done
+// advance: 1000.0
+// expect coroutines: 1

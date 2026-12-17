@@ -3,8 +3,10 @@ package be.imgn.script.internal.save;
 import be.imgn.script.internal.layout.ColumnLayout;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.Scheduler;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.semantics.FunctionType;
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.zip.CRC32C;
 import org.jspecify.annotations.Nullable;
 
@@ -36,6 +39,7 @@ public final class SaveWriter {
     private final JavaTable javaTable;
     private final ObjectContents contents;
     private final ObjectGraph graph;
+    private final CoroutineTable coroutines;
     private final @Nullable IdentityTable identities;
 
     /// Whether the walk also checks the host variables a save leaves out ([#firstNull(VmStateView)]).
@@ -43,6 +47,12 @@ public final class SaveWriter {
 
     private final List<SaveRoot> roots = new ArrayList<>();
     private final List<RegistryList> registryLists = new ArrayList<>();
+
+    /// What `COROUTINES` writes of each entry, in index order.
+    private final List<CoroutineEntry> coroutineEntries = new ArrayList<>();
+
+    /// Each installed module's position, by module index. Looked up only, never iterated.
+    private final Map<Integer, Integer> positionsByIndex = new HashMap<>();
 
     /// Each installed module's position, by name. Looked up only, never iterated.
     private final Map<String, Integer> modulePositions = new HashMap<>();
@@ -54,7 +64,8 @@ public final class SaveWriter {
         this.schema = new SaveSchema(new FunctionDirectory(view));
         this.javaTable = new JavaTable(view, schema, identities);
         this.contents = new ObjectContents(view, schema, layouts);
-        this.graph = new ObjectGraph(contents, schema, javaTable);
+        this.coroutines = new CoroutineTable(view.liveCoroutines());
+        this.graph = new ObjectGraph(contents, schema, javaTable, coroutines);
     }
 
     /// Returns the save of the VM `view` shows, between calls.
@@ -98,6 +109,7 @@ public final class SaveWriter {
         for (var position = 0; position < modules.size(); position++) {
             var module = modules.get(position);
             modulePositions.put(module.name(), position);
+            positionsByIndex.put(module.index(), position);
             for (var variable : module.schema().variables()) {
                 schema.typeIndex(variable.type());
                 var cells = new ArrayList<Object>();
@@ -129,6 +141,7 @@ public final class SaveWriter {
                 registryLists.add(new RegistryList(registry.path(), listed));
             }
         }
+        walkCoroutines();
         schema.numberEvents(usedEvents);
     }
 
@@ -188,9 +201,132 @@ public final class SaveWriter {
         writeHostArrays(section);
         sections.add(new SaveOutput.Section(SaveFormat.SECTION_HOST_ARRAYS, section));
         section = file.section();
-        section.writeCount(0);
+        writeCoroutines(section);
         sections.add(new SaveOutput.Section(SaveFormat.SECTION_COROUTINES, section));
         return sections;
+    }
+
+    /// Walks the entries of `COROUTINES` in index order (milestone 10 design 6.1): the live coroutines, then those
+    /// the walk met; each entry's joined coroutine and the objects and coroutines its live set or result holds,
+    /// which may number more entries, walked in turn.
+    private void walkCoroutines() {
+        var entries = coroutines.entries();
+        for (var index = 0; index < entries.size(); index++) {
+            var frame = entries.get(index);
+            var entry = entryOf(frame, index);
+            coroutineEntries.add(entry);
+            var joined = frame.joined();
+            if (entry.status() == SaveFormat.COROUTINE_SUSPENDED && joined != null) {
+                coroutines.note(joined);
+            }
+            var root = entry.root();
+            if (root != null) {
+                graph.walkRoot(root);
+            }
+        }
+        schema.setCoroutineCount(entries.size());
+    }
+
+    /// Returns what `COROUTINES` writes of `frame`, its entry `index`.
+    ///
+    /// @throws IllegalStateException if its state breaks an invariant only a runtime bug breaks
+    private CoroutineEntry entryOf(CoroutineFrame frame, int index) {
+        var path = "coroutine " + frame.resumeSlot().displayText() + "#" + index;
+        if (frame.isSuspended()) {
+            return suspendedEntry(frame, path);
+        }
+        if (frame.isFinished() && frame.holdsResult() && !Scheduler.isEndedShell(frame)) {
+            var function = schema.coroutineIndex(frame.resumeSlot().identity());
+            var type = schema.coroutine(function).type();
+            if (type.hasResult() && layouts.layoutOf(type.resultType()).scalarCount() > 0) {
+                var field = SequenceWalker.Field.whole(
+                        type.resultType(), layouts.layoutOf(type.resultType()).scalarCount());
+                var source = FrameScalars.result(frame, type.resultType(), layouts);
+                var root = new SaveRoot(List.of(field), source, _ -> path);
+                return new CoroutineEntry(frame, SaveFormat.COROUTINE_RESULT, function, 0, root);
+            }
+        }
+        var status = frame.isFinished() ? SaveFormat.COROUTINE_FINISHED : SaveFormat.COROUTINE_ENDED;
+        return new CoroutineEntry(frame, status, 0, 0, null);
+    }
+
+    /// Returns what `COROUTINES` writes of `frame`, a suspended coroutine that `path` names.
+    private CoroutineEntry suspendedEntry(CoroutineFrame frame, String path) {
+        var function = schema.coroutineIndex(frame.resumeSlot().identity());
+        var coroutine = schema.coroutine(function);
+        var position = positionsByIndex.get(frame.startingModule());
+        if (position == null) {
+            throw new IllegalStateException("cannot save: " + path + " was started by no installed module");
+        }
+        var state = frame.state();
+        if (state < 0 || state > coroutine.states().size()) {
+            throw new IllegalStateException("cannot save: " + path + " is at a state its function has not");
+        }
+        var joined = frame.joined();
+        if ((frame.waitKind() == CoroutineFrame.WAIT_JOIN) != (joined != null)) {
+            throw new IllegalStateException("cannot save: " + path + " waits otherwise than it joins");
+        }
+        var liveSet = state == 0
+                ? parameterPositions(coroutine.type().parameterTypes().size())
+                : coroutine.states().get(state - 1).liveSet();
+        var fields = new ArrayList<SequenceWalker.Field>();
+        var slot = 0;
+        for (var livePosition : liveSet) {
+            var variable = coroutine.variables().get(livePosition);
+            var count = layouts.layoutOf(variable.type()).scalarCount();
+            fields.add(new SequenceWalker.Field(
+                    variable.name(), variable.type(), SequenceWalker.Field.consecutiveSlots(slot, count)));
+            slot += count;
+        }
+        var source = FrameScalars.liveSet(frame, coroutine, liveSet, layouts);
+        var root = new SaveRoot(fields, source, _ -> path);
+        return new CoroutineEntry(frame, SaveFormat.COROUTINE_SUSPENDED, function, position, root);
+    }
+
+    private static List<Integer> parameterPositions(int count) {
+        var positions = new ArrayList<Integer>();
+        for (var position = 0; position < count; position++) {
+            positions.add(position);
+        }
+        return positions;
+    }
+
+    /// Writes `COROUTINES` (milestone 10 design 6.1): the clock, the tick, then each entry, its status and what it
+    /// holds.
+    private void writeCoroutines(SaveOutput output) {
+        output.writeLong(Double.doubleToLongBits(view.clock()));
+        output.writeLong(view.ticks());
+        var encoder = new ValueEncoder(output, schema, javaTable, graph, coroutines);
+        SaveWork.charge(coroutineEntries.size());
+        for (var entry : coroutineEntries) {
+            output.writeByte(entry.status());
+            if (entry.status() == SaveFormat.COROUTINE_SUSPENDED) {
+                var frame = entry.frame();
+                output.writeCount(entry.function());
+                output.writeCount(entry.startingModule());
+                output.writeCount(frame.state());
+                output.writeLong(frame.suspendedTick());
+                var joined = frame.joined();
+                switch (frame.waitKind()) {
+                    case CoroutineFrame.WAIT_DEADLINE -> {
+                        output.writeByte(SaveFormat.WAIT_SECONDS);
+                        output.writeLong(Double.doubleToLongBits(frame.deadline()));
+                    }
+                    case CoroutineFrame.WAIT_JOIN -> {
+                        output.writeByte(SaveFormat.WAIT_JOIN);
+                        output.writeCount(coroutines.indexOf(Objects.requireNonNull(joined)));
+                        output.writeBoolean(frame.ownsJoined());
+                    }
+                    default -> output.writeByte(SaveFormat.WAIT_NEXT);
+                }
+            } else if (entry.status() == SaveFormat.COROUTINE_RESULT) {
+                output.writeCount(entry.function());
+            }
+            var root = entry.root();
+            if (root != null) {
+                contents.walker().walk(root.fields(), root.source(), root.entries(), root.holder(), encoder);
+            }
+        }
     }
 
     private void writeModules(SaveOutput output) {
@@ -221,7 +357,7 @@ public final class SaveWriter {
     private void writeObjects(SaveOutput output) {
         var objects = graph.objects();
         output.writeCount(objects.size());
-        var encoder = new ValueEncoder(output, schema, javaTable, graph);
+        var encoder = new ValueEncoder(output, schema, javaTable, graph, coroutines);
         SaveWork.charge(objects.size());
         for (var object : objects) {
             switch (object.object()) {
@@ -281,7 +417,7 @@ public final class SaveWriter {
     }
 
     private void writeRoots(SaveOutput output) {
-        var encoder = new ValueEncoder(output, schema, javaTable, graph);
+        var encoder = new ValueEncoder(output, schema, javaTable, graph, coroutines);
         for (var root : roots) {
             contents.walker().walk(root.fields(), root.source(), root.entries(), root.holder(), encoder);
         }
@@ -339,6 +475,15 @@ public final class SaveWriter {
             }
         }
     }
+
+    /// What `COROUTINES` writes of one entry: its status, its function's entry index, and the root of its live set
+    /// or its result; for a suspended one, its starting module's position and its state.
+    private record CoroutineEntry(
+            CoroutineFrame frame,
+            int status,
+            int function,
+            int startingModule,
+            @Nullable SaveRoot root) {}
 
     /// The active subscriptions of one event that a registry list holds, in dispatch order.
     private record RegistryList(String path, List<Subscription> subscriptions) {}

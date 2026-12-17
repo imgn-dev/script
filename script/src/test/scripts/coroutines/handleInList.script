@@ -1,0 +1,15 @@
+// Handles can be kept in a list, and each element refers to its own coroutine.
+coroutine fn sleep(seconds: f32) {
+    wait seconds;
+}
+
+var sleepers: List<Coroutine> = [];
+sleepers.add(start sleep(0.1));
+sleepers.add(start sleep(1.0));
+// advance: 0.5
+// snippet in handleInList: void
+print(sleepers[0].done); // expect: true
+print(sleepers[1].done); // expect: false
+sleepers[1].cancel();
+print(sleepers[1].done); // expect: true
+// expect coroutines: 0

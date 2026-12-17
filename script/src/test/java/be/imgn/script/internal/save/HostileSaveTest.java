@@ -42,6 +42,9 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(60)
 class HostileSaveTest {
 
+    /// The save of a VM running coroutines, which the coroutine rows change.
+    private static final CoroutineSaves.Parts COROUTINES = CoroutineSaves.parts();
+
     private static void assertRejected(byte[] save, String problem) {
         var failure =
                 WorkMeter.measure(save.length, () -> ParseOracle.rejected(save)).result();
@@ -70,12 +73,12 @@ class HostileSaveTest {
 
     @Test
     void aLaterFormatVersionIsRejected() {
-        var save = new SaveFileBuilder().version(2).build();
+        var save = new SaveFileBuilder().version(3).build();
 
         var failure = ParseOracle.rejected(save);
 
         assertThat(failure.getMessage())
-                .isEqualTo("this save was written in format 2; this engine reads formats up to 1");
+                .isEqualTo("this save was written in format 3; this engine reads formats up to 2");
         assertThat(failure.offset()).isEqualTo(8);
         assertRejected(new SaveFileBuilder().version(0).build(), "unknown format version 0");
         assertRejected(new SaveFileBuilder().version(0xFFFF_FFFFL).build(), "written in format 4294967295");
@@ -899,7 +902,7 @@ class HostileSaveTest {
     void coroutinesAreRejectedInFormat1() {
         assertRejected(
                 listVariable(new SaveBytes().u8(1, SaveFormat.OBJECT_COROUTINE, 0), new SaveBytes().u8(1)),
-                "a coroutine object: format 1 saves none");
+                "a coroutine object: no format saves one");
         assertRejected(
                 new SaveFileBuilder()
                         .section(SaveFormat.SECTION_COROUTINES, new SaveBytes().u8(1))
@@ -1187,5 +1190,195 @@ class HostileSaveTest {
         }
         objects.raw(new byte[count * Integer.BYTES]);
         return save(schema(types(entries.toArray(SaveBytes[]::new))), module(0), objects, new SaveBytes().u8(1, 0));
+    }
+
+    // Coroutines (milestone 10 design 6.3): each row changes one thing in the save of a VM running coroutines.
+
+    @Test
+    void theCoroutineSaveTheRowsChangeIsAccepted() {
+        assertAccepted(COROUTINES.save());
+        var timer = COROUTINES.entry("timer");
+        assertAccepted(
+                COROUTINES.withEntry(timer, COROUTINES.entries().get(timer).withDeadline(Double.POSITIVE_INFINITY)));
+    }
+
+    @Test
+    void aStateIndexOutOfRangeIsRejected() {
+        var plain = COROUTINES.entry("plain");
+        assertRejected(
+                COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withState(5)),
+                "state 5 does not exist: there are 1");
+    }
+
+    @Test
+    void theValuesOfAnotherStatesLiveSetAreRejected() {
+        var twice = COROUTINES.entry("twice");
+        var entry = COROUTINES.entries().get(twice);
+        assertThat(entry.state()).isEqualTo(1);
+        var secondState = new ArrayList<>(entry.values());
+        secondState.add(CoroutineSaves.i32(4));
+        assertRejected(
+                COROUTINES.withEntry(twice, entry.withValues(secondState)),
+                "(COROUTINES): 4 bytes are left after the content");
+        assertRejected(COROUTINES.withEntry(twice, entry.withState(2)), "1 i32 values need 4 bytes, 0 are left");
+    }
+
+    @Test
+    void aFrameWhoseParameterIsNotTheFunctionTypesIsRejected() {
+        var child = COROUTINES.description("child");
+        var string = COROUTINES.schema().types().indexOf(new SavedType.Simple(SaveFormat.TYPE_STRING));
+        assertThat(string).isNotNegative();
+        assertRejected(
+                COROUTINES.withOtherFingerprint(
+                        "child",
+                        child.withVariable(0, child.variables().getFirst().withType(string))),
+                "the frame variable 0 is not the parameter of the function type");
+        assertRejected(
+                COROUTINES.withOtherFingerprint("child", child.withVariables(List.of())),
+                "0 frame variables, fewer than the 1 parameters");
+    }
+
+    @Test
+    void loopCountersMustHoldALiveCollectionAndHaveAKnownRole() {
+        var walk = COROUTINES.description("walk");
+        var counter = walk.counter();
+        var held = (int) walk.variables().get(counter).held();
+        var state = walk.states().getFirst();
+        var live = new ArrayList<>(state.live());
+        live.remove(Long.valueOf(held));
+        assertRejected(
+                COROUTINES.withOtherFingerprint(
+                        "walk", walk.withState(0, new CoroutineSaves.State(state.form(), state.callee(), live))),
+                "holds the loop counter " + counter + " without its held collection");
+        var i32 = walk.variables().get(counter).type();
+        assertRejected(
+                COROUTINES.withOtherFingerprint(
+                        "walk",
+                        walk.withVariable(held, walk.variables().get(held).withType(i32))),
+                "the loop counter " + counter + " holds the frame variable " + held
+                        + ", which is no collection its loop can hold");
+        assertRejected(
+                COROUTINES.withOtherFingerprint(
+                        "walk",
+                        walk.withVariable(counter, walk.variables().get(counter).withRole(3, held))),
+                "unknown frame variable role 3");
+    }
+
+    @Test
+    void unknownStatusesWaitsAndFormsAreRejected() {
+        var plain = COROUTINES.entry("plain");
+        assertRejected(
+                COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withStatus(4)),
+                "unknown coroutine status 4");
+        assertRejected(
+                COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withWait(3)), "unknown wait 3");
+        var description = COROUTINES.description("plain");
+        var state = description.states().getFirst();
+        assertRejected(
+                COROUTINES.withOtherFingerprint(
+                        "plain", description.withState(0, new CoroutineSaves.State(4, state.callee(), state.live()))),
+                "unknown state form 4");
+    }
+
+    @Test
+    void joinsMustNameAnotherEntryWithAnOwnedFlag() {
+        var watcher = COROUTINES.entry("watcher");
+        var entry = COROUTINES.entries().get(watcher);
+        assertRejected(COROUTINES.withEntry(watcher, entry.withJoin(watcher, 0)), "a coroutine joins itself");
+        assertRejected(
+                COROUTINES.withEntry(watcher, entry.withJoin(entry.joined(), 2)),
+                "an owned byte is 2: it must be 0 or 1");
+    }
+
+    @Test
+    void aWaitMustSuitTheFormOfItsState() {
+        var owner = COROUTINES.entry("owner");
+        var ownerEntry = COROUTINES.entries().get(owner);
+        assertRejected(
+                COROUTINES.withEntry(owner, ownerEntry.withWait(SaveFormat.WAIT_NEXT)),
+                "the wait 0 does not suit the form of state 1");
+        assertRejected(
+                COROUTINES.withEntry(owner, ownerEntry.withJoin(COROUTINES.entry("other"), 1)),
+                "is no child the owner's state can join");
+        var watcher = COROUTINES.entry("watcher");
+        var watcherEntry = COROUTINES.entries().get(watcher);
+        assertRejected(
+                COROUTINES.withEntry(watcher, watcherEntry.withJoin(watcherEntry.joined(), 1)),
+                "the wait 2 does not suit the form of state 1");
+    }
+
+    @Test
+    void aLoopCounterOutsideItsCollectionIsRejected() {
+        var walk = COROUTINES.entry("walk");
+        var entry = COROUTINES.entries().get(walk);
+        var description = COROUTINES.description("walk");
+        var index = description.states().getFirst().live().indexOf((long) description.counter());
+        assertRejected(
+                COROUTINES.withEntry(walk, entry.withValue(index, CoroutineSaves.i32(-5))),
+                "is -5, outside its collection of 3");
+        assertRejected(
+                COROUTINES.withEntry(walk, entry.withValue(index, CoroutineSaves.i32(Integer.MAX_VALUE))),
+                "is 2147483647, outside its collection of 3");
+    }
+
+    @Test
+    void aStartingModuleOutOfRangeIsRejected() {
+        var plain = COROUTINES.entry("plain");
+        assertRejected(
+                COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withModule(5)),
+                "module 5 does not exist: there are 1");
+    }
+
+    @Test
+    void aChildHasAtMostOneOwnerAndAResultExactlyOne() {
+        var second = COROUTINES.entry("owner", 1);
+        var firstChild = COROUTINES.entries().get(COROUTINES.entry("owner")).joined();
+        assertRejected(
+                COROUTINES.withEntry(second, COROUTINES.entries().get(second).withJoin(firstChild, 1)),
+                "the coroutine " + firstChild + " has two owners");
+        var other = COROUTINES.entry("other");
+        var result = new CoroutineSaves.Entry(
+                SaveFormat.COROUTINE_RESULT,
+                COROUTINES.entries().get(other).function(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                List.of(CoroutineSaves.i32(2)));
+        assertRejected(
+                COROUTINES.withEntry(other, result), "the coroutine " + other + " holds a result but has no owner");
+    }
+
+    @Test
+    void deadlinesClockAndTicksMustBeInRange() {
+        var timer = COROUTINES.entry("timer");
+        var entry = COROUTINES.entries().get(timer);
+        assertRejected(
+                COROUTINES.withEntry(timer, entry.withDeadline(Double.NaN)),
+                "the deadline NaN is not a non-negative time");
+        assertRejected(
+                COROUTINES.withEntry(timer, entry.withDeadline(-1)), "the deadline -1.0 is not a non-negative time");
+        assertRejected(
+                COROUTINES.with(Double.doubleToRawLongBits(Double.NaN), COROUTINES.tick(), COROUTINES.entries()),
+                "the clock NaN is not a finite, non-negative number");
+        assertRejected(
+                COROUTINES.with(COROUTINES.clockBits(), 1L << 62, COROUTINES.entries()),
+                "the tick 4611686018427387904 is out of range");
+        var plain = COROUTINES.entry("plain");
+        assertRejected(
+                COROUTINES.withEntry(plain, COROUTINES.entries().get(plain).withSuspendedTick(COROUTINES.tick() + 1)),
+                "the suspension tick 1 is after the saved tick");
+    }
+
+    @Test
+    void aTruncatedCoroutinesSectionIsRejected() {
+        var section = COROUTINES.file().section(SaveFormat.SECTION_COROUTINES);
+        var truncated = SaveFileBuilder.of(COROUTINES.save())
+                .section(SaveFormat.SECTION_COROUTINES, Arrays.copyOf(section, section.length - 3))
+                .build();
+        assertRejected(truncated, "(COROUTINES, coroutine ");
     }
 }

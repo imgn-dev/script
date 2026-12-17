@@ -387,10 +387,10 @@ public final class Compiler {
 
     /// Returns the fingerprints of the definitions of other modules a unit uses, as
     /// [CompilationResult#interfaceUses()] lists them: `namedUses`, the exports it names, then those that
-    /// `linkage` reaches without a name, each once: the methods and operators it calls. A variable it links is
-    /// always named. A function a folded constant holds needs no use of its own: the constant's fingerprint
-    /// names it by its identity and its type, which the exporting module, compiled against the same
-    /// definitions, resolved.
+    /// `linkage` reaches without a name, each once: the methods and operators it calls, and the coroutine
+    /// functions it starts, by their start methods. A variable it links is always named. A function a folded
+    /// constant holds needs no use of its own: the constant's fingerprint names it by its identity and its type,
+    /// which the exporting module, compiled against the same definitions, resolved.
     private static List<DefinitionFingerprint> interfaceUses(
             List<DefinitionFingerprint> namedUses, List<LinkageRequest> linkage, GlobalScope globals) {
         var uses = new LinkedHashMap<String, DefinitionFingerprint>();
@@ -399,7 +399,8 @@ public final class Compiler {
         }
         for (var request : linkage) {
             if (request instanceof LinkageRequest.ImportedFunction function) {
-                var use = fingerprintIn(globals, function.module(), function.methodName());
+                var use =
+                        fingerprintIn(globals, function.module(), FunctionSymbol.functionNameOf(function.methodName()));
                 uses.putIfAbsent(use.module() + "." + use.key(), use);
             }
         }

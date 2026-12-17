@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /// timing charges (design 4.2).
 ///
 /// @param name the entry point's name, from a fixed vocabulary: `function combat.update`, `initializer combat`,
-///     `event entity.hit`, `snippet`, `console combat`, `console`
+///     `event entity.hit`, `tick`, `snippet`, `console combat`, `console`
 /// @param owner the module whose code the entry runs, `null` for none
 record EntryPoint(String name, @Nullable String owner) {
 
@@ -25,6 +25,12 @@ record EntryPoint(String name, @Nullable String owner) {
     /// runs.
     static EntryPoint event(String path) {
         return new EntryPoint("event " + path, null);
+    }
+
+    /// Returns the entry point of every tick of the VM's coroutines (milestone 10 design 7.1), whose code belongs
+    /// to no module until a coroutine resumes.
+    static EntryPoint tick() {
+        return new EntryPoint("tick", null);
     }
 
     /// Returns the entry point of every global-scope snippet, together: entries per text would grow without bound.

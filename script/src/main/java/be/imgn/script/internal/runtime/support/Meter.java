@@ -130,6 +130,11 @@ public class Meter {
     /// The bytes of an active subscription: the subscription and its slot in its registry's array.
     public static final int SUBSCRIPTION_BYTES = 56;
 
+    /// The bytes of a live coroutine besides its frame slots (milestone 10 design 7.2): the frame and the headers
+    /// of its arrays of slots, which a `start` charges to the allocation budget and adds to the VM's size, and its
+    /// end takes back; each slot adds [#INT_BYTES], [#FLOAT_BYTES] or [#REFERENCE_BYTES].
+    public static final int FRAME_BYTES = 96;
+
     /// The depth, in units of 128 bytes of interpreted stack, that an event dispatch adds: the dispatcher's frames
     /// and its call through a value, measured from a host raise, whose dispatch crosses the most (design CD2).
     public static final int DISPATCH_DEPTH = 10;

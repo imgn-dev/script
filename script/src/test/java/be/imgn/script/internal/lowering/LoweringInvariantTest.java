@@ -295,7 +295,8 @@ class LoweringInvariantTest {
                         BoundStatement.FieldStore _,
                         BoundStatement.ElementStore _,
                         BoundStatement.Discard _,
-                        BoundStatement.MatchStatement _ -> violations.add("not lowered: " + statement);
+                        BoundStatement.MatchStatement _,
+                        BoundStatement.Wait _ -> violations.add("not lowered: " + statement);
             }
         }
 

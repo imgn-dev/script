@@ -1,0 +1,5 @@
+// `wait` is a statement of a coroutine body only (E0313).
+fn plain() {
+    wait next; // expect error E0313: 'wait' is only allowed in a coroutine fn
+}
+wait 1.0; // expect error E0313: 'wait' is only allowed in a coroutine fn

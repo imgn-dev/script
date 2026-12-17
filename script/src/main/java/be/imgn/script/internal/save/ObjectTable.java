@@ -20,6 +20,9 @@ final class ObjectTable {
     private int[] offsets = new int[0];
     private byte[] flags = new byte[0];
 
+    /// Each collection's length: an array's or a list's elements, a map's entries; 0 for another object.
+    private int[] lengths = new int[0];
+
     /// The objects a reference may name: those before the object being read, or all of them in the roots.
     private int readable;
 
@@ -42,6 +45,7 @@ final class ObjectTable {
         owners = new int[count];
         offsets = new int[count];
         flags = new byte[count];
+        lengths = new int[count];
     }
 
     /// Returns the number of objects.
@@ -59,6 +63,17 @@ final class ObjectTable {
         kinds[index] = (byte) kind;
         types[index] = type;
         offsets[index] = offset;
+    }
+
+    /// Records the length of the collection `index`: its elements, or its entries for a map.
+    void setLength(int index, int length) {
+        lengths[index] = length;
+    }
+
+    /// Returns the length of the collection a collection leaf `value` (object index + 1, 0 for the empty constant)
+    /// refers to, which [#checkCollection] checked.
+    int lengthOf(int value) {
+        return value == 0 ? 0 : lengths[value - 1];
     }
 
     /// Records the subscription `index`, read at `offset`: active on `event`, owned by `owner`, or cancelled.
@@ -157,6 +172,15 @@ final class ObjectTable {
         if (kinds[index] != SaveFormat.OBJECT_SUBSCRIPTION) {
             throw input.failure(
                     offset, "object " + index + " is " + kindName(kinds[index]) + " where a subscription is expected");
+        }
+    }
+
+    /// Checks a coroutine leaf `value`, the index of an entry of `COROUTINES`, read at `offset` (milestone 10 design
+    /// 6.1).
+    void checkCoroutine(long value, int offset) {
+        var count = schema.coroutineCount();
+        if (value >= count) {
+            throw input.failure(offset, "coroutine " + value + " does not exist: there are " + count);
         }
     }
 

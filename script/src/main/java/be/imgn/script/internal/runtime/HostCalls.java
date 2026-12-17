@@ -4,6 +4,7 @@ import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
@@ -97,10 +98,14 @@ public final class HostCalls {
     ///
     /// @throws IllegalArgumentException if its function has a type the host cannot pass or receive: a struct
     ///     without a primary record, or a sum type, an `Option`, a `Result`, a collection or a function type,
-    ///     which no record stands for
+    ///     which no record stands for; or if it is a coroutine function, which only script code starts
     static ExportedCall.Callable callable(ExportedCall call) {
         return switch (call) {
             case ExportedCall.Callable callable -> callable;
+            case ExportedCall.NotCallable(var function, var type)
+            when type == CoroutineType.COROUTINE ->
+                throw new IllegalArgumentException(
+                        "function '" + function.name() + "' is a coroutine: start it from script code");
             case ExportedCall.NotCallable(var function, var type) -> {
                 var reason = type instanceof StructType ? "has no record" : "cannot cross to the host";
                 throw new IllegalArgumentException("function '" + function.name()

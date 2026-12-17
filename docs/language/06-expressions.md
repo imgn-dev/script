@@ -259,7 +259,8 @@ lies on one line (3.3).
 
 *(M4)* Other structs and sum types, `Option`, `Result` and `()` have no text form: `print(Some(1))` is a compile
 error. A struct or sum type holding a collection has a text form only through its own `toString`. *(M6)* Function values
-and subscriptions have no text form, and neither has a collection holding one.
+and subscriptions, *(M10)* and coroutine handles, have no text form, and neither has a collection holding one; debug
+tools show them as inspection text instead.
 *(M3)* Java references have no text form, nullable or not, and neither has a `string?`: they cannot be printed,
 interpolated or converted with `string(...)`. A Java object's `toString()` is not visible unless its class redeclares
 it, and its result could depend on identity hash codes. A host that wants a text form exposes a method that returns a

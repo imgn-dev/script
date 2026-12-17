@@ -5,8 +5,7 @@ import java.util.List;
 /// Reads the `ROOTS` section of a save (milestone 7 design 4.7): the value of each module variable, in position
 /// and declaration order, and of each host variable marked saved, in `HOST` order, each a sequence of one value
 /// whose references may name any object; then the registry lists, each event at most once, in increasing schema
-/// index, each list of the event's own active subscriptions, once each, in dispatch order (V10). Last, every object
-/// and every Java value must be referenced, and every active subscription listed (V7, V10).
+/// index, each list of the event's own active subscriptions, once each, in dispatch order (V10).
 final class RootReader {
 
     /// The fewest bytes of a registry list: its event and its count.
@@ -52,7 +51,6 @@ final class RootReader {
         }
         context.setType(-1);
         readRegistryLists(sink);
-        objects.checkComplete();
     }
 
     private void readRegistryLists(SaveSink sink) {

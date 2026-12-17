@@ -212,8 +212,7 @@ final class CollectionBinder {
     /// Returns whether `access`, whose receiver is the predeclared name `receiver`, is `Array.filled` or
     /// `List.filled`.
     static boolean namesFilled(PredeclaredNames.PredeclaredName receiver, Expression.MemberAccess access) {
-        return receiver.available()
-                && (receiver.name().equals(ARRAY) || receiver.name().equals(LIST))
+        return (receiver.name().equals(ARRAY) || receiver.name().equals(LIST))
                 && access.name().equals(FILLED);
     }
 

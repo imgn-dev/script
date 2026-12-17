@@ -1,9 +1,11 @@
 package be.imgn.script.internal.save;
 
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.NullableType;
@@ -14,18 +16,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /// The sink of the writer's first pass (milestone 7 design 5.1): in the order of the file, notes each Java
-/// object in the Java table and each function a reference names in the schema, and collects the references to
-/// counted objects and subscriptions, which the walk then visits in that order. Scalars, tags and empty
-/// constants are passed over.
+/// object in the Java table, each function a reference names in the schema and each coroutine a handle names in
+/// the table of coroutines, and collects the references to counted objects and subscriptions, which the walk then
+/// visits in that order. Scalars, tags and empty constants are passed over.
 final class ReferenceCollector implements SequenceSink {
 
     private final SaveSchema schema;
     private final JavaTable javaTable;
+    private final CoroutineTable coroutines;
     private final List<Reference> references = new ArrayList<>();
 
-    ReferenceCollector(SaveSchema schema, JavaTable javaTable) {
+    ReferenceCollector(SaveSchema schema, JavaTable javaTable, CoroutineTable coroutines) {
         this.schema = schema;
         this.javaTable = javaTable;
+        this.coroutines = coroutines;
     }
 
     /// Returns the references collected, in file order.
@@ -52,6 +56,7 @@ final class ReferenceCollector implements SequenceSink {
             case CollectionType _ -> collectStorages(type, source, slot, entries, path);
             case FunctionType function -> collectFunctions(function, source, slot, entries, path);
             case SubscriptionType _ -> collectObjects(type, source, slot, entries, path);
+            case CoroutineType _ -> noteCoroutines(source, slot, entries, path);
             default -> {
                 // A scalar holds no reference.
             }
@@ -66,6 +71,15 @@ final class ReferenceCollector implements SequenceSink {
             } else if (!nullable) {
                 throw ValueEncoder.unexpectedNull(path.of(entry));
             }
+        }
+    }
+
+    private void noteCoroutines(ScalarSource source, int slot, int[] entries, LeafPath path) {
+        for (var entry : entries) {
+            if (!(source.referenceAt(slot, entry) instanceof CoroutineFrame coroutine)) {
+                throw ValueEncoder.unexpectedNull(path.of(entry));
+            }
+            coroutines.note(coroutine);
         }
     }
 

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.syntax.FunctionDeclaration;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -17,6 +18,13 @@ public final class FunctionSymbol implements Symbol, ValueFunction {
 
     /// The prefix of a declared handler's name, which its event's path follows.
     public static final String HANDLER_NAME_PREFIX = "on ";
+
+    /// The suffixes of the names of a coroutine function's start and resume methods (milestone 10 design 4.1):
+    /// `intro$start` and `intro$$resume` for `intro`. `start` is a keyword, and no other method's name has two `$`
+    /// in a row, so neither collides with another method, and a stack frame tells both from a type's method.
+    public static final String START_METHOD_SUFFIX = "$start";
+
+    public static final String RESUME_METHOD_SUFFIX = "$$resume";
 
     /// What separates a type's name from its method's in the name of the method in the module class.
     private static final String METHOD_SEPARATOR = "$";
@@ -40,6 +48,13 @@ public final class FunctionSymbol implements Symbol, ValueFunction {
 
     /// A handler's ordinal among its module's handlers of the same event, from 1; 0 for any other function.
     private final int handlerOrdinal;
+
+    /// Whether it is a coroutine function (milestone 10 design 2.1), which only `start` runs.
+    private final boolean coroutine;
+
+    /// The declaration of a coroutine function of the module being compiled, whose canonical syntax its body
+    /// fingerprint covers (milestone 10 design 6.2); `null` for any other function.
+    private final @Nullable FunctionDeclaration coroutineDeclaration;
 
     /// Creates the symbol of a function of the module; `returnType` is [BuiltinType#UNIT] for a function that
     /// returns no value.
@@ -76,6 +91,26 @@ public final class FunctionSymbol implements Symbol, ValueFunction {
         this.globalPath = null;
         this.eventPath = null;
         this.handlerOrdinal = 0;
+        this.coroutine = false;
+        this.coroutineDeclaration = null;
+    }
+
+    /// Creates the symbol of the coroutine function (milestone 10 design 2.1) that `function`, a function of a
+    /// module, declares as one in `declaration`.
+    private FunctionSymbol(FunctionSymbol function, FunctionDeclaration declaration) {
+        this.name = function.name;
+        this.parameterTypes = function.parameterTypes;
+        this.returnType = function.returnType;
+        this.exported = function.exported;
+        this.signatureKnown = function.signatureKnown;
+        this.nameSpan = function.nameSpan;
+        this.owner = function.owner;
+        this.module = function.module;
+        this.globalPath = function.globalPath;
+        this.eventPath = function.eventPath;
+        this.handlerOrdinal = function.handlerOrdinal;
+        this.coroutine = true;
+        this.coroutineDeclaration = declaration;
     }
 
     /// Creates the symbol through which other modules and snippets reach the function a module published at the
@@ -94,6 +129,8 @@ public final class FunctionSymbol implements Symbol, ValueFunction {
         this.globalPath = path;
         this.eventPath = null;
         this.handlerOrdinal = 0;
+        this.coroutine = false;
+        this.coroutineDeclaration = null;
     }
 
     /// Creates the symbol of the declared handler of ordinal `ordinal` of the event `eventPath` in the module
@@ -112,6 +149,14 @@ public final class FunctionSymbol implements Symbol, ValueFunction {
         this.globalPath = null;
         this.eventPath = eventPath;
         this.handlerOrdinal = ordinal;
+        this.coroutine = false;
+        this.coroutineDeclaration = null;
+    }
+
+    /// Returns the symbol of this function declared as a coroutine function by `declaration` (milestone 10 design
+    /// 2.1): a new symbol, to use in place of this one.
+    public FunctionSymbol asCoroutine(FunctionDeclaration declaration) {
+        return new FunctionSymbol(this, declaration);
     }
 
     /// Returns the symbol of the declared handler of ordinal `ordinal`, from 1, among the handlers of the event
@@ -176,6 +221,18 @@ public final class FunctionSymbol implements Symbol, ValueFunction {
         return handlerOrdinal;
     }
 
+    /// Returns whether it is a coroutine function (milestone 10 design 2.1): its method is the start method, and
+    /// its state machine the resume method ([#resumeMethodName()]).
+    public boolean coroutine() {
+        return coroutine;
+    }
+
+    /// Returns the declaration of this coroutine function of the module being compiled, `null` for any other
+    /// function.
+    public @Nullable FunctionDeclaration coroutineDeclaration() {
+        return coroutineDeclaration;
+    }
+
     /// Returns the type whose method this is, or `null` for a function of the module.
     public @Nullable TypeSymbol owner() {
         return owner;
@@ -194,14 +251,33 @@ public final class FunctionSymbol implements Symbol, ValueFunction {
     }
 
     /// Returns the name of its method in the module class: its name, `Money$dollars` for a method or an
-    /// operator of a type, or `on$player$enteredArea$1` for the first handler of `player.enteredArea`.
+    /// operator of a type, `on$player$enteredArea$1` for the first handler of `player.enteredArea`, or
+    /// `intro$start` for the start method of the coroutine function `intro` (milestone 10 design 4.1).
     public String methodName() {
+        if (coroutine) {
+            return name + START_METHOD_SUFFIX;
+        }
         var path = eventPath;
         if (path != null) {
             return HANDLER_METHOD_PREFIX + path.replace('.', '$') + METHOD_SEPARATOR + handlerOrdinal;
         }
         var type = owner;
         return type == null ? name : type.name() + METHOD_SEPARATOR + name;
+    }
+
+    /// Returns the name of the function whose method in the module class is `methodName`, of a function that is
+    /// no method of a type: `methodName` itself, or `intro` for `intro$start`, the start method of a coroutine
+    /// function.
+    public static String functionNameOf(String methodName) {
+        return methodName.endsWith(START_METHOD_SUFFIX)
+                ? methodName.substring(0, methodName.length() - START_METHOD_SUFFIX.length())
+                : methodName;
+    }
+
+    /// Returns the name of the resume method of this coroutine function (milestone 10 design 4.1): `intro$$resume`
+    /// for `intro`.
+    public String resumeMethodName() {
+        return name + RESUME_METHOD_SUFFIX;
     }
 
     @Override

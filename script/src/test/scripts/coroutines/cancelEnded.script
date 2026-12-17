@@ -1,0 +1,10 @@
+// Cancelling a coroutine that has ended changes nothing; nor does cancelling it twice.
+coroutine fn brief() {
+    print("ran");
+}
+
+let ended = start brief(); // expect: ran
+ended.cancel();
+ended.cancel();
+print(ended.done); // expect: true
+// expect coroutines: 0

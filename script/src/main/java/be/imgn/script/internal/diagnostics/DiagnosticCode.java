@@ -78,7 +78,6 @@ public enum DiagnosticCode {
     TOO_MANY_PARAMETER_SLOTS("E0234", "function '%s' needs %d parameter slots, the limit is %d%s"),
     CONSTANTS_TOO_LARGE("E0235", "constant expressions are too large in total; the limit is %d bytes"),
     TOO_MANY_ERRORS("E0236", "too many errors; stopping after %d"),
-    NOT_SUPPORTED_YET("E0237", "'%s' is a built-in name that is not supported yet"),
     NO_MATCHING_FORM("E0238", "no form of '%s' accepts (%s)"),
     USED_BEFORE_INITIALISATION("E0239", "'%s' is used before its initialiser runs (through the call of '%s')"),
     READ_ONLY_ASSIGNED("E0240", "cannot assign to '%s' because %s"),
@@ -161,6 +160,9 @@ public enum DiagnosticCode {
     HANDLER_PARAMETER_COUNT("E0308", "event '%s' has %s, but this handler takes %d"),
     SUBSCRIBE_OUTSIDE_MODULE("E0309", "'subscribe' can only be called in a module's code"),
     PUBLISHED_IN_BATCH("E0310", "'%s' is published by module '%s' of this batch; import '%s' to use it"),
+    COROUTINE_MISUSED("E0311", "'%s' is a coroutine: %s"),
+    WRONG_COROUTINE_OPERAND("E0312", "%s"),
+    WAIT_MISPLACED("E0313", "%s"),
 
     // Warnings: Wxxxx.
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),

@@ -1,0 +1,20 @@
+// `wait f(args);` discards the child's result, releasing it, and a child returning `()` can be waited for too.
+coroutine fn items() -> List<i32> {
+    wait next;
+    return [1, 2, 3];
+}
+
+coroutine fn nothing() {
+    wait next;
+    print("nothing"); // expect: nothing
+}
+
+coroutine fn main() {
+    wait items();
+    wait nothing();
+    print("done");    // expect: done
+}
+
+start main();
+// advance: 0.016 x2
+// expect coroutines: 0

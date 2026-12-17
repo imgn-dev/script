@@ -34,6 +34,12 @@ public record FunctionIdentity(
         return new FunctionIdentity(module, Kind.FUNCTION, name, null, 0, 0);
     }
 
+    /// Returns the identity of the resume slot of the coroutine function `name` of module `module` (milestone 10
+    /// design 4.1): a frame names it as the function.
+    public static FunctionIdentity coroutine(String module, String name) {
+        return new FunctionIdentity(module, Kind.COROUTINE, name, null, 0, 0);
+    }
+
     /// Returns the identity of the function taken through the published global path `path` (design 1.6): its
     /// module is `global`, a keyword, so that no module has it.
     public static FunctionIdentity globalPath(String path) {
@@ -73,6 +79,9 @@ public record FunctionIdentity(
         /// A lambda (design 1.2).
         LAMBDA,
         /// A function taken through a published global path (design 1.4, 7.2).
-        GLOBAL_PATH
+        GLOBAL_PATH,
+        /// The resume method of a coroutine function, whose slot a coroutine's frame holds (milestone 10 design
+        /// 4.1).
+        COROUTINE
     }
 }

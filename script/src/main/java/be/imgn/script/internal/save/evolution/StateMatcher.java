@@ -134,24 +134,39 @@ public final class StateMatcher {
 
     private DetachedState run() {
         matchModules();
+        var coroutines = new CoroutineMatching(skeleton, code, moduleRenames, types, log, decisions);
+        coroutines.match();
         var holders = new HolderMatching(skeleton, code, decisions, log, rootSavedTypes);
         holders.matchModuleVariables();
         holders.matchHostVariables();
+        coroutines.markRoots(rootSavedTypes);
         resolveTypes(ValueWalk.of(skeleton, this::keepsRoot, this::opens), holders);
         planHolders();
         checkBindings(holders);
         plans.buildPending();
         var binding = new FunctionBinding(skeleton.schema(), code, moduleRenames, types, plans, fillers, log);
-        var restored = ValueWalk.of(skeleton, this::keepsRootValue, this::opens);
-        binding.bind(restored.functionOrder(), restored);
+        var restoredWalk = ValueWalk.of(skeleton, this::keepsRootValue, this::opens);
+        binding.bind(restoredWalk.functionOrder(), restoredWalk);
         plans.buildPending();
         matchEvents();
         var hostArrays = new HostArrayMatching(skeleton, code.provider(), log).match();
         var kept = ValueWalk.of(skeleton, this::keepsRootWithEvent, this::opens);
+        var restoredCoroutines = new RestoredCoroutines(coroutines, code.provider(), layouts, decisions, skeleton);
         var sink = new BuildingSink(new BuildingSink.Context(
-                skeleton, kept, plans, binding, fillers, code, decisions, log, layouts, bytes.length));
+                skeleton,
+                kept,
+                plans,
+                binding,
+                fillers,
+                code,
+                decisions,
+                log,
+                layouts,
+                bytes.length,
+                restoredCoroutines));
         SaveDecoder.decode(bytes, sink, null, identities);
         log.requireResolved();
+        var restored = restoredCoroutines.finish();
         return new DetachedState(
                 modules(sink),
                 sink.hostValues(),
@@ -159,7 +174,8 @@ public final class StateMatcher {
                 skeleton.generator(),
                 hostArrays,
                 log.resolved(),
-                sink.keptSubscriptions());
+                sink.keptSubscriptions(),
+                restored);
     }
 
     private List<DetachedState.ModuleValues> modules(BuildingSink sink) {
@@ -292,9 +308,11 @@ public final class StateMatcher {
             }
             var savedRoot = skeleton.roots().get(root);
             var saved = rootSavedTypes[root];
-            var change = savedRoot.kind() == SaveSkeleton.Root.MODULE_VARIABLE
-                    ? variableChange(savedRoot, saved, current)
-                    : hostVariableChange(savedRoot, saved, current);
+            var change = switch (savedRoot.kind()) {
+                case SaveSkeleton.Root.MODULE_VARIABLE -> variableChange(savedRoot, saved, current);
+                case SaveSkeleton.Root.HOST_VARIABLE -> hostVariableChange(savedRoot, saved, current);
+                default -> coroutineChange(root, saved, current);
+            };
             var plan = plans.holder(saved, current, change);
             decisions.rootPlans()[root] = plan.keepsValues() ? plan : null;
         }
@@ -328,6 +346,22 @@ public final class StateMatcher {
                 types.savedName(saved),
                 TypeMatcher.currentName(current));
         return new ConversionPlans.Change(mismatch, true, true, null);
+    }
+
+    /// Returns the change of a coroutine's value whose type text is unchanged, its frame being equal, but whose type
+    /// is now another (a struct that became a sum type of its name): asked as a variable of the function's module
+    /// named `function.variable`, or `function.result`, whose reset gives it its type's zero value.
+    private ConversionPlans.Change coroutineChange(int root, int saved, Type current) {
+        var savedRoot = skeleton.roots().get(root);
+        var function = skeleton.schema()
+                .functions()
+                .get(skeleton.coroutines().get(savedRoot.owner()).function());
+        var mismatch = new Mismatch.VariableTypeChanged(
+                function.module(),
+                function.name() + "." + Objects.requireNonNull(decisions.rootNames()[root]),
+                types.savedName(saved),
+                TypeMatcher.currentName(current));
+        return new ConversionPlans.Change(mismatch, true, false, fillers.zero(current));
     }
 
     private ConversionPlans.Change hostVariableChange(SaveSkeleton.Root root, int saved, Type current) {

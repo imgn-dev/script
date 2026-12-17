@@ -268,6 +268,35 @@ limits: no mod can freeze the game or exhaust its memory, and a mod that keeps f
 `ModsExampleTest` runs the example and compares the story with
 [`transcript.txt`](src/test/resources/be/imgn/script/examples/mods/transcript.txt).
 
+## The cutscene example
+
+At dusk, the elder of a village welcomes the party in a cutscene, asks them to hunt the wolves that raid the flock,
+and pays them once three wolves are slain. The scene is written as **coroutines**: script code that waits for time to
+pass, for the player's answer and for the hunt, and that the game saves in the middle of a line of dialogue.
+
+- [`CutsceneExample`](src/main/java/be/imgn/script/examples/cutscene/CutsceneExample.java) is the host. It defines
+  the global variables `dialogue.choice`, which the game's UI writes when the player picks an answer, and
+  `party.gold`, starts the scene with the exported function `begin`, then **advances** the VM by half a second per
+  tick (`vm.advance(0.5f)`): each tick resumes the coroutines that are ready. At fixed ticks the player picks an
+  answer and slays wolves (the exported `slayWolf`).
+- [`village.script`](src/main/resources/cutscene/village.script) is the scene:
+  - `say` prints a line and holds it on screen with `wait seconds;`, and `cutscene` waits for each of its lines with
+    `wait say(...)`, which starts the line and resumes once it ended;
+  - `choose` prints a question and its answers, then waits until the player picked one (`wait until
+    dialogue.choice > 0 && ...`), and returns it; `wolfHunt` takes the answer with `let answer = wait choose(...)`;
+  - `wolfHunt` then waits until `wolvesSlain`, a module variable that `slayWolf` increments, reaches three, and pays
+    the party.
+- The host plays the scene twice: without interruption, then **saved** after the fourth tick, while the elder
+  speaks, and **restored** into a new VM that plays the ticks left. Before saving, it prints what `vm.inspect()`
+  shows of the suspended coroutines: each one's function, what it waits for and the line of its `wait`. The save
+  holds every coroutine where it waits, with its locals, so the restored scene goes on as the uninterrupted one, and
+  both end saving the same bytes.
+
+`CutsceneExampleTest` runs the example and compares the story with
+[`transcript.txt`](src/test/resources/be/imgn/script/examples/cutscene/transcript.txt). It also saves the scene after
+each tick, restores it and plays on, and checks that every such scene prints and saves exactly what the uninterrupted
+one does.
+
 ## Running an example
 
 From the repository's root:
@@ -280,8 +309,8 @@ java -cp script/target/classes:script-examples/target/classes be.imgn.script.exa
 The argument is the seed of the VM's random generator (42 without one): with the seed 1, Brom fails the persuasion
 check and the elder pays no bonus.
 
-The guards, turrets, particles, events, saves and mods examples need JSpecify at run time (see the guards example), here
-from the local Maven repository:
+The guards, turrets, particles, events, saves, mods and cutscene examples need JSpecify at run time (see the guards
+example), here from the local Maven repository:
 
 ```
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
@@ -296,4 +325,6 @@ java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/reposito
     be.imgn.script.examples.saves.SavesExample
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
     be.imgn.script.examples.mods.ModsExample
+java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
+    be.imgn.script.examples.cutscene.CutsceneExample
 ```

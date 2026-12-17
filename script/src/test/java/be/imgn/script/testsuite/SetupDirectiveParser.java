@@ -255,6 +255,7 @@ final class SetupDirectiveParser {
             case "maxStringLength" -> limits.withMaxStringLength(intLimit(name, value, line));
             case "maxVmSize" -> limits.withMaxVmSize(value);
             case "maxSubscriptions" -> limits.withMaxSubscriptions(intLimit(name, value, line));
+            case "maxCoroutines" -> limits.withMaxCoroutines(intLimit(name, value, line));
             default -> throw new TestScriptException("line " + line + ": no limit is named " + name);
         };
     }

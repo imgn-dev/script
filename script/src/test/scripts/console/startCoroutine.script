@@ -1,0 +1,19 @@
+// A line in a module's scope starts the module's coroutine functions, private ones included: the module is the
+// coroutine's starting module, and its ticks run it as any other.
+// module: quests
+coroutine fn intro(name: string) {
+    print("hello ${name}");
+    wait next;
+    print("goodbye ${name}");
+}
+// snippet in quests: void
+start intro("hero"); // expect: hello hero
+// inspect: <coroutines>
+// expect: coroutine quests.intro from quests: waiting for the next tick at console/startCoroutine.script:6
+// snippet in quests: void
+print("advancing"); // expect: advancing
+// advance: 0.1
+// inspect: <coroutines>
+// expect: goodbye hero
+// expect: coroutines: none
+// expect coroutines: 0

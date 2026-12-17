@@ -126,11 +126,13 @@ public final class InterfaceFingerprints {
         return members;
     }
 
-    /// Returns the fingerprint of a function, method or operator: its parameter and result types.
+    /// Returns the fingerprint of a function, method or operator: whether it is a coroutine function (milestone
+    /// 10 design 2.1), and its parameter and result types.
     private DefinitionFingerprint functionFingerprint(String key, FunctionSymbol function) {
         var types = new ArrayList<>(function.parameterTypes());
         types.add(function.returnType());
-        var signature = "fn " + qualified(function.qualifiedName()) + "(" + typeList(function.parameterTypes())
+        var keyword = function.coroutine() ? "coroutine fn " : "fn ";
+        var signature = keyword + qualified(function.qualifiedName()) + "(" + typeList(function.parameterTypes())
                 + ") -> " + function.returnType().displayName();
         return new DefinitionFingerprint(
                 moduleName, key, qualified(function.qualifiedName()), signature, reachedLayouts(types));

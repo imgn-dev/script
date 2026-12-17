@@ -1,0 +1,15 @@
+// `done` is false while the coroutine is suspended, and true once it has finished.
+coroutine fn twoTicks() {
+    wait next;
+    wait next;
+}
+
+let walker = start twoTicks();
+print(walker.done); // expect: false
+// advance: 0.016
+// snippet in done: void
+print(walker.done); // expect: false
+// advance: 0.016
+// snippet in done: void
+print(walker.done); // expect: true
+// expect coroutines: 0

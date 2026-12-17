@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.internal.runtime.support.Meter;
+import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.OverloadableOperator;
 import java.util.ArrayList;
 import java.util.List;
@@ -133,10 +134,12 @@ public final class ScriptStacks {
         return methodName.substring(0, methodName.length() - HOST_BRIDGE_SUFFIX.length());
     }
 
-    /// Returns whether `methodName` names a collection helper (milestone 5 design 5.3): it has no line numbers of
-    /// its own, so a trap inside it shows at the line of the expression that called it.
+    /// Returns whether `methodName` names a collection helper (milestone 5 design 5.3), or the start method of a
+    /// coroutine function (milestone 10 design 4.1): a trap inside it shows at the line of the code that called
+    /// it, the `start`.
     private static boolean isHelperMethod(String methodName) {
-        return methodName.startsWith(FIND_HELPER_PREFIX)
+        return methodName.endsWith(FunctionSymbol.START_METHOD_SUFFIX)
+                || methodName.startsWith(FIND_HELPER_PREFIX)
                 || methodName.startsWith(SLOT_HELPER_PREFIX)
                 || methodName.startsWith(EQUALS_HELPER_PREFIX)
                 || methodName.startsWith(TEXT_HELPER_PREFIX);
@@ -202,19 +205,37 @@ public final class ScriptStacks {
     /// initialiser for its methods, a snippet for its method, `on e` for a handler of the event `e`, `T.m` for
     /// the method `T$m` of a type's method, `T.operator *` for the method `T$operator$multiply$k` of an
     /// operator definition (milestone 4 design 7.10), `f` for the host bridge `f$host` of the exported function
-    /// `f` (design 8.3), and otherwise the function the method compiles.
+    /// `f` (design 8.3), `f` for the resume method `f$$resume` of the coroutine function `f` and the start method
+    /// `f$start` its lambdas are named after (milestone 10 design 4.1), and otherwise the function the method
+    /// compiles.
     private static String namedFunctionOf(String methodName) {
         var generated = generatedFunctionOf(methodName);
         if (generated != null) {
             return generated;
         }
         var functionMethod = methodName.endsWith(HOST_BRIDGE_SUFFIX) ? functionOfBridge(methodName) : methodName;
+        var coroutine = coroutineOf(functionMethod);
+        if (coroutine != null) {
+            return coroutine;
+        }
         var separator = functionMethod.indexOf(TYPE_SEPARATOR);
         if (separator < 0) {
             return functionMethod;
         }
         var member = OverloadableOperator.displayNameOf(functionMethod.substring(separator + 1));
         return functionMethod.substring(0, separator) + "." + member.replace(TYPE_SEPARATOR, '.');
+    }
+
+    /// Returns the coroutine function whose start method (`f$start`) or resume method (`f$$resume`) `methodName`
+    /// names (milestone 10 design 4.1), `null` if it names neither.
+    private static @Nullable String coroutineOf(String methodName) {
+        if (methodName.endsWith(FunctionSymbol.START_METHOD_SUFFIX)) {
+            return methodName.substring(0, methodName.length() - FunctionSymbol.START_METHOD_SUFFIX.length());
+        }
+        if (methodName.endsWith(FunctionSymbol.RESUME_METHOD_SUFFIX)) {
+            return methodName.substring(0, methodName.length() - FunctionSymbol.RESUME_METHOD_SUFFIX.length());
+        }
+        return null;
     }
 
     /// Returns how a frame names the function of the method `methodName` if the compiler names it: the module

@@ -7,6 +7,7 @@ import static be.imgn.script.internal.lowering.Completion.firstConditionThatCann
 import static be.imgn.script.internal.lowering.Completion.orNever;
 import static be.imgn.script.internal.lowering.Completion.sequence;
 
+import be.imgn.script.internal.compiler.CanonicalSyntax;
 import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaValueType;
@@ -24,6 +25,7 @@ import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinTable;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CoroutineFrameLayout.FrameRole;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.JavaTypes;
@@ -37,6 +39,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// Rewrites a checked module into the constructs the code generator emits (design 9.3):
@@ -71,6 +74,10 @@ public final class Lowerer {
     private final CollectionLowering collections;
     private final CompoundOwnership ownership;
     private final LambdaLowering lambdas;
+
+    /// The frame variables of the coroutine function whose body is being lowered (milestone 10 design 4.2);
+    /// `null` outside such a body.
+    private @Nullable CoroutineFrames coroutineFrames;
 
     private Lowerer(PatternResults patterns, CompilerSettings settings, SourceText source) {
         this.expansion = new ScalarExpansion(new Layouts(), this, patterns);
@@ -115,11 +122,7 @@ public final class Lowerer {
         var lowerer = new Lowerer(module.patterns(), settings, module.source());
         var functions = new ArrayList<BoundFunction>();
         for (var function : module.functions()) {
-            var parameters = lowerer.expansion.parameters(function.parameters());
-            lowerer.collections.enterBody(lowerer.collections.handlesCollections(function.body()));
-            var body = lowerer.lowerBlock(function.body());
-            lowerer.collections.exitBody();
-            functions.add(new BoundFunction(function.symbol(), parameters, Spiller.lowerBlock(body)));
+            functions.add(lowerer.lowerFunction(function));
         }
         for (var lambda : module.lambdas()) {
             if (lambda.form() != LambdaForm.INLINED) {
@@ -184,6 +187,26 @@ public final class Lowerer {
                 snippet.consoleResult());
     }
 
+    /// Lowers `function`, a function of the module: its parameters, its body, and the frame of a coroutine
+    /// function (milestone 10 design 4.2).
+    private BoundFunction lowerFunction(BoundFunction function) {
+        var parameters = expansion.parameters(function.parameters());
+        var coroutine = function.symbol().coroutine()
+                ? new CoroutineFrames(
+                        function.parameters(), expansion.layouts(), expansion::scalarsOf, settings.borrowChecks())
+                : null;
+        coroutineFrames = coroutine;
+        collections.enterBody(collections.handlesCollections(function.body()));
+        var body = lowerBlock(function.body());
+        collections.exitBody();
+        coroutineFrames = null;
+        var frame = coroutine == null ? null : coroutine.layout();
+        if (frame != null) {
+            frame = frame.withFingerprint(CanonicalSyntax.coroutineFingerprintOf(function.symbol(), frame));
+        }
+        return new BoundFunction(function.symbol(), parameters, Spiller.lowerBlock(body), frame);
+    }
+
     /// Lowers `body`, the body of a snippet whose struct value the host receives as an instance of `recordClass`:
     /// its statements, then the value's scalars, stored in hidden locals unless all are literals or reads of
     /// locals, then the record built from them, the block's value. So every register is read before the record's
@@ -236,18 +259,28 @@ public final class Lowerer {
     /// mention too (milestone 5 design 1.7).
     LoweredBody lowerBody(
             List<BoundStatement> statements, @Nullable BoundExpression value, List<LocalVariable> bindings) {
+        var coroutine = coroutineFrames;
+        if (coroutine != null) {
+            coroutine.enterBlock();
+            for (var binding : bindings) {
+                coroutine.declare(binding);
+            }
+        }
         var mentions = LastMentions.of(statements, value, bindings, ownership::holdsCountedReferences);
         var lowered = new ArrayList<BoundStatement>();
         for (var local : mentions.atStart()) {
             lowered.addAll(ownership.releasesOf(local, local.declarationSpan()));
+            releaseFrameVariable(local);
         }
         for (var index = 0; index < statements.size(); index++) {
             var statement = statements.get(index);
             var frame = frames.open(statement.span());
             var parts = new ArrayList<>(frames.closeStatements(frame, lowerOne(statement)));
+            declareFrameVariable(statement);
             if (Completion.endsNormally(parts)) {
                 for (var local : mentions.afterStatement().get(index)) {
                     parts.addAll(ownership.releasesOf(local, statement.span()));
+                    releaseFrameVariable(local);
                 }
             }
             var part = index == statements.size() - 1 ? parts : StatementScopes.scoped(statement, parts);
@@ -256,7 +289,52 @@ public final class Lowerer {
                 break;
             }
         }
+        if (coroutine != null) {
+            coroutine.exitBlock();
+        }
         return new LoweredBody(lowered, mentions.afterValue());
+    }
+
+    /// Returns the frame variables of the coroutine function whose body is being lowered (milestone 10 design 4.2),
+    /// `null` outside such a body.
+    @Nullable
+    CoroutineFrames coroutineFrames() {
+        return coroutineFrames;
+    }
+
+    /// Records the variable `statement` declares, if it declares one, in the frame variables of the coroutine body
+    /// being lowered, if any: a local bound to a direct lambda has no value of its own, and the snapshots of its
+    /// captures live as long as it does instead (milestone 10 design 4.2).
+    private void declareFrameVariable(BoundStatement statement) {
+        var coroutine = coroutineFrames;
+        if (coroutine != null && statement instanceof BoundStatement.VariableDeclaration declaration) {
+            var variable = declaration.variable();
+            var snapshots = lambdas.snapshotsOfDirect(variable);
+            if (snapshots == null) {
+                coroutine.declare(variable);
+            } else {
+                for (var snapshot : snapshots) {
+                    coroutine.declare(snapshot);
+                }
+            }
+        }
+    }
+
+    /// Records that R5 released `local` in the frame variables of the coroutine body being lowered, if any: the
+    /// snapshots of a local bound to a direct lambda go with it.
+    private void releaseFrameVariable(LocalVariable local) {
+        var coroutine = coroutineFrames;
+        if (coroutine == null) {
+            return;
+        }
+        var snapshots = lambdas.snapshotsOfDirect(local);
+        if (snapshots == null) {
+            coroutine.release(local);
+        } else {
+            for (var snapshot : snapshots) {
+                coroutine.release(snapshot);
+            }
+        }
     }
 
     /// Returns the releases, after the value of a block at `span`, of the counted locals its value mentions last.
@@ -337,7 +415,17 @@ public final class Lowerer {
             case BoundStatement.BlockStatement block -> new BoundStatement.BlockStatement(lowerBlock(block.block()));
             case BoundStatement.Looping loop -> lowerLoop(loop);
             case BoundStatement.Jump jump -> lowerJump(jump);
+            case BoundStatement.Wait wait -> lowerWait(wait);
         };
+    }
+
+    /// Lowers a `wait` of a coroutine body into its suspension (milestone 10 design 4.2): its operand, then its
+    /// state index and live set.
+    private BoundStatement lowerWait(BoundStatement.Wait wait) {
+        var coroutine = Objects.requireNonNull(coroutineFrames, "a 'wait' outside a coroutine body");
+        var operand = wait.operand();
+        var loweredOperand = operand == null ? null : lowerExpression(operand);
+        return coroutine.suspend(wait, loweredOperand, frames.lineOf(wait.span()));
     }
 
     private BoundStatement lowerBranching(BoundStatement.Branching branching) {
@@ -578,7 +666,21 @@ public final class Lowerer {
         var variable = forLoop.variable();
         var end = new LocalVariable("end", BuiltinType.I32, LocalKind.HIDDEN, span);
         var target = forLoop.target();
+        var coroutine = coroutineFrames;
+        if (coroutine != null) {
+            coroutine.enterBlock();
+            var ordinal = coroutine.nextOrdinal();
+            if (variable.isHidden()) {
+                coroutine.declareHidden(variable, ordinal, FrameRole.PLAIN, null);
+            } else {
+                coroutine.declare(variable);
+            }
+            coroutine.declareHidden(end, ordinal, FrameRole.PLAIN, null);
+        }
         var body = lowerBlock(forLoop.body());
+        if (coroutine != null) {
+            coroutine.exitBlock();
+        }
         var increment = new BoundStatement.Assignment(
                 variable,
                 operation(BoundBinaryOperator.I32_ADD, variable, new BoundExpression.IntegerLiteral(1, span), span),
@@ -819,17 +921,29 @@ public final class Lowerer {
     private BoundExpression lowerInvocation(BoundExpression.Invocation invocation) {
         return switch (invocation) {
             case BoundExpression.Call call when ScalarExpansion.takesCompoundValues(call) -> expansion.lowerCall(call);
-            case BoundExpression.Print _, BoundExpression.Call _, BoundExpression.BuiltinCall _ ->
-                lowerOperands(invocation);
+            // The result a join delivers has no operands (milestone 10 design 4.6).
+            case BoundExpression.Print _,
+                    BoundExpression.Call _,
+                    BoundExpression.BuiltinCall _,
+                    BoundExpression.JoinResult _ -> lowerOperands(invocation);
             case BoundExpression.ValueCall call -> expansion.lowerValueCall(call);
             case BoundExpression.HostFunctionCall call -> lowerHostFunctionCall(call);
-            // A subscription or a cancellation (milestone 6 design 9.3) takes its operand as it is.
-            case BoundExpression.SubscriptionCall _ -> lowerOperands(invocation);
+            // A subscription or a cancellation (milestone 6 design 9.3) takes its operand as it is, and so does a
+            // member of a coroutine's handle (milestone 10 design 2.5).
+            case BoundExpression.SubscriptionCall _, BoundExpression.CoroutineCall _ -> lowerOperands(invocation);
+            case BoundExpression.Start start -> lowerStart(start);
             case BoundExpression.JavaNew construction -> lowerJavaNew(construction);
             case BoundExpression.JavaCall call -> lowerJavaCall(call);
             case BoundExpression.OperatorCall call -> expansion.lowerOperatorCall(call);
             case BoundExpression.UnaryOperatorCall call -> lowerInvocation(ScalarExpansion.callOf(call));
         };
+    }
+
+    /// Lowers the start of a coroutine (milestone 10 design 4.1): its arguments, each compound one taken apart.
+    private BoundExpression lowerStart(BoundExpression.Start start) {
+        return ScalarExpansion.takesCompoundParameters(start.function())
+                ? expansion.lowerStart(start)
+                : lowerOperands(start);
     }
 
     /// Lowers a call of a host function: its arguments, the records it takes built first (milestone 4 design 8.2).

@@ -1,6 +1,7 @@
 package be.imgn.script.internal.save.evolution;
 
 import be.imgn.script.Mismatch;
+import be.imgn.script.internal.runtime.support.CoroutineFrame;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Subscription;
 import java.util.Arrays;
@@ -10,10 +11,10 @@ import org.jspecify.annotations.Nullable;
 /// The state of a save decoded against the current code (milestone 7 design 9, 10.1 phase 1), built detached
 /// from any VM: what a restore attaches. Each value is given as its scalars in its current type's layout order:
 /// an `Integer` for an `i32`, a tag or an `int` pool slot, a `Boolean` for a `bool`, a `Float`, or a reference
-/// (a `String`, a Java object, a storage, a function value, a subscription, or `null`). The objects are
-/// detached: their counts are those of a new object, which the restore's recount sets (V8), and the function
-/// values' slots are not linked; the [be.imgn.script.internal.save.SlotProvider] that made them hands them to
-/// the installation.
+/// (a `String`, a Java object, a storage, a function value, a subscription, a coroutine, or `null`). The objects
+/// are detached: their counts are those of a new object, which the restore's recount sets (V8), and the function
+/// values' slots are not linked; the [be.imgn.script.internal.save.SlotProvider] that made them hands them to the
+/// installation.
 ///
 /// @param modules the kept saved modules, in saved order: their positions are 1, 2, ... (design 10.2)
 /// @param hostVariables the values of the saved host variables kept, in saved order
@@ -24,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 /// @param report every mismatch resolved otherwise than by `fail`, in the matcher's order (design 9.6)
 /// @param keptSubscriptions the subscriptions a reload's round trip kept by identity (plan refinement 9), in the
 ///     order it read them, each with its rebuilt handler; empty for a restore
+/// @param coroutines the scheduler's clock, tick and live coroutines (milestone 10 design 6.4)
 public record DetachedState(
         List<ModuleValues> modules,
         List<HostValue> hostVariables,
@@ -31,7 +33,8 @@ public record DetachedState(
         long generator,
         List<HostArrayValues> hostArrays,
         List<Mismatch> report,
-        List<KeptSubscription> keptSubscriptions) {
+        List<KeptSubscription> keptSubscriptions,
+        Coroutines coroutines) {
 
     public DetachedState {
         keptSubscriptions = List.copyOf(keptSubscriptions);
@@ -40,6 +43,20 @@ public record DetachedState(
         registries = List.copyOf(registries);
         hostArrays = List.copyOf(hostArrays);
         report = List.copyOf(report);
+    }
+
+    /// What a save keeps of the scheduler (milestone 10 design 6.4): its clock and tick, and the live coroutines,
+    /// rebuilt against the current code, in start order. Their counts and sequence numbers are those of new
+    /// coroutines until the restore's scheduler takes them.
+    ///
+    /// @param clock the saved clock
+    /// @param tick the saved tick
+    /// @param live the live coroutines, in start order
+    public record Coroutines(double clock, long tick, List<CoroutineFrame> live) {
+
+        public Coroutines {
+            live = List.copyOf(live);
+        }
     }
 
     /// A kept saved module, by its current name, with the values of its kept variables. A current variable

@@ -8,6 +8,7 @@ import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
@@ -38,7 +39,7 @@ public final class Cells {
             case BuiltinType.F32 -> new F32Cell();
             case BuiltinType.BOOL -> new BoolCell();
             case BuiltinType.STRING -> new StringCell();
-            case JavaClassType _, NullableType _, OpaqueType _, CountedType _, SubscriptionType _ ->
+            case JavaClassType _, NullableType _, OpaqueType _, CountedType _, SubscriptionType _, CoroutineType _ ->
                 new ReferenceCell();
             case BuiltinType.UNIT, BuiltinType.ERROR, NeverType.NEVER -> throw noCellFor(type);
             case JavaPrimitiveType _, NullType _, ResultType _ -> throw noCellFor(type);

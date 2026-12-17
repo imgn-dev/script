@@ -282,6 +282,17 @@ class NoAllocationTest {
                 .allMatch(allocation -> allocation.contains("ANEWARRAY") && allocation.contains("java/lang/String"));
     }
 
+    /// The start and resume methods of coroutines (milestone 10 design 4.1, 4.3) allocate nothing themselves: the
+    /// frame is the runtime's, and a spill or a reload moves scalars and references between locals and its slots.
+    @Test
+    void coroutineCodeAllocatesNothing() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(AllocationProbe.COROUTINES_MODULE, methods);
+
+        assertThat(methods).contains("pulse$start", "pulse$$resume");
+        assertThat(allocations).isEmpty();
+    }
+
     @Test
     void mappedCallCodeAllocatesNothing() {
         var methods = new ArrayList<String>();
@@ -412,7 +423,8 @@ class NoAllocationTest {
     /// subscriptions, six of them capturing lambdas, each allocate less than 1 KiB. A capturing lambda that is
     /// stored allocates its value and its capture arrays, what Java allocates for as many values of its layout,
     /// within 1 KiB. The calls of a VM that watches an unchanged `i32` or `List<f32>`, compared after each call,
-    /// allocate less than 1 KiB too. Measured by [AllocationProbe] in a JVM of its own.
+    /// allocate less than 1 KiB too, and so do the ticks that resume 1,000 coroutines waiting for the next tick in
+    /// a loop, 100,000 resumes in all (milestone 10 design 4.3). Measured by [AllocationProbe] in a JVM of its own.
     @ParameterizedTest
     @ValueSource(strings = {"-XX:+DoEscapeAnalysis", "-XX:-DoEscapeAnalysis"})
     void warmedUpCodeAllocatesOnlyTheRecordsItPassesToJava(String escapeAnalysis, @TempDir Path directory)
@@ -434,6 +446,7 @@ class NoAllocationTest {
         assertThat(bytesOf(measured, AllocationProbe.STORED)).isBetween(valueBytes - ONE_KIB, valueBytes + ONE_KIB);
         assertThat(bytesOf(measured, AllocationProbe.WATCHED_INT)).isLessThan(ONE_KIB);
         assertThat(bytesOf(measured, AllocationProbe.WATCHED_LIST)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.TICKS)).isLessThan(ONE_KIB);
     }
 
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.

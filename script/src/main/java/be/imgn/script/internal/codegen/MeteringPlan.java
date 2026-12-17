@@ -20,10 +20,11 @@ import java.util.Set;
 ///
 /// **Metered functions** are those whose calls the unit's code cannot see whole: those on a cycle of its direct
 /// calls, those reachable other than by a direct call of the unit's code (exported functions and the bridges of
-/// host calls, event handlers, functions taken as values, lambdas, operator definitions, the `toString` of a
-/// type, which a collection's text form calls, and every function the unit never calls directly), and those
-/// whose entry weight exceeds [#METERED_ENTRY_STEPS]. Every other function is **folded**: each direct call of
-/// it adds its entry weight to the charge point that covers the call, and its frames to its caller's depth.
+/// host calls, event handlers, functions taken as values, lambdas, operator definitions, the `toString` of a type,
+/// which a collection's text form calls, coroutine functions, which the scheduler resumes, and every function the
+/// unit never calls directly), and those whose entry weight exceeds [#METERED_ENTRY_STEPS]. Every other function is
+/// **folded**: each direct call of it adds its entry weight to the charge point that covers the call, and its
+/// frames to its caller's depth.
 ///
 /// **Regions.** A charge point covers its **region**: its code, up to the charge points nested in it, a loop's
 /// body and a heavy branch, each charged where it starts. A region weighs `ceil(S / 256)` steps, `S` being
@@ -88,7 +89,10 @@ final class MeteringPlan {
             walkUses(new BoundStatement.BlockStatement(function.body()), direct);
             callees.put(symbol, direct);
             called.addAll(direct);
-            if (symbol.exported() || symbol.eventPath() != null || TO_STRING.equals(symbol.name())) {
+            if (symbol.exported()
+                    || symbol.eventPath() != null
+                    || symbol.coroutine()
+                    || TO_STRING.equals(symbol.name())) {
                 indirect.add(symbol);
             }
         }

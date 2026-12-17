@@ -122,12 +122,25 @@ final class EmissionOperands {
                 new BoundExpression.HostFunctionCall(call.path(), call.signature(), operands, call.span());
             case BoundExpression.SubscriptionCall call ->
                 new BoundExpression.SubscriptionCall(call.member(), call.eventPath(), operands.getFirst(), call.span());
+            case BoundExpression.CoroutineInvocation coroutine -> withOperands(coroutine, operands);
+            case BoundExpression.CoroutineCall call ->
+                new BoundExpression.CoroutineCall(call.member(), operands.getFirst(), call.span());
             case BoundExpression.JavaNew construction ->
                 new BoundExpression.JavaNew(
                         construction.constructor(), operands, construction.mapping(), construction.span());
             case BoundExpression.JavaCall call -> withOperands(call, operands);
             case BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
                 throw notAnOperation(invocation);
+        };
+    }
+
+    /// Returns `coroutine` with `operands`: the arguments of a start; a join's result has none.
+    private static BoundExpression withOperands(
+            BoundExpression.CoroutineInvocation coroutine, List<BoundExpression> operands) {
+        return switch (coroutine) {
+            case BoundExpression.Start start ->
+                new BoundExpression.Start(start.function(), operands, start.owned(), start.span());
+            case BoundExpression.JoinResult result -> result;
         };
     }
 

@@ -1,5 +1,4 @@
-| module method `module, method, descriptor` (M9) | the `MutableCallSite` the module's current installation keeps for that method, exported or private, created on first use over a private lookup in its class, which disabling the module retargets (5.18.4) | calls of a module's functions, methods and operators from a console line in its scope |
-; *(M9)* reads and writes of a console line, private variables included, in its module's scope (5.18.4)### 5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5, M6, M7, M9)*
+### 5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5, M6, M7, M9, M10)*
 
 State lives in VM-owned objects, never in static fields or instances of generated classes. Each compiled unit (a
 module version or a snippet) carries a **symbolic linkage list**: what it needs from the VM, by name and type.
@@ -89,7 +88,8 @@ through global variables, host functions, raised events and *(M6)* function valu
 trap never undoes. *(M6)* Those values can outlive the installation in a Java proxy, another module's cell or an
 event's subscriptions; the installation's slots are then **retired**, so that each later call through such a value
 traps with `function unavailable` naming the module (5.6), its subscriptions are cancelled, and the paths it reserved
-are freed (5.8, 5.12; M10 adds the coroutines it started).
+are freed (5.8, 5.12); *(M10)* the live coroutines whose function is one of its retired slots, or which it
+started, are cancelled.
 
 *(M7)* **Cells across a reload.** A reload (5.13.10) keeps the cells of every variable whose name and deep layout
 fingerprint are unchanged, so importers, snippets and `GlobalVariable` handles stay linked to them; a variable whose
