@@ -87,8 +87,8 @@ loadScripts(document, 'script');</script>
 <section class="class-description" id="class-description">
 <dl class="notes">
 <dt>Record Components:</dt>
-<dd><code><span id="param-moduleName">moduleName</span></code> - the module the code belongs to</dd>
-<dd><code><span id="param-sourceName">sourceName</span></code> - the name of the source the module was compiled from</dd>
+<dd><code><span id="param-moduleName">moduleName</span></code> - the module the code belongs to, its whole dotted name (<code>monsters.skeleton</code>)</dd>
+<dd><code><span id="param-sourceName">sourceName</span></code> - the name of the source the module was compiled from, as the host gave it, folders and all</dd>
 <dd><code><span id="param-functionName">functionName</span></code> - the script function, or <code>&lt;module initialiser&gt;</code> for top-level statements</dd>
 <dd><code><span id="param-line">line</span></code> - the 1-based source line</dd>
 </dl>
@@ -96,7 +96,11 @@ loadScripts(document, 'script');</script>
 <div class="horizontal-scroll">
 <div class="type-signature"><span class="modifiers">public record </span><span class="element-name type-name-label">ScriptStackFrame</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;sourceName, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName, int&nbsp;line)
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></span></div>
-<div class="block">One frame of a script's call stack, as reported by a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a>.</div>
+<div class="block"><p>One frame of a script's call stack, as reported by a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a>.</p>
+<p>A frame of the module <code>monsters.skeleton</code>, loaded from <code>monsters/skeleton.script</code>, names both whole: its
+<code>toString</code> is <code>hit (monsters/skeleton.script:4)</code>, as in a diagnostic, and its module the dotted name the host
+passes to the VM.</p>
+</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>

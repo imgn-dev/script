@@ -59,6 +59,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#field-detail" tabindex="0">Field Details</a>
 <ol class="toc-list">
 <li><a href="#I32" tabindex="0">I32</a></li>
+<li><a href="#I64" tabindex="0">I64</a></li>
 <li><a href="#F32" tabindex="0">F32</a></li>
 <li><a href="#BOOL" tabindex="0">BOOL</a></li>
 <li><a href="#STRING" tabindex="0">STRING</a></li>
@@ -93,10 +94,10 @@ loadScripts(document, 'script');</script>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span></div>
 <div class="block"><p>A type of the script language, as the host API names it: the type of a global variable or constant, or the
 result type of a snippet.</p>
-<p>Where Java types meet script types, the mapping is exact: <code>int</code> is <a href="#I32"><code>I32</code></a>, <code>float</code> <a href="#F32"><code>F32</code></a>, <code>boolean</code> <a href="#BOOL"><code>BOOL</code></a>,
-<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a> <a href="#STRING"><code>STRING</code></a>, and <code>void</code> <a href="#VOID"><code>VOID</code></a>. Boxed classes and every other Java type have no script type, except
-the Java classes a host declares on an engine (<a href="Engine.Builder.html#declareClass(java.lang.Class)"><code>Engine.Builder.declareClass(Class)</code></a>), whose types <a href="#of(java.lang.Class)"><code>of(Class)</code></a>
-names, and the records it declares or maps as structs (<a href="Engine.Builder.html#declareStruct(java.lang.Class)"><code>Engine.Builder.declareStruct(Class)</code></a>,
+<p>Where Java types meet script types, the mapping is exact: <code>int</code> is <a href="#I32"><code>I32</code></a>, <code>long</code> <a href="#I64"><code>I64</code></a>, <code>float</code> <a href="#F32"><code>F32</code></a>,
+<code>boolean</code> <a href="#BOOL"><code>BOOL</code></a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a> <a href="#STRING"><code>STRING</code></a>, and <code>void</code> <a href="#VOID"><code>VOID</code></a>. Boxed classes and every other Java type have no
+script type, except the Java classes a host declares on an engine (<a href="Engine.Builder.html#declareClass(java.lang.Class)"><code>Engine.Builder.declareClass(Class)</code></a>), whose
+types <a href="#of(java.lang.Class)"><code>of(Class)</code></a> names, and the records it declares or maps as structs (<a href="Engine.Builder.html#declareStruct(java.lang.Class)"><code>Engine.Builder.declareStruct(Class)</code></a>,
 <a href="Engine.Builder.html#mapRecord(java.lang.Class,java.lang.String)"><code>Engine.Builder.mapRecord(Class, String)</code></a>), whose <a href="#of(java.lang.Class)"><code>of(Class)</code></a> names the struct, seen through that record.</p>
 <p>Two tokens are equal when they name the same type: the constants of this class are the only tokens of their
 types, and <a href="#of(java.lang.Class)"><code>of(Class)</code></a> and <a href="#nullable()"><code>nullable()</code></a> return equal tokens for equal types.</p>
@@ -134,13 +135,18 @@ types, and <a href="#of(java.lang.Class)"><code>of(Class)</code></a> and <a href
 <div class="block">The 32-bit signed integer type <code>i32</code>.</div>
 </div>
 <div class="col-first odd-row-color"><code>static final <a href="ScriptType.html" title="class in be.imgn.script">ScriptType</a></code></div>
-<div class="col-second odd-row-color"><code><a href="#STRING" class="member-name-link">STRING</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#I64" class="member-name-link">I64</a></code></div>
 <div class="col-last odd-row-color">
-<div class="block">The string type <code>string</code>.</div>
+<div class="block">The 64-bit signed integer type <code>i64</code>.</div>
 </div>
 <div class="col-first even-row-color"><code>static final <a href="ScriptType.html" title="class in be.imgn.script">ScriptType</a></code></div>
-<div class="col-second even-row-color"><code><a href="#VOID" class="member-name-link">VOID</a></code></div>
+<div class="col-second even-row-color"><code><a href="#STRING" class="member-name-link">STRING</a></code></div>
 <div class="col-last even-row-color">
+<div class="block">The string type <code>string</code>.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final <a href="ScriptType.html" title="class in be.imgn.script">ScriptType</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#VOID" class="member-name-link">VOID</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">No value: the result type of a function or snippet that produces none.</div>
 </div>
 </div>
@@ -219,6 +225,19 @@ the same nullability.</div>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="ScriptType.html" title="class in be.imgn.script">ScriptType</a></span>&nbsp;<span class="element-name">I32</span></div>
 <div class="block">The 32-bit signed integer type <code>i32</code>.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="I64">
+<h3>I64</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="ScriptType.html" title="class in be.imgn.script">ScriptType</a></span>&nbsp;<span class="element-name">I64</span></div>
+<div class="block">The 64-bit signed integer type <code>i64</code>.</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>
@@ -329,7 +348,7 @@ Java classes (<a href="#of(java.lang.Class)"><code>of(Class)</code></a>) and <a 
 <dt>Returns:</dt>
 <dd>the nullable form of this type</dd>
 <dt>Throws:</dt>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if this type has no nullable form, such as <a href="#I32"><code>I32</code></a> or <a href="#VOID"><code>VOID</code></a></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if this type has no nullable form, such as <a href="#I32"><code>I32</code></a>, <a href="#I64"><code>I64</code></a> or <a href="#VOID"><code>VOID</code></a></dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

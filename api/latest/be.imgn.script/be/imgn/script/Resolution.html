@@ -87,8 +87,8 @@ loadScripts(document, 'script');</script>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span></div>
 <div class="block"><p>What a <a href="Migration.html" title="interface in be.imgn.script"><code>Migration</code></a> answers to a <a href="Mismatch.html" title="interface in be.imgn.script"><code>Mismatch</code></a> (milestone 7 design 9.5). Each mismatch documents the answers it
 accepts; any other answer counts as <a href="#fail()"><code>fail()</code></a>, and the failure says so.</p>
-<p><code>replace</code> and <code>convert</code> work on <strong>scalar host values</strong> only, as <code>Vm.call</code> boxes them: an <code>Integer</code>, a <code>Float</code>,
-a <code>Boolean</code>, a <code>String</code>, an object of a Java type, or <code>null</code> for a nullable type. Structs, sum types and
+<p><code>replace</code> and <code>convert</code> work on <strong>scalar host values</strong> only, as <code>Vm.call</code> boxes them: an <code>Integer</code>, a <code>Long</code>, a
+<code>Float</code>, a <code>Boolean</code>, a <code>String</code>, an object of a Java type, or <code>null</code> for a nullable type. Structs, sum types and
 collections are not accepted: a host rebuilds compound state with <code>reset</code>, or with an exported function it
 calls after the restore.</p>
 <p>Instances are immutable.</p>
@@ -265,9 +265,9 @@ value, a host variable keeps the host's value, a changed coroutine function's sa
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="Resolution.html" title="class in be.imgn.script">Resolution</a></span>&nbsp;<span class="element-name">rename</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;currentName)</span></div>
 <div class="block">Renames what is missing: the saved module, variable, host variable, type, field, variant, event or named
-function goes to the current one named <code>currentName</code>. A type is named as outside every module
-(<code>combat.Hit</code>); a function by its name in its module (<code>heal</code>, <code>Hit.total</code>), of the same type, and the
-lambdas inside it follow it.</div>
+function goes to the current one named <code>currentName</code>. A module is named whole (<code>undead.skeleton</code>); a type
+as outside every module (<code>combat.Hit</code>, <code>undead.skeleton.Bone</code>); a function by its name in its module
+(<code>heal</code>, <code>Hit.total</code>), of the same type, and the lambdas inside it follow it.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>currentName</code> - the current name</dd>

@@ -59,7 +59,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-summary" tabindex="0">Method Summary</a></li>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
-<li><a href="#%3Cinit%3E(java.lang.String,boolean,long,java.util.List)" tabindex="0">Module(String, boolean, long, List)</a></li>
+<li><a href="#%3Cinit%3E(java.lang.String,java.lang.String,boolean,long,java.util.List)" tabindex="0">Module(String, String, boolean, long, List)</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
@@ -68,6 +68,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#hashCode()" tabindex="0">hashCode()</a></li>
 <li><a href="#equals(java.lang.Object)" tabindex="0">equals(Object)</a></li>
 <li><a href="#name()" tabindex="0">name()</a></li>
+<li><a href="#sourceName()" tabindex="0">sourceName()</a></li>
 <li><a href="#enabled()" tabindex="0">enabled()</a></li>
 <li><a href="#faultCount()" tabindex="0">faultCount()</a></li>
 <li><a href="#definitions()" tabindex="0">definitions()</a></li>
@@ -88,7 +89,8 @@ loadScripts(document, 'script');</script>
 <section class="class-description" id="class-description">
 <dl class="notes">
 <dt>Record Components:</dt>
-<dd><code><span id="param-name">name</span></code> - the module's name</dd>
+<dd><code><span id="param-name">name</span></code> - the module's name, such as <code>monsters.skeleton</code></dd>
+<dd><code><span id="param-sourceName">sourceName</span></code> - the name of the source it was compiled from, such as <code>monsters/skeleton.script</code></dd>
 <dd><code><span id="param-enabled">enabled</span></code> - whether its handlers run (<a href="Vm.html#isModuleEnabled(java.lang.String)"><code>Vm.isModuleEnabled(String)</code></a>)</dd>
 <dd><code><span id="param-faultCount">faultCount</span></code> - how many traps its code raised (<a href="Vm.html#faultCount(java.lang.String)"><code>Vm.faultCount(String)</code></a>)</dd>
 <dd><code><span id="param-definitions">definitions</span></code> - its variables, functions, types and exported constants, in that order, each in
@@ -100,7 +102,7 @@ declaration order</dd>
 </dl>
 <hr>
 <div class="horizontal-scroll">
-<div class="type-signature"><span class="modifiers">public static record </span><span class="element-name type-name-label">Inspection.Module</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name, boolean&nbsp;enabled, long&nbsp;faultCount, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Inspection.Definition.html" title="class in be.imgn.script">Inspection.Definition</a>&gt;&nbsp;definitions)
+<div class="type-signature"><span class="modifiers">public static record </span><span class="element-name type-name-label">Inspection.Module</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;sourceName, boolean&nbsp;enabled, long&nbsp;faultCount, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Inspection.Definition.html" title="class in be.imgn.script">Inspection.Definition</a>&gt;&nbsp;definitions)
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></span></div>
 <div class="block">An installed module.</div>
 <dl class="notes">
@@ -119,7 +121,8 @@ declaration order</dd>
 <div class="summary-table two-column-summary">
 <div class="table-header col-first">Constructor</div>
 <div class="table-header col-last">Description</div>
-<div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(java.lang.String,boolean,long,java.util.List)" class="member-name-link">Module</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+<div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(java.lang.String,java.lang.String,boolean,long,java.util.List)" class="member-name-link">Module</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;sourceName,
  boolean&nbsp;enabled,
  long&nbsp;faultCount,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Inspection.Definition.html" title="class in be.imgn.script">Inspection.Definition</a>&gt;&nbsp;definitions)</code></div>
@@ -170,9 +173,14 @@ declaration order</dd>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-name"><code>name</code></a> record component.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#sourceName()" class="member-name-link">sourceName</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of the <a href="#param-sourceName"><code>sourceName</code></a> record component.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a string representation of this record class.</div>
 </div>
 </div>
@@ -193,10 +201,11 @@ declaration order</dd>
 <h2>Constructor Details</h2>
 <ul class="member-list">
 <li>
-<section class="detail" id="&lt;init&gt;(java.lang.String,boolean,long,java.util.List)">
+<section class="detail" id="&lt;init&gt;(java.lang.String,java.lang.String,boolean,long,java.util.List)">
 <h3>Module</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">Module</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;sourceName,
  boolean&nbsp;enabled,
  long&nbsp;faultCount,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Inspection.Definition.html" title="class in be.imgn.script">Inspection.Definition</a>&gt;&nbsp;definitions)</span></div>
@@ -274,6 +283,19 @@ declaration order</dd>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the value of the <a href="#param-name"><code>name</code></a> record component</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="sourceName()">
+<h3>sourceName</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">sourceName</span>()</div>
+<div class="block">Returns the value of the <a href="#param-sourceName"><code>sourceName</code></a> record component.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the value of the <a href="#param-sourceName"><code>sourceName</code></a> record component</dd>
 </dl>
 </div>
 </section>

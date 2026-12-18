@@ -199,10 +199,11 @@ it.</div>
 <dd><code>function</code> - the name of its coroutine function, named as any function is (<code>quests.ask</code>)</dd>
 <dd><code>module</code> - the name of the module whose code started it, with <code>start</code> or <code>wait f(args)</code>, whose
 limits it counts against; <code>null</code> if no installed module started it (a global-scope snippet)</dd>
-<dd><code>state</code> - what it waits for: <code>waiting 1.25 s</code> (the seconds left before its deadline, as the
-text form of an <code>f32</code> writes them), <code>waiting for the next tick</code>, <code>waiting until a condition</code> or
-<code>waiting for quests.ask</code> (the function of the coroutine it joined); <code>running</code> while its code
-runs</dd>
+<dd><code>state</code> - what it waits for: <code>waiting 1.25 s</code> (the seconds left before its deadline, as the text
+form of an <code>f32</code> writes them), <code>waiting 30 ticks</code> (the ticks left before its deadline, on a
+clock in ticks, <code>waiting 1 tick</code> for the last one, <code>waiting forever</code> for an endless wait),
+<code>waiting for the next tick</code>, <code>waiting until a condition</code> or <code>waiting for quests.ask</code> (the
+function of the coroutine it joined); <code>running</code> while its code runs</dd>
 <dd><code>location</code> - where it is suspended, as its source's name and the line of its <code>wait</code>
 (<code>quests.script:12</code>); while it runs, the line of the <code>wait</code> it resumed from; for a coroutine a
 restore reset to its start (<a href="Resolution.html#reset()"><code>Resolution.reset()</code></a>), the line of its declaration</dd>

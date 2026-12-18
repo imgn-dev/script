@@ -64,8 +64,10 @@ loadScripts(document, 'script');</script>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
+<li><a href="#error(be.imgn.script.SourceLocation,java.lang.String,java.lang.String,be.imgn.script.Source)" tabindex="0">error(SourceLocation, String, String, Source)</a></li>
 <li><a href="#toString()" tabindex="0">toString()</a></li>
 <li><a href="#render()" tabindex="0">render()</a></li>
+<li><a href="#codes()" tabindex="0">codes()</a></li>
 <li><a href="#hashCode()" tabindex="0">hashCode()</a></li>
 <li><a href="#equals(java.lang.Object)" tabindex="0">equals(Object)</a></li>
 <li><a href="#severity()" tabindex="0">severity()</a></li>
@@ -102,7 +104,7 @@ loadScripts(document, 'script');</script>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></span></div>
 <div class="block"><p>A problem the compiler found in a script: an error, which prevents the script from being loaded, or a warning.</p>
 <p>The code is stable across versions (<code>E0201</code> for an error, <code>W0001</code> for a warning); the message is meant for people
-and may be reworded. <code>docs/DIAGNOSTICS.md</code> lists every code.</p>
+and may be reworded. <a href="#codes()"><code>codes()</code></a> lists every code, as <code>docs/DIAGNOSTICS.md</code> does.</p>
 </div>
 <dl class="notes">
 <dt>Since:</dt>
@@ -121,9 +123,14 @@ and may be reworded. <code>docs/DIAGNOSTICS.md</code> lists every code.</p>
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Class</div>
 <div class="table-header col-last">Description</div>
-<div class="col-first even-row-color"><code>static enum&nbsp;</code></div>
-<div class="col-second even-row-color"><code><a href="Diagnostic.Severity.html" class="type-name-link" title="enum class in be.imgn.script">Diagnostic.Severity</a></code></div>
+<div class="col-first even-row-color"><code>static final record&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="Diagnostic.Code.html" class="type-name-link" title="class in be.imgn.script">Diagnostic.Code</a></code></div>
 <div class="col-last even-row-color">
+<div class="block">A code the compiler can report (<a href="#codes()"><code>codes()</code></a>).</div>
+</div>
+<div class="col-first odd-row-color"><code>static enum&nbsp;</code></div>
+<div class="col-second odd-row-color"><code><a href="Diagnostic.Severity.html" class="type-name-link" title="enum class in be.imgn.script">Diagnostic.Severity</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">The severity of a <a href="Diagnostic.html" title="class in be.imgn.script"><code>Diagnostic</code></a>.</div>
 </div>
 </div>
@@ -153,7 +160,7 @@ and may be reworded. <code>docs/DIAGNOSTICS.md</code> lists every code.</p>
 <section class="method-summary" id="method-summary">
 <h2>Method Summary</h2>
 <div id="method-summary-table">
-<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab4" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab4', 3)" class="table-tab">Concrete Methods</button></div>
+<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab1" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab1', 3)" class="table-tab">Static Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab4" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab4', 3)" class="table-tab">Concrete Methods</button></div>
 <div id="method-summary-table.tabpanel" role="tabpanel" aria-labelledby="method-summary-table-tab0">
 <div class="summary-table three-column-summary">
 <div class="table-header col-first">Modifier and Type</div>
@@ -164,10 +171,25 @@ and may be reworded. <code>docs/DIAGNOSTICS.md</code> lists every code.</p>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-code"><code>code</code></a> record component.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#equals(java.lang.Object)" class="member-name-link">equals</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;o)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Diagnostic.Code.html" title="class in be.imgn.script">Diagnostic.Code</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#codes()" class="member-name-link">codes</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">Returns every code the compiler can report, in increasing order, errors before warnings, each with its
+severity and title: the stable list a host or a tool shows, links to or filters by.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#equals(java.lang.Object)" class="member-name-link">equals</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;o)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Indicates whether some other object is "equal to" this one.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#error(be.imgn.script.SourceLocation,java.lang.String,java.lang.String,be.imgn.script.Source)" class="member-name-link">error</a><wbr>(<a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&nbsp;location,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;code,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;message,
+ <a href="Source.html" title="class in be.imgn.script">Source</a>&nbsp;source)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">Returns an error the host reports in a script, at <code>location</code>, under a code of its own: for example a value
+a module declares that the host's validation rejects, at the declaration <a href="Export.html#location()"><code>Export.location()</code></a> gives.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final int</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hashCode()" class="member-name-link">hashCode</a>()</code></div>
@@ -250,6 +272,41 @@ the location, and the source line with the problem marked by carets.</div>
 <h2>Method Details</h2>
 <ul class="member-list">
 <li>
+<section class="detail" id="error(be.imgn.script.SourceLocation,java.lang.String,java.lang.String,be.imgn.script.Source)">
+<h3>error</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></span>&nbsp;<span class="element-name">error</span><wbr><span class="parameters">(<a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&nbsp;location,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;code,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;message,
+ <a href="Source.html" title="class in be.imgn.script">Source</a>&nbsp;source)</span></div>
+<div class="block"><p>Returns an error the host reports in a script, at <code>location</code>, under a code of its own: for example a value
+a module declares that the host's validation rejects, at the declaration <a href="Export.html#location()"><code>Export.location()</code></a> gives. Its
+<a href="#render()"><code>render()</code></a> shows the line of <code>source</code>, the source <code>location</code> is in, with the problem marked by carets, as
+the compiler's diagnostics do.</p>
+<pre><code class="language-java">var error = Diagnostic.error(export.location(), &quot;MONSTER01&quot;, &quot;a monster needs some health&quot;, source);
+System.err.print(error.render());
+</code></pre>
+</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>location</code> - where the problem is</dd>
+<dd><code>code</code> - the host's code for the problem, such as <code>MONSTER01</code>: a code of its own, which the
+compiler's <code>E</code> and <code>W</code> codes do not collide with unless the host chooses one of their form</dd>
+<dd><code>message</code> - the human-readable description</dd>
+<dd><code>source</code> - the source <code>location</code> is in, whose line it shows; an empty line if <code>location</code> is past its end</dd>
+<dt>Returns:</dt>
+<dd>the error</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>code</code> or <code>message</code> is blank, or <code>location</code> names another source than
+<code>source</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="toString()">
 <h3>toString</h3>
 <div class="horizontal-scroll">
@@ -287,6 +344,24 @@ terminal shows twice as wide, such as most CJK characters and emoji.</p>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>this diagnostic as several lines of text, each ending with a line feed</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="codes()">
+<h3>codes</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Diagnostic.Code.html" title="class in be.imgn.script">Diagnostic.Code</a>&gt;</span>&nbsp;<span class="element-name">codes</span>()</div>
+<div class="block">Returns every code the compiler can report, in increasing order, errors before warnings, each with its
+severity and title: the stable list a host or a tool shows, links to or filters by. A code never changes
+meaning: a later version may add codes and may stop reporting one, but never gives a code to another
+problem. The titles are those of <code>docs/DIAGNOSTICS.md</code>, which documents each code.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the codes, an immutable list</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

@@ -59,8 +59,10 @@ loadScripts(document, 'script');</script>
 <ol class="toc-list">
 <li><a href="#seed(long)" tabindex="0">seed(long)</a></li>
 <li><a href="#nextI32(int)" tabindex="0">nextI32(int)</a></li>
+<li><a href="#nextI64(long)" tabindex="0">nextI64(long)</a></li>
 <li><a href="#nextF32()" tabindex="0">nextF32()</a></li>
 <li><a href="#rangeI32(int,int)" tabindex="0">rangeI32(int, int)</a></li>
+<li><a href="#rangeI64(long,long)" tabindex="0">rangeI64(long, long)</a></li>
 <li><a href="#rangeF32(float,float)" tabindex="0">rangeF32(float, float)</a></li>
 </ol>
 </li>
@@ -79,15 +81,17 @@ loadScripts(document, 'script');</script>
 <div class="horizontal-scroll">
 <div class="type-signature"><span class="modifiers">public final class </span><span class="element-name type-name-label">VmRandom</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span></div>
-<div class="block"><p>The random generator of a <a href="Vm.html" title="class in be.imgn.script"><code>Vm</code></a>, returned by <a href="Vm.html#random()"><code>Vm.random()</code></a>: the generator scripts draw from with <code>random.nextI32</code>,
-<code>random.nextF32</code> and <code>random.range</code>, so a host function such as a dice roller draws from the same sequence.</p>
+<div class="block"><p>The random generator of a <a href="Vm.html" title="class in be.imgn.script"><code>Vm</code></a>, returned by <a href="Vm.html#random()"><code>Vm.random()</code></a>: the generator scripts draw from with
+<code>random.nextI32</code>, <code>random.nextI64</code>, <code>random.nextF32</code> and <code>random.range</code>, so a host function such as a dice
+roller draws from the same sequence.</p>
 <pre><code class="language-java">vm.random().seed(1234);
 vm.defineFunction(&quot;rollDie&quot;, IntUnaryOperator.class, sides -&gt; vm.random().rangeI32(1, sides));
 </code></pre>
 <p>The generator is deterministic: its results are a function of its seed and of the calls made on it, by scripts
 and by the host, in order, the same on every machine and every Java release. It is PCG32 (PCG-XSH-RR with a
 64-bit state on PCG's default stream), with Lemire's method for bounded draws. A new VM's generator is seeded with
-<code>0</code>. Scripts cannot seed it: seeding is the host's.</p>
+<code>0</code>. Scripts cannot seed it: seeding is the host's. A VM of an engine built with
+<a href="Engine.Builder.html#builtInRandom(boolean)"><code>Engine.Builder.builtInRandom(boolean)</code></a> off has no generator, and <a href="Vm.html#random()"><code>Vm.random()</code></a> throws.</p>
 <p>The methods check their arguments and throw <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link"><code>IllegalArgumentException</code></a> where a script's call would trap with
 <a href="TrapKind.html#INVALID_ARGUMENT"><code>TrapKind.INVALID_ARGUMENT</code></a>. Like its VM, the generator is confined to one thread at a time.</p>
 </div>
@@ -121,18 +125,31 @@ and by the host, in order, the same on every machine and every Java release. It 
 <div class="block">Returns an <code>int</code> uniform in <code>0..bound</code> (from <code>0</code> inclusive to <code>bound</code> exclusive), like <code>random.nextI32(bound)</code>
 in a script.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>float</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#rangeF32(float,float)" class="member-name-link">rangeF32</a><wbr>(float&nbsp;min,
- float&nbsp;max)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>long</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nextI64(long)" class="member-name-link">nextI64</a><wbr>(long&nbsp;bound)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns a <code>long</code> uniform in <code>0..bound</code> (from <code>0</code> inclusive to <code>bound</code> exclusive), like
+<code>random.nextI64(bound)</code> in a script.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>float</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#rangeF32(float,float)" class="member-name-link">rangeF32</a><wbr>(float&nbsp;min,
+ float&nbsp;max)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a <code>float</code> in <code>[min, max]</code>, like <code>random.range(min, max)</code> on <code>f32</code> in a script: <code>min + (max - min) * nextF32()</code> in <code>float</code> arithmetic, at most <code>max</code>.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#rangeI32(int,int)" class="member-name-link">rangeI32</a><wbr>(int&nbsp;min,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#rangeI32(int,int)" class="member-name-link">rangeI32</a><wbr>(int&nbsp;min,
  int&nbsp;max)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns an <code>int</code> uniform in <code>min..=max</code> (both inclusive), like <code>random.range(min, max)</code> on <code>i32</code> in a script:
 <code>rangeI32(1, 6)</code> rolls a six-sided die.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>long</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#rangeI64(long,long)" class="member-name-link">rangeI64</a><wbr>(long&nbsp;min,
+ long&nbsp;max)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns a <code>long</code> uniform in <code>min..=max</code> (both inclusive), like <code>random.range(min, max)</code> on <code>i64</code> in a
+script.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#seed(long)" class="member-name-link">seed</a><wbr>(long&nbsp;seed)</code></div>
@@ -194,6 +211,27 @@ in a script.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="nextI64(long)">
+<h3>nextI64</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">long</span>&nbsp;<span class="element-name">nextI64</span><wbr><span class="parameters">(long&nbsp;bound)</span></div>
+<div class="block">Returns a <code>long</code> uniform in <code>0..bound</code> (from <code>0</code> inclusive to <code>bound</code> exclusive), like
+<code>random.nextI64(bound)</code> in a script. Each attempt takes two outputs of the generator, where
+<a href="#nextI32(int)"><code>nextI32(int)</code></a> takes one.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>bound</code> - the number of possible results</dd>
+<dt>Returns:</dt>
+<dd>a value from <code>0</code> to <code>bound - 1</code></dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>bound &lt;= 0</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="nextF32()">
 <h3>nextF32</h3>
 <div class="horizontal-scroll">
@@ -216,6 +254,28 @@ in a script.</div>
  int&nbsp;max)</span></div>
 <div class="block">Returns an <code>int</code> uniform in <code>min..=max</code> (both inclusive), like <code>random.range(min, max)</code> on <code>i32</code> in a script:
 <code>rangeI32(1, 6)</code> rolls a six-sided die.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>min</code> - the smallest possible result</dd>
+<dd><code>max</code> - the largest possible result</dd>
+<dt>Returns:</dt>
+<dd>a value from <code>min</code> to <code>max</code></dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>min &gt; max</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="rangeI64(long,long)">
+<h3>rangeI64</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">long</span>&nbsp;<span class="element-name">rangeI64</span><wbr><span class="parameters">(long&nbsp;min,
+ long&nbsp;max)</span></div>
+<div class="block">Returns a <code>long</code> uniform in <code>min..=max</code> (both inclusive), like <code>random.range(min, max)</code> on <code>i64</code> in a
+script. Each attempt takes two outputs of the generator, where <a href="#rangeI32(int,int)"><code>rangeI32(int, int)</code></a> takes one.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>min</code> - the smallest possible result</dd>

@@ -83,13 +83,19 @@ loadScripts(document, 'script');</script>
 <dt>All Implemented Interfaces:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/io/Serializable.html" title="class or interface in java.io" class="external-link">Serializable</a></code></dd>
 </dl>
+<dl class="notes">
+<dt>Direct Known Subclasses:</dt>
+<dd><code><a href="UnsupportedSaveVersionException.html" title="class in be.imgn.script">UnsupportedSaveVersionException</a></code></dd>
+</dl>
 <hr>
 <div class="horizontal-scroll">
-<div class="type-signature"><span class="modifiers">public final class </span><span class="element-name type-name-label">InvalidSaveException</span>
-<span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></span></div>
-<div class="block"><p>Thrown when bytes given as a save are not a well-formed save: not a save at all, written in a later format,
-damaged (the checksum does not match), or malformed, whether by accident or on purpose
-(<a href="SavedVm.html#parse(byte%5B%5D)"><code>SavedVm.parse(byte[])</code></a>). Restoring a save throws it too, for content the restoring engine refuses.</p>
+<div class="type-signature"><span class="modifiers">public sealed class </span><span class="element-name type-name-label">InvalidSaveException</span>
+<span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></span>
+<span class="permits">permits <a href="UnsupportedSaveVersionException.html" title="class in be.imgn.script">UnsupportedSaveVersionException</a></span></div>
+<div class="block"><p>Thrown when bytes given as a save are not a well-formed save: not a save at all, written in a format version
+this library does not read (<a href="UnsupportedSaveVersionException.html" title="class in be.imgn.script"><code>UnsupportedSaveVersionException</code></a>, a subclass), damaged (the checksum does not
+match), or malformed, whether by accident or on purpose (<a href="SavedVm.html#parse(byte%5B%5D)"><code>SavedVm.parse(byte[])</code></a>). Restoring a save throws it
+too, for content the restoring engine refuses.</p>
 <p>The message names the byte where decoding found the problem and what it was reading, as in <code>invalid save at byte 1234 (OBJECTS, object 17, List&lt;combat.Damage&gt;, field 'amount'): 900000 entries need 3600000 bytes, 120 are left</code>. A well-formed save that does not match the current code is not invalid: restoring it reports mismatches
 instead.</p>
 </div>

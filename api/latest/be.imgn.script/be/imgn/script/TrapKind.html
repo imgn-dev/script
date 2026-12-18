@@ -78,6 +78,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#MODULE_DISABLED" tabindex="0">MODULE_DISABLED</a></li>
 <li><a href="#TOO_MANY_SUBSCRIPTIONS" tabindex="0">TOO_MANY_SUBSCRIPTIONS</a></li>
 <li><a href="#TOO_MANY_COROUTINES" tabindex="0">TOO_MANY_COROUTINES</a></li>
+<li><a href="#INTEGER_OVERFLOW" tabindex="0">INTEGER_OVERFLOW</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
@@ -108,8 +109,10 @@ loadScripts(document, 'script');</script>
 <div class="horizontal-scroll">
 <div class="type-signature"><span class="modifiers">public enum </span><span class="element-name type-name-label">TrapKind</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html" title="class or interface in java.lang" class="external-link">Enum</a>&lt;<a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a>&gt;</span></div>
-<div class="block">The kinds of runtime faults (&quot;traps&quot;) a script can cause. Later versions add kinds; hosts should not assume the
-list is complete.</div>
+<div class="block">The kinds of runtime faults (&quot;traps&quot;) a script can cause: a stable list, which a host may switch on, count by and
+store. A kind keeps its name and meaning in every later version, and is never removed while a script can cause it;
+later versions add kinds, so a host's <code>switch</code> keeps a default branch. <a href="#description()"><code>description()</code></a> is the text a trap's
+message starts with, which may be reworded.</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>
@@ -168,9 +171,9 @@ longer than the limits allow (<a href="ResourceLimits.html#maxCollectionLength()
 </div>
 <div class="col-first odd-row-color"><code><a href="#CONVERSION_OUT_OF_RANGE" class="member-name-link">CONVERSION_OUT_OF_RANGE</a></code></div>
 <div class="col-last odd-row-color">
-<div class="block">A checked conversion between <code>i32</code> and a Java primitive that is not a script type was given a value that
-does not fit: <code>i32.fromLong</code> of a <code>long</code> outside the range of <code>i32</code>, or <code>i32.toShort</code>, <code>i32.toByte</code> or
-<code>i32.toChar</code> of an <code>i32</code> outside the range of a Java <code>short</code>, <code>byte</code> or <code>char</code>.</div>
+<div class="block">A checked conversion was given a value that does not fit: <code>i32(x)</code> of an <code>i64</code> outside the range of <code>i32</code>,
+<code>i64(x)</code> of an <code>f32</code> that is NaN, infinite or outside the range of <code>i64</code>, or <code>i32.toShort</code>, <code>i32.toByte</code>
+or <code>i32.toChar</code> of an <code>i32</code> outside the range of a Java <code>short</code>, <code>byte</code> or <code>char</code>.</div>
 </div>
 <div class="col-first even-row-color"><code><a href="#EXECUTION_BUDGET_EXCEEDED" class="member-name-link">EXECUTION_BUDGET_EXCEEDED</a></code></div>
 <div class="col-last even-row-color">
@@ -191,59 +194,66 @@ removed, or whose layout or lambda body it changed (milestone 7 design 11.2).</d
 </div>
 <div class="col-first odd-row-color"><code><a href="#INTEGER_DIVISION_BY_ZERO" class="member-name-link">INTEGER_DIVISION_BY_ZERO</a></code></div>
 <div class="col-last odd-row-color">
-<div class="block">An <code>i32</code> division or remainder by zero.</div>
+<div class="block">An <code>i32</code> or <code>i64</code> division or remainder by zero, or a <code>math.mulDiv</code>, <code>math.mulDivRound</code> or <code>math.mulDivCeil</code>
+by zero.</div>
 </div>
-<div class="col-first even-row-color"><code><a href="#INVALID_ARGUMENT" class="member-name-link">INVALID_ARGUMENT</a></code></div>
+<div class="col-first even-row-color"><code><a href="#INTEGER_OVERFLOW" class="member-name-link">INTEGER_OVERFLOW</a></code></div>
 <div class="col-last even-row-color">
-<div class="block">A function of <code>random</code> was called with an argument outside its domain: <code>random.nextI32(bound)</code> with
-<code>bound &lt;= 0</code>, the <code>i32</code> form of <code>random.range(min, max)</code> with <code>min &gt; max</code>, or its <code>f32</code> form unless
-<code>min &lt;= max</code> and <code>max - min</code> is finite (so never with a NaN).</div>
+<div class="block">An <code>i32</code> or <code>i64</code> operation whose exact result does not fit in its type: <code>+</code>, <code>-</code>, <code>*</code>, unary <code>-</code>, their
+compound assignments, <code>i32.min / -1</code>, <code>i64.min / -1</code>, <code>math.abs</code> of the minimum, <code>math.pow</code>, or a
+<code>math.mulDiv</code>, <code>math.mulDivRound</code> or <code>math.mulDivCeil</code> whose quotient does not fit.</div>
 </div>
-<div class="col-first odd-row-color"><code><a href="#JAVA_EXCEPTION" class="member-name-link">JAVA_EXCEPTION</a></code></div>
+<div class="col-first odd-row-color"><code><a href="#INVALID_ARGUMENT" class="member-name-link">INVALID_ARGUMENT</a></code></div>
 <div class="col-last odd-row-color">
+<div class="block">A function of <code>random</code> was called with an argument outside its domain: <code>random.nextI32(bound)</code> or
+<code>random.nextI64(bound)</code> with <code>bound &lt;= 0</code>, the <code>i32</code> or <code>i64</code> form of <code>random.range(min, max)</code> with
+<code>min &gt; max</code>, or its <code>f32</code> form unless <code>min &lt;= max</code> and <code>max - min</code> is finite (so never with a NaN).</div>
+</div>
+<div class="col-first even-row-color"><code><a href="#JAVA_EXCEPTION" class="member-name-link">JAVA_EXCEPTION</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">A host function, or a method or constructor of a Java class the engine declares, threw an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Exception.html" title="class or interface in java.lang" class="external-link"><code>Exception</code></a>
 that the host did not map to a result; or an accessor of a record that a Java method returned or a Java
 field held threw one while the record was copied into a struct; or the canonical constructor of a record
 threw one while a struct passed to a Java method or constructor, or stored in a Java field, was copied into
 it.</div>
 </div>
-<div class="col-first even-row-color"><code><a href="#JAVA_RETURNED_NULL" class="member-name-link">JAVA_RETURNED_NULL</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code><a href="#JAVA_RETURNED_NULL" class="member-name-link">JAVA_RETURNED_NULL</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">A host function returned <code>null</code> for a <code>string</code> or a Java class type, or a Java method returned <code>null</code>, or a
 Java field held <code>null</code>, under a type declared non-null, or a record from Java has a component that is
 <code>null</code> although declared non-null: no non-null script value can be <code>null</code>.</div>
 </div>
-<div class="col-first odd-row-color"><code><a href="#KEY_NOT_FOUND" class="member-name-link">KEY_NOT_FOUND</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code><a href="#KEY_NOT_FOUND" class="member-name-link">KEY_NOT_FOUND</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">A map was read at a key it does not hold: <code>map[key]</code> read, or updated with a compound assignment
 (<code>map[key] += 1</code>) or through a field (<code>map[key].hp = 0</code>).</div>
 </div>
-<div class="col-first even-row-color"><code><a href="#MODULE_DISABLED" class="member-name-link">MODULE_DISABLED</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code><a href="#MODULE_DISABLED" class="member-name-link">MODULE_DISABLED</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">A call reached the code of a module the host disabled (<a href="Vm.html#disableModule(java.lang.String)"><code>Vm.disableModule(String)</code></a>): a call of one of its
 functions, methods or operators, from the host, another module, a snippet, a function value or a Java
 callback.</div>
 </div>
-<div class="col-first odd-row-color"><code><a href="#STRING_TOO_LARGE" class="member-name-link">STRING_TOO_LARGE</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code><a href="#STRING_TOO_LARGE" class="member-name-link">STRING_TOO_LARGE</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">An operation was about to create a string longer than the limits allow (<a href="ResourceLimits.html#maxStringLength()"><code>ResourceLimits.maxStringLength()</code></a>),
 in an engine built with metering (<a href="Engine.Builder.html#metering(boolean)"><code>Engine.Builder.metering(boolean)</code></a>): a concatenation, an interpolation, a
 substring or a text form.</div>
 </div>
-<div class="col-first even-row-color"><code><a href="#TOO_MANY_COROUTINES" class="member-name-link">TOO_MANY_COROUTINES</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code><a href="#TOO_MANY_COROUTINES" class="member-name-link">TOO_MANY_COROUTINES</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">A script started a coroutine while its module had already started as many live coroutines as the limits
 allow (<a href="ResourceLimits.html#maxCoroutines()"><code>ResourceLimits.maxCoroutines()</code></a>), in an engine built with metering
 (<a href="Engine.Builder.html#metering(boolean)"><code>Engine.Builder.metering(boolean)</code></a>).</div>
 </div>
-<div class="col-first odd-row-color"><code><a href="#TOO_MANY_SUBSCRIPTIONS" class="member-name-link">TOO_MANY_SUBSCRIPTIONS</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code><a href="#TOO_MANY_SUBSCRIPTIONS" class="member-name-link">TOO_MANY_SUBSCRIPTIONS</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">A script subscribed a handler while its module already owned as many active subscriptions as the limits
 allow (<a href="ResourceLimits.html#maxSubscriptions()"><code>ResourceLimits.maxSubscriptions()</code></a>), in an engine built with metering
 (<a href="Engine.Builder.html#metering(boolean)"><code>Engine.Builder.metering(boolean)</code></a>).</div>
 </div>
-<div class="col-first even-row-color"><code><a href="#VM_SIZE_EXCEEDED" class="member-name-link">VM_SIZE_EXCEEDED</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code><a href="#VM_SIZE_EXCEEDED" class="member-name-link">VM_SIZE_EXCEEDED</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">A write would have made the VM hold more live script data than its limits allow
 (<a href="ResourceLimits.html#maxVmSize()"><code>ResourceLimits.maxVmSize()</code></a>, <a href="Vm.html#size()"><code>Vm.size()</code></a>), in an engine built with metering
 (<a href="Engine.Builder.html#metering(boolean)"><code>Engine.Builder.metering(boolean)</code></a>).</div>
@@ -265,7 +275,9 @@ allow (<a href="ResourceLimits.html#maxSubscriptions()"><code>ResourceLimits.max
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#description()" class="member-name-link">description</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the description of this kind of trap, which is also the message of a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> of this kind.</div>
+<div class="block">Returns the description of this kind of trap, with which the message of a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> of this kind starts:
+the message is the description alone, or followed by the limit of a limit's trap or the exception of a
+<a href="#JAVA_EXCEPTION"><code>JAVA_EXCEPTION</code></a> trap, except for a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>'s trap, whose message is the exception's.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#valueOf(java.lang.String)" class="member-name-link">valueOf</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
@@ -303,7 +315,8 @@ the order they are declared.</div>
 <h3>INTEGER_DIVISION_BY_ZERO</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></span>&nbsp;<span class="element-name">INTEGER_DIVISION_BY_ZERO</span></div>
-<div class="block">An <code>i32</code> division or remainder by zero.</div>
+<div class="block">An <code>i32</code> or <code>i64</code> division or remainder by zero, or a <code>math.mulDiv</code>, <code>math.mulDivRound</code> or <code>math.mulDivCeil</code>
+by zero.</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>
@@ -356,7 +369,8 @@ field held threw one while the record was copied into a struct; or the canonical
 threw one while a struct passed to a Java method or constructor, or stored in a Java field, was copied into
 it. The trap's cause is the exception; its script stack trace is that of the script call, field read or
 field write, whose line is the innermost frame, whatever the exception's own stack trace (which can be
-empty).</p>
+empty). Its message is this kind's description followed by the exception's class and message (<code>java exception: java.io.IOException: disk full</code>), or the message alone of a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>, with which
+a host function reports a problem of the script.</p>
 <p>A <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> thrown by a host function or a Java method, such as one raised by script code it called, is
 not wrapped: it passes through unchanged. An <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Error.html" title="class or interface in java.lang" class="external-link"><code>Error</code></a> is not caught: it reaches the host as it is, except a
 stack overflow (<a href="#CALL_DEPTH_EXCEEDED"><code>CALL_DEPTH_EXCEEDED</code></a>).</p>
@@ -389,11 +403,11 @@ the call, the field read or the component's accessor, at the line of the call or
 <h3>INVALID_ARGUMENT</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></span>&nbsp;<span class="element-name">INVALID_ARGUMENT</span></div>
-<div class="block">A function of <code>random</code> was called with an argument outside its domain: <code>random.nextI32(bound)</code> with
-<code>bound &lt;= 0</code>, the <code>i32</code> form of <code>random.range(min, max)</code> with <code>min &gt; max</code>, or its <code>f32</code> form unless
-<code>min &lt;= max</code> and <code>max - min</code> is finite (so never with a NaN). The host's <a href="VmRandom.html" title="class in be.imgn.script"><code>VmRandom</code></a> throws an
-<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link"><code>IllegalArgumentException</code></a> instead. Also <code>Array.filled(n, v)</code> or <code>List.filled(n, v)</code> with a negative length
-<code>n</code>.</div>
+<div class="block">A function of <code>random</code> was called with an argument outside its domain: <code>random.nextI32(bound)</code> or
+<code>random.nextI64(bound)</code> with <code>bound &lt;= 0</code>, the <code>i32</code> or <code>i64</code> form of <code>random.range(min, max)</code> with
+<code>min &gt; max</code>, or its <code>f32</code> form unless <code>min &lt;= max</code> and <code>max - min</code> is finite (so never with a NaN). The
+host's <a href="VmRandom.html" title="class in be.imgn.script"><code>VmRandom</code></a> throws an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link"><code>IllegalArgumentException</code></a> instead. Also <code>Array.filled(n, v)</code> or
+<code>List.filled(n, v)</code> with a negative length <code>n</code>, and <code>math.pow</code> on an <code>i64</code> with a negative exponent.</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>
@@ -406,9 +420,9 @@ the call, the field read or the component's accessor, at the line of the call or
 <h3>CONVERSION_OUT_OF_RANGE</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></span>&nbsp;<span class="element-name">CONVERSION_OUT_OF_RANGE</span></div>
-<div class="block">A checked conversion between <code>i32</code> and a Java primitive that is not a script type was given a value that
-does not fit: <code>i32.fromLong</code> of a <code>long</code> outside the range of <code>i32</code>, or <code>i32.toShort</code>, <code>i32.toByte</code> or
-<code>i32.toChar</code> of an <code>i32</code> outside the range of a Java <code>short</code>, <code>byte</code> or <code>char</code>.</div>
+<div class="block">A checked conversion was given a value that does not fit: <code>i32(x)</code> of an <code>i64</code> outside the range of <code>i32</code>,
+<code>i64(x)</code> of an <code>f32</code> that is NaN, infinite or outside the range of <code>i64</code>, or <code>i32.toShort</code>, <code>i32.toByte</code>
+or <code>i32.toChar</code> of an <code>i32</code> outside the range of a Java <code>short</code>, <code>byte</code> or <code>char</code>.</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>
@@ -618,6 +632,22 @@ ends frees one. Its <a href="ScriptTrap.html#limit()"><code>ScriptTrap.limit()</
 </div>
 </section>
 </li>
+<li>
+<section class="detail" id="INTEGER_OVERFLOW">
+<h3>INTEGER_OVERFLOW</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></span>&nbsp;<span class="element-name">INTEGER_OVERFLOW</span></div>
+<div class="block">An <code>i32</code> or <code>i64</code> operation whose exact result does not fit in its type: <code>+</code>, <code>-</code>, <code>*</code>, unary <code>-</code>, their
+compound assignments, <code>i32.min / -1</code>, <code>i64.min / -1</code>, <code>math.abs</code> of the minimum, <code>math.pow</code>, or a
+<code>math.mulDiv</code>, <code>math.mulDivRound</code> or <code>math.mulDivCeil</code> whose quotient does not fit. The wrapping forms of
+<code>math</code> (<code>math.wrappingAdd</code> and the others) never raise it.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
 </ul>
 </section>
 </li>
@@ -666,7 +696,9 @@ not permitted.)</div>
 <h3>description</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">description</span>()</div>
-<div class="block">Returns the description of this kind of trap, which is also the message of a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> of this kind.</div>
+<div class="block">Returns the description of this kind of trap, with which the message of a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> of this kind starts:
+the message is the description alone, or followed by the limit of a limit's trap or the exception of a
+<a href="#JAVA_EXCEPTION"><code>JAVA_EXCEPTION</code></a> trap, except for a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>'s trap, whose message is the exception's.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>a short lower-case description, such as <code>integer division by zero</code></dd>

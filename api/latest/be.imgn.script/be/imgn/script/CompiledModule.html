@@ -60,6 +60,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#moduleName()" tabindex="0">moduleName()</a></li>
 <li><a href="#sourceName()" tabindex="0">sourceName()</a></li>
 <li><a href="#warnings()" tabindex="0">warnings()</a></li>
+<li><a href="#exports()" tabindex="0">exports()</a></li>
 </ol>
 </li>
 </ol>
@@ -103,19 +104,26 @@ unchanged; each VM defines its own classes from it. It is immutable and thread-s
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleName()" class="member-name-link">moduleName</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Export.html" title="class in be.imgn.script">Export</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exports()" class="member-name-link">exports</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the module's name, derived from its source name (see <a href="Source.html" title="class in be.imgn.script"><code>Source</code></a>).</div>
+<div class="block">Returns the module's exported declarations, in source order, with their kinds, types and locations: what
+<a href="Vm.html#exports(java.lang.String)"><code>Vm.exports(String)</code></a> lists once the module is installed, known here before any VM installs it.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#sourceName()" class="member-name-link">sourceName</a>()</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleName()" class="member-name-link">moduleName</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the module's name, its source's <a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>: given, or derived from its path
+(<code>monsters.skeleton</code> for <code>monsters/skeleton.script</code>).</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#sourceName()" class="member-name-link">sourceName</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the name of the source the module was compiled from.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#warnings()" class="member-name-link">warnings</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#warnings()" class="member-name-link">warnings</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the warnings the compiler reported, in source order (by start, then in the order they were reported).</div>
 </div>
 </div>
@@ -140,7 +148,8 @@ unchanged; each VM defines its own classes from it. It is immutable and thread-s
 <h3>moduleName</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">moduleName</span>()</div>
-<div class="block">Returns the module's name, derived from its source name (see <a href="Source.html" title="class in be.imgn.script"><code>Source</code></a>).</div>
+<div class="block">Returns the module's name, its source's <a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>: given, or derived from its path
+(<code>monsters.skeleton</code> for <code>monsters/skeleton.script</code>).</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the name of the module</dd>
@@ -174,6 +183,22 @@ unchanged; each VM defines its own classes from it. It is immutable and thread-s
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the warnings, unmodifiable; empty if there are none</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="exports()">
+<h3>exports</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Export.html" title="class in be.imgn.script">Export</a>&gt;</span>&nbsp;<span class="element-name">exports</span>()</div>
+<div class="block">Returns the module's exported declarations, in source order, with their kinds, types and locations: what
+<a href="Vm.html#exports(java.lang.String)"><code>Vm.exports(String)</code></a> lists once the module is installed, known here before any VM installs it.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the exports, unmodifiable; empty if the module exports nothing</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

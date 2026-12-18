@@ -88,6 +88,16 @@ loadScripts(document, 'script');</script>
 </section>
 </li>
 <li>
+<section class="serialized-class-details" id="be.imgn.script.HostFunctionException">
+<h3>Exception Class&nbsp;<a href="be.imgn.script/be/imgn/script/HostFunctionException.html" title="class in be.imgn.script">be.imgn.script.HostFunctionException</a></h3>
+<div class="type-signature">class HostFunctionException extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/RuntimeException.html" title="class or interface in java.lang" class="external-link">RuntimeException</a> implements <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/io/Serializable.html" title="class or interface in java.io" class="external-link">Serializable</a></div>
+<dl class="name-value">
+<dt>serialVersionUID:</dt>
+<dd>1L</dd>
+</dl>
+</section>
+</li>
+<li>
 <section class="serialized-class-details" id="be.imgn.script.InvalidSaveException">
 <h3>Exception Class&nbsp;<a href="be.imgn.script/be/imgn/script/InvalidSaveException.html" title="class in be.imgn.script">be.imgn.script.InvalidSaveException</a></h3>
 <div class="type-signature">class InvalidSaveException extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a> implements <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/io/Serializable.html" title="class or interface in java.io" class="external-link">Serializable</a></div>
@@ -168,6 +178,37 @@ trap no dispatch reported.</div>
 <dt>serialVersionUID:</dt>
 <dd>1L</dd>
 </dl>
+</section>
+</li>
+<li>
+<section class="serialized-class-details" id="be.imgn.script.UnsupportedSaveVersionException">
+<h3>Exception Class&nbsp;<a href="be.imgn.script/be/imgn/script/UnsupportedSaveVersionException.html" title="class in be.imgn.script">be.imgn.script.UnsupportedSaveVersionException</a></h3>
+<div class="type-signature">class UnsupportedSaveVersionException extends <a href="be.imgn.script/be/imgn/script/InvalidSaveException.html" title="class in be.imgn.script">InvalidSaveException</a> implements <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/io/Serializable.html" title="class or interface in java.io" class="external-link">Serializable</a></div>
+<dl class="name-value">
+<dt>serialVersionUID:</dt>
+<dd>1L</dd>
+</dl>
+<ul class="block-list">
+<li>
+<section class="detail">
+<h4>Serialized Fields</h4>
+<ul class="block-list">
+<li class="block-list">
+<h5>newestReadable</h5>
+<pre>int newestReadable</pre>
+</li>
+<li class="block-list">
+<h5>oldestReadable</h5>
+<pre>int oldestReadable</pre>
+</li>
+<li class="block-list">
+<h5>version</h5>
+<pre>long version</pre>
+</li>
+</ul>
+</section>
+</li>
+</ul>
 </section>
 </li>
 </ul>

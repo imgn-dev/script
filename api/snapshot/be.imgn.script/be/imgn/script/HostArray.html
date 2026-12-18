@@ -190,8 +190,8 @@ length, or to drop the last ones.</div>
 <div class="block">Returns the type of the host array's elements, as the engine declared it.</div>
 <dl class="notes">
 <dt>Returns:</dt>
-<dd><a href="ScriptType.html#I32"><code>ScriptType.I32</code></a>, <a href="ScriptType.html#F32"><code>ScriptType.F32</code></a>, <a href="ScriptType.html#BOOL"><code>ScriptType.BOOL</code></a>, or the type of a record declared or mapped as
-a struct</dd>
+<dd><a href="ScriptType.html#I32"><code>ScriptType.I32</code></a>, <a href="ScriptType.html#I64"><code>ScriptType.I64</code></a>, <a href="ScriptType.html#F32"><code>ScriptType.F32</code></a>, <a href="ScriptType.html#BOOL"><code>ScriptType.BOOL</code></a>, or the type of a record
+declared or mapped as a struct</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -237,7 +237,7 @@ element type, nested records flattened, in the order of their components.</div>
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>...&nbsp;columns)</span></div>
 <div class="block">Binds <code>columns</code>, the host's arrays, one per column in the order of <a href="#columns()"><code>columns()</code></a>, and sets the length. The
 arrays replace those bound before; nothing is copied, and their contents need no check, since every value of
-an <code>int</code>, <code>float</code> or <code>boolean</code> entry is a valid script value.</div>
+an <code>int</code>, <code>long</code>, <code>float</code> or <code>boolean</code> entry is a valid script value.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>length</code> - the number of elements scripts see: at most the length of each array</dd>

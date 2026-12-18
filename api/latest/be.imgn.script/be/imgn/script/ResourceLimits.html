@@ -111,7 +111,11 @@ loadScripts(document, 'script');</script>
 code, or one iteration of a small loop body; a million steps is about 0.3 to 1 ms of tight script code</dd>
 <dd><code><span id="param-allocationBudget">allocationBudget</span></code> - the bytes one call may allocate for script data (strings, collections, function values,
 subscriptions), in a model that charges each allocation before it is made, at least what it allocates: a
-call that would pass it traps with <a href="TrapKind.html#ALLOCATION_BUDGET_EXCEEDED"><code>TrapKind.ALLOCATION_BUDGET_EXCEEDED</code></a></dd>
+call that would pass it traps with <a href="TrapKind.html#ALLOCATION_BUDGET_EXCEEDED"><code>TrapKind.ALLOCATION_BUDGET_EXCEEDED</code></a>. Each share has the whole budget:
+a call from the host, and in a raise or a tick from the host each module whose handlers or coroutines
+run. 0 makes every charge trap: a call, a handler or a coroutine that charges any byte traps before it
+allocates, which asserts that a frame allocates no script data (<a href="Vm.html#allocatedBytes()"><code>Vm.allocatedBytes()</code></a> counts the bytes
+instead)</dd>
 <dd><code><span id="param-callDepth">callDepth</span></code> - the nesting of script calls, in units of 128 bytes of interpreted stack (see Call depth above):
 a metered function counts its own frame, those of the functions it calls directly that need no check of
 their own, and the path it was called through; an entry from Java counts 12 units and an event dispatch 10;
@@ -218,8 +222,8 @@ with it. What one level of a recursion takes, for a function with one local:</p>
 </tr>
 </tbody>
 </table>
-<p>Each component must be positive; <a href="#UNLIMITED"><code>UNLIMITED</code></a> (or <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html#MAX_VALUE" title="class or interface in java.lang" class="external-link"><code>Integer.MAX_VALUE</code></a> for an <code>int</code> component) means no
-limit.</p>
+<p>Each component must be positive, but the allocation budget, which may be 0; <a href="#UNLIMITED"><code>UNLIMITED</code></a> (or <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html#MAX_VALUE" title="class or interface in java.lang" class="external-link"><code>Integer.MAX_VALUE</code></a>
+for an <code>int</code> component) means no limit.</p>
 </div>
 <dl class="notes">
 <dt>Since:</dt>
@@ -475,7 +479,7 @@ allocation budget and VM size, the longest collections and strings (2,147,483,63
 <div class="block">Creates limits.</div>
 <dl class="notes">
 <dt>Throws:</dt>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if a component is not positive</dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if a component is not positive, or the allocation budget is negative</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -517,11 +521,11 @@ allocation budget and VM size, the longest collections and strings (2,147,483,63
 <div class="block">Returns these limits with the allocation budget <code>bytes</code>.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
-<dd><code>bytes</code> - the bytes one call may allocate, or <a href="#UNLIMITED"><code>UNLIMITED</code></a></dd>
+<dd><code>bytes</code> - the bytes one call may allocate, 0 for none, or <a href="#UNLIMITED"><code>UNLIMITED</code></a></dd>
 <dt>Returns:</dt>
 <dd>the new limits</dd>
 <dt>Throws:</dt>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>bytes</code> is not positive</dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>bytes</code> is negative</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

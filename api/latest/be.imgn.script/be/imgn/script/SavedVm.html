@@ -60,6 +60,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#parse(byte%5B%5D)" tabindex="0">parse(byte[])</a></li>
 <li><a href="#formatVersion()" tabindex="0">formatVersion()</a></li>
 <li><a href="#moduleNames()" tabindex="0">moduleNames()</a></li>
+<li><a href="#holdsGenerator()" tabindex="0">holdsGenerator()</a></li>
+<li><a href="#ticksPerSecond()" tabindex="0">ticksPerSecond()</a></li>
 </ol>
 </li>
 </ol>
@@ -114,16 +116,32 @@ thread, concurrently with the VM that wrote the save.</p>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the version of the format the save was written in.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleNames()" class="member-name-link">moduleNames</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#holdsGenerator()" class="member-name-link">holdsGenerator</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the names of the modules whose state the save holds, in the order of their positions in the VM
-that wrote it.</div>
+<div class="block">Returns whether the save holds the state of the built-in random generator: it does when the engine of the
+VM that wrote it has the built-in generator (<a href="Engine.Builder.html#builtInRandom(boolean)"><code>Engine.Builder.builtInRandom(boolean)</code></a>), and it then
+restores only into a VM of such an engine; a save without it restores only into a VM of an engine without
+the built-in generator.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="SavedVm.html" title="class in be.imgn.script">SavedVm</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#parse(byte%5B%5D)" class="member-name-link">parse</a><wbr>(byte[]&nbsp;bytes)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
-<div class="block">Parses and checks <code>bytes</code>, a save written by <a href="Vm.html#save()"><code>Vm.save()</code></a>.</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleNames()" class="member-name-link">moduleNames</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the names of the modules whose state the save holds, in the order of their positions in the VM
+that wrote it: whole dotted names (<code>monsters.skeleton</code>); for a save of chosen modules
+(<a href="Vm.html#save(java.util.Set)"><code>Vm.save(java.util.Set)</code></a>), those modules only.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="SavedVm.html" title="class in be.imgn.script">SavedVm</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#parse(byte%5B%5D)" class="member-name-link">parse</a><wbr>(byte[]&nbsp;bytes)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">Parses and checks <code>bytes</code>, a save written by <a href="Vm.html#save()"><code>Vm.save()</code></a> or <a href="Vm.html#save(java.util.Set)"><code>Vm.save(java.util.Set)</code></a>.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticksPerSecond()" class="member-name-link">ticksPerSecond</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the ticks per second of the clock the save holds, if it counts ticks
+(<a href="Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), or nothing for a clock in seconds, as every save of format 1 or 2
+holds: the save restores only into a VM of an engine with the same clock.</div>
 </div>
 </div>
 </div>
@@ -147,7 +165,10 @@ that wrote it.</div>
 <h3>parse</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="SavedVm.html" title="class in be.imgn.script">SavedVm</a></span>&nbsp;<span class="element-name">parse</span><wbr><span class="parameters">(byte[]&nbsp;bytes)</span></div>
-<div class="block">Parses and checks <code>bytes</code>, a save written by <a href="Vm.html#save()"><code>Vm.save()</code></a>.</div>
+<div class="block"><p>Parses and checks <code>bytes</code>, a save written by <a href="Vm.html#save()"><code>Vm.save()</code></a> or <a href="Vm.html#save(java.util.Set)"><code>Vm.save(java.util.Set)</code></a>.</p>
+<p>Every release of the library reads the saves of every format version an earlier release wrote; a save of a
+version it does not read throws <a href="UnsupportedSaveVersionException.html" title="class in be.imgn.script"><code>UnsupportedSaveVersionException</code></a>, which says which versions it reads.</p>
+</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>bytes</code> - the bytes of the save, copied</dd>
@@ -155,8 +176,10 @@ that wrote it.</div>
 <dd>the parsed save</dd>
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>bytes</code> is <code>null</code></dd>
-<dd><code><a href="InvalidSaveException.html" title="class in be.imgn.script">InvalidSaveException</a></code> - if the bytes are not a save of imgn script, were written in a later format,
-are damaged, or are malformed; its offset is that of the byte where decoding found the problem</dd>
+<dd><code><a href="UnsupportedSaveVersionException.html" title="class in be.imgn.script">UnsupportedSaveVersionException</a></code> - if the bytes are a save of a format version this library does not
+read: a later one, written by a later release</dd>
+<dd><code><a href="InvalidSaveException.html" title="class in be.imgn.script">InvalidSaveException</a></code> - if the bytes are not a save of imgn script, are damaged, or are malformed; its
+offset is that of the byte where decoding found the problem</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -171,7 +194,7 @@ are damaged, or are malformed; its offset is that of the byte where decoding fou
 <div class="block">Returns the version of the format the save was written in.</div>
 <dl class="notes">
 <dt>Returns:</dt>
-<dd>the format version: 2 for the saves this engine writes, or 1 for an older save it still reads</dd>
+<dd>the format version: 3 for the saves this library writes, or 1 or 2 for an older save it still reads</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -184,10 +207,47 @@ are damaged, or are malformed; its offset is that of the byte where decoding fou
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">moduleNames</span>()</div>
 <div class="block">Returns the names of the modules whose state the save holds, in the order of their positions in the VM
-that wrote it.</div>
+that wrote it: whole dotted names (<code>monsters.skeleton</code>); for a save of chosen modules
+(<a href="Vm.html#save(java.util.Set)"><code>Vm.save(java.util.Set)</code></a>), those modules only. A save from an untrusted source may hold any distinct
+strings; a restore only matches them to the current modules by name.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the module names, unmodifiable</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="holdsGenerator()">
+<h3>holdsGenerator</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">holdsGenerator</span>()</div>
+<div class="block">Returns whether the save holds the state of the built-in random generator: it does when the engine of the
+VM that wrote it has the built-in generator (<a href="Engine.Builder.html#builtInRandom(boolean)"><code>Engine.Builder.builtInRandom(boolean)</code></a>), and it then
+restores only into a VM of such an engine; a save without it restores only into a VM of an engine without
+the built-in generator.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if the save holds the generator's state</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="ticksPerSecond()">
+<h3>ticksPerSecond</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></span>&nbsp;<span class="element-name">ticksPerSecond</span>()</div>
+<div class="block">Returns the ticks per second of the clock the save holds, if it counts ticks
+(<a href="Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), or nothing for a clock in seconds, as every save of format 1 or 2
+holds: the save restores only into a VM of an engine with the same clock.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the ticks per second of the saved clock, or an empty value for a clock in seconds</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

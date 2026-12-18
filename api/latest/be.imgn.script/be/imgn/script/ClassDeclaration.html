@@ -67,6 +67,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#nonNull(java.lang.String...)" tabindex="0">nonNull(String...)</a></li>
 <li><a href="#mapException(java.lang.String,java.lang.Class)" tabindex="0">mapException(String, Class)</a></li>
 <li><a href="#mapException(java.lang.reflect.Member,java.lang.Class)" tabindex="0">mapException(Member, Class)</a></li>
+<li><a href="#description(java.lang.String)" tabindex="0">description(String)</a></li>
+<li><a href="#describe(java.lang.String,java.lang.String)" tabindex="0">describe(String, String)</a></li>
 <li><a href="#allowErasedParameters()" tabindex="0">allowErasedParameters()</a></li>
 </ol>
 </li>
@@ -87,7 +89,8 @@ loadScripts(document, 'script');</script>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span></div>
 <div class="block"><p>The configuration of a Java class declared on an engine with
 <a href="Engine.Builder.html#declareClass(java.lang.Class,java.util.function.Consumer)"><code>Engine.Builder.declareClass(Class, Consumer)</code></a>: the name scripts use for it, which of its members they see,
-their nullness, and the exceptions mapped to results.</p>
+their nullness, the exceptions mapped to results, and the descriptions the engine lists with them
+(<a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a>).</p>
 <pre><code class="language-java">var engine = Engine.builder()
         .declareClass(Inventory.class, inventory -&gt; inventory
                 .name(&quot;Bag&quot;)
@@ -115,6 +118,11 @@ runs this class's implementation, as Java would. To keep a method from scripts a
 declared class that declares it. Members declared only by classes that are not declared are never visible,
 even when they are public and inherited: in particular, the public methods a class inherits from a
 package-private superclass are not visible.</p>
+<p><strong>Engines that show only exposed members.</strong> On an engine built with
+<a href="Engine.Builder.html#exposedMembersOnly(boolean)"><code>Engine.Builder.exposedMembersOnly(boolean)</code></a>, every declaration is narrowed, even one that exposes nothing:
+scripts see a member only if the declaration of the class they see it through exposes it, and, for a member
+inherited from a declared supertype, the supertype's declaration exposes it too. A class that exposes nothing is
+still a type scripts can name, hold and pass, with no member.</p>
 <p><strong>Records and enums.</strong> The members javac generates for a record (<code>equals</code>, <code>hashCode</code>, <code>toString</code> and the
 component accessors) and for an enum (<code>values</code>, <code>valueOf</code>) are declared by the class itself, so scripts see them
 like hand-written members; those of <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link"><code>Record</code></a> and <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html" title="class or interface in java.lang" class="external-link"><code>Enum</code></a> (<code>ordinal</code>, <code>name</code>, <code>compareTo</code>...) are not visible. A
@@ -146,6 +154,20 @@ them with <a href="#hide(java.lang.String...)"><code>hide(String...)</code></a>.
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Makes visible the methods and constructors whose parameters have generic types that erasure makes unsafe,
 such as <code>add(E)</code> of a <code>List&lt;E&gt;</code>, and makes writable the fields of such types.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#describe(java.lang.String,java.lang.String)" class="member-name-link">describe</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;memberName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the description of the members named <code>memberName</code> (<code>&quot;new&quot;</code> for the constructors), which
+<a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike; a later call
+for the name replaces it.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#description(java.lang.String)" class="member-name-link">description</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the description of the class, which <a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with it, for the host's reference
+documentation or tooling; a later call replaces it.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#expose(java.lang.reflect.Member...)" class="member-name-link">expose</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>...&nbsp;members)</code></div>
@@ -420,8 +442,8 @@ of them, or one of them is nullable by <a href="#nullable(java.lang.String...)">
 <div class="block"><p>Maps <code>exceptionType</code>, and its subclasses, to a result for every method named <code>methodName</code>, or for every
 constructor if it is <code>&quot;new&quot;</code>: a script then sees a call of it as returning a <code>Result</code>, whose error is the
 exception, instead of trapping. Several calls map several types.</p>
-<p>A method whose result is a Java <code>long</code>, <code>double</code>, <code>short</code>, <code>byte</code> or <code>char</code> cannot have mapped exceptions;
-map a method returning <code>int</code> or <code>float</code> instead. Neither <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> nor one of its supertypes can be
+<p>A method whose result is a Java <code>double</code>, <code>short</code>, <code>byte</code> or <code>char</code> cannot have mapped exceptions; map a
+method returning <code>int</code>, <code>long</code> or <code>float</code> instead. Neither <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> nor one of its supertypes can be
 mapped, since a script trap must always pass through a Java call unchanged.</p>
 </div>
 <dl class="notes">
@@ -461,6 +483,54 @@ of those methods returns a Java <code>long</code>, <code>double</code>, <code>sh
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>method</code> is not a public method or constructor of the class, returns a
 Java <code>long</code>, <code>double</code>, <code>short</code>, <code>byte</code> or <code>char</code>, or <code>exceptionType</code> is <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a>,
 <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/RuntimeException.html" title="class or interface in java.lang" class="external-link"><code>RuntimeException</code></a> or <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Exception.html" title="class or interface in java.lang" class="external-link"><code>Exception</code></a></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if the configuration call has returned</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="description(java.lang.String)">
+<h3>description</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></span>&nbsp;<span class="element-name">description</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</span></div>
+<div class="block">Sets the description of the class, which <a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with it, for the host's reference
+documentation or tooling; a later call replaces it. A description never changes what scripts see, how they
+compile, nor what a save holds.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>text</code> - the description</dd>
+<dt>Returns:</dt>
+<dd>this declaration</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>text</code> is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if the configuration call has returned</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="describe(java.lang.String,java.lang.String)">
+<h3>describe</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></span>&nbsp;<span class="element-name">describe</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;memberName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</span></div>
+<div class="block">Sets the description of the members named <code>memberName</code> (<code>&quot;new&quot;</code> for the constructors), which
+<a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike; a later call
+for the name replaces it. A member inherited from a declared supertype takes the description this
+declaration gives it, else the one the supertype's gives. A description never changes what scripts see.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>memberName</code> - the name of the members, such as <code>&quot;volume&quot;</code> or <code>&quot;new&quot;</code></dd>
+<dd><code>text</code> - the description</dd>
+<dt>Returns:</dt>
+<dd>this declaration</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if the class has no public member named <code>memberName</code></dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if the configuration call has returned</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>

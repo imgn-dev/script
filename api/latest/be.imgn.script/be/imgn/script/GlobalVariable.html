@@ -62,6 +62,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#isReadOnly()" tabindex="0">isReadOnly()</a></li>
 <li><a href="#getInt()" tabindex="0">getInt()</a></li>
 <li><a href="#setInt(int)" tabindex="0">setInt(int)</a></li>
+<li><a href="#getLong()" tabindex="0">getLong()</a></li>
+<li><a href="#setLong(long)" tabindex="0">setLong(long)</a></li>
 <li><a href="#getFloat()" tabindex="0">getFloat()</a></li>
 <li><a href="#setFloat(float)" tabindex="0">setFloat(float)</a></li>
 <li><a href="#getBoolean()" tabindex="0">getBoolean()</a></li>
@@ -89,7 +91,7 @@ loadScripts(document, 'script');</script>
 <div class="block"><p>The host's handle on a global variable of a <a href="Vm.html" title="class in be.imgn.script"><code>Vm</code></a>, returned by <a href="Vm.html#defineVariable(java.lang.String,be.imgn.script.ScriptType,java.lang.Object)"><code>Vm.defineVariable(String, ScriptType, Object)</code></a>,
 <a href="Vm.html#defineReadOnlyVariable(java.lang.String,be.imgn.script.ScriptType,java.lang.Object)"><code>Vm.defineReadOnlyVariable(String, ScriptType, Object)</code></a> and <a href="Vm.html#variable(java.lang.String)"><code>Vm.variable(String)</code></a>.</p>
 <p>A handle reads and writes the variable's storage directly, so a host that updates a value every frame pays no name
-lookup, and the typed accessors (<a href="#getInt()"><code>getInt()</code></a>, <a href="#setFloat(float)"><code>setFloat(float)</code></a>...) no boxing:</p>
+lookup, and the typed accessors (<a href="#getInt()"><code>getInt()</code></a>, <a href="#setLong(long)"><code>setLong(long)</code></a>...) no boxing:</p>
 <pre><code class="language-java">var level = vm.defineReadOnlyVariable(&quot;character.current.level&quot;, ScriptType.I32, 1);
 level.setInt(level.getInt() + 1);
 </code></pre>
@@ -131,8 +133,8 @@ throws <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/jav
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#get()" class="member-name-link">get</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the value of the variable, boxed: an <code>Integer</code>, <code>Float</code>, <code>Boolean</code> or <code>String</code>, or for the type of a
-Java class the object itself; <code>null</code> only for a nullable type, such as <code>string?</code>.</div>
+<div class="block">Returns the value of the variable, boxed: an <code>Integer</code>, <code>Long</code>, <code>Float</code>, <code>Boolean</code> or <code>String</code>, or for the
+type of a Java class the object itself; <code>null</code> only for a nullable type, such as <code>string?</code>.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getBoolean()" class="member-name-link">getBoolean</a>()</code></div>
@@ -149,37 +151,47 @@ Java class the object itself; <code>null</code> only for a nullable type, such a
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of an <code>i32</code> variable.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isReadOnly()" class="member-name-link">isReadOnly</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>long</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getLong()" class="member-name-link">getLong</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of an <code>i64</code> variable.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isReadOnly()" class="member-name-link">isReadOnly</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns whether scripts may only read the variable; the host can always set a variable it defined.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#name()" class="member-name-link">name</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#name()" class="member-name-link">name</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the variable's path, such as <code>gold</code> or <code>character.current.level</code>.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#set(java.lang.Object)" class="member-name-link">set</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;value)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Sets the value of the variable from a boxed value of its type's exact class: an <code>Integer</code> for <code>i32</code>, a <code>Float</code>
-for <code>f32</code>, a <code>Boolean</code> for <code>bool</code>, a <code>String</code> for <code>string</code>; for the type of a Java class, an instance of the
-class.</div>
-</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setBoolean(boolean)" class="member-name-link">setBoolean</a><wbr>(boolean&nbsp;value)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#set(java.lang.Object)" class="member-name-link">set</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;value)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the value of the variable from a boxed value of its type's exact class: an <code>Integer</code> for <code>i32</code>, a
+<code>Long</code> for <code>i64</code>, a <code>Float</code> for <code>f32</code>, a <code>Boolean</code> for <code>bool</code>, a <code>String</code> for <code>string</code>; for the type of a
+Java class, an instance of the class.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setBoolean(boolean)" class="member-name-link">setBoolean</a><wbr>(boolean&nbsp;value)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the value of a <code>bool</code> variable.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setFloat(float)" class="member-name-link">setFloat</a><wbr>(float&nbsp;value)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setFloat(float)" class="member-name-link">setFloat</a><wbr>(float&nbsp;value)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the value of an <code>f32</code> variable.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setInt(int)" class="member-name-link">setInt</a><wbr>(int&nbsp;value)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setInt(int)" class="member-name-link">setInt</a><wbr>(int&nbsp;value)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the value of an <code>i32</code> variable.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setLong(long)" class="member-name-link">setLong</a><wbr>(long&nbsp;value)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the value of an <code>i64</code> variable.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
@@ -290,6 +302,41 @@ definition was retired</dd>
 </section>
 </li>
 <li>
+<section class="detail" id="getLong()">
+<h3>getLong</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">long</span>&nbsp;<span class="element-name">getLong</span>()</div>
+<div class="block">Returns the value of an <code>i64</code> variable.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the current value</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if the variable is not of type <code>i64</code>, or its definition was retired</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="setLong(long)">
+<h3>setLong</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setLong</span><wbr><span class="parameters">(long&nbsp;value)</span></div>
+<div class="block">Sets the value of an <code>i64</code> variable.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>value</code> - the new value</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if the variable is not of type <code>i64</code>, a module published it, or its
+definition was retired</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="getFloat()">
 <h3>getFloat</h3>
 <div class="horizontal-scroll">
@@ -364,9 +411,9 @@ definition was retired</dd>
 <h3>get</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span>&nbsp;<span class="element-name">get</span>()</div>
-<div class="block">Returns the value of the variable, boxed: an <code>Integer</code>, <code>Float</code>, <code>Boolean</code> or <code>String</code>, or for the type of a
-Java class the object itself; <code>null</code> only for a nullable type, such as <code>string?</code>. For a struct type, a new
-instance of the variable's record, built from its fields, nested records included.</div>
+<div class="block">Returns the value of the variable, boxed: an <code>Integer</code>, <code>Long</code>, <code>Float</code>, <code>Boolean</code> or <code>String</code>, or for the
+type of a Java class the object itself; <code>null</code> only for a nullable type, such as <code>string?</code>. For a struct
+type, a new instance of the variable's record, built from its fields, nested records included.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the current value</dd>
@@ -385,11 +432,12 @@ the code of the record while it is read</dd>
 <h3>set</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">set</span><wbr><span class="parameters">(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;value)</span></div>
-<div class="block">Sets the value of the variable from a boxed value of its type's exact class: an <code>Integer</code> for <code>i32</code>, a <code>Float</code>
-for <code>f32</code>, a <code>Boolean</code> for <code>bool</code>, a <code>String</code> for <code>string</code>; for the type of a Java class, an instance of the
-class. Only a nullable type, such as <code>string?</code>, admits <code>null</code>. For a struct type, an instance of exactly the
-variable's record class (not another record mapped to the same struct), whose components are all read before
-any field of the variable changes: if an accessor throws, the variable keeps its value.</div>
+<div class="block">Sets the value of the variable from a boxed value of its type's exact class: an <code>Integer</code> for <code>i32</code>, a
+<code>Long</code> for <code>i64</code>, a <code>Float</code> for <code>f32</code>, a <code>Boolean</code> for <code>bool</code>, a <code>String</code> for <code>string</code>; for the type of a
+Java class, an instance of the class. Only a nullable type, such as <code>string?</code>, admits <code>null</code>. For a struct
+type, an instance of exactly the variable's record class (not another record mapped to the same struct),
+whose components are all read before any field of the variable changes: if an accessor throws, the variable
+keeps its value.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>value</code> - the new value</dd>

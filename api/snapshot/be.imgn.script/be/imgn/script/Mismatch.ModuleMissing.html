@@ -87,7 +87,8 @@ loadScripts(document, 'script');</script>
 <section class="class-description" id="class-description">
 <dl class="notes">
 <dt>Record Components:</dt>
-<dd><code><span id="param-module">module</span></code> - the saved module's name</dd>
+<dd><code><span id="param-module">module</span></code> - the saved module's name, dotted for a module of a folder (<code>monsters.skeleton</code>); a save from an
+untrusted source may hold any string</dd>
 </dl>
 <dl class="notes">
 <dt>All Implemented Interfaces:</dt>
@@ -103,7 +104,9 @@ loadScripts(document, 'script');</script>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a>
 implements <a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a></span></div>
 <div class="block">The save holds a module the current code does not have. Accepts <code>drop</code> (its state is not restored) and
-<code>rename</code> (its state goes to the current module of that name).</div>
+<code>rename</code> (its state goes to the current module of that name). A module is known by its name alone, so a
+script moved to another folder is this mismatch for its old name (<code>monsters.skeleton</code>), answered by
+<code>rename(&quot;undead.skeleton&quot;)</code>.</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>

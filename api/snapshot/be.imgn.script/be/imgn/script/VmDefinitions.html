@@ -54,9 +54,19 @@ loadScripts(document, 'script');</script>
 <div class="toc-header">Contents&nbsp;<input type="text" class="filter-input" disabled placeholder="Filter contents (type .)" aria-label="Filter table of contents" autocomplete="off" spellcheck="false"><input type="reset" class="reset-filter" disabled tabindex="-1" value="Reset"></div>
 <ol class="toc-list" tabindex="-1">
 <li><a href="#" tabindex="0">Description</a></li>
+<li><a href="#nested-class-summary" tabindex="0">Nested Class Summary</a></li>
 <li><a href="#method-summary" tabindex="0">Method Summary</a></li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
+<li><a href="#functions()" tabindex="0">functions()</a></li>
+<li><a href="#constants()" tabindex="0">constants()</a></li>
+<li><a href="#variables()" tabindex="0">variables()</a></li>
+<li><a href="#events()" tabindex="0">events()</a></li>
+<li><a href="#hostArrays()" tabindex="0">hostArrays()</a></li>
+<li><a href="#classes()" tabindex="0">classes()</a></li>
+<li><a href="#structs()" tabindex="0">structs()</a></li>
+<li><a href="#enums()" tabindex="0">enums()</a></li>
+<li><a href="#builtInNamespaces()" tabindex="0">builtInNamespaces()</a></li>
 <li><a href="#toString()" tabindex="0">toString()</a></li>
 </ol>
 </li>
@@ -75,11 +85,23 @@ loadScripts(document, 'script');</script>
 <div class="horizontal-scroll">
 <div class="type-signature"><span class="modifiers">public final class </span><span class="element-name type-name-label">VmDefinitions</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span></div>
-<div class="block"><p>An immutable snapshot of a VM's definitions, taken with <a href="Vm.html#definitions()"><code>Vm.definitions()</code></a>, against which
-<a href="Engine.html#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.compile(Source, VmDefinitions)</code></a> compiles on any thread.</p>
-<p>A snapshot is opaque and thread-safe. It belongs to the engine of the VM it was taken from, and only that engine
-compiles against it. It holds the definitions' names, kinds and types and the constants' values, but no variable's
+<div class="block"><p>An immutable snapshot of a VM's definitions, taken with <a href="Vm.html#definitions()"><code>Vm.definitions()</code></a> or, for what every new VM of an
+engine starts with, <a href="Engine.html#definitions()"><code>Engine.definitions()</code></a>, against which <a href="Engine.html#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.compile(Source, VmDefinitions)</code></a> compiles on
+any thread.</p>
+<p>A snapshot is thread-safe. It belongs to the engine of the VM it was taken from, and only that engine compiles
+against it. It holds the definitions' names, kinds and types and the constants' values, but no variable's
 value, so keeping it keeps no VM state alive.</p>
+<p><strong>What scripts can reach.</strong> The snapshot lists what the engine and the host offer scripts, from the same
+definitions the compiler resolves names against: the host functions, constants and global variables, the
+events, the host arrays, the declared classes with the members scripts see through each, the structs records
+stand for, the Java enums mapped to script enums, and the built-in namespaces. Each list is sorted by name, and
+each element carries the description the host gave it, if any. What modules publish with <code>export global</code> is not
+listed: it is the scripts' own. A host generates the reference of its scripting API from these lists:</p>
+<pre><code class="language-java">for (var function : engine.definitions().functions()) {
+    System.out.println(function.name() + &quot;: &quot; + function.type().name()
+            + function.description().map(text -&gt; &quot; - &quot; + text).orElse(&quot;&quot;));
+}
+</code></pre>
 </div>
 <dl class="notes">
 <dt>Since:</dt>
@@ -89,6 +111,69 @@ value, so keeping it keeps no VM state alive.</p>
 </section>
 <section class="summary">
 <ul class="summary-list">
+<!-- ======== NESTED CLASS SUMMARY ======== -->
+<li>
+<section class="nested-class-summary" id="nested-class-summary">
+<h2>Nested Class Summary</h2>
+<div class="caption"><span>Nested Classes</span></div>
+<div class="summary-table three-column-summary">
+<div class="table-header col-first">Modifier and Type</div>
+<div class="table-header col-second">Class</div>
+<div class="table-header col-last">Description</div>
+<div class="col-first even-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="VmDefinitions.ClassDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">A declared Java class, with the members scripts see through it: those it declares and those it inherits
+from declared supertypes, as its declaration and the engine's <a href="Engine.html#exposedMembersOnly()"><code>Engine.exposedMembersOnly()</code></a> leave them.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second odd-row-color"><code><a href="VmDefinitions.ConstantDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.ConstantDefinition</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">A global constant.</div>
+</div>
+<div class="col-first even-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="VmDefinitions.EnumDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.EnumDefinition</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">A Java enum mapped to a script enum.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second odd-row-color"><code><a href="VmDefinitions.EventDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.EventDefinition</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">An event the engine declares, which modules handle with <code>on</code> and scripts raise through <code>events</code>.</div>
+</div>
+<div class="col-first even-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="VmDefinitions.FieldDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.FieldDefinition</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">A field of a declared class that scripts can read.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second odd-row-color"><code><a href="VmDefinitions.FunctionDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">A host function scripts can call.</div>
+</div>
+<div class="col-first even-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="VmDefinitions.HostArrayDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.HostArrayDefinition</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">A host array the engine declares.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second odd-row-color"><code><a href="VmDefinitions.MethodDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">A constructor or a method of a declared class that scripts can call.</div>
+</div>
+<div class="col-first even-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="VmDefinitions.StructDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.StructDefinition</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">A struct that records stand for at the host boundary, with its fields.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final class&nbsp;</code></div>
+<div class="col-second odd-row-color"><code><a href="VmDefinitions.VariableDefinition.html" class="type-name-link" title="class in be.imgn.script">VmDefinitions.VariableDefinition</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">A global variable the host defines.</div>
+</div>
+</div>
+</section>
+</li>
 <!-- ========== METHOD SUMMARY =========== -->
 <li>
 <section class="method-summary" id="method-summary">
@@ -100,10 +185,58 @@ value, so keeping it keeps no VM state alive.</p>
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#builtInNamespaces()" class="member-name-link">builtInNamespaces</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the names of the built-in namespaces scripts can use, sorted: <code>events</code>, <code>math</code>, and <code>random</code> unless
+the engine was built without the built-in generator (<a href="Engine.Builder.html#builtInRandom(boolean)"><code>Engine.Builder.builtInRandom(boolean)</code></a>).</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.ClassDefinition.html" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#classes()" class="member-name-link">classes</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the declared classes, sorted by script name, each with the members scripts see through it.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.ConstantDefinition.html" title="class in be.imgn.script">VmDefinitions.ConstantDefinition</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#constants()" class="member-name-link">constants</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the global constants, of the engine and of the VM, sorted by path.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.EnumDefinition.html" title="class in be.imgn.script">VmDefinitions.EnumDefinition</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enums()" class="member-name-link">enums</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the Java enums the engine maps to script enums (<a href="Engine.Builder.html#mapEnum(java.lang.Class,java.lang.String)"><code>Engine.Builder.mapEnum(Class, String)</code></a>), sorted by
+the script enum's name.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.EventDefinition.html" title="class in be.imgn.script">VmDefinitions.EventDefinition</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#events()" class="member-name-link">events</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the events the engine declares, sorted by path.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#functions()" class="member-name-link">functions</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the host functions scripts can call, those of the engine and those the VM defines, sorted by path.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.HostArrayDefinition.html" title="class in be.imgn.script">VmDefinitions.HostArrayDefinition</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hostArrays()" class="member-name-link">hostArrays</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the host arrays the engine declares, sorted by path.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.StructDefinition.html" title="class in be.imgn.script">VmDefinitions.StructDefinition</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#structs()" class="member-name-link">structs</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the structs that records stand for at the host boundary, sorted by name: those the engine declares
+(<a href="Engine.Builder.html#declareStruct(java.lang.Class,java.lang.String)"><code>Engine.Builder.declareStruct(Class, String)</code></a>), and the built-in vector types the engine maps records to.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a description of the snapshot with its number of definitions, for debugging.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="VmDefinitions.VariableDefinition.html" title="class in be.imgn.script">VmDefinitions.VariableDefinition</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#variables()" class="member-name-link">variables</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the global variables the host defines in the VM, sorted by path; an engine defines none.</div>
 </div>
 </div>
 </div>
@@ -122,6 +255,144 @@ value, so keeping it keeps no VM state alive.</p>
 <section class="method-details" id="method-detail">
 <h2>Method Details</h2>
 <ul class="member-list">
+<li>
+<section class="detail" id="functions()">
+<h3>functions</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a>&gt;</span>&nbsp;<span class="element-name">functions</span>()</div>
+<div class="block">Returns the host functions scripts can call, those of the engine and those the VM defines, sorted by path.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the host functions</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="constants()">
+<h3>constants</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.ConstantDefinition.html" title="class in be.imgn.script">VmDefinitions.ConstantDefinition</a>&gt;</span>&nbsp;<span class="element-name">constants</span>()</div>
+<div class="block">Returns the global constants, of the engine and of the VM, sorted by path.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the constants</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="variables()">
+<h3>variables</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.VariableDefinition.html" title="class in be.imgn.script">VmDefinitions.VariableDefinition</a>&gt;</span>&nbsp;<span class="element-name">variables</span>()</div>
+<div class="block">Returns the global variables the host defines in the VM, sorted by path; an engine defines none.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the global variables</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="events()">
+<h3>events</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.EventDefinition.html" title="class in be.imgn.script">VmDefinitions.EventDefinition</a>&gt;</span>&nbsp;<span class="element-name">events</span>()</div>
+<div class="block">Returns the events the engine declares, sorted by path.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the events</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="hostArrays()">
+<h3>hostArrays</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.HostArrayDefinition.html" title="class in be.imgn.script">VmDefinitions.HostArrayDefinition</a>&gt;</span>&nbsp;<span class="element-name">hostArrays</span>()</div>
+<div class="block">Returns the host arrays the engine declares, sorted by path.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the host arrays</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="classes()">
+<h3>classes</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.ClassDefinition.html" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a>&gt;</span>&nbsp;<span class="element-name">classes</span>()</div>
+<div class="block">Returns the declared classes, sorted by script name, each with the members scripts see through it.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the declared classes</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="structs()">
+<h3>structs</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.StructDefinition.html" title="class in be.imgn.script">VmDefinitions.StructDefinition</a>&gt;</span>&nbsp;<span class="element-name">structs</span>()</div>
+<div class="block">Returns the structs that records stand for at the host boundary, sorted by name: those the engine declares
+(<a href="Engine.Builder.html#declareStruct(java.lang.Class,java.lang.String)"><code>Engine.Builder.declareStruct(Class, String)</code></a>), and the built-in vector types the engine maps records to.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the structs</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="enums()">
+<h3>enums</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="VmDefinitions.EnumDefinition.html" title="class in be.imgn.script">VmDefinitions.EnumDefinition</a>&gt;</span>&nbsp;<span class="element-name">enums</span>()</div>
+<div class="block">Returns the Java enums the engine maps to script enums (<a href="Engine.Builder.html#mapEnum(java.lang.Class,java.lang.String)"><code>Engine.Builder.mapEnum(Class, String)</code></a>), sorted by
+the script enum's name.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the mapped enums</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="builtInNamespaces()">
+<h3>builtInNamespaces</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">builtInNamespaces</span>()</div>
+<div class="block">Returns the names of the built-in namespaces scripts can use, sorted: <code>events</code>, <code>math</code>, and <code>random</code> unless
+the engine was built without the built-in generator (<a href="Engine.Builder.html#builtInRandom(boolean)"><code>Engine.Builder.builtInRandom(boolean)</code></a>).</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the built-in namespaces</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
 <li>
 <section class="detail" id="toString()">
 <h3>toString</h3>

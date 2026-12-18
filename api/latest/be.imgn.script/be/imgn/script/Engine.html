@@ -67,7 +67,11 @@ loadScripts(document, 'script');</script>
 <li><a href="#compileReload(java.util.List,be.imgn.script.VmDefinitions)" tabindex="0">compileReload(List, VmDefinitions)</a></li>
 <li><a href="#compileSnippet(java.lang.String,be.imgn.script.ScriptType,be.imgn.script.VmDefinitions)" tabindex="0">compileSnippet(String, ScriptType, VmDefinitions)</a></li>
 <li><a href="#compileSnippet(java.lang.String,be.imgn.script.VmDefinitions)" tabindex="0">compileSnippet(String, VmDefinitions)</a></li>
+<li><a href="#definitions()" tabindex="0">definitions()</a></li>
+<li><a href="#exposedMembersOnly()" tabindex="0">exposedMembersOnly()</a></li>
 <li><a href="#metering()" tabindex="0">metering()</a></li>
+<li><a href="#builtInRandom()" tabindex="0">builtInRandom()</a></li>
+<li><a href="#ticksPerSecond()" tabindex="0">ticksPerSecond()</a></li>
 </ol>
 </li>
 </ol>
@@ -148,56 +152,80 @@ diagnostics and the symbols of its names.</div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
 <div class="block">Returns a builder of an engine, with the default configuration.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)" class="member-name-link">compile</a><wbr>(<a href="Source.html" title="class in be.imgn.script">Source</a>&nbsp;source,
- <a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a>&nbsp;definitions)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#builtInRandom()" class="member-name-link">builtInRandom</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Compiles <code>source</code> as a module against <code>definitions</code>, without installing it.</div>
+<div class="block">Returns whether this engine has the built-in random generator (<a href="Engine.Builder.html#builtInRandom(boolean)"><code>Engine.Builder.builtInRandom(boolean)</code></a>): whether its
+scripts can use <code>random</code>, and each of its VMs has a generator, <a href="Vm.html#random()"><code>Vm.random()</code></a>, whose state its saves hold.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileAll(java.util.List,be.imgn.script.VmDefinitions)" class="member-name-link">compileAll</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)" class="member-name-link">compile</a><wbr>(<a href="Source.html" title="class in be.imgn.script">Source</a>&nbsp;source,
  <a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a>&nbsp;definitions)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Compiles <code>source</code> as a module against <code>definitions</code>, without installing it.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileAll(java.util.List,be.imgn.script.VmDefinitions)" class="member-name-link">compileAll</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources,
+ <a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a>&nbsp;definitions)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Compiles several sources as modules against <code>definitions</code>, in an order where each comes after the
 sources it imports, without installing them.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileReload(java.util.List,be.imgn.script.VmDefinitions)" class="member-name-link">compileReload</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileReload(java.util.List,be.imgn.script.VmDefinitions)" class="member-name-link">compileReload</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources,
  <a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a>&nbsp;definitions)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Compiles several sources for a reload of a VM whose definitions are <code>definitions</code> (see
 <a href="Vm.html#installReload(java.util.List,be.imgn.script.Migration)"><code>Vm.installReload(List, Migration)</code></a>), without installing them.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="CompiledSnippet.html" title="class in be.imgn.script">CompiledSnippet</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileSnippet(java.lang.String,be.imgn.script.ScriptType,be.imgn.script.VmDefinitions)" class="member-name-link">compileSnippet</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="CompiledSnippet.html" title="class in be.imgn.script">CompiledSnippet</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileSnippet(java.lang.String,be.imgn.script.ScriptType,be.imgn.script.VmDefinitions)" class="member-name-link">compileSnippet</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
  <a href="ScriptType.html" title="class in be.imgn.script">ScriptType</a>&nbsp;resultType,
  <a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a>&nbsp;definitions)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Compiles the snippet <code>text</code>, which must produce a result of type <code>resultType</code>, against <code>definitions</code>,
 without installing it.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="CompiledSnippet.html" title="class in be.imgn.script">CompiledSnippet</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileSnippet(java.lang.String,be.imgn.script.VmDefinitions)" class="member-name-link">compileSnippet</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="CompiledSnippet.html" title="class in be.imgn.script">CompiledSnippet</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#compileSnippet(java.lang.String,be.imgn.script.VmDefinitions)" class="member-name-link">compileSnippet</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
  <a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a>&nbsp;definitions)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Compiles the snippet <code>text</code>, with no stated result type, against <code>definitions</code>, to fill the engine's snippet
 cache: its trailing expression, if it has a value, gives its result, whatever its type.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="Engine.html" title="class in be.imgn.script">Engine</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#create()" class="member-name-link">create</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="Engine.html" title="class in be.imgn.script">Engine</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#create()" class="member-name-link">create</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
 <div class="block">Creates an engine with the default configuration; the same as <code>builder().build()</code>.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#definitions()" class="member-name-link">definitions</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns what every new VM of this engine starts with: the engine's own definitions, as <a href="VmDefinitions.html" title="class in be.imgn.script"><code>VmDefinitions</code></a>
+lists them, without the definitions any VM adds.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#metering()" class="member-name-link">metering</a>()</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exposedMembersOnly()" class="member-name-link">exposedMembersOnly</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns whether scripts see only the members of declared classes that their declarations expose
+(<a href="Engine.Builder.html#exposedMembersOnly(boolean)"><code>Engine.Builder.exposedMembersOnly(boolean)</code></a>).</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#metering()" class="member-name-link">metering</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns whether this engine was built with metering (<a href="Engine.Builder.html#metering(boolean)"><code>Engine.Builder.metering(boolean)</code></a>): whether its scripts are
 compiled with the checks that resource limits need.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Vm.html" title="class in be.imgn.script">Vm</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#newVm(be.imgn.script.PrintSink)" class="member-name-link">newVm</a><wbr>(<a href="PrintSink.html" title="interface in be.imgn.script">PrintSink</a>&nbsp;printSink)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Vm.html" title="class in be.imgn.script">Vm</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#newVm(be.imgn.script.PrintSink)" class="member-name-link">newVm</a><wbr>(<a href="PrintSink.html" title="interface in be.imgn.script">PrintSink</a>&nbsp;printSink)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Creates a VM that runs scripts against this engine's configuration.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticksPerSecond()" class="member-name-link">ticksPerSecond</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the number of ticks per second of this engine's clock (<a href="Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), or nothing if
+its clock counts seconds, the default.</div>
 </div>
 </div>
 </div>
@@ -273,7 +301,7 @@ compiled with the checks that resource limits need.</div>
  <a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a>&nbsp;definitions)</span></div>
 <div class="block"><p>Compiles <code>source</code> as a module against <code>definitions</code>, without installing it. This method may be called on any
 thread, concurrently with other compilations and with the VMs of this engine.</p>
-<p>The module is named after the source (see <a href="Source.html" title="class in be.imgn.script"><code>Source</code></a>). The result can be installed with
+<p>The module is named after the source (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>). The result can be installed with
 <a href="Vm.html#install(be.imgn.script.CompiledModule)"><code>Vm.install(CompiledModule)</code></a> into any VM of this engine.</p>
 </div>
 <dl class="notes">
@@ -285,7 +313,7 @@ thread, concurrently with other compilations and with the VMs of this engine.</p
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>source</code> or <code>definitions</code> is <code>null</code></dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>definitions</code> was taken from a VM of another engine, or if the
-module name derived from the source name is not an identifier, or is a keyword</dd>
+source gives no module name (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>)</dd>
 <dd><code><a href="CompilationException.html" title="class in be.imgn.script">CompilationException</a></code> - if the source has compile errors; it carries every diagnostic</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
@@ -302,9 +330,9 @@ module name derived from the source name is not an identifier, or is a keyword</
 <div class="block"><p>Analyses <code>source</code> as a module against <code>definitions</code> for an editor: its tokens, its syntax tree, its
 diagnostics and the symbols of its names. This method may be called on any thread, concurrently with other
 compilations and with the VMs of this engine.</p>
-<p>The module is named after the source (see <a href="Source.html" title="class in be.imgn.script"><code>Source</code></a>) and checked as <a href="#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>compile(Source, VmDefinitions)</code></a> checks
-it, but a source with errors throws no exception: its diagnostics are part of the analysis. Nothing is
-installed, and no class is defined or run.</p>
+<p>The module is named after the source (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>) and checked as
+<a href="#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>compile(Source, VmDefinitions)</code></a> checks it, but a source with errors throws no exception: its diagnostics
+are part of the analysis. Nothing is installed, and no class is defined or run.</p>
 </div>
 <dl class="notes">
 <dt>Parameters:</dt>
@@ -315,7 +343,7 @@ installed, and no class is defined or run.</p>
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>source</code> or <code>definitions</code> is <code>null</code></dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>definitions</code> was taken from a VM of another engine, or if the
-module name derived from the source name is not an identifier, or is a keyword</dd>
+source gives no module name (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>)</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -331,25 +359,29 @@ module name derived from the source name is not an identifier, or is a keyword</
 <div class="block"><p>Compiles several sources as modules against <code>definitions</code>, in an order where each comes after the
 sources it imports, without installing them. This method may be called on any thread, concurrently with
 other compilations and with the VMs of this engine.</p>
-<p>Each module is named after its source (see <a href="Source.html" title="class in be.imgn.script"><code>Source</code></a>). The sources are ordered by their imports: each
-comes after the sources of the batch it imports, and among those free to come next, the earliest in
-<code>sources</code> first. Each is compiled against <code>definitions</code> plus the interfaces of the sources compiled
+<p>Each module is named after its source (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>). The sources are ordered by their imports
+first, then by their module names, whatever the order of <code>sources</code>: each comes after the sources of the
+batch it imports, and among those free to come next, the one whose module name sorts first. Module names
+sort segment by segment, each segment by the UTF-16 code units of its text, and a name before every longer
+name it is a prefix of: <code>a</code> before <code>a.b</code>, <code>a.b</code> before <code>a.c</code>, and <code>a.b</code> before <code>ab</code>, since the segment <code>a</code>
+sorts before <code>ab</code>. Each is compiled against <code>definitions</code> plus the interfaces of the sources compiled
 before it, so a source may import another of the batch as if it were installed. Modules that import each
 other form a cycle, which has no order: each import of it is an error (E0304), and nothing is compiled.</p>
 <p>The result lists the compiled modules in that order, which is the order to install them in with
-<a href="Vm.html#install(be.imgn.script.CompiledModule)"><code>Vm.install(CompiledModule)</code></a>; <a href="Vm.html#loadAll(java.util.List)"><code>Vm.loadAll(List)</code></a> does both.</p>
+<a href="Vm.html#install(be.imgn.script.CompiledModule)"><code>Vm.install(CompiledModule)</code></a>; <a href="Vm.html#loadAll(java.util.List)"><code>Vm.loadAll(List)</code></a> does both. Since event handlers run in the order their
+modules were installed, the same sources give the same order of handlers, however the host listed them.</p>
 </div>
 <dl class="notes">
 <dt>Parameters:</dt>
-<dd><code>sources</code> - the modules' sources</dd>
+<dd><code>sources</code> - the modules' sources, in any order</dd>
 <dd><code>definitions</code> - a snapshot of the definitions of a VM of this engine, from <a href="Vm.html#definitions()"><code>Vm.definitions()</code></a></dd>
 <dt>Returns:</dt>
 <dd>the compiled modules, with their warnings, in dependency order</dd>
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>sources</code>, one of its elements or <code>definitions</code> is <code>null</code></dd>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>definitions</code> was taken from a VM of another engine, a module name
-derived from a source name is not an identifier or is a keyword, two sources are of the same module,
-or a source's module is installed in <code>definitions</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>definitions</code> was taken from a VM of another engine, a source gives
+no module name (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>), two sources are of the same module, or a source's module is
+installed in <code>definitions</code></dd>
 <dd><code><a href="CompilationException.html" title="class in be.imgn.script">CompilationException</a></code> - if a source has compile errors, or sources import each other; it carries
 the diagnostics of every source compiled, source after source in dependency order: a source that
 imports a source with errors, directly or not, is not compiled, and every other is</dd>
@@ -385,8 +417,8 @@ it would form a cycle once installed (E0304), as sources that import each other 
 <dd>the compiled modules, with their warnings, in dependency order</dd>
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>sources</code>, one of its elements or <code>definitions</code> is <code>null</code></dd>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>definitions</code> was taken from a VM of another engine, a module name
-derived from a source name is not an identifier or is a keyword, or two sources are of the same module</dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>definitions</code> was taken from a VM of another engine, a source gives
+no module name (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>), or two sources are of the same module</dd>
 <dd><code><a href="CompilationException.html" title="class in be.imgn.script">CompilationException</a></code> - if a source has compile errors, or sources import each other, directly or
 through an installed module; it carries the diagnostics of every source compiled</dd>
 <dt>Since:</dt>
@@ -411,7 +443,7 @@ block and produces no value; for any other type, it must end with a trailing exp
 assignable to it, such as a <code>Hero</code> for <code>Hero?</code>. For the type of a record the engine declares or maps as a
 struct, it must end with a value of that struct, which the snippet returns as a new instance of that record
 (another record of the same struct is another result type). It sees the global definitions of
-<code>definitions</code> and the predeclared names, such as <code>print</code> and <code>random</code>.</p>
+<code>definitions</code> and the predeclared names, such as <code>print</code> and <code>math</code>.</p>
 <p>The compiled snippet is also kept in the engine's snippet cache, so that a VM of this engine evaluating the
 same text for the same type finds it there instead of compiling it again: a host that changed definitions
 can precompile the snippets its handles use, so that relinking them only installs. The result can be
@@ -470,6 +502,39 @@ stated type. Its only effect is the cache entry, so that a VM of this engine eva
 </section>
 </li>
 <li>
+<section class="detail" id="definitions()">
+<h3>definitions</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></span>&nbsp;<span class="element-name">definitions</span>()</div>
+<div class="block">Returns what every new VM of this engine starts with: the engine's own definitions, as <a href="VmDefinitions.html" title="class in be.imgn.script"><code>VmDefinitions</code></a>
+lists them, without the definitions any VM adds. A host generates the reference of what its scripts can use
+from it, or compiles against it as against <a href="Vm.html#definitions()"><code>Vm.definitions()</code></a> of a new VM.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the definitions of a new VM of this engine</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="exposedMembersOnly()">
+<h3>exposedMembersOnly</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">exposedMembersOnly</span>()</div>
+<div class="block">Returns whether scripts see only the members of declared classes that their declarations expose
+(<a href="Engine.Builder.html#exposedMembersOnly(boolean)"><code>Engine.Builder.exposedMembersOnly(boolean)</code></a>).</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if the engine shows scripts only exposed members</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="metering()">
 <h3>metering</h3>
 <div class="horizontal-scroll">
@@ -479,6 +544,38 @@ compiled with the checks that resource limits need.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd><code>true</code> if the engine is metered</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="builtInRandom()">
+<h3>builtInRandom</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">builtInRandom</span>()</div>
+<div class="block">Returns whether this engine has the built-in random generator (<a href="Engine.Builder.html#builtInRandom(boolean)"><code>Engine.Builder.builtInRandom(boolean)</code></a>): whether its
+scripts can use <code>random</code>, and each of its VMs has a generator, <a href="Vm.html#random()"><code>Vm.random()</code></a>, whose state its saves hold.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if the engine has the built-in generator</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="ticksPerSecond()">
+<h3>ticksPerSecond</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></span>&nbsp;<span class="element-name">ticksPerSecond</span>()</div>
+<div class="block">Returns the number of ticks per second of this engine's clock (<a href="Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), or nothing if
+its clock counts seconds, the default.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the ticks per second, if the engine's clock counts whole ticks</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
