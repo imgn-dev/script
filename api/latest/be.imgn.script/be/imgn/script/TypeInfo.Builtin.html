@@ -56,8 +56,19 @@ loadScripts(document, 'script');</script>
 <ol class="toc-list" tabindex="-1">
 <li><a href="#" tabindex="0">Description</a></li>
 <li><a href="#nested-class-summary" tabindex="0">Nested Class Summary</a></li>
+<li><a href="#field-summary" tabindex="0">Field Summary</a></li>
 <li><a href="#constructor-summary" tabindex="0">Constructor Summary</a></li>
 <li><a href="#method-summary" tabindex="0">Method Summary</a></li>
+<li><a href="#field-detail" tabindex="0">Field Details</a>
+<ol class="toc-list">
+<li><a href="#I32" tabindex="0">I32</a></li>
+<li><a href="#I64" tabindex="0">I64</a></li>
+<li><a href="#F32" tabindex="0">F32</a></li>
+<li><a href="#BOOL" tabindex="0">BOOL</a></li>
+<li><a href="#STRING" tabindex="0">STRING</a></li>
+<li><a href="#UNIT" tabindex="0">UNIT</a></li>
+</ol>
+</li>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
 <li><a href="#%3Cinit%3E(java.lang.String)" tabindex="0">Builtin(String)</a></li>
@@ -101,7 +112,8 @@ loadScripts(document, 'script');</script>
 <div class="type-signature"><span class="modifiers">public static record </span><span class="element-name type-name-label">TypeInfo.Builtin</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a>
 implements <a href="TypeInfo.html" title="interface in be.imgn.script">TypeInfo</a></span></div>
-<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type.</div>
+<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type, each a constant of this
+record, which a host compares types with: <code>type.equals(TypeInfo.Builtin.I32)</code>. No other name makes one.</div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>0.1.0</dd>
@@ -119,6 +131,48 @@ implements <a href="TypeInfo.html" title="interface in be.imgn.script">TypeInfo<
 <code><a href="TypeInfo.ArrayOf.html" title="class in be.imgn.script">TypeInfo.ArrayOf</a>, <a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a>, <a href="TypeInfo.EnumType.html" title="class in be.imgn.script">TypeInfo.EnumType</a>, <a href="TypeInfo.FunctionOf.html" title="class in be.imgn.script">TypeInfo.FunctionOf</a>, <a href="TypeInfo.JavaClass.html" title="class in be.imgn.script">TypeInfo.JavaClass</a>, <a href="TypeInfo.ListOf.html" title="class in be.imgn.script">TypeInfo.ListOf</a>, <a href="TypeInfo.MapOf.html" title="class in be.imgn.script">TypeInfo.MapOf</a>, <a href="TypeInfo.NullableOf.html" title="class in be.imgn.script">TypeInfo.NullableOf</a>, <a href="TypeInfo.Opaque.html" title="class in be.imgn.script">TypeInfo.Opaque</a>, <a href="TypeInfo.OptionOf.html" title="class in be.imgn.script">TypeInfo.OptionOf</a>, <a href="TypeInfo.Other.html" title="class in be.imgn.script">TypeInfo.Other</a>, <a href="TypeInfo.ResultOf.html" title="class in be.imgn.script">TypeInfo.ResultOf</a>, <a href="TypeInfo.Struct.html" title="class in be.imgn.script">TypeInfo.Struct</a></code></div>
 </section>
 </li>
+<!-- =========== FIELD SUMMARY =========== -->
+<li>
+<section class="field-summary" id="field-summary">
+<h2>Field Summary</h2>
+<div class="caption"><span>Fields</span></div>
+<div class="summary-table three-column-summary">
+<div class="table-header col-first">Modifier and Type</div>
+<div class="table-header col-second">Field</div>
+<div class="table-header col-last">Description</div>
+<div class="col-first even-row-color"><code>static final <a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></code></div>
+<div class="col-second even-row-color"><code><a href="#BOOL" class="member-name-link">BOOL</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">The type <code>bool</code>.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final <a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#F32" class="member-name-link">F32</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">The type <code>f32</code>.</div>
+</div>
+<div class="col-first even-row-color"><code>static final <a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></code></div>
+<div class="col-second even-row-color"><code><a href="#I32" class="member-name-link">I32</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">The type <code>i32</code>.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final <a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#I64" class="member-name-link">I64</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">The type <code>i64</code>.</div>
+</div>
+<div class="col-first even-row-color"><code>static final <a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></code></div>
+<div class="col-second even-row-color"><code><a href="#STRING" class="member-name-link">STRING</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">The type <code>string</code>.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final <a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#UNIT" class="member-name-link">UNIT</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">The unit type <code>()</code>: the result of a function without a value.</div>
+</div>
+</div>
+</section>
+</li>
 <!-- ======== CONSTRUCTOR SUMMARY ======== -->
 <li>
 <section class="constructor-summary" id="constructor-summary">
@@ -129,7 +183,7 @@ implements <a href="TypeInfo.html" title="interface in be.imgn.script">TypeInfo<
 <div class="table-header col-last">Description</div>
 <div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(java.lang.String)" class="member-name-link">Builtin</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
 <div class="col-last even-row-color">
-<div class="block">Creates a built-in type.</div>
+<div class="block">Creates a built-in type, equal to the constant of that name.</div>
 </div>
 </div>
 </section>
@@ -177,6 +231,92 @@ implements <a href="TypeInfo.html" title="interface in be.imgn.script">TypeInfo<
 </section>
 <section class="details">
 <ul class="details-list">
+<!-- ============ FIELD DETAIL =========== -->
+<li>
+<section class="field-details" id="field-detail">
+<h2>Field Details</h2>
+<ul class="member-list">
+<li>
+<section class="detail" id="I32">
+<h3>I32</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></span>&nbsp;<span class="element-name">I32</span></div>
+<div class="block">The type <code>i32</code>.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="I64">
+<h3>I64</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></span>&nbsp;<span class="element-name">I64</span></div>
+<div class="block">The type <code>i64</code>.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="F32">
+<h3>F32</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></span>&nbsp;<span class="element-name">F32</span></div>
+<div class="block">The type <code>f32</code>.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="BOOL">
+<h3>BOOL</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></span>&nbsp;<span class="element-name">BOOL</span></div>
+<div class="block">The type <code>bool</code>.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="STRING">
+<h3>STRING</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></span>&nbsp;<span class="element-name">STRING</span></div>
+<div class="block">The type <code>string</code>.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="UNIT">
+<h3>UNIT</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></span>&nbsp;<span class="element-name">UNIT</span></div>
+<div class="block">The unit type <code>()</code>: the result of a function without a value.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+</ul>
+</section>
+</li>
 <!-- ========= CONSTRUCTOR DETAIL ======== -->
 <li>
 <section class="constructor-details" id="constructor-detail">
@@ -187,10 +327,11 @@ implements <a href="TypeInfo.html" title="interface in be.imgn.script">TypeInfo<
 <h3>Builtin</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">Builtin</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</span></div>
-<div class="block">Creates a built-in type.</div>
+<div class="block">Creates a built-in type, equal to the constant of that name.</div>
 <dl class="notes">
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>name</code> is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>name</code> names no built-in type</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

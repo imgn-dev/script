@@ -72,6 +72,9 @@ loadScripts(document, 'script');</script>
 <li><a href="#metering()" tabindex="0">metering()</a></li>
 <li><a href="#builtInRandom()" tabindex="0">builtInRandom()</a></li>
 <li><a href="#ticksPerSecond()" tabindex="0">ticksPerSecond()</a></li>
+<li><a href="#moduleState()" tabindex="0">moduleState()</a></li>
+<li><a href="#globalDeclarations()" tabindex="0">globalDeclarations()</a></li>
+<li><a href="#importRules()" tabindex="0">importRules()</a></li>
 </ol>
 </li>
 </ol>
@@ -211,19 +214,38 @@ lists them, without the definitions any VM adds.</div>
 (<a href="Engine.Builder.html#exposedMembersOnly(boolean)"><code>Engine.Builder.exposedMembersOnly(boolean)</code></a>).</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#globalDeclarations()" class="member-name-link">globalDeclarations</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns whether this engine lets modules publish declarations into the global scope with <code>export global</code>
+(<a href="Engine.Builder.html#globalDeclarations(boolean)"><code>Engine.Builder.globalDeclarations(boolean)</code></a>).</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#importRules()" class="member-name-link">importRules</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the import rules of this engine (<a href="Engine.Builder.html#restrictImports(java.lang.String,java.lang.String...)"><code>Engine.Builder.restrictImports(String, String...)</code></a>): for each module
+prefix, the prefixes of the modules that the modules it covers may import, in the order they were first
+given, every prefix without a final <code>.</code>.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#metering()" class="member-name-link">metering</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns whether this engine was built with metering (<a href="Engine.Builder.html#metering(boolean)"><code>Engine.Builder.metering(boolean)</code></a>): whether its scripts are
 compiled with the checks that resource limits need.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Vm.html" title="class in be.imgn.script">Vm</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#newVm(be.imgn.script.PrintSink)" class="member-name-link">newVm</a><wbr>(<a href="PrintSink.html" title="interface in be.imgn.script">PrintSink</a>&nbsp;printSink)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleState()" class="member-name-link">moduleState</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns whether this engine lets modules hold state of their own (<a href="Engine.Builder.html#moduleState(boolean)"><code>Engine.Builder.moduleState(boolean)</code></a>): declare
+top-level variables and coroutine functions.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Vm.html" title="class in be.imgn.script">Vm</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#newVm(be.imgn.script.PrintSink)" class="member-name-link">newVm</a><wbr>(<a href="PrintSink.html" title="interface in be.imgn.script">PrintSink</a>&nbsp;printSink)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Creates a VM that runs scripts against this engine's configuration.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticksPerSecond()" class="member-name-link">ticksPerSecond</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticksPerSecond()" class="member-name-link">ticksPerSecond</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the number of ticks per second of this engine's clock (<a href="Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), or nothing if
 its clock counts seconds, the default.</div>
 </div>
@@ -332,7 +354,9 @@ diagnostics and the symbols of its names. This method may be called on any threa
 compilations and with the VMs of this engine.</p>
 <p>The module is named after the source (<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>) and checked as
 <a href="#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>compile(Source, VmDefinitions)</code></a> checks it, but a source with errors throws no exception: its diagnostics
-are part of the analysis. Nothing is installed, and no class is defined or run.</p>
+are part of the analysis. Nothing is installed, and no class is defined or run. A host that compiles the
+source anyway takes its analysis from the compiled module, <a href="CompiledModule.html#analysis()"><code>CompiledModule.analysis()</code></a>, or from the
+<a href="CompilationException.html" title="class in be.imgn.script"><code>CompilationException</code></a>, rather than parsing it again here.</p>
 </div>
 <dl class="notes">
 <dt>Parameters:</dt>
@@ -576,6 +600,55 @@ its clock counts seconds, the default.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the ticks per second, if the engine's clock counts whole ticks</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="moduleState()">
+<h3>moduleState</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">moduleState</span>()</div>
+<div class="block">Returns whether this engine lets modules hold state of their own (<a href="Engine.Builder.html#moduleState(boolean)"><code>Engine.Builder.moduleState(boolean)</code></a>): declare
+top-level variables and coroutine functions.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if modules may declare top-level variables and coroutine functions</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="globalDeclarations()">
+<h3>globalDeclarations</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">globalDeclarations</span>()</div>
+<div class="block">Returns whether this engine lets modules publish declarations into the global scope with <code>export global</code>
+(<a href="Engine.Builder.html#globalDeclarations(boolean)"><code>Engine.Builder.globalDeclarations(boolean)</code></a>).</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if modules may declare with <code>export global</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="importRules()">
+<h3>importRules</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&gt;</span>&nbsp;<span class="element-name">importRules</span>()</div>
+<div class="block">Returns the import rules of this engine (<a href="Engine.Builder.html#restrictImports(java.lang.String,java.lang.String...)"><code>Engine.Builder.restrictImports(String, String...)</code></a>): for each module
+prefix, the prefixes of the modules that the modules it covers may import, in the order they were first
+given, every prefix without a final <code>.</code>. Empty if modules import freely.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the import rules, by module prefix; unmodifiable</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

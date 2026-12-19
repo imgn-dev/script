@@ -112,7 +112,8 @@ tell which Java type a value can be read as (<a href="Vm.html#value(java.lang.St
 <div class="col-first odd-row-color"><code>static final record&nbsp;</code></div>
 <div class="col-second odd-row-color"><code><a href="TypeInfo.Builtin.html" class="type-name-link" title="class in be.imgn.script">TypeInfo.Builtin</a></code></div>
 <div class="col-last odd-row-color">
-<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type.</div>
+<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type, each a constant of this
+record, which a host compares types with: <code>type.equals(TypeInfo.Builtin.I32)</code>.</div>
 </div>
 <div class="col-first even-row-color"><code>static final record&nbsp;</code></div>
 <div class="col-second even-row-color"><code><a href="TypeInfo.EnumType.html" class="type-name-link" title="class in be.imgn.script">TypeInfo.EnumType</a></code></div>

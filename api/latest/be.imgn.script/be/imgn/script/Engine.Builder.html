@@ -68,8 +68,11 @@ loadScripts(document, 'script');</script>
 <li><a href="#declareHostArray(java.lang.String,be.imgn.script.ScriptType,java.lang.String)" tabindex="0">declareHostArray(String, ScriptType, String)</a></li>
 <li><a href="#declareEvent(java.lang.String,be.imgn.script.ScriptType...)" tabindex="0">declareEvent(String, ScriptType...)</a></li>
 <li><a href="#declareEvent(java.lang.String,java.util.List,java.lang.String)" tabindex="0">declareEvent(String, List, String)</a></li>
+<li><a href="#lookup(java.lang.invoke.MethodHandles.Lookup)" tabindex="0">lookup(MethodHandles.Lookup)</a></li>
 <li><a href="#declareClass(java.lang.Class)" tabindex="0">declareClass(Class)</a></li>
 <li><a href="#declareClass(java.lang.Class,java.util.function.Consumer)" tabindex="0">declareClass(Class, Consumer)</a></li>
+<li><a href="#declareEnum(java.lang.Class)" tabindex="0">declareEnum(Class)</a></li>
+<li><a href="#declareEnum(java.lang.Class,java.util.function.Consumer)" tabindex="0">declareEnum(Class, Consumer)</a></li>
 <li><a href="#declareStruct(java.lang.Class)" tabindex="0">declareStruct(Class)</a></li>
 <li><a href="#declareStruct(java.lang.Class,java.lang.String)" tabindex="0">declareStruct(Class, String)</a></li>
 <li><a href="#declareStruct(java.lang.Class,java.lang.String,java.lang.String)" tabindex="0">declareStruct(Class, String, String)</a></li>
@@ -85,6 +88,9 @@ loadScripts(document, 'script');</script>
 <li><a href="#builtInRandom(boolean)" tabindex="0">builtInRandom(boolean)</a></li>
 <li><a href="#ticksPerSecond(int)" tabindex="0">ticksPerSecond(int)</a></li>
 <li><a href="#exposedMembersOnly(boolean)" tabindex="0">exposedMembersOnly(boolean)</a></li>
+<li><a href="#moduleState(boolean)" tabindex="0">moduleState(boolean)</a></li>
+<li><a href="#globalDeclarations(boolean)" tabindex="0">globalDeclarations(boolean)</a></li>
+<li><a href="#restrictImports(java.lang.String,java.lang.String...)" tabindex="0">restrictImports(String, String...)</a></li>
 <li><a href="#limits(be.imgn.script.ResourceLimits)" tabindex="0">limits(ResourceLimits)</a></li>
 <li><a href="#build()" tabindex="0">build()</a></li>
 </ol>
@@ -159,6 +165,20 @@ name and see every public member it declares or inherits from a declared class.<
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Registers <code>codec</code> under <code>name</code> for the Java objects of class <code>type</code>, so that <a href="Vm.html#save()"><code>Vm.save()</code></a> can
 save VM state that holds them, in cells, elements, fields and captures.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#declareEnum(java.lang.Class)" class="member-name-link">declareEnum</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html" title="class or interface in java.lang" class="external-link">Enum</a>&lt;?&gt;&gt;&nbsp;type)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Declares the Java enum <code>type</code> with each of its constants exposed: the same as
+<code>declareEnum(type, declaration -&gt; {})</code>; see <a href="#declareEnum(java.lang.Class,java.util.function.Consumer)"><code>declareEnum(Class, Consumer)</code></a>.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#declareEnum(java.lang.Class,java.util.function.Consumer)" class="member-name-link">declareEnum</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html" title="class or interface in java.lang" class="external-link">Enum</a>&lt;?&gt;&gt;&nbsp;type,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Consumer.html" title="class or interface in java.util.function" class="external-link">Consumer</a>&lt;<a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a>&gt;&nbsp;configuration)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Declares the Java enum <code>type</code> as <a href="#declareClass(java.lang.Class,java.util.function.Consumer)"><code>declareClass(Class, Consumer)</code></a> does, with each of its constants
+exposed (<a href="ClassDeclaration.html#expose(java.lang.String...)"><code>ClassDeclaration.expose(String...)</code></a>) before <code>configuration</code> runs: scripts see the
+constants (<code>Element.FIRE</code>), and the other members <code>configuration</code> exposes.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#declareEvent(java.lang.String,be.imgn.script.ScriptType...)" class="member-name-link">declareEvent</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;path,
@@ -275,10 +295,23 @@ lists with it.</div>
 default, when a declaration that exposes nothing shows every public member.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#limits(be.imgn.script.ResourceLimits)" class="member-name-link">limits</a><wbr>(<a href="ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a>&nbsp;limits)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#globalDeclarations(boolean)" class="member-name-link">globalDeclarations</a><wbr>(boolean&nbsp;globalDeclarations)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets whether modules may publish declarations into the global scope with <code>export global</code>, which they
+may by default.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#limits(be.imgn.script.ResourceLimits)" class="member-name-link">limits</a><wbr>(<a href="ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a>&nbsp;limits)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the limits every new VM of the engines this builder builds starts with (<a href="Vm.html#setLimits(be.imgn.script.ResourceLimits)"><code>Vm.setLimits(ResourceLimits)</code></a>); by
 default <a href="ResourceLimits.html#DEFAULT"><code>ResourceLimits.DEFAULT</code></a> in a metered engine and <a href="ResourceLimits.html#NONE"><code>ResourceLimits.NONE</code></a> otherwise.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#lookup(java.lang.invoke.MethodHandles.Lookup)" class="member-name-link">lookup</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/invoke/MethodHandles.Lookup.html" title="class or interface in java.lang.invoke" class="external-link">MethodHandles.Lookup</a>&nbsp;lookup)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Opens to scripts the types <code>lookup</code> can access: a record, enum, class or interface that is not
+public, or is nested in a class that is not, or whose package is not exported to the unnamed modules
+of script class loaders, which this builder would otherwise refuse.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapEnum(java.lang.Class,java.lang.String)" class="member-name-link">mapEnum</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html" title="class or interface in java.lang" class="external-link">Enum</a>&lt;?&gt;&gt;&nbsp;enumClass,
@@ -318,6 +351,18 @@ struct's declaration (<a href="#declareStruct(java.lang.Class,java.lang.String,j
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Builds engines that compile their scripts with the checks resource limits need, or without them, the
 default (milestone 8 design MS1).</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleState(boolean)" class="member-name-link">moduleState</a><wbr>(boolean&nbsp;moduleState)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets whether modules may hold state of their own, which they may by default.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#restrictImports(java.lang.String,java.lang.String...)" class="member-name-link">restrictImports</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;modulePrefix,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;importablePrefixes)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Adds an import rule: the modules whose name starts with <code>modulePrefix</code> may import only the modules
+whose name starts with one of <code>importablePrefixes</code>.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#saveHostArray(java.lang.String)" class="member-name-link">saveHostArray</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
@@ -680,6 +725,50 @@ compile.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="lookup(java.lang.invoke.MethodHandles.Lookup)">
+<h3>lookup</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></span>&nbsp;<span class="element-name">lookup</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/invoke/MethodHandles.Lookup.html" title="class or interface in java.lang.invoke" class="external-link">MethodHandles.Lookup</a>&nbsp;lookup)</span></div>
+<div class="block"><p>Opens to scripts the types <code>lookup</code> can access: a record, enum, class or interface that is not
+public, or is nested in a class that is not, or whose package is not exported to the unnamed modules
+of script class loaders, which this builder would otherwise refuse. Such a type can then be declared
+(<a href="#declareClass(java.lang.Class,java.util.function.Consumer)"><code>declareClass(Class, Consumer)</code></a>, <a href="#declareEnum(java.lang.Class,java.util.function.Consumer)"><code>declareEnum(Class, Consumer)</code></a>), declared or mapped as a struct
+(<a href="#declareStruct(java.lang.Class,java.lang.String)"><code>declareStruct(Class, String)</code></a>, <a href="#mapRecord(java.lang.Class,java.lang.String)"><code>mapRecord(Class, String)</code></a>), and be a host interface
+(<a href="#defineFunction(java.lang.String,java.lang.Class,F)"><code>defineFunction(String, Class, Object)</code></a>, <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a>,
+<a href="Vm.html#event(java.lang.String,java.lang.Class)"><code>Vm.event(String, Class)</code></a>), as long as one of the builder's lookups can access it, and for a record
+its canonical constructor: test fixtures can stay private or package-private.</p>
+<pre><code class="language-java">// In the test class: private record Hit(int damage) {}
+var engine = Engine.builder()
+        .lookup(MethodHandles.lookup())
+        .declareStruct(Hit.class)
+        .build();
+</code></pre>
+<p>Pass the lookup of a class that can access the types, such as <code>MethodHandles.lookup()</code> in a class of
+their package, or in the class that nests private types; call this method once per package or nest
+opened this way. A class, enum or host interface is checked against the lookups given before its
+declaration or definition, a record when <a href="#build()"><code>build()</code></a> checks the structs, so give the lookup first.</p>
+<p>Scripts reach such a type through method handles found with the lookup, which the JIT compiles as it
+would direct calls, while public types keep the direct instructions of generated code. They see the
+same members as on a public type, its public members and a record's components: the lookup gives
+them nothing else. A class opened this way cannot extend a declared class that scripts reach
+directly (<a href="#build()"><code>build()</code></a> refuses it).</p>
+</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>lookup</code> - a lookup with full privilege access (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/invoke/MethodHandles.Lookup.html#hasFullPrivilegeAccess()" title="class or interface in java.lang.invoke" class="external-link"><code>MethodHandles.Lookup.hasFullPrivilegeAccess()</code></a>)</dd>
+<dt>Returns:</dt>
+<dd>this builder</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>lookup</code> is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>lookup</code> does not have full privilege access, which a host
+interface opened through it needs, since the engine defines its proxies with the lookup</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="declareClass(java.lang.Class)">
 <h3>declareClass</h3>
 <div class="horizontal-scroll">
@@ -719,7 +808,8 @@ with the builder's constants and functions at that path or under it.</p>
 <p>The class must be a public class, interface, enum or record, top level or nested in public
 classes, and its package must be exported to the unnamed modules of script class loaders:
 unconditionally, or to all unnamed modules (<code>--add-exports</code> or <code>--add-opens</code> with
-<code>ALL-UNNAMED</code>), as every package of the class path is. It cannot be a primitive type, an array,
+<code>ALL-UNNAMED</code>), as every package of the class path is; or else one of the lookups given before to
+<a href="#lookup(java.lang.invoke.MethodHandles.Lookup)"><code>lookup(MethodHandles.Lookup)</code></a> must be able to access it. It cannot be a primitive type, an array,
 <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a> (the script type <code>string</code>), a boxed primitive class, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link"><code>Object</code></a> (whose members would be
 members of every declared class), nor a class that leads to reflection, class loading or method
 handles: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link"><code>Class</code></a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ClassLoader.html" title="class or interface in java.lang" class="external-link"><code>ClassLoader</code></a> and its subclasses, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Module.html" title="class or interface in java.lang" class="external-link"><code>Module</code></a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ModuleLayer.html" title="class or interface in java.lang" class="external-link"><code>ModuleLayer</code></a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Package.html" title="class or interface in java.lang" class="external-link"><code>Package</code></a>,
@@ -731,7 +821,8 @@ subpackages.</p>
 then, on the thread that builds the engine, and never later from script code. A script could
 otherwise make the first use of a class near the end of the stack, where a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/StackOverflowError.html" title="class or interface in java.lang" class="external-link"><code>StackOverflowError</code></a> in
 the static initialiser would leave the class unusable for the rest of the process.</p>
-<p><strong>Functional interfaces.</strong> A public interface of a package its module exports to every module, with
+<p><strong>Functional interfaces.</strong> A public interface of a package its module exports to every module, or an
+interface one of the builder's lookups opens (<a href="#lookup(java.lang.invoke.MethodHandles.Lookup)"><code>lookup(MethodHandles.Lookup)</code></a>), with
 a single abstract method whose parameter and result types each map to a script type (<code>int</code>, <code>long</code>,
 <code>float</code>, <code>boolean</code>, <code>String</code>, a declared class, a record declared or mapped as a struct, and <code>void</code>
 for no result), is a host functional interface: scripts pass functions where it is expected, which
@@ -753,6 +844,72 @@ script name is not an identifier, is a keyword or a predeclared name, or is the 
 of another declared class</dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if this builder defines a constant or function at the path of the
 class's script name, or one under it</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="declareEnum(java.lang.Class)">
+<h3>declareEnum</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></span>&nbsp;<span class="element-name">declareEnum</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html" title="class or interface in java.lang" class="external-link">Enum</a>&lt;?&gt;&gt;&nbsp;type)</span></div>
+<div class="block">Declares the Java enum <code>type</code> with each of its constants exposed: the same as
+<code>declareEnum(type, declaration -&gt; {})</code>; see <a href="#declareEnum(java.lang.Class,java.util.function.Consumer)"><code>declareEnum(Class, Consumer)</code></a>.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>type</code> - the enum to declare</dd>
+<dt>Returns:</dt>
+<dd>this builder</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>type</code> is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>type</code> is not an enum, cannot be declared, or is declared
+already, or its simple name is not a valid script name or is the script name of another declared
+class (see <a href="#declareClass(java.lang.Class,java.util.function.Consumer)"><code>declareClass(Class, Consumer)</code></a>)</dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if this builder defines a constant or function at the path of the
+enum's script name, or one under it</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="declareEnum(java.lang.Class,java.util.function.Consumer)">
+<h3>declareEnum</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></span>&nbsp;<span class="element-name">declareEnum</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html" title="class or interface in java.lang" class="external-link">Enum</a>&lt;?&gt;&gt;&nbsp;type,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Consumer.html" title="class or interface in java.util.function" class="external-link">Consumer</a>&lt;<a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a>&gt;&nbsp;configuration)</span></div>
+<div class="block"><p>Declares the Java enum <code>type</code> as <a href="#declareClass(java.lang.Class,java.util.function.Consumer)"><code>declareClass(Class, Consumer)</code></a> does, with each of its constants
+exposed (<a href="ClassDeclaration.html#expose(java.lang.String...)"><code>ClassDeclaration.expose(String...)</code></a>) before <code>configuration</code> runs: scripts see the
+constants (<code>Element.FIRE</code>), and the other members <code>configuration</code> exposes. The declaration is
+narrowed to them on every engine: on one that shows only exposed members
+(<a href="#exposedMembersOnly(boolean)"><code>exposedMembersOnly(boolean)</code></a>), this is how an enum that a struct's record or a member uses
+becomes usable without naming each constant; on any other, it shows the same, rather than every
+public member as <a href="#declareClass(java.lang.Class)"><code>declareClass(Class)</code></a> does. <code>configuration</code> may still hide a constant, since
+hiding wins.</p>
+<pre><code class="language-java">var engine = Engine.builder()
+        .exposedMembersOnly(true)
+        .declareEnum(Element.class)
+        .declareStruct(MonsterDef.class) // record MonsterDef(String name, Element weakness)
+        .build();
+</code></pre>
+</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>type</code> - the enum to declare</dd>
+<dd><code>configuration</code> - configures the declaration further</dd>
+<dt>Returns:</dt>
+<dd>this builder</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>type</code> is not an enum, cannot be declared, saying why, or is
+declared already; if an option of the declaration is invalid (see <a href="ClassDeclaration.html" title="class in be.imgn.script"><code>ClassDeclaration</code></a>); or if the
+script name is not an identifier, is a keyword or a predeclared name, or is the script name of
+another declared class</dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if this builder defines a constant or function at the path of the
+enum's script name, or one under it</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -799,15 +956,17 @@ is no class to them: they cannot name it, construct it with <code>new</code>, ca
 in a pattern.</p>
 <p><a href="#build()"><code>build()</code></a> checks the record, and fails with an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link"><code>IllegalArgumentException</code></a> that names the record and
 the reason, unless the record passes the checks of <a href="#declareClass(java.lang.Class,java.util.function.Consumer)"><code>declareClass(Class, Consumer)</code></a> on the class
-itself, is a record class without type parameters, is declared once on the builder (as a class, as a
-struct or by <a href="#mapRecord(java.lang.Class,java.lang.String)"><code>mapRecord(Class, String)</code></a>), names each component as a script can name a field (an
-identifier of ASCII letters, digits and <code>_</code> that is not a keyword: no <code>$</code>), and has components of
-these types only: <code>int</code> (<code>i32</code>), <code>long</code> (<code>i64</code>), <code>float</code> (<code>f32</code>), <code>boolean</code> (<code>bool</code>), <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a>
-(<code>string</code>, or <code>string?</code> when nullable), a declared class or enum (<code>T</code>, or <code>T?</code> when nullable), or a
-record declared or mapped as a struct (<code>S</code>, or <code>Option&lt;S&gt;</code> when nullable). A component is nullable
-as the result of a declared class's method is: by a JSpecify annotation on its type, else by the
-null-marked scope of its record. The struct must not contain itself, and must have at most 127
-values and nest types at most 32 levels deep, as a script's struct.</p>
+itself (with each lookup of <a href="#lookup(java.lang.invoke.MethodHandles.Lookup)"><code>lookup(MethodHandles.Lookup)</code></a>, whenever it was given; a record opened
+through one needs its canonical constructor accessible too), is a record class without type
+parameters, is declared once on the builder (as a class, as a struct or by
+<a href="#mapRecord(java.lang.Class,java.lang.String)"><code>mapRecord(Class, String)</code></a>), names each component as a script can name a field (an identifier
+of ASCII letters, digits and <code>_</code> that is not a keyword: no <code>$</code>), and has components of these
+types only: <code>int</code> (<code>i32</code>), <code>long</code> (<code>i64</code>), <code>float</code> (<code>f32</code>), <code>boolean</code> (<code>bool</code>), <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a>
+(<code>string</code>, or <code>string?</code> when nullable), a declared class or enum (<code>T</code>, or <code>T?</code> when nullable), or
+a record declared or mapped as a struct (<code>S</code>, or <code>Option&lt;S&gt;</code> when nullable). A component is
+nullable as the result of a declared class's method is: by a JSpecify annotation on its type, else
+by the null-marked scope of its record. The struct must not contain itself, and must have at most
+127 values and nest types at most 32 levels deep, as a script's struct.</p>
 </div>
 <dl class="notes">
 <dt>Parameters:</dt>
@@ -1193,6 +1352,89 @@ inherited member that the supertype's declaration does not expose.</p>
 <dd><code>exposedMembersOnly</code> - whether scripts see only exposed members</dd>
 <dt>Returns:</dt>
 <dd>this builder</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="moduleState(boolean)">
+<h3>moduleState</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></span>&nbsp;<span class="element-name">moduleState</span><wbr><span class="parameters">(boolean&nbsp;moduleState)</span></div>
+<div class="block">Sets whether modules may hold state of their own, which they may by default. Off, a module that
+declares a top-level <code>var</code> (E0316) or a <code>coroutine fn</code> (E0317), exported or not, <code>global</code> or not,
+does not compile, each reported at its keyword: a module then keeps no value that changes between
+calls, and no coroutine that waits between ticks, so the host holds the whole state of the game, and
+every call of a module's function depends only on its arguments and on what the host gives it.
+A top-level <code>let</code> or <code>const</code>, and every <code>var</code> in a block, a function or a <code>for var</code> loop, stays
+allowed.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>moduleState</code> - whether modules may declare top-level variables and coroutine functions</dd>
+<dt>Returns:</dt>
+<dd>this builder</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="globalDeclarations(boolean)">
+<h3>globalDeclarations</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></span>&nbsp;<span class="element-name">globalDeclarations</span><wbr><span class="parameters">(boolean&nbsp;globalDeclarations)</span></div>
+<div class="block">Sets whether modules may publish declarations into the global scope with <code>export global</code>, which they
+may by default. Off, every <code>global</code> declaration is a compile error (E0318), reported at <code>global</code>:
+the module does not compile, so it publishes nothing, and a module that uses a name it would have
+published does not compile either. Modules then share what they define only through <code>export</code> and
+imports, so each module's dependencies are written in its imports. What the engine and the host
+define in the global scope stays reachable from every module.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>globalDeclarations</code> - whether modules may declare with <code>export global</code></dd>
+<dt>Returns:</dt>
+<dd>this builder</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="restrictImports(java.lang.String,java.lang.String...)">
+<h3>restrictImports</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></span>&nbsp;<span class="element-name">restrictImports</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;modulePrefix,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;importablePrefixes)</span></div>
+<div class="block"><p>Adds an import rule: the modules whose name starts with <code>modulePrefix</code> may import only the modules
+whose name starts with one of <code>importablePrefixes</code>. An import outside its module's rule is a compile
+error (E0319), reported at the imported module's name, whatever path compiles the module.</p>
+<p>A prefix is a module name, whole segments, optionally written with a final <code>.</code>, which changes
+nothing: <code>generation</code> and <code>generation.</code> both cover the module <code>generation</code> and every module whose
+name starts with <code>generation.</code>, such as <code>generation.zones.cave</code>, but not <code>generations</code>. A module
+follows the rule of the longest prefix that covers it, and only that one: with rules for
+<code>generation</code> and <code>generation.debug</code>, the modules of <code>generation.debug</code> follow the second alone. A
+module that no rule covers imports any module. A rule does not let a module import its own prefix
+unless it lists it:</p>
+<pre><code class="language-java">builder.restrictImports(&quot;generation&quot;, &quot;generation&quot;, &quot;balance&quot;);
+</code></pre>
+<p>Calling this method again with the same <code>modulePrefix</code> adds to the prefixes its modules may import;
+with no importable prefix, the modules it covers may import no module.</p>
+</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>modulePrefix</code> - the prefix of the modules the rule applies to</dd>
+<dd><code>importablePrefixes</code> - the prefixes of the modules they may import</dd>
+<dt>Returns:</dt>
+<dd>this builder</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>modulePrefix</code>, <code>importablePrefixes</code> or one of its
+elements is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if a prefix, without its final <code>.</code>, is not a valid module name
+(<a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>)</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

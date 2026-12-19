@@ -66,6 +66,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#function()" tabindex="0">function()</a></li>
 <li><a href="#entryPoint()" tabindex="0">entryPoint()</a></li>
 <li><a href="#location()" tabindex="0">location()</a></li>
+<li><a href="#diagnostic(java.lang.String)" tabindex="0">diagnostic(String)</a></li>
 <li><a href="#render()" tabindex="0">render()</a></li>
 <li><a href="#moduleName()" tabindex="0">moduleName()</a></li>
 </ol>
@@ -99,9 +100,10 @@ loadScripts(document, 'script');</script>
 into the VM; scripts cannot catch it. The VM stays usable afterwards.</p>
 <p>Every trap names its kind, the module at fault (the module of the innermost script frame, or for a
 <a href="TrapKind.html#FUNCTION_UNAVAILABLE"><code>TrapKind.FUNCTION_UNAVAILABLE</code></a> trap the module of the function that is not available), and the script stack
-trace. Its Java stack trace also contains the script frames, with script source names and lines. The frames
-of a snippet name <code>&lt;snippet&gt;</code> as their module and function, and those of a module's top-level statements
-name the function <code>&lt;module initialiser&gt;</code>.</p>
+trace, each frame with its position: line, column and offsets, as a <a href="Diagnostic.html" title="class in be.imgn.script"><code>Diagnostic</code></a> has. <a href="#diagnostic(java.lang.String)"><code>diagnostic(String)</code></a>
+gives the trap as a diagnostic at the innermost frame's position. Its Java stack trace also contains the script
+frames, with script source names and lines. The frames of a snippet name <code>&lt;snippet&gt;</code> as their module and
+function, and those of a module's top-level statements name the function <code>&lt;module initialiser&gt;</code>.</p>
 </div>
 <dl class="notes">
 <dt>Since:</dt>
@@ -137,29 +139,36 @@ a budget is spent by the whole call, so the module whose code was running (<a hr
 innocent library that a greedy caller called, and <a href="Vm.html#faultCount(java.lang.String)"><code>Vm.faultCount(String)</code></a> counts the trap against this
 module instead, unless the trap left an event handler, whose module it counts against.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="ScriptFunction.html" title="class in be.imgn.script">ScriptFunction</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#entryPoint()" class="member-name-link">entryPoint</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#diagnostic(java.lang.String)" class="member-name-link">diagnostic</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;code)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the trap as an error of the script, under the host's code <code>code</code>, at <a href="#location()"><code>location()</code></a>, with the trap's
+message and the source line it lies on: for a host that reports what went wrong while a module was
+installed, or called, as it reports the compiler's diagnostics.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="ScriptFunction.html" title="class in be.imgn.script">ScriptFunction</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#entryPoint()" class="member-name-link">entryPoint</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the script function whose run the trap ended, the definition a host holds responsible: the exported
 function the host called (<a href="Vm.html#call(java.lang.String,java.lang.String,java.lang.Object...)"><code>Vm.call(String, String, Object...)</code></a>, <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a>); the
 handler an event dispatch ran, a host's raise or a script's, or the function or lambda subscribed; the
 coroutine a tick resumed; the initialiser of a module being installed; the snippet or console line; or, for
 a call of a function value from Java, that function.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="ScriptFunction.html" title="class in be.imgn.script">ScriptFunction</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#function()" class="member-name-link">function</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="ScriptFunction.html" title="class in be.imgn.script">ScriptFunction</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#function()" class="member-name-link">function</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the script function whose code trapped: that of the innermost script frame, as
 <a href="#scriptStackTrace()"><code>scriptStackTrace()</code></a> gives it.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#kind()" class="member-name-link">kind</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#kind()" class="member-name-link">kind</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the kind of fault.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalLong.html" title="class or interface in java.util" class="external-link">OptionalLong</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#limit()" class="member-name-link">limit</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalLong.html" title="class or interface in java.util" class="external-link">OptionalLong</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#limit()" class="member-name-link">limit</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the configured value of the resource limit that raised this trap (<a href="ResourceLimits.html" title="class in be.imgn.script"><code>ResourceLimits</code></a>): the execution
 budget of an <a href="TrapKind.html#EXECUTION_BUDGET_EXCEEDED"><code>TrapKind.EXECUTION_BUDGET_EXCEEDED</code></a> trap, the call depth of a
 <a href="TrapKind.html#CALL_DEPTH_EXCEEDED"><code>TrapKind.CALL_DEPTH_EXCEEDED</code></a> trap that a metered engine counted, the maximum size of a
@@ -167,39 +176,43 @@ budget of an <a href="TrapKind.html#EXECUTION_BUDGET_EXCEEDED"><code>TrapKind.EX
 of an <a href="TrapKind.html#ALLOCATION_BUDGET_EXCEEDED"><code>TrapKind.ALLOCATION_BUDGET_EXCEEDED</code></a>, a <a href="TrapKind.html#COLLECTION_TOO_LARGE"><code>TrapKind.COLLECTION_TOO_LARGE</code></a> or a
 <a href="TrapKind.html#STRING_TOO_LARGE"><code>TrapKind.STRING_TOO_LARGE</code></a> trap that a metered engine raised.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#location()" class="member-name-link">location</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns where the fault happened: the source and line of the innermost script frame.</div>
-</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleName()" class="member-name-link">moduleName</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#location()" class="member-name-link">location</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns where the fault happened: the position of the innermost script frame, the span of the expression
+that trapped (such as <code>gold / heroes.length</code> for a division by zero, <code>list[i]</code> for an index out of bounds,
+or the call of a host function that threw) in the source of the module whose code trapped, which
+<a href="#moduleName()"><code>moduleName()</code></a> names.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleName()" class="member-name-link">moduleName</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the module at fault: the module of the innermost script frame, except for a
 <a href="TrapKind.html#FUNCTION_UNAVAILABLE"><code>TrapKind.FUNCTION_UNAVAILABLE</code></a> trap, which names the module of the function that is not available, such
 as a module whose installation failed.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#omittedTraps()" class="member-name-link">omittedTraps</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#omittedTraps()" class="member-name-link">omittedTraps</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns how many handler traps of the dispatch that threw this trap were reported but not kept: a dispatch
 without a listener keeps its first trap and at most 63 later ones as suppressed exceptions of it (language
 12.5), and counts the others here.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#render()" class="member-name-link">render</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the trap as a diagnostic of the script: <code>sourceName:line: message</code> at the innermost script frame,
-then one line per script frame, innermost first, as a Java stack trace shows them.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#scriptStackTrace()" class="member-name-link">scriptStackTrace</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#render()" class="member-name-link">render</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the script frames at the point of the fault, innermost first.</div>
+<div class="block">Returns the trap as a diagnostic of the script: <code>sourceName:line:column: message</code> at the innermost script
+frame, then one line per script frame, innermost first, as a Java stack trace shows them.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#subscriber()" class="member-name-link">subscriber</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#scriptStackTrace()" class="member-name-link">scriptStackTrace</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the script frames at the point of the fault, innermost first, each with the position of its code:
+the expression that trapped for the innermost, the call the next frame runs for the others.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#subscriber()" class="member-name-link">subscriber</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the module that owns the subscription, or declares the handler, whose call threw this trap in an
 event dispatch (language 12.3): it may differ from the module whose function the handler is, which a
 subscription of another module's function runs on, and from <a href="#moduleName()"><code>moduleName()</code></a>, the module whose code trapped.</div>
@@ -321,7 +334,13 @@ without a listener keeps its first trap and at most 63 later ones as suppressed 
 <h3>scriptStackTrace</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a>&gt;</span>&nbsp;<span class="element-name">scriptStackTrace</span>()</div>
-<div class="block">Returns the script frames at the point of the fault, innermost first.</div>
+<div class="block"><p>Returns the script frames at the point of the fault, innermost first, each with the position of its code:
+the expression that trapped for the innermost, the call the next frame runs for the others.</p>
+<p>A frame's position is found the first time the frames are read, from the unit of its code. A frame whose
+unit the trap cannot find has its line only, with column 1 and offsets 0: one of a <code>call depth exceeded</code>
+trap made from a stack overflow (language 15) whose code is a snippet's, or a module's that its VM no
+longer holds.</p>
+</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the script stack trace; empty only for a trap that went through Java serialization, which does not
@@ -380,11 +399,41 @@ serialization</dd>
 <h3>location</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&gt;</span>&nbsp;<span class="element-name">location</span>()</div>
-<div class="block">Returns where the fault happened: the source and line of the innermost script frame. A JVM stack trace
-records lines only, so the column is not known: the location's column is 1, and its offsets are 0.</div>
+<div class="block">Returns where the fault happened: the position of the innermost script frame, the span of the expression
+that trapped (such as <code>gold / heroes.length</code> for a division by zero, <code>list[i]</code> for an index out of bounds,
+or the call of a host function that threw) in the source of the module whose code trapped, which
+<a href="#moduleName()"><code>moduleName()</code></a> names. It may lie in another module than the one the host called or installed: in an
+imported module's function, for example.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the location, or an empty value if the trap has no script frame (<a href="#scriptStackTrace()"><code>scriptStackTrace()</code></a>)</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="diagnostic(java.lang.String)">
+<h3>diagnostic</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a>&gt;</span>&nbsp;<span class="element-name">diagnostic</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;code)</span></div>
+<div class="block"><p>Returns the trap as an error of the script, under the host's code <code>code</code>, at <a href="#location()"><code>location()</code></a>, with the trap's
+message and the source line it lies on: for a host that reports what went wrong while a module was
+installed, or called, as it reports the compiler's diagnostics. The location names the source the fault
+lies in, which <a href="#moduleName()"><code>moduleName()</code></a> tells apart from the module the host installs.</p>
+<pre><code class="language-java">trap.diagnostic(&quot;MOD01&quot;).ifPresentOrElse(error -&gt; log.add(error.render()), () -&gt; log.add(trap.render()));
+</code></pre>
+</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>code</code> - the host's code for the problem, such as <code>MOD01</code>, as for <a href="Diagnostic.html#error(be.imgn.script.SourceLocation,java.lang.String,java.lang.String,be.imgn.script.Source)"><code>Diagnostic.error(SourceLocation, String, String, Source)</code></a></dd>
+<dt>Returns:</dt>
+<dd>the error, or an empty value if the trap has no script frame, or if its innermost frame's source
+is not known (<a href="#scriptStackTrace()"><code>scriptStackTrace()</code></a>)</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>code</code> is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>code</code> is blank</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -396,11 +445,11 @@ records lines only, so the column is not known: the location's column is 1, and 
 <h3>render</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">render</span>()</div>
-<div class="block"><p>Returns the trap as a diagnostic of the script: <code>sourceName:line: message</code> at the innermost script frame,
-then one line per script frame, innermost first, as a Java stack trace shows them.</p>
-<pre><code>monsters/skeleton.script:12: no monster named 'skeletn'
-    at summon (monsters/skeleton.script:12)
-    at &lt;module initialiser&gt; (monsters/skeleton.script:20)
+<div class="block"><p>Returns the trap as a diagnostic of the script: <code>sourceName:line:column: message</code> at the innermost script
+frame, then one line per script frame, innermost first, as a Java stack trace shows them.</p>
+<pre><code>monsters/skeleton.script:12:9: no monster named 'skeletn'
+    at summon (monsters/skeleton.script:12:9)
+    at &lt;module initialiser&gt; (monsters/skeleton.script:20:1)
 </code></pre>
 </div>
 <dl class="notes">

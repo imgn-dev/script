@@ -344,158 +344,173 @@ declared.</div>
 <div class="col-last even-row-color all-classes-table all-classes-table-tab3">
 <div class="block">What a symbol is.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
-<div class="block">A node of a source's syntax tree (<a href="be.imgn.script/be/imgn/script/SourceAnalysis.html#syntaxTree()"><code>SourceAnalysis.syntaxTree()</code></a>): one per construct of the source, with its kind,
-its exact span and the nodes of the constructs written in it.</div>
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="block">A node of a source's syntax tree (<a href="be.imgn.script/be/imgn/script/SourceAnalysis.html#syntaxTree()"><code>SourceAnalysis.syntaxTree()</code></a>): one per construct of the source, with its
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">kind</a>, its exact span, the nodes of the constructs written in it, each with its <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">role</a> in it, and
+the few attributes a construct has: the <a href="be.imgn.script/be/imgn/script/SyntaxNode.html#text()">text</a> of a name or an operator, the <a href="be.imgn.script/be/imgn/script/SyntaxNode.html#value()">value</a> of a
+literal and the <a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">flags</a> of its modifiers.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/Timing.html" title="class in be.imgn.script">Timing</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab3"><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab3">
+<div class="block">A modifier written on a construct, or a variant of its form.</div>
+</div>
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab3"><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab3">
+<div class="block">The kind of construct a node is.</div>
+</div>
+<div class="col-first even-row-color all-classes-table all-classes-table-tab3"><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab3">
+<div class="block">The role of a node in its parent: which part of its parent it is.</div>
+</div>
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/Timing.html" title="class in be.imgn.script">Timing</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">What a module or an entry point of a VM consumed, from the VM's creation or its last <a href="be.imgn.script/be/imgn/script/Vm.html#resetTimings()"><code>Vm.resetTimings()</code></a>, in a VM
 of an engine built with timing (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#timing(boolean)"><code>Engine.Builder.timing(boolean)</code></a>); see <a href="be.imgn.script/be/imgn/script/Vm.html#moduleTimings()"><code>Vm.moduleTimings()</code></a> and
 <a href="be.imgn.script/be/imgn/script/Vm.html#entryPointTimings()"><code>Vm.entryPointTimings()</code></a>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab3"><a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab3">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab3"><a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab3">
 <div class="block">The kinds of runtime faults (&quot;traps&quot;) a script can cause: a stable list, which a host may switch on, count by and
 store.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab1"><a href="be.imgn.script/be/imgn/script/TypeInfo.html" title="interface in be.imgn.script">TypeInfo</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab1">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab1"><a href="be.imgn.script/be/imgn/script/TypeInfo.html" title="interface in be.imgn.script">TypeInfo</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab1">
 <div class="block">The structure of a script type, as the host sees it in the exports of a module (<a href="be.imgn.script/be/imgn/script/Export.html#type()"><code>Export.type()</code></a>) and in the
 definitions an engine offers scripts (<a href="be.imgn.script/be/imgn/script/VmDefinitions.html" title="class in be.imgn.script"><code>VmDefinitions</code></a>): enough to find every exported value of a struct, or to
 tell which Java type a value can be read as (<a href="be.imgn.script/be/imgn/script/Vm.html#value(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.value(String, String, Class)</code></a>).</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.ArrayOf.html" title="class in be.imgn.script">TypeInfo.ArrayOf</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.ArrayOf.html" title="class in be.imgn.script">TypeInfo.ArrayOf</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">An <code>Array&lt;T&gt;</code>.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
-<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type.</div>
-</div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.EnumType.html" title="class in be.imgn.script">TypeInfo.EnumType</a></div>
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></div>
 <div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type, each a constant of this
+record, which a host compares types with: <code>type.equals(TypeInfo.Builtin.I32)</code>.</div>
+</div>
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.EnumType.html" title="class in be.imgn.script">TypeInfo.EnumType</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A sum type, which the language declares with <code>enum</code>.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html" title="class in be.imgn.script">TypeInfo.FunctionOf</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html" title="class in be.imgn.script">TypeInfo.FunctionOf</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">The type of a function: a function's own, or a function type.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.JavaClass.html" title="class in be.imgn.script">TypeInfo.JavaClass</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.JavaClass.html" title="class in be.imgn.script">TypeInfo.JavaClass</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">The type of a Java class the engine declares (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareClass(java.lang.Class)"><code>Engine.Builder.declareClass(Class)</code></a>).</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.ListOf.html" title="class in be.imgn.script">TypeInfo.ListOf</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.ListOf.html" title="class in be.imgn.script">TypeInfo.ListOf</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A <code>List&lt;T&gt;</code>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.MapOf.html" title="class in be.imgn.script">TypeInfo.MapOf</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.MapOf.html" title="class in be.imgn.script">TypeInfo.MapOf</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A <code>Map&lt;K, V&gt;</code>.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.NullableOf.html" title="class in be.imgn.script">TypeInfo.NullableOf</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.NullableOf.html" title="class in be.imgn.script">TypeInfo.NullableOf</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">The nullable form of a type, <code>string?</code> or a Java class's.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Opaque.html" title="class in be.imgn.script">TypeInfo.Opaque</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Opaque.html" title="class in be.imgn.script">TypeInfo.Opaque</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">The type of a Java class that the engine does not declare, which a member of a declared class takes or
 returns: scripts hold its values without reaching their members, and pass them back to Java, but cannot
 name the type.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.OptionOf.html" title="class in be.imgn.script">TypeInfo.OptionOf</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.OptionOf.html" title="class in be.imgn.script">TypeInfo.OptionOf</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">An <code>Option&lt;T&gt;</code>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Other.html" title="class in be.imgn.script">TypeInfo.Other</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Other.html" title="class in be.imgn.script">TypeInfo.Other</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">Any other type, such as <code>Subscription</code> or <code>Coroutine</code>, a coroutine function's type, or a Java primitive type
 that is no script type (<code>double</code>, <code>short</code>, <code>byte</code>, <code>char</code>), which a member of a declared class takes or
 returns.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.ResultOf.html" title="class in be.imgn.script">TypeInfo.ResultOf</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.ResultOf.html" title="class in be.imgn.script">TypeInfo.ResultOf</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A <code>Result&lt;T, E&gt;</code>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Struct.html" title="class in be.imgn.script">TypeInfo.Struct</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/TypeInfo.Struct.html" title="class in be.imgn.script">TypeInfo.Struct</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A struct: a built-in vector type, a struct the engine declares, or a struct a module declares.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab5"><a href="be.imgn.script/be/imgn/script/UnsupportedSaveVersionException.html" title="class in be.imgn.script">UnsupportedSaveVersionException</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab5">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab5"><a href="be.imgn.script/be/imgn/script/UnsupportedSaveVersionException.html" title="class in be.imgn.script">UnsupportedSaveVersionException</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab5">
 <div class="block">Thrown when a save was written in a format version this library does not read: a later version, written by a
 newer library, or one older than the oldest it reads (<a href="be.imgn.script/be/imgn/script/SavedVm.html#parse(byte%5B%5D)"><code>SavedVm.parse(byte[])</code></a>).</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab1"><a href="be.imgn.script/be/imgn/script/ValueCodec.html" title="interface in be.imgn.script">ValueCodec&lt;T&gt;</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab1">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab1"><a href="be.imgn.script/be/imgn/script/ValueCodec.html" title="interface in be.imgn.script">ValueCodec&lt;T&gt;</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab1">
 <div class="block">Writes and reads the Java objects of one class that VM state holds, so that <a href="be.imgn.script/be/imgn/script/Vm.html#save()"><code>Vm.save()</code></a> can save them: a
 codec is registered on an engine under a name with <a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareCodec(java.lang.String,java.lang.Class,be.imgn.script.ValueCodec)"><code>Engine.Builder.declareCodec(String, Class, ValueCodec)</code></a>,
 and the name, not the class, goes into the save.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A VM: the long-lived state scripts run against.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">An immutable snapshot of a VM's definitions, taken with <a href="be.imgn.script/be/imgn/script/Vm.html#definitions()"><code>Vm.definitions()</code></a> or, for what every new VM of an
 engine starts with, <a href="be.imgn.script/be/imgn/script/Engine.html#definitions()"><code>Engine.definitions()</code></a>, against which <a href="be.imgn.script/be/imgn/script/Engine.html#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.compile(Source, VmDefinitions)</code></a> compiles on
 any thread.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A declared Java class, with the members scripts see through it: those it declares and those it inherits
 from declared supertypes, as its declaration and the engine's <a href="be.imgn.script/be/imgn/script/Engine.html#exposedMembersOnly()"><code>Engine.exposedMembersOnly()</code></a> leave them.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.ConstantDefinition.html" title="class in be.imgn.script">VmDefinitions.ConstantDefinition</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.ConstantDefinition.html" title="class in be.imgn.script">VmDefinitions.ConstantDefinition</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A global constant.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.EnumDefinition.html" title="class in be.imgn.script">VmDefinitions.EnumDefinition</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.EnumDefinition.html" title="class in be.imgn.script">VmDefinitions.EnumDefinition</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A Java enum mapped to a script enum.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.EventDefinition.html" title="class in be.imgn.script">VmDefinitions.EventDefinition</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.EventDefinition.html" title="class in be.imgn.script">VmDefinitions.EventDefinition</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">An event the engine declares, which modules handle with <code>on</code> and scripts raise through <code>events</code>.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.FieldDefinition.html" title="class in be.imgn.script">VmDefinitions.FieldDefinition</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.FieldDefinition.html" title="class in be.imgn.script">VmDefinitions.FieldDefinition</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A field of a declared class that scripts can read.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A host function scripts can call.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.HostArrayDefinition.html" title="class in be.imgn.script">VmDefinitions.HostArrayDefinition</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.HostArrayDefinition.html" title="class in be.imgn.script">VmDefinitions.HostArrayDefinition</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A host array the engine declares.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A constructor or a method of a declared class that scripts can call.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.html" title="class in be.imgn.script">VmDefinitions.StructDefinition</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.html" title="class in be.imgn.script">VmDefinitions.StructDefinition</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A struct that records stand for at the host boundary, with its fields.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.Field.html" title="class in be.imgn.script">VmDefinitions.StructDefinition.Field</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.Field.html" title="class in be.imgn.script">VmDefinitions.StructDefinition.Field</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A field of a struct.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.VariableDefinition.html" title="class in be.imgn.script">VmDefinitions.VariableDefinition</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmDefinitions.VariableDefinition.html" title="class in be.imgn.script">VmDefinitions.VariableDefinition</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A global variable the host defines.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmRandom.html" title="class in be.imgn.script">VmRandom</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/VmRandom.html" title="class in be.imgn.script">VmRandom</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">The random generator of a <a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script"><code>Vm</code></a>, returned by <a href="be.imgn.script/be/imgn/script/Vm.html#random()"><code>Vm.random()</code></a>: the generator scripts draw from with
 <code>random.nextI32</code>, <code>random.nextI64</code>, <code>random.nextF32</code> and <code>random.range</code>, so a host function such as a dice
 roller draws from the same sequence.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/Watch.html" title="class in be.imgn.script">Watch</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="be.imgn.script/be/imgn/script/Watch.html" title="class in be.imgn.script">Watch</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">A watch of a variable of a VM, or of a struct field inside one, created by <a href="be.imgn.script/be/imgn/script/Vm.html#watch(java.lang.String,java.lang.String,java.lang.Runnable)"><code>Vm.watch(String, String, Runnable)</code></a> or
 <a href="be.imgn.script/be/imgn/script/Vm.html#watch(java.lang.String,java.lang.Runnable)"><code>Vm.watch(String, Runnable)</code></a>: the VM calls its listener once the watched value changed.</div>
 </div>

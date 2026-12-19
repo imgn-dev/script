@@ -5,7 +5,7 @@
 <title>SyntaxNode (imgn script 0.1.0-SNAPSHOT API)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-<meta name="description" content="declaration: module: be.imgn.script, package: be.imgn.script, record: SyntaxNode">
+<meta name="description" content="declaration: module: be.imgn.script, package: be.imgn.script, class: SyntaxNode">
 <meta name="generator" content="javadoc/ClassWriter">
 <link rel="stylesheet" type="text/css" href="../../../../resource-files/jquery-ui.min.css">
 <link rel="stylesheet" type="text/css" href="../../../../resource-files/stylesheet.css">
@@ -54,21 +54,28 @@ loadScripts(document, 'script');</script>
 <div class="toc-header">Contents&nbsp;<input type="text" class="filter-input" disabled placeholder="Filter contents (type .)" aria-label="Filter table of contents" autocomplete="off" spellcheck="false"><input type="reset" class="reset-filter" disabled tabindex="-1" value="Reset"></div>
 <ol class="toc-list" tabindex="-1">
 <li><a href="#" tabindex="0">Description</a></li>
+<li><a href="#nested-class-summary" tabindex="0">Nested Class Summary</a></li>
 <li><a href="#constructor-summary" tabindex="0">Constructor Summary</a></li>
 <li><a href="#method-summary" tabindex="0">Method Summary</a></li>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
-<li><a href="#%3Cinit%3E(java.lang.String,be.imgn.script.SourceLocation,java.util.List)" tabindex="0">SyntaxNode(String, SourceLocation, List)</a></li>
+<li><a href="#%3Cinit%3E(be.imgn.script.SyntaxNode.Kind,be.imgn.script.SyntaxNode.Role,be.imgn.script.SourceLocation,java.util.List,java.lang.String,java.lang.Object,java.util.Set)" tabindex="0">SyntaxNode(SyntaxNode.Kind, SyntaxNode.Role, SourceLocation, List, String, Object, Set)</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
-<li><a href="#toString()" tabindex="0">toString()</a></li>
-<li><a href="#hashCode()" tabindex="0">hashCode()</a></li>
-<li><a href="#equals(java.lang.Object)" tabindex="0">equals(Object)</a></li>
 <li><a href="#kind()" tabindex="0">kind()</a></li>
+<li><a href="#role()" tabindex="0">role()</a></li>
 <li><a href="#location()" tabindex="0">location()</a></li>
 <li><a href="#children()" tabindex="0">children()</a></li>
+<li><a href="#children(be.imgn.script.SyntaxNode.Role)" tabindex="0">children(SyntaxNode.Role)</a></li>
+<li><a href="#child(be.imgn.script.SyntaxNode.Role)" tabindex="0">child(SyntaxNode.Role)</a></li>
+<li><a href="#text()" tabindex="0">text()</a></li>
+<li><a href="#value()" tabindex="0">value()</a></li>
+<li><a href="#flags()" tabindex="0">flags()</a></li>
+<li><a href="#equals(java.lang.Object)" tabindex="0">equals(Object)</a></li>
+<li><a href="#hashCode()" tabindex="0">hashCode()</a></li>
+<li><a href="#toString()" tabindex="0">toString()</a></li>
 </ol>
 </li>
 </ol>
@@ -76,30 +83,35 @@ loadScripts(document, 'script');</script>
 <main role="main">
 <!-- ======== START OF CLASS DATA ======== -->
 <div class="header">
-<h1 title="Record Class SyntaxNode" class="title">Record Class SyntaxNode</h1>
+<h1 title="Class SyntaxNode" class="title">Class SyntaxNode</h1>
 </div>
 <div class="inheritance" title="Inheritance Tree"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">java.lang.Object</a>
-<div class="inheritance"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">java.lang.Record</a>
 <div class="inheritance">be.imgn.script.SyntaxNode</div>
 </div>
-</div>
 <section class="class-description" id="class-description">
-<dl class="notes">
-<dt>Record Components:</dt>
-<dd><code><span id="param-kind">kind</span></code> - the kind of construct</dd>
-<dd><code><span id="param-location">location</span></code> - where it is written, from its first to its last character</dd>
-<dd><code><span id="param-children">children</span></code> - the nodes of the constructs written in it, in source order</dd>
-</dl>
 <hr>
 <div class="horizontal-scroll">
-<div class="type-signature"><span class="modifiers">public record </span><span class="element-name type-name-label">SyntaxNode</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;kind, <a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&nbsp;location, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;&nbsp;children)
-<span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></span></div>
-<div class="block"><p>A node of a source's syntax tree (<a href="SourceAnalysis.html#syntaxTree()"><code>SourceAnalysis.syntaxTree()</code></a>): one per construct of the source, with its kind,
-its exact span and the nodes of the constructs written in it.</p>
-<p>The kind names the construct as the compiler's syntax tree does: <code>ModuleSyntax</code> for the whole source, then
-<code>FunctionDeclaration</code>, <code>VariableDeclaration</code>, <code>IfStatement</code>, <code>BinaryExpression</code>, <code>MatchArm</code>, <code>Named</code> (a type
-written with a name), and so on. New syntax appears as new kinds. A source with syntax errors still has a tree:
-what could not be parsed is an <code>ErrorExpression</code> or is missing, and the rest is there.</p>
+<div class="type-signature"><span class="modifiers">public final class </span><span class="element-name type-name-label">SyntaxNode</span>
+<span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span></div>
+<div class="block"><p>A node of a source's syntax tree (<a href="SourceAnalysis.html#syntaxTree()"><code>SourceAnalysis.syntaxTree()</code></a>): one per construct of the source, with its
+<a href="SyntaxNode.Kind.html" title="enum class in be.imgn.script">kind</a>, its exact span, the nodes of the constructs written in it, each with its <a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">role</a> in it, and
+the few attributes a construct has: the <a href="#text()">text</a> of a name or an operator, the <a href="#value()">value</a> of a
+literal and the <a href="SyntaxNode.Flag.html" title="enum class in be.imgn.script">flags</a> of its modifiers.</p>
+<p>The tree is stable API: the kinds, the roles and the attributes documented here keep their meaning, and a
+later version only adds kinds, roles and flags for new syntax. The documentation of each <a href="SyntaxNode.Kind.html" title="enum class in be.imgn.script"><code>SyntaxNode.Kind</code></a> lists the
+roles of its children and its attributes; a child that is not written is absent, as the type of <code>let x = 1;</code>.
+Names are nodes of their own, of kind <a href="SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>, so that both their text and their location are there:</p>
+<pre><code class="language-java">for (var item : analysis.syntaxTree().children()) {
+    if (item.kind() == SyntaxNode.Kind.VARIABLE_DECLARATION
+            &amp;&amp; item.flags().contains(SyntaxNode.Flag.EXPORTED)) {
+        var name = item.child(SyntaxNode.Role.NAME).flatMap(SyntaxNode::text).orElseThrow();
+        var value = item.child(SyntaxNode.Role.VALUE).flatMap(SyntaxNode::value);
+    }
+}
+</code></pre>
+<p>A source with syntax errors still has a tree: what could not be parsed is an <a href="SyntaxNode.Kind.html#ERROR_EXPRESSION"><code>SyntaxNode.Kind.ERROR_EXPRESSION</code></a> or is
+missing, and the rest is there.</p>
+<p>Nodes are immutable and compared by value, children included.</p>
 </div>
 <dl class="notes">
 <dt>Since:</dt>
@@ -109,6 +121,33 @@ what could not be parsed is an <code>ErrorExpression</code> or is missing, and t
 </section>
 <section class="summary">
 <ul class="summary-list">
+<!-- ======== NESTED CLASS SUMMARY ======== -->
+<li>
+<section class="nested-class-summary" id="nested-class-summary">
+<h2>Nested Class Summary</h2>
+<div class="caption"><span>Nested Classes</span></div>
+<div class="summary-table three-column-summary">
+<div class="table-header col-first">Modifier and Type</div>
+<div class="table-header col-second">Class</div>
+<div class="table-header col-last">Description</div>
+<div class="col-first even-row-color"><code>static enum&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="SyntaxNode.Flag.html" class="type-name-link" title="enum class in be.imgn.script">SyntaxNode.Flag</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">A modifier written on a construct, or a variant of its form.</div>
+</div>
+<div class="col-first odd-row-color"><code>static enum&nbsp;</code></div>
+<div class="col-second odd-row-color"><code><a href="SyntaxNode.Kind.html" class="type-name-link" title="enum class in be.imgn.script">SyntaxNode.Kind</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">The kind of construct a node is.</div>
+</div>
+<div class="col-first even-row-color"><code>static enum&nbsp;</code></div>
+<div class="col-second even-row-color"><code><a href="SyntaxNode.Role.html" class="type-name-link" title="enum class in be.imgn.script">SyntaxNode.Role</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">The role of a node in its parent: which part of its parent it is.</div>
+</div>
+</div>
+</section>
+</li>
 <!-- ======== CONSTRUCTOR SUMMARY ======== -->
 <li>
 <section class="constructor-summary" id="constructor-summary">
@@ -117,9 +156,13 @@ what could not be parsed is an <code>ErrorExpression</code> or is missing, and t
 <div class="summary-table two-column-summary">
 <div class="table-header col-first">Constructor</div>
 <div class="table-header col-last">Description</div>
-<div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(java.lang.String,be.imgn.script.SourceLocation,java.util.List)" class="member-name-link">SyntaxNode</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;kind,
+<div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(be.imgn.script.SyntaxNode.Kind,be.imgn.script.SyntaxNode.Role,be.imgn.script.SourceLocation,java.util.List,java.lang.String,java.lang.Object,java.util.Set)" class="member-name-link">SyntaxNode</a><wbr>(<a href="SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a>&nbsp;kind,
+ @Nullable <a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&nbsp;role,
  <a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&nbsp;location,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;&nbsp;children)</code></div>
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;&nbsp;children,
+ @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
+ @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;value,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a>&gt;&nbsp;flags)</code></div>
 <div class="col-last even-row-color">
 <div class="block">Creates a node.</div>
 </div>
@@ -137,35 +180,76 @@ what could not be parsed is an <code>ErrorExpression</code> or is missing, and t
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#child(be.imgn.script.SyntaxNode.Role)" class="member-name-link">child</a><wbr>(<a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&nbsp;role)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the first child of the role <code>role</code>: the part of this construct that role names, such as the
+<a href="SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a> of a declaration or the <a href="SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> of a field initialiser.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#children()" class="member-name-link">children</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the nodes of the constructs written in this one, whatever their roles, in source order.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#children()" class="member-name-link">children</a>()</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#children(be.imgn.script.SyntaxNode.Role)" class="member-name-link">children</a><wbr>(<a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&nbsp;role)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the value of the <a href="#param-children"><code>children</code></a> record component.</div>
+<div class="block">Returns the children of the role <code>role</code>, in source order: the parts of this construct that role names,
+such as the <a href="SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s of a function or the <a href="SyntaxNode.Role.html#FIELD"><code>SyntaxNode.Role.FIELD</code></a>s of a construction.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#equals(java.lang.Object)" class="member-name-link">equals</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;o)</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#equals(java.lang.Object)" class="member-name-link">equals</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Indicates whether some other object is "equal to" this one.</div>
+<div class="block">Returns whether <code>other</code> is a node with the same kind, role, location, children, text, value and flags.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final int</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hashCode()" class="member-name-link">hashCode</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a><wbr>&lt;<a href="SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#flags()" class="member-name-link">flags</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns a hash code value for this object.</div>
+<div class="block">Returns the flags of the node: the modifiers written on it, such as <code>export</code>.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#kind()" class="member-name-link">kind</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hashCode()" class="member-name-link">hashCode</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the value of the <a href="#param-kind"><code>kind</code></a> record component.</div>
+<div class="block">Returns a hash code of the components, children included.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#location()" class="member-name-link">location</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#kind()" class="member-name-link">kind</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the value of the <a href="#param-location"><code>location</code></a> record component.</div>
+<div class="block">Returns the kind of construct.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#location()" class="member-name-link">location</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns a string representation of this record class.</div>
+<div class="block">Returns where the node is written, from its first to its last character.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#role()" class="member-name-link">role</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the node's role in its parent: which part of its parent it is.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#text()" class="member-name-link">text</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the text of a name, or of an operator: a <a href="SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>'s identifier, or its segments joined by <code>.</code>
+for a module's name or a path (<code>monsters.skeleton</code>, <code>Outcome.Hit</code>); the name of a
+<a href="SyntaxNode.Kind.html#NAME_EXPRESSION"><code>SyntaxNode.Kind.NAME_EXPRESSION</code></a> or a <a href="SyntaxNode.Kind.html#BINDING_PATTERN"><code>SyntaxNode.Kind.BINDING_PATTERN</code></a>; the path of a <a href="SyntaxNode.Kind.html#PATH_PATTERN"><code>SyntaxNode.Kind.PATH_PATTERN</code></a> or a
+<a href="SyntaxNode.Kind.html#NUMERIC_CONSTANT_PATTERN"><code>SyntaxNode.Kind.NUMERIC_CONSTANT_PATTERN</code></a> (<code>i32.max</code>); the name of a <a href="SyntaxNode.Kind.html#NAMED_TYPE"><code>SyntaxNode.Kind.NAMED_TYPE</code></a>, with its module
+(<code>inv.Slot</code>); the operator of a <a href="SyntaxNode.Kind.html#UNARY_EXPRESSION"><code>SyntaxNode.Kind.UNARY_EXPRESSION</code></a>, a <a href="SyntaxNode.Kind.html#BINARY_EXPRESSION"><code>SyntaxNode.Kind.BINARY_EXPRESSION</code></a>, an
+<a href="SyntaxNode.Kind.html#ASSIGNMENT"><code>SyntaxNode.Kind.ASSIGNMENT</code></a> (<code>=</code>, <code>+=</code>) or an <a href="SyntaxNode.Kind.html#OPERATOR_DECLARATION"><code>SyntaxNode.Kind.OPERATOR_DECLARATION</code></a>.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the node as its kind, its role, its line and column, and its text, value and flags, without its
+children: <code>NAME (NAME) at 3:5 &quot;hp&quot;</code>.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#value()" class="member-name-link">value</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of a literal, as the compiler reads it: a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a> for a <a href="SyntaxNode.Kind.html#STRING_LITERAL"><code>SyntaxNode.Kind.STRING_LITERAL</code></a> or a
+<a href="SyntaxNode.Kind.html#STRING_PART"><code>SyntaxNode.Kind.STRING_PART</code></a>, its escapes decoded; an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link"><code>Integer</code></a> for an <code>i32</code> <a href="SyntaxNode.Kind.html#INTEGER_LITERAL"><code>SyntaxNode.Kind.INTEGER_LITERAL</code></a>, a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html" title="class or interface in java.lang" class="external-link"><code>Long</code></a> for an
+<code>i64</code> one, negated when <code>-</code> is written directly before it; a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Float.html" title="class or interface in java.lang" class="external-link"><code>Float</code></a> for a <a href="SyntaxNode.Kind.html#FLOAT_LITERAL"><code>SyntaxNode.Kind.FLOAT_LITERAL</code></a>; a
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link"><code>Boolean</code></a> for a <a href="SyntaxNode.Kind.html#BOOLEAN_LITERAL"><code>SyntaxNode.Kind.BOOLEAN_LITERAL</code></a>; and any of these for a <a href="SyntaxNode.Kind.html#LITERAL_PATTERN"><code>SyntaxNode.Kind.LITERAL_PATTERN</code></a>.</div>
 </div>
 </div>
 </div>
@@ -185,16 +269,30 @@ what could not be parsed is an <code>ErrorExpression</code> or is missing, and t
 <h2>Constructor Details</h2>
 <ul class="member-list">
 <li>
-<section class="detail" id="&lt;init&gt;(java.lang.String,be.imgn.script.SourceLocation,java.util.List)">
+<section class="detail" id="&lt;init&gt;(be.imgn.script.SyntaxNode.Kind,be.imgn.script.SyntaxNode.Role,be.imgn.script.SourceLocation,java.util.List,java.lang.String,java.lang.Object,java.util.Set)">
 <h3>SyntaxNode</h3>
 <div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">SyntaxNode</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;kind,
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">SyntaxNode</span><wbr><span class="parameters">(<a href="SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a>&nbsp;kind,
+ @Nullable <a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&nbsp;role,
  <a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a>&nbsp;location,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;&nbsp;children)</span></div>
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;&nbsp;children,
+ @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
+ @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;value,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a>&gt;&nbsp;flags)</span></div>
 <div class="block">Creates a node.</div>
 <dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>kind</code> - the kind of construct</dd>
+<dd><code>role</code> - its role in its parent, <code>null</code> for the root</dd>
+<dd><code>location</code> - where it is written, from its first to its last character</dd>
+<dd><code>children</code> - the nodes of the constructs written in it, in source order</dd>
+<dd><code>text</code> - the name or the operator it writes, <code>null</code> for a kind without one (see <a href="#text()"><code>text()</code></a>)</dd>
+<dd><code>value</code> - the value of a literal, <code>null</code> for a kind without one (see <a href="#value()"><code>value()</code></a>)</dd>
+<dd><code>flags</code> - its flags</dd>
 <dt>Throws:</dt>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument or a child is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>kind</code>, <code>location</code>, <code>children</code>, a child, <code>flags</code> or a flag is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>value</code> is neither <code>null</code> nor a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a>, an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link"><code>Integer</code></a>, a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html" title="class or interface in java.lang" class="external-link"><code>Long</code></a>, a
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Float.html" title="class or interface in java.lang" class="external-link"><code>Float</code></a> or a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link"><code>Boolean</code></a></dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -210,61 +308,31 @@ what could not be parsed is an <code>ErrorExpression</code> or is missing, and t
 <h2>Method Details</h2>
 <ul class="member-list">
 <li>
-<section class="detail" id="toString()">
-<h3>toString</h3>
-<div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">toString</span>()</div>
-<div class="block">Returns a string representation of this record class. The representation contains the name of the class, followed by the name and value of each of the record components.</div>
-<dl class="notes">
-<dt>Specified by:</dt>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html#toString()" title="class or interface in java.lang" class="external-link">toString</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></code></dd>
-<dt>Returns:</dt>
-<dd>a string representation of this object</dd>
-</dl>
-</div>
-</section>
-</li>
-<li>
-<section class="detail" id="hashCode()">
-<h3>hashCode</h3>
-<div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public final</span>&nbsp;<span class="return-type">int</span>&nbsp;<span class="element-name">hashCode</span>()</div>
-<div class="block">Returns a hash code value for this object. The value is derived from the hash code of each of the record components.</div>
-<dl class="notes">
-<dt>Specified by:</dt>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html#hashCode()" title="class or interface in java.lang" class="external-link">hashCode</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></code></dd>
-<dt>Returns:</dt>
-<dd>a hash code value for this object</dd>
-</dl>
-</div>
-</section>
-</li>
-<li>
-<section class="detail" id="equals(java.lang.Object)">
-<h3>equals</h3>
-<div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public final</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">equals</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;o)</span></div>
-<div class="block">Indicates whether some other object is "equal to" this one. The objects are equal if the other object is of the same class and if all the record components are equal. All components in this record class are compared with <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Objects.html#equals(java.lang.Object,java.lang.Object)" title="class or interface in java.util" class="external-link"><code>Objects::equals(Object,Object)</code></a>.</div>
-<dl class="notes">
-<dt>Specified by:</dt>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html#equals(java.lang.Object)" title="class or interface in java.lang" class="external-link">equals</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></code></dd>
-<dt>Parameters:</dt>
-<dd><code>o</code> - the object with which to compare</dd>
-<dt>Returns:</dt>
-<dd><code>true</code> if this object is the same as the <code>o</code> argument; <code>false</code> otherwise.</dd>
-</dl>
-</div>
-</section>
-</li>
-<li>
 <section class="detail" id="kind()">
 <h3>kind</h3>
 <div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">kind</span>()</div>
-<div class="block">Returns the value of the <a href="#param-kind"><code>kind</code></a> record component.</div>
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></span>&nbsp;<span class="element-name">kind</span>()</div>
+<div class="block">Returns the kind of construct.</div>
 <dl class="notes">
 <dt>Returns:</dt>
-<dd>the value of the <a href="#param-kind"><code>kind</code></a> record component</dd>
+<dd>the kind</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="role()">
+<h3>role</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&gt;</span>&nbsp;<span class="element-name">role</span>()</div>
+<div class="block">Returns the node's role in its parent: which part of its parent it is.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the role, or empty for the root</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
 </dl>
 </div>
 </section>
@@ -274,10 +342,12 @@ what could not be parsed is an <code>ErrorExpression</code> or is missing, and t
 <h3>location</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></span>&nbsp;<span class="element-name">location</span>()</div>
-<div class="block">Returns the value of the <a href="#param-location"><code>location</code></a> record component.</div>
+<div class="block">Returns where the node is written, from its first to its last character.</div>
 <dl class="notes">
 <dt>Returns:</dt>
-<dd>the value of the <a href="#param-location"><code>location</code></a> record component</dd>
+<dd>the location</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
 </dl>
 </div>
 </section>
@@ -287,10 +357,158 @@ what could not be parsed is an <code>ErrorExpression</code> or is missing, and t
 <h3>children</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;</span>&nbsp;<span class="element-name">children</span>()</div>
-<div class="block">Returns the value of the <a href="#param-children"><code>children</code></a> record component.</div>
+<div class="block">Returns the nodes of the constructs written in this one, whatever their roles, in source order.</div>
 <dl class="notes">
 <dt>Returns:</dt>
-<dd>the value of the <a href="#param-children"><code>children</code></a> record component</dd>
+<dd>the children, unmodifiable; empty for a leaf</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="children(be.imgn.script.SyntaxNode.Role)">
+<h3>children</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;</span>&nbsp;<span class="element-name">children</span><wbr><span class="parameters">(<a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&nbsp;role)</span></div>
+<div class="block">Returns the children of the role <code>role</code>, in source order: the parts of this construct that role names,
+such as the <a href="SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s of a function or the <a href="SyntaxNode.Role.html#FIELD"><code>SyntaxNode.Role.FIELD</code></a>s of a construction.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>role</code> - the role</dd>
+<dt>Returns:</dt>
+<dd>the children, unmodifiable; empty if this node has none of that role</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>role</code> is <code>null</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="child(be.imgn.script.SyntaxNode.Role)">
+<h3>child</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a>&gt;</span>&nbsp;<span class="element-name">child</span><wbr><span class="parameters">(<a href="SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a>&nbsp;role)</span></div>
+<div class="block">Returns the first child of the role <code>role</code>: the part of this construct that role names, such as the
+<a href="SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a> of a declaration or the <a href="SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> of a field initialiser.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>role</code> - the role</dd>
+<dt>Returns:</dt>
+<dd>the child, or empty if this node has none of that role</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>role</code> is <code>null</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="text()">
+<h3>text</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">text</span>()</div>
+<div class="block">Returns the text of a name, or of an operator: a <a href="SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>'s identifier, or its segments joined by <code>.</code>
+for a module's name or a path (<code>monsters.skeleton</code>, <code>Outcome.Hit</code>); the name of a
+<a href="SyntaxNode.Kind.html#NAME_EXPRESSION"><code>SyntaxNode.Kind.NAME_EXPRESSION</code></a> or a <a href="SyntaxNode.Kind.html#BINDING_PATTERN"><code>SyntaxNode.Kind.BINDING_PATTERN</code></a>; the path of a <a href="SyntaxNode.Kind.html#PATH_PATTERN"><code>SyntaxNode.Kind.PATH_PATTERN</code></a> or a
+<a href="SyntaxNode.Kind.html#NUMERIC_CONSTANT_PATTERN"><code>SyntaxNode.Kind.NUMERIC_CONSTANT_PATTERN</code></a> (<code>i32.max</code>); the name of a <a href="SyntaxNode.Kind.html#NAMED_TYPE"><code>SyntaxNode.Kind.NAMED_TYPE</code></a>, with its module
+(<code>inv.Slot</code>); the operator of a <a href="SyntaxNode.Kind.html#UNARY_EXPRESSION"><code>SyntaxNode.Kind.UNARY_EXPRESSION</code></a>, a <a href="SyntaxNode.Kind.html#BINARY_EXPRESSION"><code>SyntaxNode.Kind.BINARY_EXPRESSION</code></a>, an
+<a href="SyntaxNode.Kind.html#ASSIGNMENT"><code>SyntaxNode.Kind.ASSIGNMENT</code></a> (<code>=</code>, <code>+=</code>) or an <a href="SyntaxNode.Kind.html#OPERATOR_DECLARATION"><code>SyntaxNode.Kind.OPERATOR_DECLARATION</code></a>.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the text, or empty for any other kind</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="value()">
+<h3>value</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;</span>&nbsp;<span class="element-name">value</span>()</div>
+<div class="block">Returns the value of a literal, as the compiler reads it: a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a> for a <a href="SyntaxNode.Kind.html#STRING_LITERAL"><code>SyntaxNode.Kind.STRING_LITERAL</code></a> or a
+<a href="SyntaxNode.Kind.html#STRING_PART"><code>SyntaxNode.Kind.STRING_PART</code></a>, its escapes decoded; an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link"><code>Integer</code></a> for an <code>i32</code> <a href="SyntaxNode.Kind.html#INTEGER_LITERAL"><code>SyntaxNode.Kind.INTEGER_LITERAL</code></a>, a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html" title="class or interface in java.lang" class="external-link"><code>Long</code></a> for an
+<code>i64</code> one, negated when <code>-</code> is written directly before it; a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Float.html" title="class or interface in java.lang" class="external-link"><code>Float</code></a> for a <a href="SyntaxNode.Kind.html#FLOAT_LITERAL"><code>SyntaxNode.Kind.FLOAT_LITERAL</code></a>; a
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link"><code>Boolean</code></a> for a <a href="SyntaxNode.Kind.html#BOOLEAN_LITERAL"><code>SyntaxNode.Kind.BOOLEAN_LITERAL</code></a>; and any of these for a <a href="SyntaxNode.Kind.html#LITERAL_PATTERN"><code>SyntaxNode.Kind.LITERAL_PATTERN</code></a>. A string with
+interpolations has no single value: its parts are the children of its <a href="SyntaxNode.Kind.html#INTERPOLATED_STRING"><code>SyntaxNode.Kind.INTERPOLATED_STRING</code></a>.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the value, or empty for any other kind, and for <code>null</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="flags()">
+<h3>flags</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a>&gt;</span>&nbsp;<span class="element-name">flags</span>()</div>
+<div class="block">Returns the flags of the node: the modifiers written on it, such as <code>export</code>.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the flags, unmodifiable; empty if it has none</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="equals(java.lang.Object)">
+<h3>equals</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">equals</span><wbr><span class="parameters">(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</span></div>
+<div class="block">Returns whether <code>other</code> is a node with the same kind, role, location, children, text, value and flags.</div>
+<dl class="notes">
+<dt>Overrides:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#equals(java.lang.Object)" title="class or interface in java.lang" class="external-link">equals</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></dd>
+<dt>Returns:</dt>
+<dd>whether they are equal</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="hashCode()">
+<h3>hashCode</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">int</span>&nbsp;<span class="element-name">hashCode</span>()</div>
+<div class="block">Returns a hash code of the components, children included.</div>
+<dl class="notes">
+<dt>Overrides:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#hashCode()" title="class or interface in java.lang" class="external-link">hashCode</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></dd>
+<dt>Returns:</dt>
+<dd>the hash code</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="toString()">
+<h3>toString</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">toString</span>()</div>
+<div class="block">Returns the node as its kind, its role, its line and column, and its text, value and flags, without its
+children: <code>NAME (NAME) at 3:5 &quot;hp&quot;</code>.</div>
+<dl class="notes">
+<dt>Overrides:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#toString()" title="class or interface in java.lang" class="external-link">toString</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></dd>
+<dt>Returns:</dt>
+<dd>the text</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
 </dl>
 </div>
 </section>

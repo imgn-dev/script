@@ -80,6 +80,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#call(java.lang.String,java.lang.String,java.lang.Object...)" tabindex="0">call(String, String, Object...)</a></li>
 <li><a href="#value(java.lang.String,java.lang.String)" tabindex="0">value(String, String)</a></li>
 <li><a href="#value(java.lang.String,java.lang.String,java.lang.Class)" tabindex="0">value(String, String, Class)</a></li>
+<li><a href="#optionalValue(java.lang.String,java.lang.String,java.lang.Class)" tabindex="0">optionalValue(String, String, Class)</a></li>
+<li><a href="#values(java.lang.String,java.lang.String,java.lang.Class)" tabindex="0">values(String, String, Class)</a></li>
 <li><a href="#exports(java.lang.String)" tabindex="0">exports(String)</a></li>
 <li><a href="#event(java.lang.String,java.lang.Class)" tabindex="0">event(String, Class)</a></li>
 <li><a href="#raise(java.lang.String,java.lang.Object...)" tabindex="0">raise(String, Object...)</a></li>
@@ -484,72 +486,81 @@ returns, in order.</div>
 every module charged since this VM's creation or the last <a href="#resetTimings()"><code>resetTimings()</code></a>, in installation order, a module
 reloaded, or removed and installed again, keeping its figures under its name.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#permitReplacement(java.lang.String,java.lang.String)" class="member-name-link">permitReplacement</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;path,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#optionalValue(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">optionalValue</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of an exported constant or module variable of an installed module, as <code>type</code>, or empty
+for the <code>null</code> of a nullable type or the <code>None</code> of an <code>Option</code>: the reader of a value the module may leave
+out.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#permitReplacement(java.lang.String,java.lang.String)" class="member-name-link">permitReplacement</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;path,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Permits the module <code>moduleName</code> to replace the function at <code>path</code>, which the host defined in this VM or a
 module published, with a function it publishes there with <code>export global fn</code> (see the class description).</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#prepare()" class="member-name-link">prepare</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#prepare()" class="member-name-link">prepare</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Does ahead of time the one-time work of this VM's host paths, so that the game's first frames generate no
 class for them and allocate no more than later frames: a host calls it once its modules are loaded and its
 handles taken, during a loading screen, and again after a reload or a redefinition.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#raise(java.lang.String,java.lang.Object...)" class="member-name-link">raise</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;path,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#raise(java.lang.String,java.lang.Object...)" class="member-name-link">raise</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;path,
  @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>...&nbsp;arguments)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Raises an event the engine declares with boxed arguments: the convenient form of
 <a href="#event(java.lang.String,java.lang.Class)"><code>event(String, Class)</code></a> for tools and tests.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="VmRandom.html" title="class in be.imgn.script">VmRandom</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#random()" class="member-name-link">random</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="VmRandom.html" title="class in be.imgn.script">VmRandom</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#random()" class="member-name-link">random</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns this VM's random generator: the one scripts draw from with <code>random</code>, so that host functions, such as
 a dice roller, draw from the same deterministic sequence.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#reload(java.util.List)" class="member-name-link">reload</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#reload(java.util.List)" class="member-name-link">reload</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Reloads <code>sources</code> into this VM with <a href="Migration.html#DEFAULT"><code>Migration.DEFAULT</code></a>: compiles them for a reload against its definitions
 (<a href="Engine.html#compileReload(java.util.List,be.imgn.script.VmDefinitions)"><code>Engine.compileReload(List, VmDefinitions)</code></a>), then installs them (<a href="#installReload(java.util.List,be.imgn.script.Migration)"><code>installReload(List, Migration)</code></a>).</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#reload(java.util.List,be.imgn.script.Migration)" class="member-name-link">reload</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#reload(java.util.List,be.imgn.script.Migration)" class="member-name-link">reload</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="Source.html" title="class in be.imgn.script">Source</a>&gt;&nbsp;sources,
  <a href="Migration.html" title="interface in be.imgn.script">Migration</a>&nbsp;migration)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Reloads <code>sources</code> into this VM, asking <code>migration</code> how to resolve each mismatch: compiles them for a reload
 against its definitions (<a href="Engine.html#compileReload(java.util.List,be.imgn.script.VmDefinitions)"><code>Engine.compileReload(List, VmDefinitions)</code></a>), then installs them
 (<a href="#installReload(java.util.List,be.imgn.script.Migration)"><code>installReload(List, Migration)</code></a>).</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#resetTimings()" class="member-name-link">resetTimings</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#resetTimings()" class="member-name-link">resetTimings</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets every figure of <a href="#moduleTimings()"><code>moduleTimings()</code></a> and <a href="#entryPointTimings()"><code>entryPointTimings()</code></a> back to 0; a host wanting figures per frame
 can instead subtract two of their snapshots.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#restore(be.imgn.script.SavedVm,java.util.List)" class="member-name-link">restore</a><wbr>(<a href="SavedVm.html" title="class in be.imgn.script">SavedVm</a>&nbsp;save,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#restore(be.imgn.script.SavedVm,java.util.List)" class="member-name-link">restore</a><wbr>(<a href="SavedVm.html" title="class in be.imgn.script">SavedVm</a>&nbsp;save,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a>&gt;&nbsp;modules)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Restores <code>save</code> into this VM with <code>modules</code>, resolving every mismatch between the save and the modules with
 <a href="Migration.html#DEFAULT"><code>Migration.DEFAULT</code></a>: the same as <code>restore(save, modules, Migration.DEFAULT)</code>.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#restore(be.imgn.script.SavedVm,java.util.List,be.imgn.script.Migration)" class="member-name-link">restore</a><wbr>(<a href="SavedVm.html" title="class in be.imgn.script">SavedVm</a>&nbsp;save,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Mismatch.html" title="interface in be.imgn.script">Mismatch</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#restore(be.imgn.script.SavedVm,java.util.List,be.imgn.script.Migration)" class="member-name-link">restore</a><wbr>(<a href="SavedVm.html" title="class in be.imgn.script">SavedVm</a>&nbsp;save,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="CompiledModule.html" title="class in be.imgn.script">CompiledModule</a>&gt;&nbsp;modules,
  <a href="Migration.html" title="interface in be.imgn.script">Migration</a>&nbsp;migration)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Restores <code>save</code> into this VM, a VM in which no module was ever installed, with <code>modules</code>, which the host
 compiled for it: binds the saved state to the modules, asking <code>migration</code> how to resolve each mismatch
 between them, and continues exactly where the saved VM stopped.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>byte[]</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#save()" class="member-name-link">save</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>byte[]</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#save()" class="member-name-link">save</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Saves this VM's state: the values of the variables of its installed modules, of its writable host variables
 of script-value types (<code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code>, their nullable forms, and structs whose fields
 are of such types), the collections, function values and subscriptions they reach, the subscriptions of its
@@ -559,71 +570,79 @@ events, its random generator if its engine has one, the host arrays the engine o
 variables, and the ended ones a handle or an owner still names), and the Java objects all of these hold,
 through the engine's codecs (<a href="Engine.Builder.html#declareCodec(java.lang.String,java.lang.Class,be.imgn.script.ValueCodec)"><code>Engine.Builder.declareCodec(String, Class, ValueCodec)</code></a>).</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>byte[]</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#save(java.util.Set)" class="member-name-link">save</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;moduleNames)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>byte[]</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#save(java.util.Set)" class="member-name-link">save</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;moduleNames)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Saves the state of the installed modules named <code>moduleNames</code> only, with everything else <a href="#save()"><code>save()</code></a> saves:
 the writable host variables, the host arrays, the random generator and the clock.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setEventTrapListener(be.imgn.script.EventTrapListener)" class="member-name-link">setEventTrapListener</a><wbr>(@Nullable <a href="EventTrapListener.html" title="interface in be.imgn.script">EventTrapListener</a>&nbsp;listener)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setEventTrapListener(be.imgn.script.EventTrapListener)" class="member-name-link">setEventTrapListener</a><wbr>(@Nullable <a href="EventTrapListener.html" title="interface in be.imgn.script">EventTrapListener</a>&nbsp;listener)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the listener that receives each trap of an event handler, or removes it.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setLimits(be.imgn.script.ResourceLimits)" class="member-name-link">setLimits</a><wbr>(<a href="ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a>&nbsp;limits)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setLimits(be.imgn.script.ResourceLimits)" class="member-name-link">setLimits</a><wbr>(<a href="ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a>&nbsp;limits)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the limits of the calls into this VM.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>long</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#size()" class="member-name-link">size</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>long</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#size()" class="member-name-link">size</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the size of this VM: the bytes of its live script data, in a model of what the data takes, which
 <a href="ResourceLimits.html#maxVmSize()"><code>ResourceLimits.maxVmSize()</code></a> limits.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;F&gt;&nbsp;F</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#snippet(be.imgn.script.CompiledSnippet,java.lang.Class)" class="member-name-link">snippet</a><wbr>(<a href="CompiledSnippet.html" title="class in be.imgn.script">CompiledSnippet</a>&nbsp;snippet,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;F&gt;&nbsp;F</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#snippet(be.imgn.script.CompiledSnippet,java.lang.Class)" class="member-name-link">snippet</a><wbr>(<a href="CompiledSnippet.html" title="class in be.imgn.script">CompiledSnippet</a>&nbsp;snippet,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;F&gt;&nbsp;functionalInterface)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Installs a snippet compiled by this VM's engine, and returns a handle on it: the same as
 <a href="#snippet(java.lang.String,java.lang.Class)"><code>snippet(String, Class)</code></a>, for a snippet compiled in the background with
 <a href="Engine.html#compileSnippet(java.lang.String,be.imgn.script.ScriptType,be.imgn.script.VmDefinitions)"><code>Engine.compileSnippet(String, ScriptType, VmDefinitions)</code></a>.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;F&gt;&nbsp;F</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#snippet(java.lang.String,java.lang.Class)" class="member-name-link">snippet</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;F&gt;&nbsp;F</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#snippet(java.lang.String,java.lang.Class)" class="member-name-link">snippet</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;F&gt;&nbsp;functionalInterface)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a handle on the snippet <code>text</code>: an instance of a host functional interface whose method evaluates the
 snippet on each call and returns its result.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>long</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticks()" class="member-name-link">ticks</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>long</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticks()" class="member-name-link">ticks</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the number of ticks this VM has run since it was created, or since the VM a restore brought back was
 created: on an engine whose clock counts ticks (<a href="Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), its clock; otherwise
 the number of calls of <a href="#advance(float)"><code>advance(float)</code></a>.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#transaction(java.lang.Runnable)" class="member-name-link">transaction</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;action)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#transaction(java.lang.Runnable)" class="member-name-link">transaction</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;action)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Runs <code>action</code> as one <strong>transactional call</strong>: if it returns, every change it made to this VM's state stays;
 if any throwable leaves it, a trap, an exception of the host or an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Error.html" title="class or interface in java.lang" class="external-link"><code>Error</code></a>, this VM's state is first put
 back to what it was when the transaction began, then the throwable is rethrown, unchanged.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#value(java.lang.String,java.lang.String)" class="member-name-link">value</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#value(java.lang.String,java.lang.String)" class="member-name-link">value</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of an exported constant or module variable of an installed module, in its default form: a
 new Java object that holds a copy of the value, never a view of the VM's storage.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;@Nullable T</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#value(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">value</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;T</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#value(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">value</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of an exported constant or module variable of an installed module, as <code>type</code>: a new Java
-object that holds a copy of the value, never a view of the VM's storage.</div>
+object that holds a copy of the value, never a view of the VM's storage, and never <code>null</code>.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#values(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">values</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;elementType)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the elements of an exported <code>List</code> or <code>Array</code> constant or variable of an installed module, each as
+<code>elementType</code>: a new unmodifiable list, never a view of the VM's storage, whose elements are never <code>null</code>.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="GlobalVariable.html" title="class in be.imgn.script">GlobalVariable</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#variable(java.lang.String)" class="member-name-link">variable</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
@@ -1071,7 +1090,8 @@ convenient form for lambdas.</p>
 vm.defineFunction(&quot;roll&quot;, Roll.class, dice -&gt; Dice.roll(dice));
 </code></pre>
 <p>The interface must be public, not sealed, in a package its module exports to everyone (any package on the
-class path), and have exactly one abstract method, not counting those that match a public method of
+class path), or opened to scripts by a lookup given to the engine builder (<a href="Engine.Builder.html#lookup(java.lang.invoke.MethodHandles.Lookup)"><code>Engine.Builder.lookup(MethodHandles.Lookup)</code></a>), and
+have exactly one abstract method, not counting those that match a public method of
 <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link"><code>Object</code></a>, such as a redeclared <code>equals</code>. That method's parameter and return types give the function's
 signature, as for <a href="#defineFunction(java.lang.String,java.lang.invoke.MethodHandle)"><code>defineFunction(String, MethodHandle)</code></a>. A generic interface's erased types do not map:
 <code>Supplier&lt;String&gt;</code> returns an <code>Object</code>, so a <code>string</code> result needs an interface of its own.</p>
@@ -1339,7 +1359,8 @@ function, which script code starts, the function's signature has a type the host
 receive (a sum type with fields, a <code>Result</code>, a <code>Map</code> parameter, a function type, a <code>Subscription</code>, or a
 struct without a primary record), or the interface's method does not match the function's signature,
 such as a record that is not the primary record of its struct, or a Java type a collection, an
-<code>Option</code> or an enum cannot cross as; the message then shows both</dd>
+<code>Option</code> or an enum cannot cross as; the message then says what differs, the text that
+<a href="CompiledModule.html#functionMismatch(java.lang.String,java.lang.Class)"><code>CompiledModule.functionMismatch(String, Class)</code></a> gives before installation</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -1413,7 +1434,8 @@ unmodifiable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.ba
 an enum whose variants have no fields, the constant of the Java enum mapped to it
 (<a href="Engine.Builder.html#mapEnum(java.lang.Class,java.lang.String)"><code>Engine.Builder.mapEnum(Class, String)</code></a>), or else the variant's name. <code>null</code> stands for the <code>null</code> of a
 nullable type, such as <code>string?</code>. A sum type with fields, a <code>Result</code>, a function type and a struct without a
-record cannot be read.</p>
+record cannot be read. The typed readers <a href="#value(java.lang.String,java.lang.String,java.lang.Class)"><code>value(String, String, Class)</code></a>, <a href="#optionalValue(java.lang.String,java.lang.String,java.lang.Class)">#optionalValue(String, String,
+Class)</a> and <a href="#values(java.lang.String,java.lang.String,java.lang.Class)"><code>values(String, String, Class)</code></a> give the value as the host's own type, without a cast.</p>
 <p>The host reads exported declarations only: the module's <code>export</code> is its interface, to the host as to other
 modules, and a declaration that is not exported can change or disappear in a reload without breaking it. A
 value read after a reload or a restore is the module's current one.</p>
@@ -1441,11 +1463,11 @@ during a restore, a variable new to the save whose initialiser has not run yet</
 <section class="detail" id="value(java.lang.String,java.lang.String,java.lang.Class)">
 <h3>value</h3>
 <div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type">@Nullable T</span>&nbsp;<span class="element-name">value</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type">T</span>&nbsp;<span class="element-name">value</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</span></div>
 <div class="block"><p>Returns the value of an exported constant or module variable of an installed module, as <code>type</code>: a new Java
-object that holds a copy of the value, never a view of the VM's storage.</p>
+object that holds a copy of the value, never a view of the VM's storage, and never <code>null</code>.</p>
 <pre><code class="language-java">// monsters.script: export const SKELETON: MonsterDef = MonsterDef { name: &quot;skeleton&quot;, health: 30 }
 MonsterDef skeleton = vm.value(&quot;monsters&quot;, &quot;SKELETON&quot;, MonsterDef.class);
 // export var spawnRates: Array&lt;i32&gt; = [3, 1, 4]
@@ -1458,11 +1480,16 @@ class, any record declared or mapped to a struct; for a <code>List</code> or an 
 element's form (<code>int[]</code>, <code>long[]</code>, <code>float[]</code>, <code>boolean[]</code>, <code>String[]</code>, a record's array, or arrays of those
 for nested collections) or an unmodifiable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link"><code>List</code></a> of the elements' default forms; for a <code>Map</code>, an
 unmodifiable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/SequencedMap.html" title="class or interface in java.util" class="external-link"><code>SequencedMap</code></a>; for an <code>Option</code>, an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link"><code>Optional</code></a>, an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link"><code>OptionalInt</code></a> for an
-<code>Option&lt;i32&gt;</code>, an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalLong.html" title="class or interface in java.util" class="external-link"><code>OptionalLong</code></a> for an <code>Option&lt;i64&gt;</code>, or the payload's own class, <code>null</code> for
-<code>none</code>, when the payload is a reference that cannot itself be <code>null</code>; for an enum whose variants have no
+<code>Option&lt;i32&gt;</code> or an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalLong.html" title="class or interface in java.util" class="external-link"><code>OptionalLong</code></a> for an <code>Option&lt;i64&gt;</code>; for an enum whose variants have no
 fields, the Java enum mapped to it (<a href="Engine.Builder.html#mapEnum(java.lang.Class,java.lang.String)"><code>Engine.Builder.mapEnum(Class, String)</code></a>) or <code>String</code> for the variant's
 name. <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link"><code>Object</code></a> gives the default form of <a href="#value(java.lang.String,java.lang.String)"><code>value(String, String)</code></a>. The rules on exported declarations, on
 copies and on reloads are those of <a href="#value(java.lang.String,java.lang.String)"><code>value(String, String)</code></a>.</p>
+<p>The value is never <code>null</code>, nor the elements of the array it is: a form that could read <code>null</code> is refused
+whatever the value is now, so that a module's change of value never breaks a host that read it before. Such
+are the forms of a nullable type, such as <code>string?</code> or a Java class's, of an <code>Option</code> read as its
+payload's own class (<code>MonsterDef</code> for an <code>Option&lt;MonsterDef&gt;</code>, <code>null</code> for <code>None</code>), and of a collection of
+those read as an array. <a href="#optionalValue(java.lang.String,java.lang.String,java.lang.Class)"><code>optionalValue(String, String, Class)</code></a> reads the first two as an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link"><code>Optional</code></a>, empty
+for <code>null</code> and <code>None</code>; <a href="#value(java.lang.String,java.lang.String)"><code>value(String, String)</code></a> reads them all, with <code>null</code>.</p>
 </div>
 <dl class="notes">
 <dt>Type Parameters:</dt>
@@ -1472,13 +1499,96 @@ copies and on reloads are those of <a href="#value(java.lang.String,java.lang.St
 <dd><code>name</code> - the name of the exported constant or variable</dd>
 <dd><code>type</code> - the class to read the value as</dd>
 <dt>Returns:</dt>
-<dd>the value, or <code>null</code> for the <code>null</code> of a nullable type or a <code>none</code> read as the payload's class</dd>
+<dd>the value</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if no module of that name is installed (a module whose top-level statements
+are running is not installed yet), the module declares no constant or module variable <code>name</code>, does not
+export it, <code>type</code> is a primitive class, or the value's type cannot cross to the host as <code>type</code>, or only
+in a form that can read <code>null</code>; the message then shows both</dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if this VM is unusable after a failed restore, or if a host function reads,
+during a restore, a variable new to the save whose initialiser has not run yet</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="optionalValue(java.lang.String,java.lang.String,java.lang.Class)">
+<h3>optionalValue</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;T&gt;</span>&nbsp;<span class="element-name">optionalValue</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</span></div>
+<div class="block"><p>Returns the value of an exported constant or module variable of an installed module, as <code>type</code>, or empty
+for the <code>null</code> of a nullable type or the <code>None</code> of an <code>Option</code>: the reader of a value the module may leave
+out.</p>
+<pre><code class="language-java">// monsters.script: export const BOSS: Option&lt;MonsterDef&gt; = None; export let title: string? = &quot;crypt&quot;;
+Optional&lt;MonsterDef&gt; boss = vm.optionalValue(&quot;monsters&quot;, &quot;BOSS&quot;, MonsterDef.class); // empty
+Optional&lt;String&gt; title = vm.optionalValue(&quot;monsters&quot;, &quot;title&quot;, String.class); // &quot;crypt&quot;
+</code></pre>
+<p><code>type</code> is the class of the value itself: of the payload of an <code>Option&lt;T&gt;</code>, such as <code>MonsterDef</code> or
+<code>Integer</code>, when <code>T</code> is not itself an <code>Option</code> nor nullable. Every other form is that of
+<a href="#value(java.lang.String,java.lang.String,java.lang.Class)"><code>value(String, String, Class)</code></a>, whose rules apply, and a value of a type that is neither nullable nor an
+<code>Option</code> is always present.</p>
+</div>
+<dl class="notes">
+<dt>Type Parameters:</dt>
+<dd><span id="optionalValue(java.lang.String,java.lang.String,java.lang.Class)-type-param-T"><code>T</code> - the type of the value</span></dd>
+<dt>Parameters:</dt>
+<dd><code>moduleName</code> - the name of the installed module</dd>
+<dd><code>name</code> - the name of the exported constant or variable</dd>
+<dd><code>type</code> - the class to read the value, or the payload of an <code>Option</code>, as</dd>
+<dt>Returns:</dt>
+<dd>the value, or empty for <code>null</code> or <code>None</code></dd>
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if no module of that name is installed (a module whose top-level statements
 are running is not installed yet), the module declares no constant or module variable <code>name</code>, does not
 export it, <code>type</code> is a primitive class, or the value's type cannot cross to the host as <code>type</code>; the
 message then shows both</dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if this VM is unusable after a failed restore, or if a host function reads,
+during a restore, a variable new to the save whose initialiser has not run yet</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="values(java.lang.String,java.lang.String,java.lang.Class)">
+<h3>values</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;T&gt;</span>&nbsp;<span class="element-name">values</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;moduleName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;elementType)</span></div>
+<div class="block"><p>Returns the elements of an exported <code>List</code> or <code>Array</code> constant or variable of an installed module, each as
+<code>elementType</code>: a new unmodifiable list, never a view of the VM's storage, whose elements are never <code>null</code>.</p>
+<pre><code class="language-java">// monsters.script: export let all: List&lt;MonsterDef&gt; = [SKELETON, GHOUL];
+List&lt;MonsterDef&gt; all = vm.values(&quot;monsters&quot;, &quot;all&quot;, MonsterDef.class);
+</code></pre>
+<p>Each element takes the form <a href="#value(java.lang.String,java.lang.String,java.lang.Class)"><code>value(String, String, Class)</code></a> gives a value of the element's type as
+<code>elementType</code>: a record declared or mapped to a struct, a box, <code>String</code>, a Java class, a Java enum or
+<code>String</code> for an enum, a Java array or a list for a nested collection. Its rules apply: an element type
+whose form could read <code>null</code>, such as <code>string?</code>, is refused.</p>
+</div>
+<dl class="notes">
+<dt>Type Parameters:</dt>
+<dd><span id="values(java.lang.String,java.lang.String,java.lang.Class)-type-param-T"><code>T</code> - the type of the elements</span></dd>
+<dt>Parameters:</dt>
+<dd><code>moduleName</code> - the name of the installed module</dd>
+<dd><code>name</code> - the name of the exported constant or variable</dd>
+<dd><code>elementType</code> - the class to read each element as</dd>
+<dt>Returns:</dt>
+<dd>the elements, in order; empty for an empty collection</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if no module of that name is installed (a module whose top-level statements
+are running is not installed yet), the module declares no constant or module variable <code>name</code>, does not
+export it, its type is no <code>List</code> nor <code>Array</code>, <code>elementType</code> is a primitive class, or the elements cannot
+cross to the host as <code>elementType</code>, or only in a form that can read <code>null</code>; the message then shows the
+types</dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if this VM is unusable after a failed restore, or if a host function reads,
 during a restore, a variable new to the save whose initialiser has not run yet</dd>
 <dt>Since:</dt>

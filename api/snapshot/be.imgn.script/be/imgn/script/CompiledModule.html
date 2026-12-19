@@ -61,6 +61,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#sourceName()" tabindex="0">sourceName()</a></li>
 <li><a href="#warnings()" tabindex="0">warnings()</a></li>
 <li><a href="#exports()" tabindex="0">exports()</a></li>
+<li><a href="#functionMismatch(java.lang.String,java.lang.Class)" tabindex="0">functionMismatch(String, Class)</a></li>
+<li><a href="#analysis()" tabindex="0">analysis()</a></li>
 </ol>
 </li>
 </ol>
@@ -104,11 +106,26 @@ unchanged; each VM defines its own classes from it. It is immutable and thread-s
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Export.html" title="class in be.imgn.script">Export</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exports()" class="member-name-link">exports</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="SourceAnalysis.html" title="class in be.imgn.script">SourceAnalysis</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#analysis()" class="member-name-link">analysis</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the analysis of the module's source, the one <a href="Engine.html#analyze(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.analyze(Source, VmDefinitions)</code></a> gives for the
+same source against the definitions it was compiled against: the same tokens, syntax tree, diagnostics (its
+warnings) and symbols, without parsing the source again.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Export.html" title="class in be.imgn.script">Export</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exports()" class="member-name-link">exports</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the module's exported declarations, in source order, with their kinds, types and locations: what
 <a href="Vm.html#exports(java.lang.String)"><code>Vm.exports(String)</code></a> lists once the module is installed, known here before any VM installs it.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#functionMismatch(java.lang.String,java.lang.Class)" class="member-name-link">functionMismatch</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;?&gt;&nbsp;functionalInterface)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns why the host could not take the exported function <code>functionName</code> through <code>functionalInterface</code>,
+known before any VM installs the module: what <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a> would throw, by exactly
+its rules, in a VM where the module is installed.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#moduleName()" class="member-name-link">moduleName</a>()</code></div>
@@ -199,6 +216,69 @@ unchanged; each VM defines its own classes from it. It is immutable and thread-s
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the exports, unmodifiable; empty if the module exports nothing</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="functionMismatch(java.lang.String,java.lang.Class)">
+<h3>functionMismatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">functionMismatch</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;?&gt;&nbsp;functionalInterface)</span></div>
+<div class="block"><p>Returns why the host could not take the exported function <code>functionName</code> through <code>functionalInterface</code>,
+known before any VM installs the module: what <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a> would throw, by exactly
+its rules, in a VM where the module is installed. A host checks a mod's functions with it when it loads
+them, and reports each wrong signature at the function's declaration (<a href="#exports()"><code>exports()</code></a>).</p>
+<pre><code class="language-java">// spells.script: export fn cost(level: i32) -&gt; i32 { ... }
+module.functionMismatch(&quot;cost&quot;, IntUnaryOperator.class); // empty
+module.functionMismatch(&quot;cost&quot;, IntSupplier.class);
+// &quot;cannot call function 'cost' of module 'spells' through java.util.function.IntSupplier: its method
+// getAsInt takes 0 parameters, and the function 1&quot;
+</code></pre>
+<p>The message says what differs: the number of parameters; a parameter, by its index and name, with its
+script type and the Java type the interface declares, or what it would have to be; or the result. A
+function the host cannot call at all, a coroutine function or one whose signature has a type that cannot
+cross to the host, has a message whatever the interface.</p>
+</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>functionName</code> - the name of the exported function</dd>
+<dd><code>functionalInterface</code> - the host functional interface, as <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a> takes it</dd>
+<dt>Returns:</dt>
+<dd>the message of what differs, or empty if the host can take the function through the interface</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>functionalInterface</code> is not a host functional interface, or the module
+exports no function <code>functionName</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="analysis()">
+<h3>analysis</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="SourceAnalysis.html" title="class in be.imgn.script">SourceAnalysis</a></span>&nbsp;<span class="element-name">analysis</span>()</div>
+<div class="block"><p>Returns the analysis of the module's source, the one <a href="Engine.html#analyze(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.analyze(Source, VmDefinitions)</code></a> gives for the
+same source against the definitions it was compiled against: the same tokens, syntax tree, diagnostics (its
+warnings) and symbols, without parsing the source again. A host that reads the syntax tree of the sources it
+compiles, to check their content, takes it from here rather than analysing them as well. For a module of a
+batch (<a href="Engine.html#compileAll(java.util.List,be.imgn.script.VmDefinitions)"><code>Engine.compileAll(List, VmDefinitions)</code></a>), the definitions are those of the batch plus the
+interfaces of the modules compiled before it, which it may import.</p>
+<p>The analysis is built the first time this method is called, from what compiling kept: the module's syntax
+tree is checked again to record the symbols of its names, which compiling does not record, and nothing is
+lowered or generated. Until then, a compiled module keeps its source's tokens and syntax tree and the
+snapshot of the definitions it was compiled against; afterwards, the analysis too, which is returned again
+on every call.</p>
+</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the analysis of the source</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

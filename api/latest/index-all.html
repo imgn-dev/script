@@ -76,6 +76,10 @@ ends at this tick among them.</div>
 (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>): runs <a href="be.imgn.script/be/imgn/script/Vm.html#advanceTick()"><code>Vm.advanceTick()</code></a> <code>count</code> times, each tick a host entry of its
 own, which grants its own shares of the budget in a metered engine.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ALIAS" class="member-name-link">ALIAS</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The name after <code>as</code> of an import, a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Source.html#allIn(java.nio.file.Path)" class="member-name-link">allIn(Path)</a> - Static method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Source.html" title="class in be.imgn.script">Source</a></dt>
 <dd>
 <div class="block">Returns the sources of every script under <code>root</code>, at any depth: the regular files whose names end with
@@ -106,10 +110,39 @@ charged, or around a frame, a test or a session.</div>
 <div class="block">Makes visible the methods and constructors whose parameters have generic types that erasure makes unsafe,
 such as <code>add(E)</code> of a <code>List&lt;E&gt;</code>, and makes writable the fields of such types.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ALTERNATIVE" class="member-name-link">ALTERNATIVE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">An alternative of a pattern with alternatives.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#ALTERNATIVE_PATTERN" class="member-name-link">ALTERNATIVE_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>a | b</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ALTERNATIVE"><code>SyntaxNode.Role.ALTERNATIVE</code></a>s.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/CompilationException.html#analyses()" class="member-name-link">analyses()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompilationException.html" title="class in be.imgn.script">CompilationException</a></dt>
+<dd>
+<div class="block">Returns the analyses of the sources that were compiled, each the one <a href="be.imgn.script/be/imgn/script/Engine.html#analyze(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.analyze(Source, VmDefinitions)</code></a>
+gives for the source against the definitions it was compiled against: its tokens, its syntax tree, its
+diagnostics and its symbols, so that a host can read the tree of a source that failed without parsing it
+again.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#analysis()" class="member-name-link">analysis()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
+<dd>
+<div class="block">Returns the analysis of the module's source, the one <a href="be.imgn.script/be/imgn/script/Engine.html#analyze(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.analyze(Source, VmDefinitions)</code></a> gives for the
+same source against the definitions it was compiled against: the same tokens, syntax tree, diagnostics (its
+warnings) and symbols, without parsing the source again.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Engine.html#analyze(be.imgn.script.Source,be.imgn.script.VmDefinitions)" class="member-name-link">analyze(Source, VmDefinitions)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
 <dd>
 <div class="block">Analyses <code>source</code> as a module against <code>definitions</code> for an editor: its tokens, its syntax tree, its
 diagnostics and the symbols of its names.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ARGUMENT" class="member-name-link">ARGUMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">An argument of a call or a <code>new</code>, or a pattern between the parentheses of a variant pattern.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ARM" class="member-name-link">ARM</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">An arm of an <code>if</code> or a <code>match</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/HostColumn.html#arrayClass()" class="member-name-link">arrayClass()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/HostColumn.html" title="class in be.imgn.script">HostColumn</a></dt>
 <dd>
@@ -118,6 +151,10 @@ diagnostics and the symbols of its names.</div>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.ArrayOf.html#%3Cinit%3E(be.imgn.script.TypeInfo)" class="member-name-link">ArrayOf(TypeInfo)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.ArrayOf.html" title="class in be.imgn.script">TypeInfo.ArrayOf</a></dt>
 <dd>
 <div class="block">Creates an array type.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#ASSIGNMENT" class="member-name-link">ASSIGNMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>target = value;</code> or a compound assignment, <code>target += value;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TARGET"><code>SyntaxNode.Role.TARGET</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a>.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:B">B</h2>
@@ -139,13 +176,42 @@ Class-File API and run against a persistent VM.</div>
 <dd>
 <div class="block">The embedding API of imgn script: engines, VMs, sources, diagnostics and traps.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BINARY_EXPRESSION" class="member-name-link">BINARY_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>left operator right</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#LEFT"><code>SyntaxNode.Role.LEFT</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RIGHT"><code>SyntaxNode.Role.RIGHT</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/HostArray.html#bind(int,java.lang.Object...)" class="member-name-link">bind(int, Object...)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/HostArray.html" title="class in be.imgn.script">HostArray</a></dt>
 <dd>
 <div class="block">Binds <code>columns</code>, the host's arrays, one per column in the order of <a href="be.imgn.script/be/imgn/script/HostArray.html#columns()"><code>HostArray.columns()</code></a>, and sets the length.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BINDING_PATTERN" class="member-name-link">BINDING_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A single name in a pattern, which binds the matched value or names a unit variant (<code>None</code>).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK" class="member-name-link">BLOCK</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A block, as a statement, as an expression or as a body: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#STATEMENT"><code>SyntaxNode.Role.STATEMENT</code></a>s, then <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> the
+expression written last without <code>;</code> (may lack).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY" class="member-name-link">BODY</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The body of a function, an operator, a lambda, a handler, a loop or an arm.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptType.html#BOOL" class="member-name-link">BOOL</a> - Static variable in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptType.html" title="class in be.imgn.script">ScriptType</a></dt>
 <dd>
 <div class="block">The boolean type <code>bool</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#BOOL" class="member-name-link">BOOL</a> - Static variable in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></dt>
+<dd>
+<div class="block">The type <code>bool</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BOOLEAN_LITERAL" class="member-name-link">BOOLEAN_LITERAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>true</code> or <code>false</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BREAK_STATEMENT" class="member-name-link">BREAK_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>break;</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#budgetOwner()" class="member-name-link">budgetOwner()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
 <dd>
@@ -165,7 +231,7 @@ module instead, unless the trap left an event handler, whose module it counts ag
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#%3Cinit%3E(java.lang.String)" class="member-name-link">Builtin(String)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></dt>
 <dd>
-<div class="block">Creates a built-in type.</div>
+<div class="block">Creates a built-in type, equal to the constant of that name.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#BUILTIN" class="member-name-link">BUILTIN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
@@ -197,9 +263,17 @@ scripts can use <code>random</code>, and each of its VMs has a generator, <a hre
 <dd>
 <div class="block">Script code recursed too deeply: the thread's stack overflowed.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#CALL_EXPRESSION" class="member-name-link">CALL_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>callee(arguments)</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#CALLEE"><code>SyntaxNode.Role.CALLEE</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ARGUMENT"><code>SyntaxNode.Role.ARGUMENT</code></a>s.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ResourceLimits.html#callDepth()" class="member-name-link">callDepth()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/ResourceLimits.html#param-callDepth"><code>callDepth</code></a> record component.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#CALLEE" class="member-name-link">CALLEE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">What a call calls.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Timing.html#calls()" class="member-name-link">calls()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Timing.html" title="class in be.imgn.script">Timing</a></dt>
 <dd>
@@ -220,9 +294,19 @@ a changed coroutine function load cancelled.</div>
 <div class="block">Cancels every live coroutine that the module <code>module</code> started or whose function it defines, and returns how
 many it cancelled: the host's way to stop a misbehaving module's coroutines.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#children()" class="member-name-link">children()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#child(be.imgn.script.SyntaxNode.Role)" class="member-name-link">child(SyntaxNode.Role)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
 <dd>
-<div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SyntaxNode.html#param-children"><code>children</code></a> record component.</div>
+<div class="block">Returns the first child of the role <code>role</code>: the part of this construct that role names, such as the
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a> of a declaration or the <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> of a field initialiser.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#children()" class="member-name-link">children()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dd>
+<div class="block">Returns the nodes of the constructs written in this one, whatever their roles, in source order.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#children(be.imgn.script.SyntaxNode.Role)" class="member-name-link">children(SyntaxNode.Role)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dd>
+<div class="block">Returns the children of the role <code>role</code>, in source order: the parts of this construct that role names,
+such as the <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s of a function or the <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#FIELD"><code>SyntaxNode.Role.FIELD</code></a>s of a construction.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ClassDeclaration.html" class="type-name-link" title="class in be.imgn.script">ClassDeclaration</a> - Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
@@ -281,6 +365,10 @@ new key; or, in an engine built with metering, an operation was about to make an
 longer than the limits allow (<a href="be.imgn.script/be/imgn/script/ResourceLimits.html#maxCollectionLength()"><code>ResourceLimits.maxCollectionLength()</code></a>), whose value is then the trap's
 <a href="be.imgn.script/be/imgn/script/ScriptTrap.html#limit()"><code>ScriptTrap.limit()</code></a>: <code>collection too large (limit 1000 elements)</code>.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html#column()" class="member-name-link">column()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a></dt>
+<dd>
+<div class="block">Returns the 1-based column where the frame's code stands on its line, counted in UTF-16 code units.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#column()" class="member-name-link">column()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SourceLocation.html#param-column"><code>column</code></a> record component.</div>
@@ -338,6 +426,10 @@ cache: its trailing expression, if it has a value, gives its result, whatever it
 <div class="block">Returns what completes the name being written at <code>line</code> and <code>column</code>, where a cursor is: the name that ends
 there or that the position is in, or a new one.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#CONDITION" class="member-name-link">CONDITION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The condition of an <code>if</code> arm, a <code>while</code> or a <code>wait until</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#console(java.lang.String)" class="member-name-link">console(String)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Runs the snippet <code>text</code> as a console line in the global scope, and returns the static type of its result and
@@ -371,14 +463,29 @@ which a host cannot receive, read as they do in a script.</div>
 <dd>
 <div class="block">A constant: of a module, or global.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#CONSTANT_DECLARATION" class="member-name-link">CONSTANT_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>const</code>, at the top level or in a block: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE"><code>SyntaxNode.Role.TYPE</code></a> (may lack), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> its
+initialiser.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.html#constants()" class="member-name-link">constants()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></dt>
 <dd>
 <div class="block">Returns the global constants, of the engine and of the VM, sorted by path.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#CONSTRUCTION_EXPRESSION" class="member-name-link">CONSTRUCTION_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>Path { field: value, ... }</code>, the construction of a struct or a variant: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATH"><code>SyntaxNode.Role.PATH</code></a> the type's
+path, a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME_EXPRESSION"><code>SyntaxNode.Kind.NAME_EXPRESSION</code></a> or a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MEMBER_ACCESS"><code>SyntaxNode.Kind.MEMBER_ACCESS</code></a> (<code>Outcome.Hit</code>), then <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#FIELD"><code>SyntaxNode.Role.FIELD</code></a>s each a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FIELD_INITIALIZER"><code>SyntaxNode.Kind.FIELD_INITIALIZER</code></a>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html#constructors()" class="member-name-link">constructors()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a></dt>
 <dd>
 <div class="block">Returns the constructors scripts can call with <code>new</code>, each named <code>new</code>; none for an interface or an
 abstract class.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#CONTINUE_STATEMENT" class="member-name-link">CONTINUE_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>continue;</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#CONVERSION_OUT_OF_RANGE" class="member-name-link">CONVERSION_OUT_OF_RANGE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
@@ -402,6 +509,10 @@ receives the saved value as a scalar host value and returns the current one.</di
 <dt><a href="be.imgn.script/be/imgn/script/ScriptFunction.Kind.html#COROUTINE" class="member-name-link">COROUTINE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptFunction.Kind.html" title="enum class in be.imgn.script">ScriptFunction.Kind</a></dt>
 <dd>
 <div class="block">A coroutine function.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#COROUTINE" class="member-name-link">COROUTINE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block"><code>coroutine</code> precedes <code>fn</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.CoroutineChanged.html#%3Cinit%3E(java.lang.String,java.lang.String)" class="member-name-link">CoroutineChanged(String, String)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.CoroutineChanged.html" title="class in be.imgn.script">Mismatch.CoroutineChanged</a></dt>
 <dd>
@@ -448,6 +559,17 @@ name and see every public member it declares or inherits from a declared class.<
 <dd>
 <div class="block">Registers <code>codec</code> under <code>name</code> for the Java objects of class <code>type</code>, so that <a href="be.imgn.script/be/imgn/script/Vm.html#save()"><code>Vm.save()</code></a> can
 save VM state that holds them, in cells, elements, fields and captures.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareEnum(java.lang.Class)" class="member-name-link">declareEnum(Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Declares the Java enum <code>type</code> with each of its constants exposed: the same as
+<code>declareEnum(type, declaration -&gt; {})</code>; see <a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareEnum(java.lang.Class,java.util.function.Consumer)"><code>Engine.Builder.declareEnum(Class, Consumer)</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareEnum(java.lang.Class,java.util.function.Consumer)" class="member-name-link">declareEnum(Class, Consumer)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Declares the Java enum <code>type</code> as <a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareClass(java.lang.Class,java.util.function.Consumer)"><code>Engine.Builder.declareClass(Class, Consumer)</code></a> does, with each of its constants
+exposed (<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#expose(java.lang.String...)"><code>ClassDeclaration.expose(String...)</code></a>) before <code>configuration</code> runs: scripts see the
+constants (<code>Element.FIRE</code>), and the other members <code>configuration</code> exposes.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareEvent(java.lang.String,be.imgn.script.ScriptType...)" class="member-name-link">declareEvent(String, ScriptType...)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
 <dd>
@@ -759,6 +881,12 @@ String)</a>), if it gave one.</div>
 <div class="block">Sets the description of the class, which <a href="be.imgn.script/be/imgn/script/VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with it, for the host's reference
 documentation or tooling; a later call replaces it.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#diagnostic(java.lang.String)" class="member-name-link">diagnostic(String)</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
+<dd>
+<div class="block">Returns the trap as an error of the script, under the host's code <code>code</code>, at <a href="be.imgn.script/be/imgn/script/ScriptTrap.html#location()"><code>ScriptTrap.location()</code></a>, with the trap's
+message and the source line it lies on: for a host that reports what went wrong while a module was
+installed, or called, as it reports the compiler's diagnostics.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Diagnostic.html" class="type-name-link" title="class in be.imgn.script">Diagnostic</a> - Record Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
 <div class="block">A problem the compiler found in a script: an error, which prevents the script from being loaded, or a warning.</div>
@@ -792,6 +920,10 @@ host, another module, a snippet, a function value or a Java callback, traps with
 <a href="be.imgn.script/be/imgn/script/TrapKind.html#MODULE_DISABLED"><code>TrapKind.MODULE_DISABLED</code></a>, and event dispatches skip its handlers and the handlers of other modules whose
 function is one of its own, without calling or reporting them, also in a dispatch that runs.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#DISCARD_STATEMENT" class="member-name-link">DISCARD_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>let _ = value;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Resolution.html#drop()" class="member-name-link">drop()</a> - Static method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Resolution.html" title="class in be.imgn.script">Resolution</a></dt>
 <dd>
 <div class="block">Drops what is missing: a module's state, a variable's, a host variable's, a field's or a host array's
@@ -809,6 +941,10 @@ a missing type is gone, so each holder whose saved type mentions it is asked abo
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/TypeInfo.ListOf.html#param-element"><code>element</code></a> record component.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ELEMENT" class="member-name-link">ELEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">An element of a list literal, or the element variable of a <code>for</code> loop.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/HostArray.html#elementType()" class="member-name-link">elementType()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/HostArray.html" title="class in be.imgn.script">HostArray</a></dt>
 <dd>
 <div class="block">Returns the type of the host array's elements, as the engine declared it.</div>
@@ -816,6 +952,14 @@ a missing type is gone, so each holder whose saved type mentions it is asked abo
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.HostArrayDefinition.html#elementType()" class="member-name-link">elementType()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.HostArrayDefinition.html" title="class in be.imgn.script">VmDefinitions.HostArrayDefinition</a></dt>
 <dd>
 <div class="block">Returns the type of the host array's elements.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ELSE" class="member-name-link">ELSE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The <code>else</code> block of an <code>if</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#EMPTY_TYPE" class="member-name-link">EMPTY_TYPE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">The empty type <code>()</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Inspection.Module.html#enabled()" class="member-name-link">enabled()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Inspection.Module.html" title="class in be.imgn.script">Inspection.Module</a></dt>
 <dd>
@@ -825,6 +969,10 @@ a missing type is gone, so each holder whose saved type mentions it is asked abo
 <dd>
 <div class="block">Enables the module <code>module</code> again (<a href="be.imgn.script/be/imgn/script/Vm.html#disableModule(java.lang.String)"><code>Vm.disableModule(String)</code></a>): its code runs and its handlers are called
 again.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#END" class="member-name-link">END</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The end of a range, or its high bound in a pattern.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#endOffset()" class="member-name-link">endOffset()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
@@ -839,6 +987,10 @@ structs (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="clas
 <dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html" class="type-name-link" title="class in be.imgn.script">Engine.Builder</a> - Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
 <div class="block">Builds an <a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script"><code>Engine</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ENTRY" class="member-name-link">ENTRY</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">An entry of a map literal.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#entryPoint()" class="member-name-link">entryPoint()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
 <dd>
@@ -861,6 +1013,11 @@ a call of a function value from Java, that function.</div>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#ENUM" class="member-name-link">ENUM</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
 <div class="block">A sum type, which the language declares with <code>enum</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#ENUM_DECLARATION" class="member-name-link">ENUM_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>enum Name { variants, methods, operators }</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VARIANT"><code>SyntaxNode.Role.VARIANT</code></a>s each a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#VARIANT_DECLARATION"><code>SyntaxNode.Kind.VARIANT_DECLARATION</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#METHOD"><code>SyntaxNode.Role.METHOD</code></a>s, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERATOR"><code>SyntaxNode.Role.OPERATOR</code></a>s.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.EnumConstantMissing.html#enumClass()" class="member-name-link">enumClass()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.EnumConstantMissing.html" title="class in be.imgn.script">Mismatch.EnumConstantMissing</a></dt>
 <dd>
@@ -899,6 +1056,10 @@ the same nullability.</div>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.html" title="class in be.imgn.script">SymbolInfo</a></dt>
 <dd>
 <div class="block">Returns whether <code>other</code> describes a symbol with the same components.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dd>
+<div class="block">Returns whether <code>other</code> is a node with the same kind, role, location, children, text, value and flags.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ConsoleResult.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ConsoleResult.html" title="class in be.imgn.script">ConsoleResult</a></dt>
 <dd>
@@ -1024,10 +1185,6 @@ the same nullability.</div>
 <dd>
 <div class="block">Indicates whether some other object is "equal to" this one.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
-<dd>
-<div class="block">Indicates whether some other object is "equal to" this one.</div>
-</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Timing.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Timing.html" title="class in be.imgn.script">Timing</a></dt>
 <dd>
 <div class="block">Indicates whether some other object is "equal to" this one.</div>
@@ -1101,6 +1258,10 @@ a module declares that the host's validation rejects, at the declaration <a href
 <dd>
 <div class="block">A problem that prevents the script from being loaded.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#ERROR_EXPRESSION" class="member-name-link">ERROR_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">What could not be parsed where an expression was expected.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#evaluate(java.lang.String)" class="member-name-link">evaluate(String)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Evaluates the snippet <code>text</code> with no stated result type, and returns its result: the convenient form for a
@@ -1129,6 +1290,11 @@ returns.</div>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#EVENT" class="member-name-link">EVENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
 <div class="block">An event of the engine.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#EVENT_HANDLER" class="member-name-link">EVENT_HANDLER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>on path(parameters) { body }</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a> the event's path without <code>events.</code>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s,
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.EventMissing.html#%3Cinit%3E(java.lang.String,java.lang.String)" class="member-name-link">EventMissing(String, String)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.EventMissing.html" title="class in be.imgn.script">Mismatch.EventMissing</a></dt>
 <dd>
@@ -1167,6 +1333,10 @@ module declares it, so that a host that checks a value can report its error at t
 <dd>
 <div class="block">Returns whether other modules can use the definition; always for a global.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#EXPORTED" class="member-name-link">EXPORTED</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block"><code>export</code> precedes the declaration (<code>export global</code> included).</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#exports()" class="member-name-link">exports()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
 <dd>
 <div class="block">Returns the module's exported declarations, in source order, with their kinds, types and locations: what
@@ -1197,12 +1367,20 @@ those.</div>
 <div class="block">Sets whether scripts see only the members of declared classes that their declarations expose; off by
 default, when a declaration that exposes nothing shows every public member.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#EXPRESSION_STATEMENT" class="member-name-link">EXPRESSION_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">An expression followed by <code>;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> the expression.</div>
+</dd>
 </dl>
 <h2 class="title" id="I:F">F</h2>
 <dl class="index">
 <dt><a href="be.imgn.script/be/imgn/script/ScriptType.html#F32" class="member-name-link">F32</a> - Static variable in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptType.html" title="class in be.imgn.script">ScriptType</a></dt>
 <dd>
 <div class="block">The 32-bit floating-point type <code>f32</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#F32" class="member-name-link">F32</a> - Static variable in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></dt>
+<dd>
+<div class="block">The type <code>f32</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Resolution.html#fail()" class="member-name-link">fail()</a> - Static method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Resolution.html" title="class in be.imgn.script">Resolution</a></dt>
 <dd>
@@ -1240,6 +1418,26 @@ dispatch went on after.</div>
 <dd>
 <div class="block">A field of a struct or of a variant.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#FIELD" class="member-name-link">FIELD</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A field of a struct or a variant declaration, a field initialiser of a construction, or a field
+pattern.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FIELD_DECLARATION" class="member-name-link">FIELD_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A field of a struct or of a variant, <code>name: type = default</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a> (lacking for a positional
+field of a variant, <code>Heal(i32)</code>), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE"><code>SyntaxNode.Role.TYPE</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> its default (may lack).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FIELD_INITIALIZER" class="member-name-link">FIELD_INITIALIZER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>name: value</code>, or the shorthand <code>name</code>, which reads the variable of that name: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>,
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> (lacking for the shorthand).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FIELD_PATTERN" class="member-name-link">FIELD_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>name: pattern</code>, or the shorthand <code>name</code>, which stands for <code>name: name</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATTERN"><code>SyntaxNode.Role.PATTERN</code></a>
+(lacking for the shorthand).</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.FieldAdded.html#%3Cinit%3E(java.lang.String,java.lang.String,java.lang.String)" class="member-name-link">FieldAdded(String, String, String)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.FieldAdded.html" title="class in be.imgn.script">Mismatch.FieldAdded</a></dt>
 <dd>
 <div class="block">Creates the mismatch.</div>
@@ -1264,9 +1462,27 @@ dispatch went on after.</div>
 <dd>
 <div class="block">Creates the mismatch.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#flags()" class="member-name-link">flags()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dd>
+<div class="block">Returns the flags of the node: the modifiers written on it, such as <code>export</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FLOAT_LITERAL" class="member-name-link">FLOAT_LITERAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A float literal, <code>1.5</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FOR_STATEMENT" class="member-name-link">FOR_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>for element in iterable { body }</code> or <code>for index, element in iterable { body }</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#INDEX"><code>SyntaxNode.Role.INDEX</code></a> a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LOOP_VARIABLE"><code>SyntaxNode.Kind.LOOP_VARIABLE</code></a> (may lack), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ELEMENT"><code>SyntaxNode.Role.ELEMENT</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LOOP_VARIABLE"><code>SyntaxNode.Kind.LOOP_VARIABLE</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ITERABLE"><code>SyntaxNode.Role.ITERABLE</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SavedVm.html#formatVersion()" class="member-name-link">formatVersion()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SavedVm.html" title="class in be.imgn.script">SavedVm</a></dt>
 <dd>
 <div class="block">Returns the version of the format the save was written in.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FROM_IMPORT" class="member-name-link">FROM_IMPORT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>from m import a, b;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#MODULE"><code>SyntaxNode.Role.MODULE</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>, then each imported name a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Inspection.Coroutine.html#function()" class="member-name-link">function()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Inspection.Coroutine.html" title="class in be.imgn.script">Inspection.Coroutine</a></dt>
 <dd>
@@ -1302,6 +1518,15 @@ functional interface whose method calls the function.</div>
 <dd>
 <div class="block">A function of a module.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FUNCTION_DECLARATION" class="member-name-link">FUNCTION_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>fn name(parameters) -&gt; type { body }</code>, a function or a method: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s,
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RESULT_TYPE"><code>SyntaxNode.Role.RESULT_TYPE</code></a> (may lack), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FUNCTION_TYPE" class="member-name-link">FUNCTION_TYPE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A function type, <code>fn(i32) -&gt; bool</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s each a type, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RESULT_TYPE"><code>SyntaxNode.Role.RESULT_TYPE</code></a> (may lack).</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#FUNCTION_UNAVAILABLE" class="member-name-link">FUNCTION_UNAVAILABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
 <div class="block">A function that is not available was called, from a script or from Java: a function value of a module whose
@@ -1309,6 +1534,12 @@ installation failed, whose functions never existed (milestone 6 design 2.5); a v
 a restore or reload made unavailable, or that a save held unavailable; or, after a reload, a function value
 only Java holds, a call site of a <code>Vm.function</code> handle or a published path whose function the reload
 removed, or whose layout or lambda body it changed (milestone 7 design 11.2).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#functionMismatch(java.lang.String,java.lang.Class)" class="member-name-link">functionMismatch(String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
+<dd>
+<div class="block">Returns why the host could not take the exported function <code>functionName</code> through <code>functionalInterface</code>,
+known before any VM installs the module: what <a href="be.imgn.script/be/imgn/script/Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a> would throw, by exactly
+its rules, in a VM where the module is installed.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.FunctionMissing.html#%3Cinit%3E(java.lang.String,java.lang.String,java.lang.String,java.lang.String)" class="member-name-link">FunctionMissing(String, String, String, String)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.FunctionMissing.html" title="class in be.imgn.script">Mismatch.FunctionMissing</a></dt>
 <dd>
@@ -1358,9 +1589,23 @@ type of a Java class the object itself; <code>null</code> only for a nullable ty
 <dd>
 <div class="block">Returns the message, which is never <code>null</code>.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#GLOBAL" class="member-name-link">GLOBAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block"><code>export global</code> precedes the declaration, which publishes it into the global scope.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#GLOBAL_VARIABLE" class="member-name-link">GLOBAL_VARIABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
 <div class="block">A global variable the host defines.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.html#globalDeclarations()" class="member-name-link">globalDeclarations()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
+<dd>
+<div class="block">Returns whether this engine lets modules publish declarations into the global scope with <code>export global</code>
+(<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#globalDeclarations(boolean)"><code>Engine.Builder.globalDeclarations(boolean)</code></a>).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#globalDeclarations(boolean)" class="member-name-link">globalDeclarations(boolean)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Sets whether modules may publish declarations into the global scope with <code>export global</code>, which they
+may by default.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Inspection.html#globals()" class="member-name-link">globals()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Inspection.html" title="class in be.imgn.script">Inspection</a></dt>
 <dd>
@@ -1370,6 +1615,10 @@ type of a Java class the object itself; <code>null</code> only for a nullable ty
 <dd>
 <div class="block">The host's handle on a global variable of a <a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script"><code>Vm</code></a>, returned by <a href="be.imgn.script/be/imgn/script/Vm.html#defineVariable(java.lang.String,be.imgn.script.ScriptType,java.lang.Object)"><code>Vm.defineVariable(String, ScriptType, Object)</code></a>,
 <a href="be.imgn.script/be/imgn/script/Vm.html#defineReadOnlyVariable(java.lang.String,be.imgn.script.ScriptType,java.lang.Object)"><code>Vm.defineReadOnlyVariable(String, ScriptType, Object)</code></a> and <a href="be.imgn.script/be/imgn/script/Vm.html#variable(java.lang.String)"><code>Vm.variable(String)</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#GUARD" class="member-name-link">GUARD</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The guard of a <code>match</code> arm, after <code>if</code>.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:H">H</h2>
@@ -1538,9 +1787,9 @@ type of a Java class the object itself; <code>null</code> only for a nullable ty
 <dd>
 <div class="block">Returns a hash code of the components.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#hashCode()" class="member-name-link">hashCode()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#hashCode()" class="member-name-link">hashCode()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
 <dd>
-<div class="block">Returns a hash code value for this object.</div>
+<div class="block">Returns a hash code of the components, children included.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Timing.html#hashCode()" class="member-name-link">hashCode()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Timing.html" title="class in be.imgn.script">Timing</a></dt>
 <dd>
@@ -1690,13 +1939,49 @@ trap's message is this exception's message alone, without the exception's class,
 <dd>
 <div class="block">The 32-bit signed integer type <code>i32</code>.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#I32" class="member-name-link">I32</a> - Static variable in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></dt>
+<dd>
+<div class="block">The type <code>i32</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptType.html#I64" class="member-name-link">I64</a> - Static variable in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptType.html" title="class in be.imgn.script">ScriptType</a></dt>
 <dd>
 <div class="block">The 64-bit signed integer type <code>i64</code>.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#I64" class="member-name-link">I64</a> - Static variable in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></dt>
+<dd>
+<div class="block">The type <code>i64</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceToken.Kind.html#IDENTIFIER" class="member-name-link">IDENTIFIER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceToken.Kind.html" title="enum class in be.imgn.script">SourceToken.Kind</a></dt>
 <dd>
 <div class="block">A name.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#IF" class="member-name-link">IF</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">An <code>if</code>, as a statement or as an expression: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ARM"><code>SyntaxNode.Role.ARM</code></a>s each an <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#IF_ARM"><code>SyntaxNode.Kind.IF_ARM</code></a>, the <code>if</code> then each
+<code>else if</code>, then <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ELSE"><code>SyntaxNode.Role.ELSE</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a> (may lack).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#IF_ARM" class="member-name-link">IF_ARM</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">An arm of an <code>if</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#CONDITION"><code>SyntaxNode.Role.CONDITION</code></a> a <code>bool</code> expression or a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LET_CONDITION"><code>SyntaxNode.Kind.LET_CONDITION</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.html#importRules()" class="member-name-link">importRules()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
+<dd>
+<div class="block">Returns the import rules of this engine (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#restrictImports(java.lang.String,java.lang.String...)"><code>Engine.Builder.restrictImports(String, String...)</code></a>): for each module
+prefix, the prefixes of the modules that the modules it covers may import, in the order they were first
+given, every prefix without a final <code>.</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#INCLUSIVE" class="member-name-link">INCLUSIVE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">The range includes its end, <code>..=</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#INDEX" class="member-name-link">INDEX</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The index of an index expression, or the index variable of a <code>for</code> loop.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#INDEX_EXPRESSION" class="member-name-link">INDEX_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>receiver[index]</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RECEIVER"><code>SyntaxNode.Role.RECEIVER</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#INDEX"><code>SyntaxNode.Role.INDEX</code></a>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#INDEX_OUT_OF_BOUNDS" class="member-name-link">INDEX_OUT_OF_BOUNDS</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
@@ -1757,11 +2042,20 @@ names installed in this VM, or additions.</div>
 <div class="block">An <code>i32</code> or <code>i64</code> division or remainder by zero, or a <code>math.mulDiv</code>, <code>math.mulDivRound</code> or <code>math.mulDivCeil</code>
 by zero.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#INTEGER_LITERAL" class="member-name-link">INTEGER_LITERAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">An integer literal, <code>42</code>, <code>-1</code>, <code>7i64</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#INTEGER_OVERFLOW" class="member-name-link">INTEGER_OVERFLOW</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
 <div class="block">An <code>i32</code> or <code>i64</code> operation whose exact result does not fit in its type: <code>+</code>, <code>-</code>, <code>*</code>, unary <code>-</code>, their
 compound assignments, <code>i32.min / -1</code>, <code>i64.min / -1</code>, <code>math.abs</code> of the minimum, <code>math.pow</code>, or a
 <code>math.mulDiv</code>, <code>math.mulDivRound</code> or <code>math.mulDivCeil</code> whose quotient does not fit.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#INTERPOLATED_STRING" class="member-name-link">INTERPOLATED_STRING</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A string with interpolations, <code>&quot;hp: ${hp}!&quot;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PART"><code>SyntaxNode.Role.PART</code></a>s alternating a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRING_PART"><code>SyntaxNode.Kind.STRING_PART</code></a> and an
+expression, starting and ending with a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRING_PART"><code>SyntaxNode.Kind.STRING_PART</code></a>, which may be empty.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#INVALID_ARGUMENT" class="member-name-link">INVALID_ARGUMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
@@ -1804,6 +2098,14 @@ library.</div>
 <dd>
 <div class="block">Returns whether scripts call it on the class rather than on an object: a static method; a constructor
 is neither.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ITEM" class="member-name-link">ITEM</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A top-level declaration, import, handler or statement of the <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MODULE"><code>SyntaxNode.Kind.MODULE</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ITERABLE" class="member-name-link">ITERABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">What a <code>for</code> loop iterates over.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:J">J</h2>
@@ -1857,6 +2159,10 @@ Java field held <code>null</code>, under a type declared non-null, or a record f
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/TypeInfo.MapOf.html#param-key"><code>key</code></a> record component.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#KEY" class="member-name-link">KEY</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The key of a map entry.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#KEY_NOT_FOUND" class="member-name-link">KEY_NOT_FOUND</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
 <div class="block">A map was read at a key it does not hold: <code>map[key]</code> read, or updated with a compound assignment
@@ -1890,9 +2196,9 @@ Java field held <code>null</code>, under a type declared non-null, or a record f
 <dd>
 <div class="block">Returns what the symbol is.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#kind()" class="member-name-link">kind()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#kind()" class="member-name-link">kind()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
 <dd>
-<div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SyntaxNode.html#param-kind"><code>kind</code></a> record component.</div>
+<div class="block">Returns the kind of construct.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:L">L</h2>
@@ -1905,13 +2211,26 @@ Java field held <code>null</code>, under a type declared non-null, or a record f
 <dd>
 <div class="block">A lambda.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LAMBDA" class="member-name-link">LAMBDA</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>fn(parameters) -&gt; type =&gt; body</code> or <code>fn(parameters) -&gt; type { body }</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s,
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RESULT_TYPE"><code>SyntaxNode.Role.RESULT_TYPE</code></a> (may lack), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> an expression or a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.LambdaSubstituted.html#%3Cinit%3E(java.lang.String,java.lang.String,boolean)" class="member-name-link">LambdaSubstituted(String, String, boolean)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.LambdaSubstituted.html" title="class in be.imgn.script">Mismatch.LambdaSubstituted</a></dt>
 <dd>
 <div class="block">Creates the mismatch.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#LEFT" class="member-name-link">LEFT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The left operand of a binary expression.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/HostArray.html#length()" class="member-name-link">length()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/HostArray.html" title="class in be.imgn.script">HostArray</a></dt>
 <dd>
 <div class="block">Returns the number of elements scripts see: the length the host set last, 0 until it binds arrays.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LET_CONDITION" class="member-name-link">LET_CONDITION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>let pattern = scrutinee</code>, the condition of an <code>if let</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATTERN"><code>SyntaxNode.Role.PATTERN</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#SCRUTINEE"><code>SyntaxNode.Role.SCRUTINEE</code></a>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#limit()" class="member-name-link">limit()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
 <dd>
@@ -1934,15 +2253,23 @@ default <a href="be.imgn.script/be/imgn/script/ResourceLimits.html#DEFAULT"><cod
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html#line()" class="member-name-link">line()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a></dt>
 <dd>
-<div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/ScriptStackFrame.html#param-line"><code>line</code></a> record component.</div>
+<div class="block">Returns the 1-based source line where the frame's code stands.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#line()" class="member-name-link">line()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SourceLocation.html#param-line"><code>line</code></a> record component.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LIST_LITERAL" class="member-name-link">LIST_LITERAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>[a, b, c]</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ELEMENT"><code>SyntaxNode.Role.ELEMENT</code></a>s.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.ListOf.html#%3Cinit%3E(be.imgn.script.TypeInfo)" class="member-name-link">ListOf(TypeInfo)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.ListOf.html" title="class in be.imgn.script">TypeInfo.ListOf</a></dt>
 <dd>
 <div class="block">Creates a list type.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LITERAL_PATTERN" class="member-name-link">LITERAL_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A literal in a pattern, never with interpolations.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#load(be.imgn.script.Source)" class="member-name-link">load(Source)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
@@ -1972,21 +2299,46 @@ returns, in order.</div>
 <dd>
 <div class="block">Returns where it is suspended, or the <code>wait</code> it resumed from while it runs.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html#location()" class="member-name-link">location()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/ScriptStackFrame.html#param-location"><code>location</code></a> record component.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#location()" class="member-name-link">location()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
 <dd>
-<div class="block">Returns where the fault happened: the source and line of the innermost script frame.</div>
+<div class="block">Returns where the fault happened: the position of the innermost script frame, the span of the expression
+that trapped (such as <code>gold / heroes.length</code> for a division by zero, <code>list[i]</code> for an index out of bounds,
+or the call of a host function that threw) in the source of the module whose code trapped, which
+<a href="be.imgn.script/be/imgn/script/ScriptTrap.html#moduleName()"><code>ScriptTrap.moduleName()</code></a> names.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceToken.html#location()" class="member-name-link">location()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceToken.html" title="class in be.imgn.script">SourceToken</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SourceToken.html#param-location"><code>location</code></a> record component.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#location()" class="member-name-link">location()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#location()" class="member-name-link">location()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
 <dd>
-<div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SyntaxNode.html#param-location"><code>location</code></a> record component.</div>
+<div class="block">Returns where the node is written, from its first to its last character.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#lookup(java.lang.invoke.MethodHandles.Lookup)" class="member-name-link">lookup(MethodHandles.Lookup)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Opens to scripts the types <code>lookup</code> can access: a record, enum, class or interface that is not
+public, or is nested in a class that is not, or whose package is not exported to the unnamed modules
+of script class loaders, which this builder would otherwise refuse.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LOOP_VARIABLE" class="member-name-link">LOOP_VARIABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A variable of a <code>for</code> loop, <code>name</code>, <code>var name</code> or <code>_</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a> (lacking for <code>_</code>).</div>
 </dd>
 </dl>
 <h2 class="title" id="I:M">M</h2>
 <dl class="index">
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MAP_ENTRY" class="member-name-link">MAP_ENTRY</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>key: value</code> in a map literal: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#KEY"><code>SyntaxNode.Role.KEY</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MAP_LITERAL" class="member-name-link">MAP_LITERAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>[&quot;a&quot;: 1, &quot;b&quot;: 2]</code> or <code>[:]</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ENTRY"><code>SyntaxNode.Role.ENTRY</code></a>s each a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MAP_ENTRY"><code>SyntaxNode.Kind.MAP_ENTRY</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#mapEnum(java.lang.Class,java.lang.String)" class="member-name-link">mapEnum(Class, String)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
 <dd>
 <div class="block">Maps the Java enum <code>enumClass</code> to the script enum <code>enumName</code>, the enum a module declares, named by
@@ -2025,6 +2377,15 @@ after this call.</div>
 does, with a description of the struct that <a href="be.imgn.script/be/imgn/script/VmDefinitions.html#structs()"><code>VmDefinitions.structs()</code></a> lists with it, unless the
 struct's declaration (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareStruct(java.lang.Class,java.lang.String,java.lang.String)"><code>Engine.Builder.declareStruct(Class, String, String)</code></a>) or an earlier mapping gives one.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MATCH" class="member-name-link">MATCH</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A <code>match</code>, as a statement or as an expression: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#SCRUTINEE"><code>SyntaxNode.Role.SCRUTINEE</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ARM"><code>SyntaxNode.Role.ARM</code></a>s each a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MATCH_ARM"><code>SyntaxNode.Kind.MATCH_ARM</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MATCH_ARM" class="member-name-link">MATCH_ARM</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>pattern =&gt; body</code> or <code>pattern if guard =&gt; body</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATTERN"><code>SyntaxNode.Role.PATTERN</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#GUARD"><code>SyntaxNode.Role.GUARD</code></a> (may lack),
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> an expression or a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ResourceLimits.html#maxCollectionLength()" class="member-name-link">maxCollectionLength()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/ResourceLimits.html#param-maxCollectionLength"><code>maxCollectionLength</code></a> record component.</div>
@@ -2045,6 +2406,10 @@ struct's declaration (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/ResourceLimits.html#param-maxVmSize"><code>maxVmSize</code></a> record component.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MEMBER_ACCESS" class="member-name-link">MEMBER_ACCESS</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>receiver.name</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RECEIVER"><code>SyntaxNode.Role.RECEIVER</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Diagnostic.html#message()" class="member-name-link">message()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/Diagnostic.html#param-message"><code>message</code></a> record component.</div>
@@ -2062,6 +2427,10 @@ default (milestone 8 design MS1).</div>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#METHOD" class="member-name-link">METHOD</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
 <div class="block">A method or an operator definition of a struct or a sum type.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#METHOD" class="member-name-link">METHOD</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A method of a struct or an enum.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html#methods()" class="member-name-link">methods()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a></dt>
 <dd>
@@ -2192,11 +2561,24 @@ publication comes from.</div>
 <dd>
 <div class="block">An imported module.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MODULE" class="member-name-link">MODULE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">The whole source, the root, spanning it all: each top-level declaration, import, handler and
+statement an <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ITEM"><code>SyntaxNode.Role.ITEM</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#MODULE" class="member-name-link">MODULE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The module an import names, a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#MODULE_DISABLED" class="member-name-link">MODULE_DISABLED</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
 <div class="block">A call reached the code of a module the host disabled (<a href="be.imgn.script/be/imgn/script/Vm.html#disableModule(java.lang.String)"><code>Vm.disableModule(String)</code></a>): a call of one of its
 functions, methods or operators, from the host, another module, a snippet, a function value or a Java
 callback.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MODULE_IMPORT" class="member-name-link">MODULE_IMPORT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>import m;</code> or <code>import m as n;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#MODULE"><code>SyntaxNode.Role.MODULE</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ALIAS"><code>SyntaxNode.Role.ALIAS</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a> (may lack).</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#MODULE_VARIABLE" class="member-name-link">MODULE_VARIABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
@@ -2240,11 +2622,24 @@ that wrote it: whole dotted names (<code>monsters.skeleton</code>); for a save o
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/Inspection.html#param-modules"><code>modules</code></a> record component.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.html#moduleState()" class="member-name-link">moduleState()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
+<dd>
+<div class="block">Returns whether this engine lets modules hold state of their own (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#moduleState(boolean)"><code>Engine.Builder.moduleState(boolean)</code></a>): declare
+top-level variables and coroutine functions.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#moduleState(boolean)" class="member-name-link">moduleState(boolean)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Sets whether modules may hold state of their own, which they may by default.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#moduleTimings()" class="member-name-link">moduleTimings()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Returns what each module consumed, in a VM of an engine built with timing (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#timing(boolean)"><code>Engine.Builder.timing(boolean)</code></a>):
 every module charged since this VM's creation or the last <a href="be.imgn.script/be/imgn/script/Vm.html#resetTimings()"><code>Vm.resetTimings()</code></a>, in installation order, a module
 reloaded, or removed and installed again, keeping its figures under its name.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#MUTABLE" class="member-name-link">MUTABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">The variable is declared with <code>var</code>: a mutable variable, or the element of a <code>for var</code> loop.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:N">N</h2>
@@ -2385,6 +2780,23 @@ reloaded, or removed and installed again, keeping its figures under its name.</d
 <dd>
 <div class="block">Sets the name scripts use for the class; by default, its simple name (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html#getSimpleName()" title="class or interface in java.lang" class="external-link"><code>Class.getSimpleName()</code></a>).</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME" class="member-name-link">NAME</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A name as written where it is declared or named as part of a construct: a declaration's name, a
+parameter's, a field's, a member's after <code>.</code>, an imported name, a module's name, a path.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME" class="member-name-link">NAME</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The name a construct declares or names, a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME_EXPRESSION" class="member-name-link">NAME_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A name used as a value, <code>hp</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAMED_TYPE" class="member-name-link">NAMED_TYPE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A type written with a name, <code>i32</code>, <code>Monster?</code>, <code>List&lt;i32&gt;</code>, <code>inv.Slot</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE_ARGUMENT"><code>SyntaxNode.Role.TYPE_ARGUMENT</code></a>s.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#NAMESPACE" class="member-name-link">NAMESPACE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
 <div class="block">A namespace of global definitions or events: <code>rules</code>, <code>events.entity</code>.</div>
@@ -2392,6 +2804,14 @@ reloaded, or removed and installed again, keeping its figures under its name.</d
 <dt><a href="be.imgn.script/be/imgn/script/Timing.html#nanoseconds()" class="member-name-link">nanoseconds()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Timing.html" title="class in be.imgn.script">Timing</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/Timing.html#param-nanoseconds"><code>nanoseconds</code></a> record component.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#NEGATED" class="member-name-link">NEGATED</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block"><code>-</code> is written before the numeric constant of a pattern.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NEW_EXPRESSION" class="member-name-link">NEW_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>new Type(arguments)</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE"><code>SyntaxNode.Role.TYPE</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAMED_TYPE"><code>SyntaxNode.Kind.NAMED_TYPE</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ARGUMENT"><code>SyntaxNode.Role.ARGUMENT</code></a>s.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/UnsupportedSaveVersionException.html#newestReadable()" class="member-name-link">newestReadable()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/UnsupportedSaveVersionException.html" title="class in be.imgn.script">UnsupportedSaveVersionException</a></dt>
 <dd>
@@ -2424,6 +2844,14 @@ in a script.</div>
 <div class="block">Makes the results of the methods and the types of the fields named <code>memberNames</code> non-null, whatever their
 annotations say.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NULL_LITERAL" class="member-name-link">NULL_LITERAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>null</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NULL_PATTERN" class="member-name-link">NULL_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>null</code> in a pattern.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptType.html#nullable()" class="member-name-link">nullable()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptType.html" title="class in be.imgn.script">ScriptType</a></dt>
 <dd>
 <div class="block">Returns the nullable form of this type, <code>T?</code>, whose values are this type's and <code>null</code>.</div>
@@ -2432,6 +2860,10 @@ annotations say.</div>
 <dd>
 <div class="block">Makes the results of the methods and the types of the fields named <code>memberNames</code> nullable, whatever their
 annotations say.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#NULLABLE" class="member-name-link">NULLABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">The type is followed by <code>?</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.NullableOf.html#%3Cinit%3E(be.imgn.script.TypeInfo)" class="member-name-link">NullableOf(TypeInfo)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.NullableOf.html" title="class in be.imgn.script">TypeInfo.NullableOf</a></dt>
 <dd>
@@ -2446,6 +2878,10 @@ non-null where no JSpecify annotation on the type and no <a href="be.imgn.script
 <dt><a href="be.imgn.script/be/imgn/script/SourceToken.Kind.html#NUMBER" class="member-name-link">NUMBER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceToken.Kind.html" title="enum class in be.imgn.script">SourceToken.Kind</a></dt>
 <dd>
 <div class="block">An integer or float literal.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NUMERIC_CONSTANT_PATTERN" class="member-name-link">NUMERIC_CONSTANT_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A numeric constant in a pattern, <code>i32.max</code>, <code>-f32.infinity</code>.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:O">O</h2>
@@ -2481,9 +2917,28 @@ without a listener keeps its first trap and at most 63 later ones as suppressed 
 <dd>
 <div class="block">Creates an opaque type.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERAND" class="member-name-link">OPERAND</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The operand of a unary expression, a <code>start</code> or a <code>wait</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceToken.Kind.html#OPERATOR" class="member-name-link">OPERATOR</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceToken.Kind.html" title="enum class in be.imgn.script">SourceToken.Kind</a></dt>
 <dd>
 <div class="block">An operator: arithmetic, comparison, logic, assignment and range operators.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERATOR" class="member-name-link">OPERATOR</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">An operator definition of a struct or an enum.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#OPERATOR_DECLARATION" class="member-name-link">OPERATOR_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>operator +(self, other: T) -&gt; T { body }</code> in a struct or an enum: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s,
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RESULT_TYPE"><code>SyntaxNode.Role.RESULT_TYPE</code></a> (may lack after a syntax error), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Vm.html#optionalValue(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">optionalValue(String, String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
+<dd>
+<div class="block">Returns the value of an exported constant or module variable of an installed module, as <code>type</code>, or empty
+for the <code>null</code> of a nullable type or the <code>None</code> of an <code>Option</code>: the reader of a value the module may leave
+out.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.OptionOf.html#%3Cinit%3E(be.imgn.script.TypeInfo)" class="member-name-link">OptionOf(TypeInfo)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.OptionOf.html" title="class in be.imgn.script">TypeInfo.OptionOf</a></dt>
 <dd>
@@ -2508,6 +2963,15 @@ without a listener keeps its first trap and at most 63 later ones as suppressed 
 <dd>
 <div class="block">A parameter of a function, a method, a lambda or a handler, <code>self</code> included.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#PARAMETER" class="member-name-link">PARAMETER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A parameter of a function, an operator, a lambda or a handler, or <code>self</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE"><code>SyntaxNode.Role.TYPE</code></a>
+(lacking for <code>self</code>, and for a lambda's or a handler's parameter written without its type).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER" class="member-name-link">PARAMETER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A parameter of a function, an operator, a lambda, a handler or a function type.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html#parameters()" class="member-name-link">parameters()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html" title="class in be.imgn.script">TypeInfo.FunctionOf</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html#param-parameters"><code>parameters</code></a> record component.</div>
@@ -2524,9 +2988,17 @@ without a listener keeps its first trap and at most 63 later ones as suppressed 
 <dd>
 <div class="block">Returns the types scripts pass, in order, with their nullness (<a href="be.imgn.script/be/imgn/script/TypeInfo.NullableOf.html" title="class in be.imgn.script"><code>TypeInfo.NullableOf</code></a>).</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#PARENTHESIZED_EXPRESSION" class="member-name-link">PARENTHESIZED_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>(inner)</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> the inner expression.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SavedVm.html#parse(byte%5B%5D)" class="member-name-link">parse(byte[])</a> - Static method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SavedVm.html" title="class in be.imgn.script">SavedVm</a></dt>
 <dd>
 <div class="block">Parses and checks <code>bytes</code>, a save written by <a href="be.imgn.script/be/imgn/script/Vm.html#save()"><code>Vm.save()</code></a> or <a href="be.imgn.script/be/imgn/script/Vm.html#save(java.util.Set)"><code>Vm.save(java.util.Set)</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PART" class="member-name-link">PART</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A part of a string with interpolations: a piece of text or an expression.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.CodecMissing.html#path()" class="member-name-link">path()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.CodecMissing.html" title="class in be.imgn.script">Mismatch.CodecMissing</a></dt>
 <dd>
@@ -2555,6 +3027,18 @@ without a listener keeps its first trap and at most 63 later ones as suppressed 
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.ValueRejected.html#path()" class="member-name-link">path()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.ValueRejected.html" title="class in be.imgn.script">Mismatch.ValueRejected</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/Mismatch.ValueRejected.html#param-path"><code>path</code></a> record component.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATH" class="member-name-link">PATH</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The path of the type a construction or a struct or variant pattern names.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#PATH_PATTERN" class="member-name-link">PATH_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A path of two or more names in a pattern, <code>Direction.NORTH</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATTERN" class="member-name-link">PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The pattern of a <code>match</code> arm, an <code>if let</code> or a field pattern.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#permitReplacement(java.lang.String,java.lang.String)" class="member-name-link">permitReplacement(String, String)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
@@ -2591,6 +3075,14 @@ handles taken, during a loading screen, and again after a reload or a redefiniti
 <dd>
 <div class="block">Returns this VM's random generator: the one scripts draw from with <code>random</code>, so that host functions, such as
 a dice roller, draw from the same deterministic sequence.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#RANGE_EXPRESSION" class="member-name-link">RANGE_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>start..end</code> or <code>start..=end</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#START"><code>SyntaxNode.Role.START</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#END"><code>SyntaxNode.Role.END</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#RANGE_PATTERN" class="member-name-link">RANGE_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>low..high</code> or <code>low..=high</code> in a pattern: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#START"><code>SyntaxNode.Role.START</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#END"><code>SyntaxNode.Role.END</code></a>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmRandom.html#rangeF32(float,float)" class="member-name-link">rangeF32(float, float)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmRandom.html" title="class in be.imgn.script">VmRandom</a></dt>
 <dd>
@@ -2647,6 +3139,10 @@ script.</div>
 <div class="block">Rebinds the values of a missing function to the named function <code>function</code> of the module <code>module</code>, of the
 same type; their captures are dropped, and the lambdas inside the missing function do not follow.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RECEIVER" class="member-name-link">RECEIVER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">What a member access or an index expression reads from.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Struct.html#records()" class="member-name-link">records()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Struct.html" title="class in be.imgn.script">TypeInfo.Struct</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/TypeInfo.Struct.html#param-records"><code>records</code></a> record component.</div>
@@ -2683,8 +3179,8 @@ the location, and the source line with the problem marked by carets.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#render()" class="member-name-link">render()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
 <dd>
-<div class="block">Returns the trap as a diagnostic of the script: <code>sourceName:line: message</code> at the innermost script frame,
-then one line per script frame, innermost first, as a Java stack trace shows them.</div>
+<div class="block">Returns the trap as a diagnostic of the script: <code>sourceName:line:column: message</code> at the innermost script
+frame, then one line per script frame, innermost first, as a Java stack trace shows them.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Resolution.html#replace(java.lang.Object)" class="member-name-link">replace(Object)</a> - Static method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Resolution.html" title="class in be.imgn.script">Resolution</a></dt>
 <dd>
@@ -2717,6 +3213,10 @@ can instead subtract two of their snapshots.</div>
 <dd>
 <div class="block">Creates limits.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#REST" class="member-name-link">REST</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">The struct pattern ends with <code>..</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#restore(be.imgn.script.SavedVm,java.util.List)" class="member-name-link">restore(SavedVm, List)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Restores <code>save</code> into this VM with <code>modules</code>, resolving every mismatch between the save and the modules with
@@ -2728,9 +3228,18 @@ can instead subtract two of their snapshots.</div>
 compiled for it: binds the saved state to the modules, asking <code>migration</code> how to resolve each mismatch
 between them, and continues exactly where the saved VM stopped.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#restrictImports(java.lang.String,java.lang.String...)" class="member-name-link">restrictImports(String, String...)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Adds an import rule: the modules whose name starts with <code>modulePrefix</code> may import only the modules
+whose name starts with one of <code>importablePrefixes</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html#result()" class="member-name-link">result()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html" title="class in be.imgn.script">TypeInfo.FunctionOf</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html#param-result"><code>result</code></a> record component.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RESULT_TYPE" class="member-name-link">RESULT_TYPE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The type written after <code>-&gt;</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.ResultOf.html#%3Cinit%3E(be.imgn.script.TypeInfo,be.imgn.script.TypeInfo)" class="member-name-link">ResultOf(TypeInfo, TypeInfo)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.ResultOf.html" title="class in be.imgn.script">TypeInfo.ResultOf</a></dt>
 <dd>
@@ -2744,12 +3253,24 @@ compiled with no stated type.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#resultType()" class="member-name-link">resultType()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></dt>
 <dd>
-<div class="block">Returns the function's result type, <a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script"><code>TypeInfo.Builtin</code></a> <code>()</code> for a function without a value.</div>
+<div class="block">Returns the function's result type, <a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#UNIT"><code>TypeInfo.Builtin.UNIT</code></a> for a function without a value.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html#resultType()" class="member-name-link">resultType()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></dt>
 <dd>
 <div class="block">Returns the type of a call, with its nullness: the class for a constructor, <code>()</code> for a method without
 a result, and a <a href="be.imgn.script/be/imgn/script/TypeInfo.ResultOf.html" title="class in be.imgn.script"><code>TypeInfo.ResultOf</code></a> when the declaration maps exceptions to results.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#RETURN_STATEMENT" class="member-name-link">RETURN_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>return;</code> or <code>return value;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> (may lack).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RIGHT" class="member-name-link">RIGHT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The right operand of a binary expression.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#role()" class="member-name-link">role()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dd>
+<div class="block">Returns the node's role in its parent: which part of its parent it is.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:S">S</h2>
@@ -2812,13 +3333,14 @@ stack frame names it (<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.ht
 <dd>
 <div class="block">One frame of a script's call stack, as reported by a <a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a>.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html#%3Cinit%3E(java.lang.String,java.lang.String,java.lang.String,int)" class="member-name-link">ScriptStackFrame(String, String, String, int)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html#%3Cinit%3E(java.lang.String,java.lang.String,be.imgn.script.SourceLocation)" class="member-name-link">ScriptStackFrame(String, String, SourceLocation)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a></dt>
 <dd>
 <div class="block">Creates a stack frame.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#scriptStackTrace()" class="member-name-link">scriptStackTrace()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
 <dd>
-<div class="block">Returns the script frames at the point of the fault, innermost first.</div>
+<div class="block">Returns the script frames at the point of the fault, innermost first, each with the position of its code:
+the expression that trapped for the innermost, the call the next frame runs for the others.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html" class="type-name-link" title="class in be.imgn.script">ScriptTrap</a> - Exception Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
@@ -2828,6 +3350,10 @@ stack frame names it (<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.ht
 <dd>
 <div class="block">A type of the script language, as the host API names it: the type of a global variable or constant, or the
 result type of a snippet.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#SCRUTINEE" class="member-name-link">SCRUTINEE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">What a <code>match</code> or an <code>if let</code> matches.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmRandom.html#seed(long)" class="member-name-link">seed(long)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmRandom.html" title="class in be.imgn.script">VmRandom</a></dt>
 <dd>
@@ -2876,6 +3402,10 @@ length, or to drop the last ones.</div>
 <dt><a href="be.imgn.script/be/imgn/script/Diagnostic.html#severity()" class="member-name-link">severity()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/Diagnostic.html#param-severity"><code>severity</code></a> record component.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#SHORTHAND" class="member-name-link">SHORTHAND</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">The field initialiser or field pattern is written as its name alone.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#size()" class="member-name-link">size()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
@@ -2938,7 +3468,7 @@ character offsets of the range.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html#sourceName()" class="member-name-link">sourceName()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a></dt>
 <dd>
-<div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/ScriptStackFrame.html#param-sourceName"><code>sourceName</code></a> record component.</div>
+<div class="block">Returns the name of the source the frame's code is in, as the host gave it, folders and all.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#sourceName()" class="member-name-link">sourceName()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
@@ -2956,6 +3486,14 @@ character offsets of the range.</div>
 <dd>
 <div class="block">What a token is.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#START" class="member-name-link">START</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The start of a range, or its low bound in a pattern.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#START_EXPRESSION" class="member-name-link">START_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>start f(arguments)</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERAND"><code>SyntaxNode.Role.OPERAND</code></a> the call.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#startOffset()" class="member-name-link">startOffset()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SourceLocation.html#param-startOffset"><code>startOffset</code></a> record component.</div>
@@ -2963,6 +3501,10 @@ character offsets of the range.</div>
 <dt><a href="be.imgn.script/be/imgn/script/Inspection.Coroutine.html#state()" class="member-name-link">state()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Inspection.Coroutine.html" title="class in be.imgn.script">Inspection.Coroutine</a></dt>
 <dd>
 <div class="block">Returns what it waits for, or <code>running</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#STATEMENT" class="member-name-link">STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A statement of a block.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/StateMismatchException.html" class="type-name-link" title="class in be.imgn.script">StateMismatchException</a> - Exception Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
@@ -2981,6 +3523,19 @@ character offsets of the range.</div>
 <dd>
 <div class="block">The string type <code>string</code>.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#STRING" class="member-name-link">STRING</a> - Static variable in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></dt>
+<dd>
+<div class="block">The type <code>string</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRING_LITERAL" class="member-name-link">STRING_LITERAL</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A string literal without interpolations, <code>&quot;north&quot;</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRING_PART" class="member-name-link">STRING_PART</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A piece of text of an <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#INTERPOLATED_STRING"><code>SyntaxNode.Kind.INTERPOLATED_STRING</code></a>, spanning with it the quote, <code>${</code> or <code>}</code> that bounds it,
+as its <a href="be.imgn.script/be/imgn/script/SourceToken.Kind.html#STRING"><code>SourceToken.Kind.STRING</code></a> token does.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#STRING_TOO_LARGE" class="member-name-link">STRING_TOO_LARGE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
 <div class="block">An operation was about to create a string longer than the limits allow (<a href="be.imgn.script/be/imgn/script/ResourceLimits.html#maxStringLength()"><code>ResourceLimits.maxStringLength()</code></a>),
@@ -2998,6 +3553,16 @@ substring or a text form.</div>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#STRUCT" class="member-name-link">STRUCT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
 <div class="block">A struct: of a module, or the engine's.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRUCT_DECLARATION" class="member-name-link">STRUCT_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>struct Name { fields, methods, operators }</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#FIELD"><code>SyntaxNode.Role.FIELD</code></a>s each a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FIELD_DECLARATION"><code>SyntaxNode.Kind.FIELD_DECLARATION</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#METHOD"><code>SyntaxNode.Role.METHOD</code></a>s each a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FUNCTION_DECLARATION"><code>SyntaxNode.Kind.FUNCTION_DECLARATION</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERATOR"><code>SyntaxNode.Role.OPERATOR</code></a>s each an
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#OPERATOR_DECLARATION"><code>SyntaxNode.Kind.OPERATOR_DECLARATION</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRUCT_PATTERN" class="member-name-link">STRUCT_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>Path { field, field: pattern, .. }</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATH"><code>SyntaxNode.Role.PATH</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#FIELD"><code>SyntaxNode.Role.FIELD</code></a>s each a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FIELD_PATTERN"><code>SyntaxNode.Kind.FIELD_PATTERN</code></a>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.html#structs()" class="member-name-link">structs()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></dt>
 <dd>
@@ -3032,22 +3597,40 @@ declared.</div>
 <dd>
 <div class="block">What a symbol is.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html" class="type-name-link" title="class in be.imgn.script">SyntaxNode</a> - Record Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html" class="type-name-link" title="class in be.imgn.script">SyntaxNode</a> - Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
-<div class="block">A node of a source's syntax tree (<a href="be.imgn.script/be/imgn/script/SourceAnalysis.html#syntaxTree()"><code>SourceAnalysis.syntaxTree()</code></a>): one per construct of the source, with its kind,
-its exact span and the nodes of the constructs written in it.</div>
+<div class="block">A node of a source's syntax tree (<a href="be.imgn.script/be/imgn/script/SourceAnalysis.html#syntaxTree()"><code>SourceAnalysis.syntaxTree()</code></a>): one per construct of the source, with its
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">kind</a>, its exact span, the nodes of the constructs written in it, each with its <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">role</a> in it, and
+the few attributes a construct has: the <a href="be.imgn.script/be/imgn/script/SyntaxNode.html#text()">text</a> of a name or an operator, the <a href="be.imgn.script/be/imgn/script/SyntaxNode.html#value()">value</a> of a
+literal and the <a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">flags</a> of its modifiers.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#%3Cinit%3E(java.lang.String,be.imgn.script.SourceLocation,java.util.List)" class="member-name-link">SyntaxNode(String, SourceLocation, List)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#%3Cinit%3E(be.imgn.script.SyntaxNode.Kind,be.imgn.script.SyntaxNode.Role,be.imgn.script.SourceLocation,java.util.List,java.lang.String,java.lang.Object,java.util.Set)" class="member-name-link">SyntaxNode(SyntaxNode.Kind, SyntaxNode.Role, SourceLocation, List, String, Object, Set)</a> - Constructor for class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
 <dd>
 <div class="block">Creates a node.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" class="type-name-link" title="enum class in be.imgn.script">SyntaxNode.Flag</a> - Enum Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
+<dd>
+<div class="block">A modifier written on a construct, or a variant of its form.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" class="type-name-link" title="enum class in be.imgn.script">SyntaxNode.Kind</a> - Enum Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
+<dd>
+<div class="block">The kind of construct a node is.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" class="type-name-link" title="enum class in be.imgn.script">SyntaxNode.Role</a> - Enum Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
+<dd>
+<div class="block">The role of a node in its parent: which part of its parent it is.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceAnalysis.html#syntaxTree()" class="member-name-link">syntaxTree()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceAnalysis.html" title="class in be.imgn.script">SourceAnalysis</a></dt>
 <dd>
-<div class="block">Returns the syntax tree of the source, whose root, of kind <code>ModuleSyntax</code>, spans the whole source.</div>
+<div class="block">Returns the syntax tree of the source, whose root, of kind <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#MODULE"><code>SyntaxNode.Kind.MODULE</code></a>, spans the whole source.</div>
 </dd>
 </dl>
 <h2 class="title" id="I:T">T</h2>
 <dl class="index">
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TARGET" class="member-name-link">TARGET</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">What an assignment writes.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/CompiledSnippet.html#text()" class="member-name-link">text()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledSnippet.html" title="class in be.imgn.script">CompiledSnippet</a></dt>
 <dd>
 <div class="block">Returns the snippet's text.</div>
@@ -3060,11 +3643,24 @@ its exact span and the nodes of the constructs written in it.</div>
 <dd>
 <div class="block">Returns the script text.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#text()" class="member-name-link">text()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dd>
+<div class="block">Returns the text of a name, or of an operator: a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>'s identifier, or its segments joined by <code>.</code>
+for a module's name or a path (<code>monsters.skeleton</code>, <code>Outcome.Hit</code>); the name of a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME_EXPRESSION"><code>SyntaxNode.Kind.NAME_EXPRESSION</code></a> or a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BINDING_PATTERN"><code>SyntaxNode.Kind.BINDING_PATTERN</code></a>; the path of a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#PATH_PATTERN"><code>SyntaxNode.Kind.PATH_PATTERN</code></a> or a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NUMERIC_CONSTANT_PATTERN"><code>SyntaxNode.Kind.NUMERIC_CONSTANT_PATTERN</code></a> (<code>i32.max</code>); the name of a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAMED_TYPE"><code>SyntaxNode.Kind.NAMED_TYPE</code></a>, with its module
+(<code>inv.Slot</code>); the operator of a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#UNARY_EXPRESSION"><code>SyntaxNode.Kind.UNARY_EXPRESSION</code></a>, a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BINARY_EXPRESSION"><code>SyntaxNode.Kind.BINARY_EXPRESSION</code></a>, an
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#ASSIGNMENT"><code>SyntaxNode.Kind.ASSIGNMENT</code></a> (<code>=</code>, <code>+=</code>) or an <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#OPERATOR_DECLARATION"><code>SyntaxNode.Kind.OPERATOR_DECLARATION</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#ticks()" class="member-name-link">ticks()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Returns the number of ticks this VM has run since it was created, or since the VM a restore brought back was
 created: on an engine whose clock counts ticks (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), its clock; otherwise
 the number of calls of <a href="be.imgn.script/be/imgn/script/Vm.html#advance(float)"><code>Vm.advance(float)</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#TICKS" class="member-name-link">TICKS</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">The <code>wait</code> waits a count of ticks, <code>wait 30 ticks;</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Engine.html#ticksPerSecond()" class="member-name-link">ticksPerSecond()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
 <dd>
@@ -3254,7 +3850,8 @@ it.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptStackFrame.html" title="class in be.imgn.script">ScriptStackFrame</a></dt>
 <dd>
-<div class="block">Returns the frame as <code>functionName (sourceName:line)</code>, in the manner of a Java stack trace.</div>
+<div class="block">Returns the frame as <code>functionName (sourceName:line:column)</code>, in the manner of a Java stack trace and of a
+diagnostic.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptType.html#toString()" class="member-name-link">toString()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptType.html" title="class in be.imgn.script">ScriptType</a></dt>
 <dd>
@@ -3276,9 +3873,10 @@ it.</div>
 <dd>
 <div class="block">Returns the symbol as <code>name: type [kind]</code>, with its module and the line and column of its definition.</div>
 </dd>
-<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#toString()" class="member-name-link">toString()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
 <dd>
-<div class="block">Returns a string representation of this record class.</div>
+<div class="block">Returns the node as its kind, its role, its line and column, and its text, value and flags, without its
+children: <code>NAME (NAME) at 3:5 &quot;hp&quot;</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Timing.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Timing.html" title="class in be.imgn.script">Timing</a></dt>
 <dd>
@@ -3470,6 +4068,19 @@ such as <code>double</code>, is <a href="be.imgn.script/be/imgn/script/TypeInfo.
 <dd>
 <div class="block">Returns the variable's type.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE" class="member-name-link">TYPE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The type written for a declaration, a parameter, a field or a type pattern, or the class of a <code>new</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE_ARGUMENT" class="member-name-link">TYPE_ARGUMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A type argument of a named type, between <code>&lt;</code> and <code>&gt;</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#TYPE_PATTERN" class="member-name-link">TYPE_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A type test, <code>Monster m</code> or <code>Hero _</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE"><code>SyntaxNode.Role.TYPE</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAMED_TYPE"><code>SyntaxNode.Kind.NAMED_TYPE</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a> the binding (lacking
+for <code>_</code>).</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.html" class="type-name-link" title="interface in be.imgn.script">TypeInfo</a> - Interface in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
 <div class="block">The structure of a script type, as the host sees it in the exports of a module (<a href="be.imgn.script/be/imgn/script/Export.html#type()"><code>Export.type()</code></a>) and in the
@@ -3482,7 +4093,8 @@ tell which Java type a value can be read as (<a href="be.imgn.script/be/imgn/scr
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" class="type-name-link" title="class in be.imgn.script">TypeInfo.Builtin</a> - Record Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
-<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type.</div>
+<div class="block">A built-in type: <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>bool</code>, <code>string</code> or <code>()</code>, the unit type, each a constant of this
+record, which a host compares types with: <code>type.equals(TypeInfo.Builtin.I32)</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.EnumType.html" class="type-name-link" title="class in be.imgn.script">TypeInfo.EnumType</a> - Record Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
@@ -3539,6 +4151,10 @@ returns.</div>
 </dl>
 <h2 class="title" id="I:U">U</h2>
 <dl class="index">
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#UNARY_EXPRESSION" class="member-name-link">UNARY_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>-operand</code> or <code>!operand</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERAND"><code>SyntaxNode.Role.OPERAND</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Resolution.html#unavailable()" class="member-name-link">unavailable()</a> - Static method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Resolution.html" title="class in be.imgn.script">Resolution</a></dt>
 <dd>
 <div class="block">Makes the values of a missing function unavailable: they load, and calling one traps with <code>function unavailable</code>.</div>
@@ -3546,6 +4162,10 @@ returns.</div>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.LambdaSubstituted.html#unique()" class="member-name-link">unique()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.LambdaSubstituted.html" title="class in be.imgn.script">Mismatch.LambdaSubstituted</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/Mismatch.LambdaSubstituted.html#param-unique"><code>unique</code></a> record component.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html#UNIT" class="member-name-link">UNIT</a> - Static variable in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.Builtin.html" title="class in be.imgn.script">TypeInfo.Builtin</a></dt>
+<dd>
+<div class="block">The unit type <code>()</code>: the result of a function without a value.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ResourceLimits.html#UNLIMITED" class="member-name-link">UNLIMITED</a> - Static variable in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a></dt>
 <dd>
@@ -3572,6 +4192,13 @@ newer library, or one older than the oldest it reads (<a href="be.imgn.script/be
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/Mismatch.ValueRejected.html#param-value"><code>value</code></a> record component.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.html#value()" class="member-name-link">value()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></dt>
+<dd>
+<div class="block">Returns the value of a literal, as the compiler reads it: a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link"><code>String</code></a> for a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRING_LITERAL"><code>SyntaxNode.Kind.STRING_LITERAL</code></a> or a
+<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#STRING_PART"><code>SyntaxNode.Kind.STRING_PART</code></a>, its escapes decoded; an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link"><code>Integer</code></a> for an <code>i32</code> <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#INTEGER_LITERAL"><code>SyntaxNode.Kind.INTEGER_LITERAL</code></a>, a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html" title="class or interface in java.lang" class="external-link"><code>Long</code></a> for an
+<code>i64</code> one, negated when <code>-</code> is written directly before it; a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Float.html" title="class or interface in java.lang" class="external-link"><code>Float</code></a> for a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FLOAT_LITERAL"><code>SyntaxNode.Kind.FLOAT_LITERAL</code></a>; a
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link"><code>Boolean</code></a> for a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BOOLEAN_LITERAL"><code>SyntaxNode.Kind.BOOLEAN_LITERAL</code></a>; and any of these for a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LITERAL_PATTERN"><code>SyntaxNode.Kind.LITERAL_PATTERN</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.MapOf.html#value()" class="member-name-link">value()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.MapOf.html" title="class in be.imgn.script">TypeInfo.MapOf</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/TypeInfo.MapOf.html#param-value"><code>value</code></a> record component.</div>
@@ -3592,7 +4219,13 @@ new Java object that holds a copy of the value, never a view of the VM's storage
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#value(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">value(String, String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Returns the value of an exported constant or module variable of an installed module, as <code>type</code>: a new Java
-object that holds a copy of the value, never a view of the VM's storage.</div>
+object that holds a copy of the value, never a view of the VM's storage, and never <code>null</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE" class="member-name-link">VALUE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">The value of a construct: an initialiser, a default, a field's value, an assigned value, a returned
+value, a map entry's value, a block's last expression, a parenthesised expression, the expression
+of a statement.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ValueCodec.html" class="type-name-link" title="interface in be.imgn.script">ValueCodec&lt;T&gt;</a> - Interface in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
@@ -3617,6 +4250,18 @@ and the name, not the class, goes into the save.</div>
 <div class="block">Returns the enum constant of this class with the specified name.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#valueOf(java.lang.String)" class="member-name-link">valueOf(String)</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
+<dd>
+<div class="block">Returns the enum constant of this class with the specified name.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#valueOf(java.lang.String)" class="member-name-link">valueOf(String)</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">Returns the enum constant of this class with the specified name.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#valueOf(java.lang.String)" class="member-name-link">valueOf(String)</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">Returns the enum constant of this class with the specified name.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#valueOf(java.lang.String)" class="member-name-link">valueOf(String)</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
 <dd>
 <div class="block">Returns the enum constant of this class with the specified name.</div>
 </dd>
@@ -3653,10 +4298,30 @@ the order they are declared.</div>
 <div class="block">Returns an array containing the constants of this enum class, in
 the order they are declared.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#values()" class="member-name-link">values()</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
+<dd>
+<div class="block">Returns an array containing the constants of this enum class, in
+the order they are declared.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#values()" class="member-name-link">values()</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">Returns an array containing the constants of this enum class, in
+the order they are declared.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#values()" class="member-name-link">values()</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">Returns an array containing the constants of this enum class, in
+the order they are declared.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#values()" class="member-name-link">values()</a> - Static method in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
 <div class="block">Returns an array containing the constants of this enum class, in
 the order they are declared.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Vm.html#values(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">values(String, String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
+<dd>
+<div class="block">Returns the elements of an exported <code>List</code> or <code>Array</code> constant or variable of an installed module, each as
+<code>elementType</code>: a new unmodifiable list, never a view of the VM's storage, whose elements are never <code>null</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.VariableMissing.html#variable()" class="member-name-link">variable()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.VariableMissing.html" title="class in be.imgn.script">Mismatch.VariableMissing</a></dt>
 <dd>
@@ -3675,6 +4340,11 @@ with <code>export global var</code>, which only that module changes: its handle'
 <dt><a href="be.imgn.script/be/imgn/script/Inspection.Kind.html#VARIABLE" class="member-name-link">VARIABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Inspection.Kind.html" title="enum class in be.imgn.script">Inspection.Kind</a></dt>
 <dd>
 <div class="block">A variable scripts can assign: a module's <code>var</code>, or a global variable that is not read-only.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#VARIABLE_DECLARATION" class="member-name-link">VARIABLE_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>let</code> or <code>var</code>, at the top level or in a block: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#TYPE"><code>SyntaxNode.Role.TYPE</code></a> (may lack), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VALUE"><code>SyntaxNode.Role.VALUE</code></a> its
+initialiser.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.VariableMissing.html#%3Cinit%3E(java.lang.String,java.lang.String,java.lang.String)" class="member-name-link">VariableMissing(String, String, String)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.VariableMissing.html" title="class in be.imgn.script">Mismatch.VariableMissing</a></dt>
 <dd>
@@ -3695,6 +4365,19 @@ with <code>export global var</code>, which only that module changes: its handle'
 <dt><a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html#VARIANT" class="member-name-link">VARIANT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SymbolInfo.Kind.html" title="enum class in be.imgn.script">SymbolInfo.Kind</a></dt>
 <dd>
 <div class="block">A variant of a sum type.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#VARIANT" class="member-name-link">VARIANT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
+<dd>
+<div class="block">A variant of an enum.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#VARIANT_DECLARATION" class="member-name-link">VARIANT_DECLARATION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block">A variant of an enum, <code>Hit { damage: i32 }</code>, <code>Heal(i32)</code> or <code>Miss</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#NAME"><code>SyntaxNode.Role.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#FIELD"><code>SyntaxNode.Role.FIELD</code></a>s each
+a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#FIELD_DECLARATION"><code>SyntaxNode.Kind.FIELD_DECLARATION</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#VARIANT_PATTERN" class="member-name-link">VARIANT_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>Path(patterns)</code>, <code>Some(x)</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATH"><code>SyntaxNode.Role.PATH</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#NAME"><code>SyntaxNode.Kind.NAME</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#ARGUMENT"><code>SyntaxNode.Role.ARGUMENT</code></a>s.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.VariantMissing.html#%3Cinit%3E(java.lang.String,java.lang.String)" class="member-name-link">VariantMissing(String, String)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.VariantMissing.html" title="class in be.imgn.script">Mismatch.VariantMissing</a></dt>
 <dd>
@@ -3786,6 +4469,18 @@ roller draws from the same sequence.</div>
 </dl>
 <h2 class="title" id="I:W">W</h2>
 <dl class="index">
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#WAIT_EXPRESSION" class="member-name-link">WAIT_EXPRESSION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>wait</code> where a value is expected, which is an error: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERAND"><code>SyntaxNode.Role.OPERAND</code></a> (lacking for <code>wait next</code>).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#WAIT_STATEMENT" class="member-name-link">WAIT_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>wait next;</code>, <code>wait operand;</code> or <code>wait count ticks;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#OPERAND"><code>SyntaxNode.Role.OPERAND</code></a> (lacking for <code>wait next;</code>).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#WAIT_UNTIL_STATEMENT" class="member-name-link">WAIT_UNTIL_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>wait until condition;</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#CONDITION"><code>SyntaxNode.Role.CONDITION</code></a>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Diagnostic.Severity.html#WARNING" class="member-name-link">WARNING</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.Severity.html" title="enum class in be.imgn.script">Diagnostic.Severity</a></dt>
 <dd>
 <div class="block">A likely mistake that does not prevent loading.</div>
@@ -3814,6 +4509,14 @@ inside it: <code>path</code> is the variable's name, optionally followed by stru
 <dd>
 <div class="block">A watch of a variable of a VM, or of a struct field inside one, created by <a href="be.imgn.script/be/imgn/script/Vm.html#watch(java.lang.String,java.lang.String,java.lang.Runnable)"><code>Vm.watch(String, String, Runnable)</code></a> or
 <a href="be.imgn.script/be/imgn/script/Vm.html#watch(java.lang.String,java.lang.Runnable)"><code>Vm.watch(String, Runnable)</code></a>: the VM calls its listener once the watched value changed.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#WHILE_STATEMENT" class="member-name-link">WHILE_STATEMENT</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>while condition { body }</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#CONDITION"><code>SyntaxNode.Role.CONDITION</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#WILDCARD_PATTERN" class="member-name-link">WILDCARD_PATTERN</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
+<dd>
+<div class="block"><code>_</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ResourceLimits.html#withAllocationBudget(long)" class="member-name-link">withAllocationBudget(long)</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ResourceLimits.html" title="class in be.imgn.script">ResourceLimits</a></dt>
 <dd>

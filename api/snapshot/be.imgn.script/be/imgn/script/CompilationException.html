@@ -58,6 +58,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#diagnostics()" tabindex="0">diagnostics()</a></li>
+<li><a href="#analyses()" tabindex="0">analyses()</a></li>
 </ol>
 </li>
 </ol>
@@ -112,9 +113,17 @@ them all at once.</div>
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#diagnostics()" class="member-name-link">diagnostics</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="SourceAnalysis.html" title="class in be.imgn.script">SourceAnalysis</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#analyses()" class="member-name-link">analyses</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the analyses of the sources that were compiled, each the one <a href="Engine.html#analyze(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.analyze(Source, VmDefinitions)</code></a>
+gives for the source against the definitions it was compiled against: its tokens, its syntax tree, its
+diagnostics and its symbols, so that a host can read the tree of a source that failed without parsing it
+again.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#diagnostics()" class="member-name-link">diagnostics</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns every diagnostic reported for the source, errors and warnings, in source order: by start, then in the
 order they were reported.</div>
 </div>
@@ -150,6 +159,30 @@ compiled, source after source in dependency order.</div>
 <dt>Returns:</dt>
 <dd>the diagnostics; empty only for an exception that went through Java serialization, which does not
 keep them (its message still lists them)</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="analyses()">
+<h3>analyses</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="SourceAnalysis.html" title="class in be.imgn.script">SourceAnalysis</a>&gt;</span>&nbsp;<span class="element-name">analyses</span>()</div>
+<div class="block">Returns the analyses of the sources that were compiled, each the one <a href="Engine.html#analyze(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.analyze(Source, VmDefinitions)</code></a>
+gives for the source against the definitions it was compiled against: its tokens, its syntax tree, its
+diagnostics and its symbols, so that a host can read the tree of a source that failed without parsing it
+again. For <a href="Engine.html#compile(be.imgn.script.Source,be.imgn.script.VmDefinitions)"><code>Engine.compile(Source, VmDefinitions)</code></a> and <a href="Vm.html#load(be.imgn.script.Source)"><code>Vm.load(Source)</code></a>, the source's; for a batch
+(<a href="Engine.html#compileAll(java.util.List,be.imgn.script.VmDefinitions)"><code>Engine.compileAll(List, VmDefinitions)</code></a>, <a href="Engine.html#compileReload(java.util.List,be.imgn.script.VmDefinitions)"><code>Engine.compileReload(List, VmDefinitions)</code></a> and the methods of
+<a href="Vm.html" title="class in be.imgn.script"><code>Vm</code></a> that call them), those of the sources compiled, in dependency order, a source with errors or not: a
+source not compiled, because it imports a source with errors or because sources import each other, has
+none. Each is built the first time this method is called, as <a href="CompiledModule.html#analysis()"><code>CompiledModule.analysis()</code></a> builds it; until
+then, the exception keeps each source's tokens and syntax tree and the definitions it was compiled against.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the analyses, unmodifiable; empty for a snippet, which is no module, and for an exception that
+went through Java serialization, which does not keep them</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

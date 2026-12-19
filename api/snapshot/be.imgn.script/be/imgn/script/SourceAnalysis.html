@@ -135,7 +135,7 @@ source order: by start, then in the order they were reported.</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#syntaxTree()" class="member-name-link">syntaxTree</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the syntax tree of the source, whose root, of kind <code>ModuleSyntax</code>, spans the whole source.</div>
+<div class="block">Returns the syntax tree of the source, whose root, of kind <a href="SyntaxNode.Kind.html#MODULE"><code>SyntaxNode.Kind.MODULE</code></a>, spans the whole source.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="SourceToken.html" title="class in be.imgn.script">SourceToken</a>&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#tokens()" class="member-name-link">tokens</a>()</code></div>
@@ -195,7 +195,8 @@ them is whitespace. Text that is no token is a <a href="SourceToken.Kind.html#BA
 <h3>syntaxTree</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="SyntaxNode.html" title="class in be.imgn.script">SyntaxNode</a></span>&nbsp;<span class="element-name">syntaxTree</span>()</div>
-<div class="block">Returns the syntax tree of the source, whose root, of kind <code>ModuleSyntax</code>, spans the whole source.</div>
+<div class="block">Returns the syntax tree of the source, whose root, of kind <a href="SyntaxNode.Kind.html#MODULE"><code>SyntaxNode.Kind.MODULE</code></a>, spans the whole source.
+The tree is stable API: its kinds, roles and attributes are documented by <a href="SyntaxNode.html" title="class in be.imgn.script"><code>SyntaxNode</code></a>.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the root of the tree</dd>
