@@ -102,6 +102,13 @@ final class BindingContext {
     /// iterated.
     private final IdentityHashMap<LocalVariable, ElementPlace> aliasPlaces = new IdentityHashMap<>();
 
+    /// The names of the module's own top-level `let` and `const` declarations that it does not export, whose uses
+    /// [#recordName(String, SourceSpan)] notes for W0009.
+    private Set<String> watchedNames = Set.of();
+
+    /// The symbols of [#watchedNames] that a name resolved to so far, local or not. Only looked up, never iterated.
+    private final Set<Symbol> usedSymbols = Collections.newSetFromMap(new IdentityHashMap<>());
+
     /// Where each name resolved and each declaration go for an editor (milestone 9 design 6.2); `null` when
     /// compiling, which costs a binder one test of it per name.
     private final @Nullable SymbolRecorder symbols;
@@ -485,19 +492,31 @@ final class BindingContext {
 
     /// Records for an editor what `name`, written at `span` or last in it, refers to in the current scope, or as a
     /// predeclared name if the scope declares none; a local that a lambda captures is recorded as the local itself.
+    /// Notes, for W0009, a use of one of the module's `let` and `const` declarations it does not export.
     void recordName(String name, SourceSpan span) {
-        if (symbols == null) {
-            return;
+        if (watchedNames.contains(name)) {
+            var symbol = scope.lookup(name);
+            if (symbol != null) {
+                usedSymbols.add(symbol);
+            }
         }
-        var nameSpan = symbols.nameIn(span, name);
+        var recorder = symbols;
+        if (recorder != null) {
+            recordNameIn(recorder, name, span);
+        }
+    }
+
+    /// Records to `recorder` what `name`, written at `span` or last in it, refers to, as [#recordName] says.
+    private void recordNameIn(SymbolRecorder recorder, String name, SourceSpan span) {
+        var nameSpan = recorder.nameIn(span, name);
         var symbol = scope.lookup(name);
         if (symbol != null) {
-            symbols.symbol(nameSpan, symbol);
+            recorder.symbol(nameSpan, symbol);
             return;
         }
         var predeclared = PredeclaredNames.lookup(name);
         if (predeclared != null && isAvailable(predeclared)) {
-            symbols.builtin(nameSpan, name, PredeclaredNames.editorTypeOf(predeclared));
+            recorder.builtin(nameSpan, name, PredeclaredNames.editorTypeOf(predeclared));
         }
     }
 
@@ -774,6 +793,23 @@ final class BindingContext {
         var lambdas = new ArrayList<>(boundLambdas);
         lambdas.sort(Comparator.comparingInt(lambda -> lambda.span().start()));
         return lambdas;
+    }
+
+    /// Watches the uses of `names`, those of the module's top-level `let` and `const` declarations that it does not
+    /// export, for [#reportUnused(String, SourceSpan)].
+    void watchUses(Set<String> names) {
+        watchedNames = Set.copyOf(names);
+    }
+
+    /// Reports W0009 at `nameSpan` unless a name resolved to the module's own `name`, a watched `let` or `const`, or
+    /// the module has errors: code that failed to parse or bind may hold the use.
+    void reportUnused(String name, SourceSpan nameSpan) {
+        var symbol = moduleScope.lookupHere(name);
+        if (!diagnostics.hasErrors()
+                && (symbol instanceof ConstantSymbol || symbol instanceof ModuleVariableSymbol)
+                && !usedSymbols.contains(symbol)) {
+            report(DiagnosticCode.UNUSED_DEFINITION, nameSpan, name);
+        }
     }
 
     /// Starts folding the top-level constants of a module whose variables have these names. The variables are

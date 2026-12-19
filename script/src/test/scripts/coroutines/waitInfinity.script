@@ -4,7 +4,7 @@ coroutine fn sleeper() {
     print("never");
 }
 
-let sleeping = start sleeper();
+let sleeping = start sleeper(); // expect warning W0009: 'sleeping' is neither exported nor used in this module
 // advance: 1000000
 // advance: 1000000 x3
 // snippet in waitInfinity: void

@@ -6,7 +6,7 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
 | `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread; analyses sources for editors (M9). Thread-safe. | M0 (minimal), M2, M3, M6, M7, M9 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9); `ticksPerSecond(int)`, the clock in ticks (M10) | M2, M3, M4, M5, M6, M7, M8, M9 |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9); `ticksPerSecond(int)`, the clock in ticks (M10); `moduleState(boolean)`, `globalDeclarations(boolean)` and `restrictImports(String, String...)`, what modules may declare and import (after M10) | M2, M3, M4, M5, M6, M7, M8, M9 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
 | `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7), and saves of chosen modules (after M10); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, `advanceTick()`, `advanceTicks(count)` and `ticks()`, the clock of coroutines (M10); `allocatedBytes()`, the bytes a metered VM charged, and `prepare()`, the first calls of its host paths ahead of time (after M10, 5.20) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10, after M10 |
 | `Source`             | A named piece of script text, its module named after its path or given (2, language 2) | M0        |
@@ -360,6 +360,18 @@ Listing and restricting what scripts reach (5.15) adds:
 - **Changed behaviour.** An opaque Java type is `TypeInfo.Opaque` in `exports()` too, where it was `Other`.
   `TypeInfo.FunctionOf.name()` leaves out the result `()` of a function without a value (`fn(i32)`), as scripts write
   it.
+
+What an engine forbids its modules (5.8) adds:
+
+- **The settings.** `Engine.Builder.moduleState(boolean)` and `Engine.Builder.globalDeclarations(boolean)`, both on by
+  default, and `Engine.Builder.restrictImports(String modulePrefix, String... importablePrefixes)`, callable several
+  times, a later call with the same prefix adding importable prefixes; each prefix a module name optionally followed by
+  `.`, stored without it (`IllegalArgumentException` otherwise, `NullPointerException` for `null`). All three are fixed
+  when the engine is built, read back with `Engine.moduleState()`, `Engine.globalDeclarations()` and
+  `Engine.importRules()`, an unmodifiable `Map<String, List<String>>` in the order the prefixes were first given.
+- **The errors.** Off, `moduleState` makes a top-level `var` E0316 and a `coroutine fn` E0317, at their keywords;
+  `globalDeclarations` makes `global` E0318, at `global`; an import outside its module's rule is E0319, at the
+  imported module's name (language 2, 11.3).
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

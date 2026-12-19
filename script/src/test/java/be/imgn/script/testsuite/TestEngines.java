@@ -175,7 +175,12 @@ final class TestEngines {
         var builder = Engine.builder()
                 .metering(metered)
                 .builtInRandom(builtInRandom == null ? engineOptions.builtInRandom() : builtInRandom)
-                .exposedMembersOnly(engineOptions.exposedMembersOnly());
+                .exposedMembersOnly(engineOptions.exposedMembersOnly())
+                .moduleState(engineOptions.moduleState())
+                .globalDeclarations(engineOptions.globalDeclarations());
+        engineOptions
+                .importRules()
+                .forEach((prefix, importable) -> builder.restrictImports(prefix, importable.toArray(String[]::new)));
         var restoreTicks = edits.ticksPerSecond();
         var ticksPerSecond = restoreTicks == null ? engineOptions.ticksPerSecond() : restoreTicks;
         if (ticksPerSecond > 0) {

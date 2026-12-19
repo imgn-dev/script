@@ -10,10 +10,11 @@ compatible with everything and suppresses follow-on diagnostics, so one mistake 
 *(M2)* The checker binds a module in a fixed order: it declares the types (M4, below), declares the functions, folds the
 top-level constants, declares every module variable, binds the top-level statements and variable declarations in source
 order (fixing each variable's type at its declaration), then binds the bodies of functions, methods and operator
-definitions; last it reports the unread `Result` locals and analyses every pattern (M4, 3.7). Names resolve through the
-local scopes, the module's top-level names, then the VM's global scope (a `GlobalScope` view of a definition table,
-5.11); namespace paths are resolved segment by segment (`GlobalPathResolver`). Every global definition a unit resolves
-is a **dependency**, kept with the signature it had, ordered by the source position of its first use; definitions of the
+definitions; last it reports the unread `Result` locals and the unused module definitions (W0009, below) and analyses
+every pattern (M4, 3.7). Names resolve through the local scopes, the module's top-level names, then the VM's
+global scope (a `GlobalScope` view of a definition table, 5.11); namespace paths are resolved segment by segment
+(`GlobalPathResolver`). Every global definition a unit resolves is a **dependency**, kept with the signature it had,
+ordered by the source position of its first use; definitions of the
 engine are not recorded, since they cannot change. After binding, `InitialisationOrder` computes for each function the
 module variables it uses, directly or through its callees (Tarjan's strongly connected components over the module's call
 graph, linear in functions and calls), and reports each top-level call that reaches a variable not yet declared
@@ -121,6 +122,12 @@ nothing restricts its position, since the spilling of 3.4 runs every such call o
 ([language 7](../language/07-statements.md)); a breach at the end of the body of a function that returns a value is
 deferred, and the function gets E0223 alone when its end can be reached. `let _ = e;` discards a value explicitly (a
 `Discard` statement). `UnreadResultWarning` reports W0006 on a local of a `Result` type that nothing reads.
+*(after M10)* W0009 reports a top-level `let` or `const` that the module neither exports nor uses: the checker
+watches the names of those declarations (`BindingContext.watchUses`), `BindingContext.recordName`, which the binders
+call wherever a name resolves, notes the symbol a watched name resolves to in the current scope, and after binding
+each declaration whose symbol in the module scope was never noted is reported at its name, unless the module has
+errors, since code that failed to parse or bind may hold the use. So a local of the same name, a different symbol,
+does not count as a use.
 
 **`never`.** An expression that cannot complete normally has the type `never`, assignable to every type, which
 `Assignability.widerOf` ignores among branches; `ExpressionCompletion` computes completion from the bound tree, a

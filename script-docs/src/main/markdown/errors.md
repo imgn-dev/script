@@ -63,8 +63,8 @@ print(report); // expect: 100
 
 The warnings are W0001 (a local hides a parameter), W0002 (unreachable code), W0004 (a `match` arm that can never be
 chosen), W0005 (a pattern name that looks like a constant), W0006 (a `Result` that is never read), W0007 (a loop whose
-body changes the collection it iterates) and W0008 (a lambda that keeps an old value of a local). W0003 says that
-more than 100 warnings were found.
+body changes the collection it iterates), W0008 (a lambda that keeps an old value of a local) and W0009 (a module's
+`let` or `const` that it neither exports nor uses). W0003 says that more than 100 warnings were found.
 
 ## Traps
 

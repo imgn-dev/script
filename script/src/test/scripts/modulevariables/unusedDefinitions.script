@@ -1,0 +1,22 @@
+// A module-level 'let' or 'const' that the module neither exports nor uses is reported at its name. A use
+// anywhere in the module counts: top-level code, a function, a lambda, another constant, a field's default. A
+// local of the same name is another variable, and a 'var' is never reported.
+const UNUSED = 1; // expect warning W0009: 'UNUSED' is neither exported nor used in this module
+let unused = 2; // expect warning W0009: 'unused' is neither exported nor used in this module
+const BASE = 2;
+const DOUBLE = BASE * 2;
+const WIDTH = 3;
+struct Box { width: i32 = WIDTH }
+let inFunction = 4;
+let inLambda = 5;
+let shadowed = 6; // expect warning W0009: 'shadowed' is neither exported nor used in this module
+var counter = 7;
+export const SHARED = 8;
+export let shared = 9;
+export global const PUBLISHED = 10;
+fn read() -> i32 {
+    let shadowed = inFunction;
+    return shadowed;
+}
+let lambda = fn() => inLambda;
+print(DOUBLE + read() + lambda() + Box {}.width); // expect: 16

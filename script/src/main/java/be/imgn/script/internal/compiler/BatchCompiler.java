@@ -385,14 +385,14 @@ public final class BatchCompiler {
                 + "; move what both need into another module";
     }
 
-    /// Returns `'a' and 'b'`, or `'a', 'b' and 'c'`.
-    private static String quotedList(List<String> names) {
+    /// Returns `'a'`, `'a' and 'b'`, or `'a', 'b' and 'c'`.
+    static String quotedList(List<String> names) {
         var quoted = new ArrayList<String>();
         for (var name : names) {
             quoted.add("'" + name + "'");
         }
         var last = quoted.removeLast();
-        return String.join(", ", quoted) + " and " + last;
+        return quoted.isEmpty() ? last : String.join(", ", quoted) + " and " + last;
     }
 
     /// A source of a batch, and the name of its module.

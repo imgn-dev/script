@@ -12,6 +12,7 @@ coroutine fn parent() {
 }
 
 let p = start parent(); // expect: child
+// expect warning W0009 at 14:5: 'p' is neither exported nor used in this module
 // advance: 0.016
 // expect: child
 // snippet in cancelOwnedChild: void

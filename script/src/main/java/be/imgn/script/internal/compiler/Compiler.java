@@ -108,6 +108,7 @@ public final class Compiler {
             @Nullable SymbolRecorder symbols) {
         var diagnostics = parsed.diagnostics();
         var syntax = parsed.syntax();
+        settings.moduleRules().check(parsed, moduleName);
         var boundModule = Checker.check(syntax, moduleName, globals, diagnostics, settings.aliasWriteCheck(), symbols);
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());

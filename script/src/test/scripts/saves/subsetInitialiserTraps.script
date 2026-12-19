@@ -2,7 +2,7 @@
 // they trap there, the restore fails with that trap.
 // setup: variable parts: i32 = 2
 // module: tools
-let share = 12 / parts; // expect trap: integer division by zero
+let _ = 12 / parts; // expect trap: integer division by zero
 // module: game
 parts = 0;
 // setup: save modules game and restore

@@ -6,7 +6,7 @@
 // setup: object guard = Hero("Aria")
 // module: held
 let hero: Hero = guard;
-let named: Named? = guard;
+export let named: Named? = guard;
 print(hero.name()); // expect: Aria
 // module: noMember
 let circle = new Circle(2); // expect error E0251: 'Circle' cannot be constructed: it has no visible constructor

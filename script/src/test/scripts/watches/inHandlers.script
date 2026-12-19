@@ -5,7 +5,7 @@ on tick(dt) {
     ticks += 1;
     print("tick ${ticks}");
 }
-let later = events.tick.subscribe(fn(dt) => print("subscribed ${ticks}"));
+events.tick.subscribe(fn(dt) => print("subscribed ${ticks}"));
 // setup: watch ticks in inHandlers
 // snippet: void
 events.tick.raise(0.5);

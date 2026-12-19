@@ -12,7 +12,7 @@ export coroutine fn counter() {
 
 // module: user
 import lib;
-let running = start lib.counter();
+start lib.counter();
 // advance: 0.016
 // expect: lib 1
 // setup: disable lib

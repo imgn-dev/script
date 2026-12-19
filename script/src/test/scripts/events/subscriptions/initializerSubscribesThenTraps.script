@@ -2,9 +2,9 @@
 // it, and no later raise runs the handler.
 // module: failing
 let items = [1, 2, 3];
-let kept = events.tick.subscribe(fn(dt) => print("never ${items}"));
+events.tick.subscribe(fn(dt) => print("never ${items}"));
 events.tick.raise(1.0); // expect: never [1, 2, 3]
-let broken = 1 / 0; // expect install trap: integer division by zero
+let _ = 1 / 0; // expect install trap: integer division by zero
 // module: after
 on tick(dt) { print("after ${dt}"); }
 // snippet: void

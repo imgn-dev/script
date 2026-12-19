@@ -4,4 +4,5 @@ let unannotated = new Unannotated("Aria");
 print(unannotated.label()); // expect: Aria
 print(unannotated.hero().name()); // expect: Aria
 let label: string = unannotated.label();
+print(label); // expect: Aria
 print(unannotated.describe(unannotated.hero())); // expect: Aria

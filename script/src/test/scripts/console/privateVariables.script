@@ -1,7 +1,7 @@
 // A snippet in a module's scope reads and assigns the module's private variables, which the module's code then sees.
 // module: combat
 var hits = 2;
-let limit = 5;
+let limit = 5; // expect warning W0009: 'limit' is neither exported nor used in this module
 var name = "goblin";
 export fn count() -> i32 { return hits; }
 // snippet in combat: i32

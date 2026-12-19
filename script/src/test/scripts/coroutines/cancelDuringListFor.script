@@ -11,6 +11,7 @@ coroutine fn walk() {
 }
 
 let walker = start walk(); // expect: 2
+// expect warning W0009 at 13:5: 'walker' is neither exported nor used in this module
 // snippet in cancelDuringListFor: void
 walker.cancel();
 invariants.check();

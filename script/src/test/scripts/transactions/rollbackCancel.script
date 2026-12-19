@@ -11,7 +11,7 @@ coroutine fn looping() {
         print("a ${resumes}");
     }
 }
-let handle = start looping();
+let handle = start looping(); // expect warning W0009: 'handle' is neither exported nor used in this module
 // advance: 0.016
 // snippet in rollbackCancel: void
 handle.cancel();

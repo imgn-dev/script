@@ -7,6 +7,7 @@ coroutine fn forever() {
 }
 
 let looping = start forever(); // expect: tick
+// expect warning W0009 at 9:5: 'looping' is neither exported nor used in this module
 // advance: 0.016
 // expect: tick
 // snippet in cancelSuspended: void

@@ -97,7 +97,7 @@ class SandboxAuditTest {
                 match enemies.find(fn(e) => e.hp > hits) { Some(e) => f(e), None => hits }
                 """);
         for (var metered : List.of(false, true)) {
-            var settings = new CompilerSettings(false, true, metered);
+            var settings = CompilerSettings.PRODUCTION.withMetering(metered);
             var module = Compiler.compile(moduleSource, "combat", GlobalScope.EMPTY, settings);
             var compiled = Compiler.compileInModule(
                     snippet,

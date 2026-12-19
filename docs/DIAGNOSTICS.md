@@ -1651,6 +1651,61 @@ the host passes, so a count of ticks has no fixed length there; a wait for secon
 coroutine fn pause() { wait 30 ticks; }
 ```
 
+### E0316: module variable forbidden
+
+`'hits' is a module variable, which this engine forbids: keep the state in the host, or declare it with 'let' or
+'const'`: the engine was built with `Engine.builder().moduleState(false)`, and a module declares a top-level `var`,
+exported, published with `export global` or not. Reported at `var`. Such an engine keeps the whole state of the game
+in the host: a module holds no value that changes between calls. A top-level `let` or `const`, and a `var` in a
+function, a block or a `for var` loop, are no module state.
+
+```
+// on an engine built with moduleState(false)
+var hits = 0;
+export var score = 0;
+```
+
+### E0317: module coroutine forbidden
+
+`'patrol' is a coroutine fn, which this engine forbids: a coroutine keeps its state in the VM between ticks`: the
+engine was built with `Engine.builder().moduleState(false)`, and a module declares a `coroutine fn`, exported or not.
+Reported at `coroutine`. A started coroutine keeps its frame in the VM while it waits, which is module state. A
+published coroutine is E0311 as well.
+
+```
+// on an engine built with moduleState(false)
+coroutine fn patrol() { wait next; }
+```
+
+### E0318: global declaration refused
+
+`'spawnWave' cannot be published: this engine refuses 'global' declarations; export it and import its module
+instead`: the engine was built with `Engine.builder().globalDeclarations(false)`, and a module declares something
+with `export global`: a function, a variable, a constant, a struct or an enum. Reported at `global`. The module does
+not compile, so it publishes nothing, and a module that uses one of the names it would have published does not
+compile either (E0201). Plain exports and imports are unaffected, and so are the definitions of the engine and the
+host in the global scope.
+
+```
+// on an engine built with globalDeclarations(false)
+export global fn spawnWave(size: i32) -> i32 { return size; }
+```
+
+### E0319: import refused
+
+`module 'generation.zones' may not import 'combat': this engine lets the modules of 'generation' import only the
+modules of 'generation' and 'balance'`: the engine has an import rule (`Engine.builder().restrictImports("generation",
+"generation", "balance")`) for the importing module, and the import names a module outside it. Reported at the
+imported module's name, whatever the import's form, on every path that compiles the module. A prefix covers whole
+segments: the module of that name and every module whose name continues it with `.`, so `generation` covers
+`generation` and `generation.zones.cave`, not `generations`. A module follows the rule of the longest prefix that
+covers it alone, and a module no rule covers imports freely. A rule that allows nothing reads `import no module`.
+
+```
+// on an engine built with restrictImports("generation", "generation", "balance"), in generation/zones.script
+import combat;
+```
+
 ## Warnings
 
 A module with warnings but no errors compiles and runs.
@@ -1734,6 +1789,20 @@ mention of it. Module variables and global variables are not captured: a lambda 
 var count = 3;
 let show = fn() => print(count);
 count = 4;
+```
+
+### W0009: unused definition
+
+`'limit' is neither exported nor used in this module`: a top-level `let` or `const` that the module does not export
+(with `export` or `export global`) and that no code of the module uses: top-level code, a function, a method, a
+handler, a lambda, another constant or a field's default. A local of the same name is another variable, so its uses
+do not count, and a top-level `var` is never reported. Reported at the name, and only in a module without errors,
+since code that failed to parse or bind may hold the use. Export it, use it, or remove it; a value computed only for
+its effect is written `let _ = ...;`, which declares nothing.
+
+```
+const limit = 10;
+let spawned = spawnAll();
 ```
 
 ## Retired codes

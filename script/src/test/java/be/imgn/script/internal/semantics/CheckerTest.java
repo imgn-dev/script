@@ -98,7 +98,7 @@ class CheckerTest {
                 var b: List<Option<i32>> = [None];
                 b.add(None);
                 b[0] = Some(1);
-                let c = [1, 2];
+                var c = [1, 2];
                 """);
 
         assertThat(diagnostics).isEmpty();
@@ -151,10 +151,10 @@ class CheckerTest {
         check("""
                 struct Bag { items: List<f32>, tags: List<string> = [] }
                 enum Shape { Points(List<f32>), Empty }
-                let b = Bag { items: [] };
-                let s = Some([1]);
-                let p = Shape.Points([2.0]);
-                let r: Result<List<i32>, string> = Ok([]);
+                var b = Bag { items: [] };
+                var s = Some([1]);
+                var p = Shape.Points([2.0]);
+                var r: Result<List<i32>, string> = Ok([]);
                 """);
 
         assertThat(diagnostics).isEmpty();
@@ -424,7 +424,7 @@ class CheckerTest {
             delimiterString = " ~ ",
             quoteCharacter = '|',
             value = {
-                "fn f(x: i32) -> i32 { return x; } let g = f; ~ none",
+                "fn f(x: i32) -> i32 { return x; } var g = f; ~ none",
                 "fn f(x: i32) -> i32 { return x; } let g: fn(i32) -> i32 = f; print(g(1)); ~ none",
                 "fn f() { } let g: fn() = f; g(); ~ none",
                 "fn f(x: i32) -> i32 { return x; } let g: fn(i32) -> f32 = f;"
@@ -463,14 +463,14 @@ class CheckerTest {
             delimiterString = " ~ ",
             quoteCharacter = '|',
             value = {
-                "let f: fn(i32) -> i32 = fn(x) => x + 1; ~ none",
-                "fn apply(f: fn(i32) -> i32) -> i32 { return f(1); } let y = apply(fn(x) => x * 2); ~ none",
+                "var f: fn(i32) -> i32 = fn(x) => x + 1; ~ none",
+                "fn apply(f: fn(i32) -> i32) -> i32 { return f(1); } var y = apply(fn(x) => x * 2); ~ none",
                 "fn make() -> fn(i32) -> bool { return fn(x) => x > 0; } ~ none",
-                "struct H { f: fn(string) -> i32 } let h = H { f: fn(s) => s.length }; ~ none",
-                "let fs: List<fn(i32) -> i32> = [fn(x) => x, fn(y) => -y]; ~ none",
-                "let m: Map<string, fn(f32) -> f32> = [\"a\": fn(x) => x * 2.0]; ~ none",
+                "struct H { f: fn(string) -> i32 } var h = H { f: fn(s) => s.length }; ~ none",
+                "var fs: List<fn(i32) -> i32> = [fn(x) => x, fn(y) => -y]; ~ none",
+                "var m: Map<string, fn(f32) -> f32> = [\"a\": fn(x) => x * 2.0]; ~ none",
                 "var f: fn() -> i32 = fn() => 1; f = fn() => 2; ~ none",
-                "let o: Option<fn(i32) -> i32> = Some(fn(x) => x); ~ none",
+                "var o: Option<fn(i32) -> i32> = Some(fn(x) => x); ~ none",
                 "let f = fn(x) => x; ~ the parameter types of this lambda cannot be inferred; write them, as in"
                         + " 'fn(x: i32) => ...'",
                 "let f: fn(i32, i32) -> i32 = fn(x) => x; ~ this lambda takes 1 parameter, but 'fn(i32, i32) -> i32'"
@@ -1233,7 +1233,7 @@ class CheckerTest {
 
     @Test
     void someTakesTheTypeOfItsValue() {
-        var module = check("let a = Some(1);\nlet b = Some();\nlet c = Some(Some(\"x\"));");
+        var module = check("var a = Some(1);\nvar b = Some();\nvar c = Some(Some(\"x\"));");
 
         assertThat(diagnostics).isEmpty();
         assertThat(module.statements())
@@ -1256,7 +1256,7 @@ class CheckerTest {
                     fn take(self, other: Option<string>) -> bool { return true; }
                 }
                 enum Wrapped { One(Result<i32, string>) }
-                const NOTHING: Option<bool> = None;
+                export const NOTHING: Option<bool> = None;
                 fn take(r: Result<f32, bool>) -> bool { return true; }
                 fn give() -> Result<(), i32> { return Err(1); }
                 fn f(c: bool) {
@@ -1355,8 +1355,8 @@ class CheckerTest {
             values.add("f" + index + ": 0");
         }
         check("struct Wide { " + fields + " }\n"
-                + "let written: Option<Wide> = None;\n"
-                + "let inferred = Some(Wide { " + values + " });\n");
+                + "var written: Option<Wide> = None;\n"
+                + "var inferred = Some(Wide { " + values + " });\n");
 
         var expectedCodes = expectedCode.isEmpty() ? List.<String>of() : List.of(expectedCode, expectedCode);
         assertThat(diagnostics).extracting(Diagnostic::code).isEqualTo(expectedCodes);
@@ -1515,13 +1515,13 @@ class CheckerTest {
     @Test
     void thePatternResultsFollowTheSourceOrder() {
         var module = check("""
-                let before = match 1 { 0 => "zero", _ => "other" };
+                var before = match 1 { 0 => "zero", _ => "other" };
                 fn f(o: Option<i32>, n: Entity?) -> i32 {
                     if let Some(x) = o { return x; }
                     if let entity = n { return 1; }
                     return match o { Some(x) => x, None => 0 };
                 }
-                let after = match 2 { _ => 3 };
+                var after = match 2 { _ => 3 };
                 """, TypeFixtures.scopeDeclaring(TypeFixtures.NAMED, TypeFixtures.ENTITY));
 
         assertThat(diagnostics).isEmpty();
@@ -1744,7 +1744,7 @@ class CheckerTest {
     void anUnreadResultLocalIsReportedOnItsName() {
         check("""
                 fn load() -> Result<i32, string> { return Ok(1); }
-                let atTop = load();
+                export let atTop = load();
                 fn f(parameter: Result<i32, string>, nested: Option<Result<i32, string>>) {
                     let unread = load();
                     var assigned = load();
@@ -2147,7 +2147,7 @@ class CheckerTest {
         var module = check("""
                 export var score = 1;
                 export struct Hit { d: i32 }
-                fn hidden() { }
+                fn hidden() -> i32 { return secret; }
                 export fn apply(h: Hit) { }
                 export const limit = 3;
                 let secret = 2;
@@ -2199,12 +2199,12 @@ class CheckerTest {
     @CsvSource(
             delimiterString = " ~ ",
             value = {
-                "from a import hit;\\nlet s: string = hit();",
-                "import a as hit;\\nlet s: string = hit.hit();",
+                "from a import hit;\\nvar s: string = hit();",
+                "import a as hit;\\nvar s: string = hit.hit();",
                 "from b import hit;\\n{\\n    let hit = \"local\";\\n    let s: string = hit;\\n}",
-                "from a import limit;\\nlet n: i32 = limit;",
-                "import a;\\nlet n: i32 = a.limit + a.items[0];\\nlet o = a.Outcome.Struck(n);"
-                        + "\\nlet p = a.Point { x: n };"
+                "from a import limit;\\nvar n: i32 = limit;",
+                "import a;\\nlet n: i32 = a.limit + a.items[0];\\nvar o = a.Outcome.Struck(n);"
+                        + "\\nvar p = a.Point { x: n };"
             })
     void importedNamesComeBetweenLocalsAndTheGlobalScope(String text) {
         check(text.replace("\\n", "\n"), modulesScope());
@@ -2239,9 +2239,9 @@ class CheckerTest {
     @Test
     void publicationsAreFoundBehindTheModulesNamesAndTheirUsesAreRecorded() {
         var module = check("""
-                let n: i32 = MAX + count + spawn(1);
-                let w = Wave { size: spawn(2) };
-                let f = spawn;
+                var n: i32 = MAX + count + spawn(1);
+                var w = Wave { size: spawn(2) };
+                var f = spawn;
                 """, publishingScope());
 
         assertThat(diagnostics).isEmpty();
@@ -2258,7 +2258,7 @@ class CheckerTest {
     @Test
     void aNameOfTheModuleHidesAPublication() {
         var module =
-                check("fn spawn(n: i32) -> string { return \"own\"; }\nlet s: string = spawn(1);", publishingScope());
+                check("fn spawn(n: i32) -> string { return \"own\"; }\nvar s: string = spawn(1);", publishingScope());
 
         assertThat(diagnostics).isEmpty();
         assertThat(module.publications().uses()).isEmpty();

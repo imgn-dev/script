@@ -1,0 +1,8 @@
+// On an engine without module state, a coroutine fn is an error at 'coroutine', exported or not: a suspended
+// coroutine keeps state in the VM. Ordinary functions stay allowed.
+// setup: engine no module state
+coroutine fn patrol() { wait next; } // expect error E0317 at 4:1: 'patrol' is a coroutine fn, which this engine forbids: a coroutine keeps its state in the VM between ticks
+export coroutine fn guard() { wait next; } // expect error E0317 at 5:8: 'guard' is a coroutine fn, which this engine forbids: a coroutine keeps its state in the VM between ticks
+export fn walk() -> i32 { return 1; }
+// expect error E0317 at 8:15: 'sentry' is a coroutine fn, which this engine forbids: a coroutine keeps its state in the VM between ticks
+export global coroutine fn sentry() { wait next; } // expect error E0311: 'sentry' is a coroutine: it cannot be published into the global scope

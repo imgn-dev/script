@@ -7,4 +7,4 @@ export fn divide(n: i32, d: i32) -> i32 {
 // module: b
 import a;
 let ok = a.divide(6, 3);
-let broken = a.divide(ok, 0);
+let _ = a.divide(ok, 0);

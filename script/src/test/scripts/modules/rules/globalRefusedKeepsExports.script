@@ -1,0 +1,14 @@
+// On an engine that refuses global declarations, modules still export and import, and still reach what the host
+// and the engine define in the global scope.
+// setup: engine no global declarations
+// setup: constant bonus: i32 = 5
+// setup: function add
+// module: waves
+export const MAX_WAVE = 12;
+export fn spawnWave(size: i32) -> i32 { return size + bonus; }
+// module: game
+import waves;
+from waves import MAX_WAVE;
+print(waves.spawnWave(1)); // expect: 6
+print(add(MAX_WAVE, 1)); // expect: 13
+print(math.max(MAX_WAVE, 20)); // expect: 20

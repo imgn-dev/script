@@ -8,7 +8,7 @@ fn cancel(s: Option<Subscription>) {
     }
 }
 earlier = Some(events.tick.subscribe(fn(dt) => print("earlier ${dt}")));
-let canceller = events.tick.subscribe(fn(dt) {
+events.tick.subscribe(fn(dt) {
     print("canceller ${dt}");
     cancel(later);
     cancel(earlier);

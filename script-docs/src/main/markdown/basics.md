@@ -14,6 +14,7 @@ var doorOpen = false;
 
 print(gold / 7); // expect: 17
 print(speed * 2.0); // expect: 5.0
+print(innkeeper); // expect: Bohdana
 doorOpen = true;
 print(doorOpen); // expect: true
 ```

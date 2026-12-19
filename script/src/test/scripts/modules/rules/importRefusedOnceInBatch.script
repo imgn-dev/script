@@ -1,0 +1,13 @@
+// In a batch, a refused import is reported once, by the module that makes it: the modules that import that module
+// are not compiled.
+// setup: load together
+// setup: engine restrict imports generation to generation
+// module: combat
+export fn hit() -> i32 { return 1; }
+// module: generation.shared
+import combat; // expect error E0319: module 'generation.shared' may not import 'combat': this engine lets the modules of 'generation' import only the modules of 'generation'
+export fn shared() -> i32 { return combat.hit(); }
+// module: generation.a
+import generation.shared;
+// module: generation.b
+import generation.shared;

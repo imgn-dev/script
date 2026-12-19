@@ -11,7 +11,7 @@ import keeper;
 fn seven() -> i32 { return 7; }
 keeper.keep(seven);
 print(keeper.kept()); // expect: 7
-let broken = 1 / 0; // expect install trap: integer division by zero
+let _ = 1 / 0; // expect install trap: integer division by zero
 
 // module: caller
 import keeper;

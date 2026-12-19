@@ -4,7 +4,7 @@
 // setup: function add
 // module: defs
 export const LIMIT = 10;
-const SECRET = 3;
+const SECRET = 3; // expect warning W0009: 'SECRET' is neither exported nor used in this module
 export struct Pair { a: i32, b: i32 }
 enum Mood { Calm, Angry(i32) }
 fn helper(pair: Pair) -> Mood {

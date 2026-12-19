@@ -1,0 +1,20 @@
+// Imports inside the rule of their module compile: a module named as the prefix, a module under it and a listed
+// module. A module no rule covers imports freely; 'generations' is not covered by 'generation'.
+// setup: engine restrict imports generation. to generation., balance.
+// module: combat
+export fn hit() -> i32 { return 1; }
+// module: balance.rates
+export const RATE = 2;
+// module: generation
+export fn seed() -> i32 { return 3; }
+// module: generation.zones.cave
+import generation;
+import balance.rates;
+print(generation.seed() * rates.RATE); // expect: 6
+// module: generations
+import combat;
+print(combat.hit()); // expect: 1
+// module: tools
+import generation.zones.cave;
+import combat;
+print(combat.hit() + 1); // expect: 2

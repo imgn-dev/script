@@ -1,4 +1,4 @@
-### 5.8 Modules, global scope, attribution *(M2, M6, M7, M9, M10)*
+### 5.8 Modules, global scope, attribution *(M2, M6, M7, M9, M10, after M10)*
 
 Each module has its own namespace and its own cells. The VM's global scope ([language
 11.1](../language/11-scopes-snippets-and-modules.md)) holds the definitions the host makes, on the VM or on its engine,
@@ -36,6 +36,18 @@ unrelated modules. An import's module path is parsed as segments and looked up j
 (`ImportDeclaration.ModuleImport.boundName()`), so names in code never hold a module's dots; qualified names and types
 stay `binding.member`. Every host method that names a module (`permitReplacement`, the console, calls, watches, fault
 isolation, timings) takes the dotted name; a host function's or a global's path keeps its own rules (`GlobalPaths`).
+
+**Module rules** *(after M10)*. An engine may forbid its modules module state, `global` declarations and imports
+outside an import rule ([design 2](02-public-api.md), language 2). The settings are part of `CompilerSettings`, as a
+`ModuleRules` record, so they reach every compilation of the engine: `Compiler.compileParsed`, which `compile`,
+`compileAll`, `compileReload`, `analyze` and the VM's loads share, runs `ModuleRules.check` on the syntax tree before
+the checker, and a batch compiles each source once, so a module reports its refused imports once. The check needs
+the syntax alone: a top-level `VariableDeclaration` that is `var` (E0316), a `FunctionDeclaration` that is a coroutine
+(E0317), any published declaration (E0318), each at its keyword, which it finds among the module's tokens after the
+declaration's first, `export` and `global` skipped; and each `ImportDeclaration` against the rule of the longest
+prefix that covers the module (E0319), a prefix covering the module of its name and the modules whose names continue
+it with `.`. The checker still binds a refused import, so its uses report nothing more. The console's rebuild of a
+module's scope (5.10) does not check them: the module compiled on the same engine.
 
 **Declaration locations** *(M9)*. An interface also keeps the name of its module's source and the `SourceLocation` of
 the name of each exported declaration: by export name, and by `Type.member` for the fields, variants, methods and

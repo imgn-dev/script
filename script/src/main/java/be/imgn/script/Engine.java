@@ -30,6 +30,7 @@ import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -400,6 +401,39 @@ public final class Engine {
     public OptionalInt ticksPerSecond() {
         var ticksPerSecond = state.definitions().ticksPerSecond();
         return ticksPerSecond == 0 ? OptionalInt.empty() : OptionalInt.of(ticksPerSecond);
+    }
+
+    /// Returns whether this engine lets modules hold state of their own ([Builder#moduleState(boolean)]): declare
+    /// top-level variables and coroutine functions.
+    ///
+    /// @return `true` if modules may declare top-level variables and coroutine functions
+    /// @since 0.1.0
+    public boolean moduleState() {
+        return state.compilerSettings().moduleRules().moduleState();
+    }
+
+    /// Returns whether this engine lets modules publish declarations into the global scope with `export global`
+    /// ([Builder#globalDeclarations(boolean)]).
+    ///
+    /// @return `true` if modules may declare with `export global`
+    /// @since 0.1.0
+    public boolean globalDeclarations() {
+        return state.compilerSettings().moduleRules().globalDeclarations();
+    }
+
+    /// Returns the import rules of this engine ([Builder#restrictImports(String, String...)]): for each module
+    /// prefix, the prefixes of the modules that the modules it covers may import, in the order they were first
+    /// given, every prefix without a final `.`. Empty if modules import freely.
+    ///
+    /// @return the import rules, by module prefix; unmodifiable
+    /// @since 0.1.0
+    public Map<String, List<String>> importRules() {
+        var rules = new LinkedHashMap<String, List<String>>();
+        state.compilerSettings()
+                .moduleRules()
+                .importRules()
+                .forEach((prefix, importable) -> rules.put(prefix, List.copyOf(importable)));
+        return Collections.unmodifiableMap(rules);
     }
 
     /// Returns whether every VM of this engine times its modules and entry points ([Builder#timing(boolean)]).
@@ -1264,6 +1298,89 @@ public final class Engine {
         public Builder exposedMembersOnly(boolean exposedMembersOnly) {
             this.exposedMembersOnly = exposedMembersOnly;
             return this;
+        }
+
+        /// Sets whether modules may hold state of their own, which they may by default. Off, a module that
+        /// declares a top-level `var` (E0316) or a `coroutine fn` (E0317), exported or not, `global` or not,
+        /// does not compile, each reported at its keyword: a module then keeps no value that changes between
+        /// calls, and no coroutine that waits between ticks, so the host holds the whole state of the game, and
+        /// every call of a module's function depends only on its arguments and on what the host gives it.
+        /// A top-level `let` or `const`, and every `var` in a block, a function or a `for var` loop, stays
+        /// allowed.
+        ///
+        /// @param moduleState whether modules may declare top-level variables and coroutine functions
+        /// @return this builder
+        /// @since 0.1.0
+        public Builder moduleState(boolean moduleState) {
+            compilerSettings = compilerSettings.withModuleRules(
+                    compilerSettings.moduleRules().withModuleState(moduleState));
+            return this;
+        }
+
+        /// Sets whether modules may publish declarations into the global scope with `export global`, which they
+        /// may by default. Off, every `global` declaration is a compile error (E0318), reported at `global`:
+        /// the module does not compile, so it publishes nothing, and a module that uses a name it would have
+        /// published does not compile either. Modules then share what they define only through `export` and
+        /// imports, so each module's dependencies are written in its imports. What the engine and the host
+        /// define in the global scope stays reachable from every module.
+        ///
+        /// @param globalDeclarations whether modules may declare with `export global`
+        /// @return this builder
+        /// @since 0.1.0
+        public Builder globalDeclarations(boolean globalDeclarations) {
+            compilerSettings = compilerSettings.withModuleRules(
+                    compilerSettings.moduleRules().withGlobalDeclarations(globalDeclarations));
+            return this;
+        }
+
+        /// Adds an import rule: the modules whose name starts with `modulePrefix` may import only the modules
+        /// whose name starts with one of `importablePrefixes`. An import outside its module's rule is a compile
+        /// error (E0319), reported at the imported module's name, whatever path compiles the module.
+        ///
+        /// A prefix is a module name, whole segments, optionally written with a final `.`, which changes
+        /// nothing: `generation` and `generation.` both cover the module `generation` and every module whose
+        /// name starts with `generation.`, such as `generation.zones.cave`, but not `generations`. A module
+        /// follows the rule of the longest prefix that covers it, and only that one: with rules for
+        /// `generation` and `generation.debug`, the modules of `generation.debug` follow the second alone. A
+        /// module that no rule covers imports any module. A rule does not let a module import its own prefix
+        /// unless it lists it:
+        ///
+        /// ```java
+        /// builder.restrictImports("generation", "generation", "balance");
+        /// ```
+        ///
+        /// Calling this method again with the same `modulePrefix` adds to the prefixes its modules may import;
+        /// with no importable prefix, the modules it covers may import no module.
+        ///
+        /// @param modulePrefix the prefix of the modules the rule applies to
+        /// @param importablePrefixes the prefixes of the modules they may import
+        /// @return this builder
+        /// @throws NullPointerException if `modulePrefix`, `importablePrefixes` or one of its
+        ///     elements is `null`
+        /// @throws IllegalArgumentException if a prefix, without its final `.`, is not a valid module name
+        ///     ([Source#moduleName()])
+        /// @since 0.1.0
+        public Builder restrictImports(String modulePrefix, String... importablePrefixes) {
+            var importable = new ArrayList<String>();
+            for (var prefix : requireNonNull(importablePrefixes, "importablePrefixes")) {
+                importable.add(modulePrefix(requireNonNull(prefix, "importablePrefixes element")));
+            }
+            var prefix = modulePrefix(requireNonNull(modulePrefix, "modulePrefix"));
+            compilerSettings = compilerSettings.withModuleRules(
+                    compilerSettings.moduleRules().withImportRule(prefix, importable));
+            return this;
+        }
+
+        /// Returns `prefix` without its final `.`.
+        ///
+        /// @throws IllegalArgumentException if that is not a valid module name
+        private static String modulePrefix(String prefix) {
+            var name = prefix.endsWith(".") ? prefix.substring(0, prefix.length() - 1) : prefix;
+            if (!ModuleNames.isValid(name)) {
+                throw new IllegalArgumentException("'" + prefix + "' is not a valid module prefix: it must be"
+                        + " identifiers separated by '.', none of them a keyword, optionally followed by '.'");
+            }
+            return name;
         }
 
         /// Sets the limits every new VM of the engines this builder builds starts with ([Vm#setLimits]); by

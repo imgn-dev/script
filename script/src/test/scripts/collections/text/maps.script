@@ -4,7 +4,7 @@ print(stock); // expect: ["sword": 10, "shield": 5]
 stock["sword"] = 11;
 stock["bow"] = 2;
 print(stock); // expect: ["sword": 11, "shield": 5, "bow": 2]
-let removed = stock.remove("sword");
+stock.remove("sword");
 print(stock); // expect: ["shield": 5, "bow": 2]
 stock["sword"] = 1;
 print(stock); // expect: ["shield": 5, "bow": 2, "sword": 1]

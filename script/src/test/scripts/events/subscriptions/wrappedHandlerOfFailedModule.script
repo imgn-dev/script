@@ -10,7 +10,7 @@ on entityHit(target, damage) { print("registry declared ${damage}"); }
 // module: failing
 import registry;
 registry.register(fn(target, damage) => print("failing ${damage}"));
-let broken = 1 / 0; // expect install trap: integer division by zero
+let _ = 1 / 0; // expect install trap: integer division by zero
 // module: last
 on entityHit(target, damage) { print("last ${damage}"); }
 // snippet: void

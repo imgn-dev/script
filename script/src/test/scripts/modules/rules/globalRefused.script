@@ -1,0 +1,10 @@
+// On an engine that refuses global declarations, every 'export global' is an error at 'global', whatever it
+// declares, and the module does not compile. A plain 'export' is unaffected.
+// setup: engine no global declarations
+export global fn spawnWave(size: i32) -> i32 { return size; } // expect error E0318 at 4:8: 'spawnWave' cannot be published: this engine refuses 'global' declarations; export it and import its module instead
+export global var waveNumber = 1; // expect error E0318 at 5:8: 'waveNumber' cannot be published: this engine refuses 'global' declarations; export it and import its module instead
+export global let firstWave = 1; // expect error E0318 at 6:8: 'firstWave' cannot be published: this engine refuses 'global' declarations; export it and import its module instead
+export global const MAX_WAVE = 12; // expect error E0318 at 7:8: 'MAX_WAVE' cannot be published: this engine refuses 'global' declarations; export it and import its module instead
+export global struct Wave { size: i32 } // expect error E0318 at 8:8: 'Wave' cannot be published: this engine refuses 'global' declarations; export it and import its module instead
+export global enum Kind { Small, Large } // expect error E0318 at 9:8: 'Kind' cannot be published: this engine refuses 'global' declarations; export it and import its module instead
+export fn plain() -> i32 { return 1; }

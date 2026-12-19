@@ -15,7 +15,7 @@ let viaModule = combat.hit;
 let viaFrom = miss;
 let viaConstant = combat.picked;
 print(viaModule() + viaFrom() + viaConstant()); // expect: 5
-let broken = 1 / 0; // expect install trap: integer division by zero
+let _ = 1 / 0; // expect install trap: integer division by zero
 
 // module: caller
 import combat;

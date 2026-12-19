@@ -11,8 +11,8 @@ coroutine fn tooLong() {
     print("unreachable");
 }
 
-let a = start never();
-let b = start tooLong();
+start never();
+start tooLong();
 // advance: 1000 ticks
 // inspect: <coroutines>
 // expect: coroutine waitForeverOnTicks.never from waitForeverOnTicks: waiting forever at coroutines/waitForeverOnTicks.script:5

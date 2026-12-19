@@ -83,6 +83,13 @@ export var hits = 0;            // other modules read 'combat.hits'
 export global var waveNumber = 0;
 ```
 
+*(after M10)* A top-level `let` that the module neither exports nor uses is dead code: it gets a warning at its name
+(W0009, `'base' is neither exported nor used in this module`), as does such a constant (5.2). Any use in the module
+counts, in top-level code, a function, a handler or a lambda, but not a use of a local of the same name; a `var` is
+never reported, and nothing is reported in a module with errors. A variable kept only for the effect of its
+initialiser is written `let _ = ...;`. An engine built with `moduleState(false)` forbids `var` module variables
+altogether (section 2).
+
 ### 5.2 Constants *(M1)*
 
 ```
@@ -155,6 +162,9 @@ fields. The global constants the host defines are scalar (`i32`, `i64`, `f32`, `
 Because the code that uses a constant folds its value, the value is part of the constant's signature ([design
 5.9](../design/05-09-redefinition.md)): redefining a global constant with another value is a signature change, handled
 like a change of type (11.1).
+
+*(after M10)* A top-level constant that the module neither exports nor uses gets a warning at its name (W0009), as a
+top-level `let` does (5.1); a use in another constant's initialiser or in a field's default counts.
 
 ### 5.3 Functions *(M1)*
 

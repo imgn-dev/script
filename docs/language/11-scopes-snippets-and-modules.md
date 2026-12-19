@@ -119,6 +119,11 @@ export global struct Wave { size: i32, delay: f32 }
 (a) When its type is one a host variable can have (`i32`, `i64`, `f32`, `bool`, `string` and the declared classes,
 nullable or not); setting it throws `IllegalStateException`, and `vm.variable` refuses other types.
 
+*(after M10)* An engine built with `globalDeclarations(false)` refuses every `export global`, whatever it declares: it
+is a compile error at `global` (`'spawnWave' cannot be published: this engine refuses 'global' declarations; export it
+and import its module instead`), so the module publishes nothing, and modules share what they define through exports
+and imports only (11.3). The engine's and the host's definitions stay in the global scope.
+
 **Owners.** Every global path has one **owner**: the engine, the host, or the module that published it, and only its
 owner defines, redefines or assigns it. Another module assigning a published variable is a compile error (`cannot
 assign to 'waveNumber' because it belongs to module 'waves'`), and so is publishing a path that is already defined or
@@ -291,6 +296,17 @@ fn onTick() {
   the same name twice: `import items.skeleton as key;` binds another name. An import cannot bind a predeclared name
   (3.2). Locals may hide imported names, as they hide the module's own names, and an imported name hides a global name
   of the same name (11.1).
+
+*(after M10)* **Import rules.** An engine may restrict what modules import, by prefixes of module names
+(`Engine.Builder.restrictImports(modulePrefix, importablePrefixes...)`): the modules a prefix covers may import only
+the modules that one of its importable prefixes covers. A prefix is a module name, whole segments, written with or
+without a final `.`: `generation` covers the module `generation` and every module whose name continues it with `.`
+(`generation.zones.cave`), never `generations`. A module follows the rule of the longest prefix that covers it, and
+only that one, so a rule for `generation.debug` replaces the rule of `generation` for its modules; a module that no
+rule covers imports freely, and a rule does not let its own modules import each other unless it lists its prefix. An
+import outside the rule is a compile error at the imported module's name, whatever its form (`module
+'generation.zones' may not import 'combat': this engine lets the modules of 'generation' import only the modules of
+'generation' and 'balance'`), on every path that compiles a module: a load, a batch, a reload, an editor's analysis.
 
 **What importers can do** with each kind of export is in 5.3's table. Exported variables are read-only to importers:
 they read the value as it is at each read, and only the owning module assigns it or changes it in place (5.1).

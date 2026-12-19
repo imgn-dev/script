@@ -13,7 +13,7 @@ coroutine fn waiter(c: Coroutine) {
 let root = start forever();
 let first = start waiter(root);
 let second = start waiter(first);
-let third = start waiter(second);
+let third = start waiter(second); // expect warning W0009: 'third' is neither exported nor used in this module
 // snippet in cancelCascadesToWaiters: void
 root.cancel();
 print(first.done);  // expect: true

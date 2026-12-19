@@ -1,0 +1,23 @@
+// On an engine without module state, a top-level 'var' is an error at its keyword, exported or not, published or
+// not. A 'let', a 'const', and a 'var' in a block, a function or a 'for var' loop are no module state.
+// setup: engine no module state
+var hits = 0; // expect error E0316 at 4:1: 'hits' is a module variable, which this engine forbids: keep the state in the host, or declare it with 'let' or 'const'
+export var score = 0; // expect error E0316 at 5:8: 'score' is a module variable, which this engine forbids: keep the state in the host, or declare it with 'let' or 'const'
+export global var wave = 1; // expect error E0316 at 6:15: 'wave' is a module variable, which this engine forbids: keep the state in the host, or declare it with 'let' or 'const'
+let limit = 3;
+const MAX = 10;
+export let shared = limit + MAX;
+fn count() -> i32 {
+    var total = 0;
+    var items = [1, 2];
+    for var item in items {
+        item += 1;
+        total += item;
+    }
+    return total;
+}
+{
+    var inBlock = count();
+    inBlock += 1;
+    print(inBlock);
+}

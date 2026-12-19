@@ -166,7 +166,7 @@ class StateSchemaAgreementTest {
     @Test
     void aModuleNotInstalledFailsTheCheck() {
         var installed = install();
-        var other = compile("other", "let x = 1;", installed.runtime());
+        var other = compile("other", "export let x = 1;", installed.runtime());
 
         assertThatThrownBy(() -> StateSchemaAgreement.check(installed.runtime(), other))
                 .isInstanceOf(AssertionError.class)

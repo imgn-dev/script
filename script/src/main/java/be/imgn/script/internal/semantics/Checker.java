@@ -9,6 +9,7 @@ import be.imgn.script.internal.syntax.FunctionDeclaration;
 import be.imgn.script.internal.syntax.ImportDeclaration;
 import be.imgn.script.internal.syntax.ModuleSyntax;
 import be.imgn.script.internal.syntax.SnippetSyntax;
+import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.Statement.ConstantDeclaration;
 import be.imgn.script.internal.syntax.TypeDeclaration;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -88,6 +90,8 @@ public final class Checker {
     /// declarations may use.
     private static BoundModule checkModule(ModuleSyntax module, String moduleName, BindingContext context) {
         context.imports().bind(importsOf(module), topLevelNames(module));
+        var unexported = unexportedDefinitions(module);
+        context.watchUses(unexported.keySet());
         var types = new TypeDeclarationBinder(context, moduleName);
         types.declare(module);
         var expressions = new ExpressionBinder(context);
@@ -126,6 +130,7 @@ public final class Checker {
         CaptureChanges.check(bodies, context);
         var roots = patternRoots(functions, lambdas, boundStatements);
         UnreadResultWarning.check(roots, context);
+        unexported.forEach(context::reportUnused);
         var patterns = context.analysePatterns(roots);
         return new BoundModule(
                 moduleName,
@@ -166,6 +171,25 @@ public final class Checker {
             }
         }
         return imports;
+    }
+
+    /// Returns where the name of each top-level `let` and `const` of `module` that it does not export is written,
+    /// by name, in source order: those W0009 reports unless the module uses them.
+    private static Map<String, SourceSpan> unexportedDefinitions(ModuleSyntax module) {
+        var definitions = new LinkedHashMap<String, SourceSpan>();
+        for (var item : module.items()) {
+            switch (item) {
+                case ConstantDeclaration constant
+                when !constant.exported() -> definitions.putIfAbsent(constant.name(), constant.nameSpan());
+                case Statement.VariableDeclaration variable
+                when !variable.exported() && !variable.mutable() ->
+                    definitions.putIfAbsent(variable.name(), variable.nameSpan());
+                default -> {
+                    // Exported definitions, variables, and items that are no definition are never reported.
+                }
+            }
+        }
+        return definitions;
     }
 
     /// Returns the names `module` declares at its top level: its functions, types, constants and module

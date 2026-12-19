@@ -356,7 +356,7 @@ class SourceAnalysisTest {
                 const BIG = 5000000000i64;
                 fn twice(n: i64) -> i64 { return n * 2i64; }
                 let doubled = twice(BIG);
-                let top = i64.max;
+                export let top = i64.max;
                 print(doubled);
                 """;
         var analysis = analyze("long.script", text);

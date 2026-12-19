@@ -8,5 +8,5 @@ let array: Array<i32> = [-4, 5];
 print(array); // expect: [-4, 5]
 var grown = [1];
 grown.add(2);
-let removed = grown.removeAt(0);
+grown.removeAt(0);
 print(grown); // expect: [2]

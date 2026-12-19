@@ -130,7 +130,7 @@ class ConstantFolderTest {
     void eachConstantIsFoldedOnce() {
         var source = new StringBuilder("const a0 = 0;\n");
         for (var index = 1; index < 5_000; index++) {
-            source.append("const a")
+            source.append(index == 4_999 ? "export const a" : "const a")
                     .append(index)
                     .append(" = a")
                     .append(index - 1)
@@ -189,10 +189,10 @@ class ConstantFolderTest {
     @Test
     void everyScalarAStructValueBuildsOrReadsIsChargedToTheBudget() {
         check("""
-                struct Triple { a: i32, b: i32, c: i32 }
+                export struct Triple { a: i32, b: i32, c: i32 }
                 struct Pair { first: Triple, second: i32 }
                 const pair = Pair { first: Triple { a: 1, b: 2, c: 3 }, second: 4 };
-                const first = pair.first;
+                export const first = pair.first;
                 """);
 
         assertThat(diagnostics).isEmpty();
@@ -286,7 +286,7 @@ class ConstantFolderTest {
 
     /// Returns the value of the constant `c` that `declarations` declare, read from the value a use of `c` becomes.
     private BoundExpression.CompoundConstant foldStruct(String declarations) {
-        var module = check(declarations + "let v = c;\n");
+        var module = check(declarations + "var v = c;\n");
         var declaration =
                 (BoundStatement.ModuleVariableDeclaration) module.statements().getLast();
         assertThat(declaration.initializer())

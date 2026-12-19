@@ -9,7 +9,7 @@ print(stock == ["sword": 10, "shield": 6]); // expect: false
 print(stock == ["sword": 10, "bow": 5]); // expect: false
 print(stock == ["sword": 10]); // expect: false
 var changed = ["sword": 10, "bow": 1, "shield": 5];
-let removed = changed.remove("bow");
+changed.remove("bow");
 print(changed == stock); // expect: true
 let nested = [1: [1.0], 2: []];
 print(nested == [2: [], 1: [1.0]]); // expect: true

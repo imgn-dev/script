@@ -47,6 +47,18 @@ print(total);
 import it (11.3), or `export global`, which also publishes it into the global scope (11.1). Imports come before every
 other item.
 
+*(after M10)* **What an engine forbids.** An engine may forbid modules three things, each a compile error found in
+the module's source alone, so on every path that compiles it ([design 2](../design/02-public-api.md)):
+
+- module state, on an engine built with `moduleState(false)`: a top-level `var` is E0316, reported at `var`, and a
+  `coroutine fn` E0317, at `coroutine` (13), exported or published or not, so that a module keeps no value that
+  changes between calls and the host holds the whole state. A top-level `let` or `const`, and a `var` in a function,
+  a block or a `for var` loop, are no module state;
+- `global` declarations, on an engine built with `globalDeclarations(false)`: every `export global` is E0318, at
+  `global`, so modules share what they define through exports and imports only (11.1);
+- imports outside an import rule, on an engine built with `restrictImports` (11.3): E0319, at the imported module's
+  name.
+
 *(M2)* Installation is all or nothing. If the initialiser traps, the module is not installed: its variables are
 dropped, its functions were never callable, and the host can load it again, with fresh variables. What the
 initialiser did to state outside the module, such as assigning a global variable (11.1) or calling a host function,

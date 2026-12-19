@@ -22,7 +22,9 @@ fn` exports it, and another module that imports it starts it as `start module.na
 result (`-> type`) follow the rules of a function's (5.3): `return value;` finishes it with a result, which only a
 `wait f(args)` takes (13.4). A coroutine function is **not a value**: naming it anywhere but right after `start`
 or `wait`, calling it like a function, or publishing it with `export global`, is an error (E0311). A body that never
-suspends is legal: it runs to its end inside `start`.
+suspends is legal: it runs to its end inside `start`. *(after M10)* An engine built with `moduleState(false)` forbids
+coroutine functions, whose suspended frames are state the VM keeps: each is a compile error at `coroutine` (E0317,
+section 2).
 
 ### 13.2 Starting
 

@@ -10,7 +10,7 @@ fn run(dt: f32) {
     print("run ${dt}");
 }
 export var move: fn() -> string = jump;
-let running = events.tick.subscribe(run);
+let running = events.tick.subscribe(run); // expect warning W0009: 'running' is neither exported nor used in this module
 export global fn report() -> string {
     return move();
 }
@@ -22,7 +22,7 @@ fn leap() -> string {
     return "leap";
 }
 export var move: fn() -> string = leap;
-let running = events.tick.subscribe(fn(dt) => print("new ${dt}"));
+let running = events.tick.subscribe(fn(dt) => print("new ${dt}")); // expect warning W0009: 'running' is neither exported nor used in this module
 export global fn report() -> string {
     return move();
 }
@@ -44,7 +44,7 @@ fn walk(dt: f32) {
     print("walk ${dt}");
 }
 export var move: fn() -> string = leap;
-let running = events.tick.subscribe(fn(dt) => print("new ${dt}"));
+let running = events.tick.subscribe(fn(dt) => print("new ${dt}")); // expect warning W0009: 'running' is neither exported nor used in this module
 export global fn report() -> string {
     return move();
 }
@@ -61,7 +61,7 @@ events.tick.raise(2.0); // expect: walk 2.0
 // expect: migration: function 'moves.walk' of type 'fn(f32)' was retired by a reload: it is not in the current code, held at '<held by Java>'
 // expect: migration: function 'moves.<module initialiser>.<lambda>' of type 'fn(f32)' was retired by a reload: it is not in the current code, held at '<held by Java>'
 export var move: fn() -> string = fn() => "new";
-let running = events.tick.subscribe(fn(dt) => print("new ${dt}"));
+let running = events.tick.subscribe(fn(dt) => print("new ${dt}")); // expect warning W0009: 'running' is neither exported nor used in this module
 export global fn report() -> string {
     if Callbacks.runCatching(fn() { print(move()); }) {
         return "ran";

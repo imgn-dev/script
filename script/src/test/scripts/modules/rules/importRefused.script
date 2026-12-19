@@ -1,0 +1,15 @@
+// An import outside the rule of its module is an error at the imported module's name. The longest prefix that
+// covers a module gives its rule, alone; a prefix covers whole segments.
+// setup: load together
+// setup: engine restrict imports generation to generation, balance
+// setup: engine restrict imports generation.debug to combat
+// module: combat
+export fn hit() -> i32 { return 1; }
+// module: balance
+export const RATE = 2;
+// module: generation.debug.zones
+import combat;
+import balance; // expect error E0319: module 'generation.debug.zones' may not import 'balance': this engine lets the modules of 'generation.debug' import only the modules of 'combat'
+// module: generation.zones
+import balance;
+import combat; // expect error E0319: module 'generation.zones' may not import 'combat': this engine lets the modules of 'generation' import only the modules of 'generation' and 'balance'

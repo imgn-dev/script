@@ -29,7 +29,8 @@ of several modules, with `exports/` for what a module exports, the rule that an 
 what its importers may do with each export, `imports/` for the forms of `import`, the names they bind, and calls,
 values, reads and traps across modules, `loadOrder/` for modules loaded together: their order, cycles, and the
 errors and traps of a batch, and `folders/` for modules in folders: dotted names, the imports of nested modules, the
-order of their batches, and the host, reloads and restores naming them; `globalscope/publishing/` for what modules
+order of their batches, and the host, reloads and restores naming them, and `rules/` for what an engine forbids
+modules: module state, `global` declarations and imports outside a rule; `globalscope/publishing/` for what modules
 publish into the global scope (`export global`), its use by other modules, snippets and the host, and the conflicts of a published path, and
 `globalscope/replacement/` for a module replacing a function the host permits it to; `events/` for events, with
 `handlers/` for declared handlers: their form, parameters, place and body, `dispatch/` for raises and the order
@@ -307,8 +308,12 @@ on which every use of `random` is E0314, and whose saves hold no generator state
 engine on which scripts see only the members of fixture classes that the file's class directives expose
 (`Engine.Builder.exposedMembersOnly(true)`), every other fixture class being a type without members; or `ticks per
 second N`: an engine whose clock counts `N` ticks per second (`Engine.Builder.ticksPerSecond(N)`), which the file
-advances with `// advance: COUNT ticks`. The file's restore batches use the same options, unless a `// setup: restore
-engine` edit of the random generator or of the clock says otherwise. Any other edit fails the test.
+advances with `// advance: COUNT ticks`; or `no module state`: an engine on which a top-level `var` is E0316 and a
+`coroutine fn` E0317 (`Engine.Builder.moduleState(false)`); or `no global declarations`: an engine on which every
+`export global` is E0318 (`Engine.Builder.globalDeclarations(false)`); or `restrict imports PREFIX to A, B`: an engine
+with an import rule (`Engine.Builder.restrictImports(PREFIX, A, B)`), one or more importable prefixes separated by
+`, `, on which an import outside it is E0319. The file's restore batches use the same options, unless a
+`// setup: restore engine` edit of the random generator or of the clock says otherwise. Any other edit fails the test.
 
 **Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM as
 `// setup: save and restore` does, and checks the new VM, without running anything in it. A failure fails the test,

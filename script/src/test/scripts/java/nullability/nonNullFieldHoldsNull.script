@@ -1,4 +1,4 @@
 // A field declared non-null that holds null traps when it is read.
 let broken = Nullness.broken();
-let leader =
+let _ =
     broken.leader; // expect trap: java returned null

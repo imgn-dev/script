@@ -177,6 +177,18 @@ public enum DiagnosticCode {
             "E0315",
             "'wait ... ticks' needs an engine whose clock counts ticks; this engine's clock counts seconds, so wait "
                     + "for seconds instead"),
+    MODULE_VARIABLE_FORBIDDEN(
+            "E0316",
+            "'%s' is a module variable, which this engine forbids: keep the state in the host, or declare it with"
+                    + " 'let' or 'const'"),
+    MODULE_COROUTINE_FORBIDDEN(
+            "E0317",
+            "'%s' is a coroutine fn, which this engine forbids: a coroutine keeps its state in the VM between ticks"),
+    GLOBAL_DECLARATION_REFUSED(
+            "E0318",
+            "'%s' cannot be published: this engine refuses 'global' declarations; export it and import its module"
+                    + " instead"),
+    IMPORT_REFUSED("E0319", "module '%s' may not import '%s': this engine lets the modules of '%s' import %s"),
 
     // Warnings: Wxxxx.
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
@@ -192,7 +204,8 @@ public enum DiagnosticCode {
     CAPTURED_THEN_CHANGED(
             "W0008",
             "'%s' is captured by value here and changed afterwards; the lambda keeps the value it had when it was"
-                    + " created");
+                    + " created"),
+    UNUSED_DEFINITION("W0009", "'%s' is neither exported nor used in this module");
 
     private final String code;
     private final String messageTemplate;

@@ -7,7 +7,7 @@
 // expect: during 3
 var data = [1, 2, 3];
 var handles: List<Subscription> = [];
-let before = events.tick.subscribe(fn(dt: f32) => print("before ${dt}"));
+events.tick.subscribe(fn(dt: f32) => print("before ${dt}"));
 export global fn listen() {
     let captured = data;
     handles.add(events.tick.subscribe(fn(dt: f32) => print("during ${captured.length}")));

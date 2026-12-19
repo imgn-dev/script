@@ -169,5 +169,41 @@ print("wave ${waveNumber}"); // expect: wave 2
 A published name has one owner, the module that published it, and another module cannot publish the same path.
 A module's own names and its imports hide a global of the same name.
 
+## What an engine forbids
+
+A game that keeps the whole state of the world itself, or that wants every dependency between modules written down,
+can forbid modules what it does not want them to do, with three settings of the engine:
+
+```java
+static Engine strictEngine() {
+    return Engine.builder()
+            .moduleState(false)
+            .globalDeclarations(false)
+            .restrictImports("generation", "generation", "balance")
+            .build();
+}
+```
+
+- `moduleState(false)` forbids module state: a top-level `var` and a `coroutine fn` do not compile, so every call of a
+  module's function depends only on its arguments and on what the game gives it. A `let`, a `const`, and a `var`
+  inside a function or a block are fine.
+- `globalDeclarations(false)` refuses `export global`: modules share what they define only by `export` and imports.
+  What the game defines in the global scope stays available.
+- `restrictImports(prefix, importable...)` says which modules the modules of a prefix may import. Here the modules of
+  `generation`, the module `generation` and every module whose name starts with `generation.`, may import only
+  modules of `generation` and of `balance`, so world generation never depends on gameplay code. A module follows the
+  rule of the longest prefix that covers it, and a module no rule covers imports freely.
+
+Each is a compile error, whichever way the game compiles the module:
+
+```script invalid fixture=StrictModules
+// module: combat
+export fn damage() -> i32 { return 4; }
+
+// module: generation.caves
+import combat; // expect error E0319: module 'generation.caves' may not import 'combat': this engine lets the modules of 'generation' import only the modules of 'generation' and 'balance'
+var depth = 0; // expect error E0316: 'depth' is a module variable, which this engine forbids: keep the state in the host, or declare it with 'let' or 'const'
+```
+
 The reference has the full rules: [source files and modules](../../../../docs/language/02-source-files-and-modules.md)
 and [scopes, snippets and modules](../../../../docs/language/11-scopes-snippets-and-modules.md).

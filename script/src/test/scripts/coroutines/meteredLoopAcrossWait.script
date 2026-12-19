@@ -16,7 +16,7 @@ coroutine fn listed(items: List<i32>) {
     print(sum);
 }
 
-let looping = start long();
+let looping = start long(); // expect warning W0009: 'looping' is neither exported nor used in this module
 start listed([1, 2, 3]);
 // advance: 0.016 x3
 // expect: 6

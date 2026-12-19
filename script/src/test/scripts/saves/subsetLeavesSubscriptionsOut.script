@@ -2,9 +2,9 @@
 // once, after the saved modules' subscriptions.
 // module: tools
 on tick(dt: f32) { print("tools tick"); }
-let watcher = events.tick.subscribe(fn(dt) => print("tools watch"));
+events.tick.subscribe(fn(dt) => print("tools watch"));
 // module: game
-let listener = events.tick.subscribe(fn(dt) => print("game watch"));
+events.tick.subscribe(fn(dt) => print("game watch"));
 // setup: save modules game and restore
 // module: raiser
 events.tick.raise(1.0);

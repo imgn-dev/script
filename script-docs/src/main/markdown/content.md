@@ -28,12 +28,13 @@ export const SKELETON: MonsterDef = MonsterDef { name: "skeleton", health: 30, d
 export const GHOUL: MonsterDef = MonsterDef { name: "ghoul", health: 0, damage: 6 };
 export let spawnRates: Array<i32> = [5, 2];
 export let weakTo: List<Element> = [Element.FIRE];
-const SECRET_BOSS: MonsterDef = MonsterDef { name: "lich", health: 300, damage: 40 };
+const SECRET_BOSS: MonsterDef = MonsterDef { name: "lich", health: 300, damage: 40 }; // expect warning W0009: 'SECRET_BOSS' is neither exported nor used in this module
 ```
 
 The game reads what a module **exports**, and nothing else: `SECRET_BOSS` is the module's own business. A module's
 exports are its interface, to the game as to the other modules, so the modders may rename or remove what they keep
-private without breaking the game.
+private without breaking the game. Since the module's own code does not use `SECRET_BOSS` either, the compiler warns
+that it is dead (W0009); the module still loads.
 
 `mapEnum` names the enum by its module and its own name. The two must agree: each variant names a constant of the Java
 enum, each constant a variant, and no variant has fields; otherwise the script does not compile:

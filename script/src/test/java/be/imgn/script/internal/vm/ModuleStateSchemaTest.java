@@ -56,7 +56,7 @@ class ModuleStateSchemaTest {
             }
             fn tripled(n: i32) -> i32 {
                 let triple = fn(x: i32) => x * 3;
-                return triple(n);
+                return triple(n) + hit.amount + names.length + match pick { Some(p) => p, None => 0 };
             }
             let hit = Damage { amount: 5 };
             var shape = Shape.Circle(1.5);
@@ -99,7 +99,7 @@ class ModuleStateSchemaTest {
     void aVariableWhoseInitialiserCannotCompleteHasNoInitialiserMethod() {
         var schema = schemaOf("""
                 var ready = false;
-                let never: i32 = { while true {} };
+                var never: i32 = { while true {} };
                 """);
 
         assertThat(schema.variables()).extracting(Variable::hasInitializer).containsExactly(true, false);
