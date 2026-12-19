@@ -1,7 +1,7 @@
 package be.imgn.script.internal.runtime.support;
 
+import be.imgn.script.internal.runtime.InterfaceProxies;
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandleProxies;
 
 /// The converter of one VM through which generated code passes a function value to Java where a host functional
 /// interface is expected (milestone 6 design 5.2): a linkage entry, one per VM for each interface its code converts
@@ -54,6 +54,6 @@ public final class JavaAdapter {
 
     private Object proxyOf(FunctionValue frozen) {
         RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
-        return MethodHandleProxies.asInterfaceInstance(functionalInterface, entry.bindTo(frozen));
+        return InterfaceProxies.of(functionalInterface, entry.bindTo(frozen));
     }
 }

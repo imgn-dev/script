@@ -4,6 +4,12 @@ Scripts use the Java classes the host declares on the engine (`Engine.Builder.de
 native types: compiled code constructs their objects, calls their methods and reads and writes their fields with the
 JVM instructions Java code would use, without reflection or boxing. Nothing else of Java is reachable.
 
+*(after M10)* A host may also declare classes, enums, records and interfaces that are not public, or whose package its
+module does not export, through a lookup that can access them (`Engine.Builder.lookup`,
+[design 5.15](../design/05-15-declared-java-classes.md)). Scripts see no difference: the same rules give the same
+members, the public ones, and compiled code reaches them through method handles in place of the instructions it
+cannot name.
+
 ### 10.1 Declared classes
 
 Only the classes the host declared on the engine are visible, under the name the host chose, by default the simple class
@@ -427,11 +433,12 @@ for var p in particles {
 
 ### 10.11 Functions as Java callbacks *(M6)*
 
-A script function crosses to Java wherever a declared class `I` is expected and `I` is a **functional interface the
-host can implement**: an argument of a Java method or constructor, an argument of a host function (11.1), and the value
+A script function crosses to Java wherever a declared class `I` is expected and `I` is a **functional interface the host
+can implement**: an argument of a Java method or constructor, an argument of a host function (11.1), and the value
 assigned to a Java field of type `I`. `I` is a public interface that is not sealed, has exactly one abstract method
-(methods matching a public method of `Object` do not count), and is in a package its module exports, the rule
-`vm.function` follows. Java receives an object implementing `I` whose method calls the function:
+(methods matching a public method of `Object` do not count), and is in a package its module exports, or one that a
+lookup given to the engine opens, the rule `vm.function` follows. Java receives an object implementing `I` whose method
+calls the function:
 
 ```
 fn bury(name: string) -> fn() {

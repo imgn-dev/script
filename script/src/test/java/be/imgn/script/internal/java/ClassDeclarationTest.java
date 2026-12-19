@@ -46,6 +46,10 @@ import org.junit.jupiter.api.Test;
 /// The checks of `Engine.Builder.declareClass` and of `ClassDeclaration` (milestone 3 design 1.1, 1.2, 6.2).
 class ClassDeclarationTest {
 
+    /// The end of the message that refuses a type when the engine builder has no lookup (design 5.15).
+    private static final String NO_LOOKUP =
+            ", and the engine builder has no lookup that could open it to scripts (Engine.Builder.lookup)";
+
     private static final String FIXTURES = DeclarationFixtures.class.getName();
 
     @Test
@@ -116,11 +120,11 @@ class ClassDeclarationTest {
         }
         assertRejected(
                 DeclarationFixtures.PackagePrivate.class,
-                "cannot declare " + FIXTURES + "$PackagePrivate: it is not public");
+                "cannot declare " + FIXTURES + "$PackagePrivate: it is not public" + NO_LOOKUP);
         assertRejected(
                 DeclarationFixtures.Enclosing.Nested.class,
                 "cannot declare " + FIXTURES + "$Enclosing$Nested: its enclosing class " + FIXTURES
-                        + "$Enclosing is not public");
+                        + "$Enclosing is not public" + NO_LOOKUP);
     }
 
     @Test
@@ -128,12 +132,12 @@ class ClassDeclarationTest {
         assertRejected(
                 ApiAccess.class,
                 "cannot declare be.imgn.script.internal.ApiAccess: its module be.imgn.script does not export its "
-                        + "package be.imgn.script.internal to the unnamed modules of script class loaders");
+                        + "package be.imgn.script.internal to the unnamed modules of script class loaders" + NO_LOOKUP);
         var jdkInternal = Class.forName("jdk.internal.misc.VM");
         assertRejected(
                 jdkInternal,
                 "cannot declare jdk.internal.misc.VM: its module java.base does not export its package "
-                        + "jdk.internal.misc to the unnamed modules of script class loaders");
+                        + "jdk.internal.misc to the unnamed modules of script class loaders" + NO_LOOKUP);
     }
 
     @Test
@@ -142,7 +146,7 @@ class ClassDeclarationTest {
                 TextForms.class,
                 "cannot declare " + TextForms.class.getName() + ": its module be.imgn.script does not export its "
                         + "package be.imgn.script.internal.runtime.support to the unnamed modules of script class "
-                        + "loaders");
+                        + "loaders" + NO_LOOKUP);
 
         var builder = Engine.builder();
         ApiAccess.factory().declareRuntimeSupportClass(builder, TextForms.class, _ -> {});
@@ -202,7 +206,8 @@ class ClassDeclarationTest {
             assertRejected(
                     type,
                     "cannot declare " + type.getName() + ": its module be.imgn.script does not export its package "
-                            + "be.imgn.script.internal.runtime.support to the unnamed modules of script class loaders");
+                            + "be.imgn.script.internal.runtime.support to the unnamed modules of script class loaders"
+                            + NO_LOOKUP);
         }
 
         var builder = Engine.builder();

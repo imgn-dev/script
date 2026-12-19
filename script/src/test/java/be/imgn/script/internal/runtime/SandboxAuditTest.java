@@ -27,6 +27,7 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructDeclaration;
 import be.imgn.script.internal.runtime.support.Counted;
@@ -55,6 +56,7 @@ import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandleInfo;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -453,6 +455,29 @@ class SandboxAuditTest {
                         CompilerRuntime.LINKAGE_CALL_SITE.name(),
                         CompilerRuntime.LINKAGE_CALL_SITE.type())
                 .pop());
+    }
+
+    /// The bootstrap of a host member (design 5.15) may name only a member scripts may use, the way its reference
+    /// kind says: a visible member of a declared class, or a type test of one.
+    @Test
+    void acceptsOnlyHostMembersScriptsMayUse() {
+        var javaClasses = JavaClasses.of(List.of(new DeclarationOptions.Builder(Hero.class).build()));
+        var hero = Hero.class.getName();
+        var tag = hostMember(MethodHandleInfo.REF_invokeVirtual, hero, "tag", "()Ljava/lang/String;");
+        var tagAsStatic = hostMember(MethodHandleInfo.REF_invokeStatic, hero, "tag", "()Ljava/lang/String;");
+        var hidden = hostMember(MethodHandleInfo.REF_invokeVirtual, hero, "hashCode", "()I");
+        var undeclared = hostMember(MethodHandleInfo.REF_invokeVirtual, "java.lang.Runtime", "exit", "(I)V");
+        var typeTest = hostMember(0, hero, "isInstance", "(Ljava/lang/Object;)Z");
+        var undeclaredTypeTest = hostMember(0, "java.lang.Runtime", "isInstance", "(Ljava/lang/Object;)Z");
+
+        assertThat(SandboxAudit.violations(probeClass(code -> code.invokedynamic(tag)), javaClasses))
+                .isEmpty();
+        assertThat(SandboxAudit.violations(probeClass(code -> code.invokedynamic(typeTest)), javaClasses))
+                .isEmpty();
+        for (var rejected : List.of(tagAsStatic, hidden, undeclared, undeclaredTypeTest)) {
+            assertThat(SandboxAudit.violations(probeClass(code -> code.invokedynamic(rejected)), javaClasses))
+                    .anyMatch(violation -> violation.startsWith("host member not allowed"));
+        }
     }
 
     @Test
@@ -1365,21 +1390,27 @@ class SandboxAuditTest {
         var narrowed = JavaClasses.of(List.of(
                 new DeclarationOptions.Builder(MemberFixtures.Shape.class).build(), box.build(), crate.build()));
 
+        // The fixtures' package is exported to script class loaders only if Surefire opens it, as it does when it
+        // runs a test class of that package: if not, the class reaches the members through host members, whose
+        // bootstraps the audit checks the same way (design 5.15).
+        var direct = !HostLookups.needsLookup(MemberFixtures.Crate.class);
+        var classEntry = direct
+                ? "type not allowed in class entry: L"
+                        + CRATE.descriptorString().substring(1)
+                : "host member not allowed";
+        var fieldReference = direct ? "field reference not allowed" : "host member not allowed";
+        var methodReference = direct ? "method reference not allowed" : "host member not allowed";
+
         assertThat(SandboxAudit.violations(bytes, MEMBERS)).isEmpty();
         assertThat(SandboxAudit.violations(bytes, withoutCrate))
-                .anySatisfy(violation -> assertThat(violation)
-                        .startsWith("type not allowed in class entry: L"
-                                + CRATE.descriptorString().substring(1)))
-                .anySatisfy(violation -> assertThat(violation)
-                        .startsWith("field reference not allowed")
-                        .contains("contents"));
+                .anySatisfy(violation -> assertThat(violation).startsWith(classEntry))
+                .anySatisfy(violation ->
+                        assertThat(violation).startsWith(fieldReference).contains("contents"));
         assertThat(SandboxAudit.violations(bytes, narrowed))
-                .anySatisfy(violation -> assertThat(violation)
-                        .startsWith("method reference not allowed")
-                        .contains("touch"))
-                .anySatisfy(violation -> assertThat(violation)
-                        .startsWith("field reference not allowed")
-                        .contains("contents"));
+                .anySatisfy(violation ->
+                        assertThat(violation).startsWith(methodReference).contains("touch"))
+                .anySatisfy(violation ->
+                        assertThat(violation).startsWith(fieldReference).contains("contents"));
     }
 
     @Test
@@ -1441,6 +1472,17 @@ class SandboxAuditTest {
                 CompilerRuntime.LINKAGE_ENTRY.name(),
                 CompilerRuntime.LINKAGE_ENTRY.type());
         return DynamicConstantDesc.ofNamed(bootstrap, "services", CompilerRuntime.VM_SERVICES, 0);
+    }
+
+    /// Returns the call site of a host member's bootstrap with the static arguments `kind`, `owner`, `member` and
+    /// `descriptor`, of type `()V`: the audit never checks it against the member.
+    private static DynamicCallSiteDesc hostMember(int kind, String owner, String member, String descriptor) {
+        var bootstrap = MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.STATIC,
+                CompilerRuntime.LINKAGE,
+                CompilerRuntime.LINKAGE_HOST_MEMBER.name(),
+                CompilerRuntime.LINKAGE_HOST_MEMBER.type());
+        return DynamicCallSiteDesc.of(bootstrap, member, MethodTypeDesc.of(CD_void), kind, owner, member, descriptor);
     }
 
     private static void assertRejected(Consumer<CodeBuilder> body) {

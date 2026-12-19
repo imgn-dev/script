@@ -529,7 +529,8 @@ public final class VmRuntime {
             var module = InstalledModule.installing(
                     moduleName,
                     loader,
-                    HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
+                    HostCalls.exportedCalls(
+                            loader, moduleName, compiled.exportedFunctions(), engineState.javaClasses()),
                     links,
                     Objects.requireNonNull(compiled.stateSchema(), "stateSchema"),
                     installation,
@@ -855,7 +856,7 @@ public final class VmRuntime {
         var module = InstalledModule.installing(
                 moduleName,
                 loader,
-                HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
+                HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions(), engineState.javaClasses()),
                 links,
                 schema,
                 installation,
@@ -1150,7 +1151,7 @@ public final class VmRuntime {
         var module = InstalledModule.installing(
                 moduleName,
                 loader,
-                HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
+                HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions(), engineState.javaClasses()),
                 links,
                 Objects.requireNonNull(compiled.stateSchema(), "stateSchema"),
                 installation,
@@ -1454,7 +1455,8 @@ public final class VmRuntime {
     ///     installed, it has no exported function of that name, or the interface's method does not match the
     ///     function's signature
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
-        var method = HostInterfaces.functionalMethod(functionalInterface);
+        var method = HostInterfaces.functionalMethod(
+                functionalInterface, engineState.javaClasses().lookups());
         return function(moduleName, functionName, functionalInterface, method);
     }
 

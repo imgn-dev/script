@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMember;
@@ -17,6 +18,8 @@ import java.lang.classfile.instruction.NewObjectInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandleInfo;
+import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,8 +44,14 @@ import org.jspecify.annotations.Nullable;
 /// `invokespecial` to an object of that class created by `new`.
 final class JavaMemberAudit {
 
+    private static final String TYPE_TEST_DESCRIPTOR =
+            MethodType.methodType(boolean.class, Object.class).toMethodDescriptorString();
+
     private final Map<MemberKey, JavaMember> visibleMembers = new HashMap<>();
     private final Set<ClassDesc> constructibleClasses = new HashSet<>();
+
+    /// The declared classes and struct records, which a host member's bootstrap may test values against.
+    private final Set<ClassDesc> testableClasses = new HashSet<>();
 
     /// The canonical constructors and accessors of the struct records, with the instruction that invokes each.
     private final Map<MemberKey, Opcode> recordMembers = new HashMap<>();
@@ -56,12 +65,14 @@ final class JavaMemberAudit {
             model.constructors().forEach(this::add);
             model.methods().values().forEach(overloads -> overloads.forEach(this::add));
             model.fields().values().forEach(this::add);
+            testableClasses.add(describe(declaredClass.javaClass()));
             if (!model.constructors().isEmpty()) {
                 constructibleClasses.add(describe(declaredClass.javaClass()));
             }
         }
         for (var structRecord : javaClasses.structRecords().byClass().values()) {
             addRecordMembers(structRecord);
+            testableClasses.add(describe(structRecord.record()));
         }
     }
 
@@ -70,6 +81,46 @@ final class JavaMemberAudit {
     /// interface, or a field reference.
     boolean isVisibleMember(MemberRefEntry reference) {
         return find(reference) != null || findRecordMember(reference) != null;
+    }
+
+    /// Returns whether the bootstrap of a host member (design 5.15) may reach the member of reference kind `kind`
+    /// ([HostLookups#kindOf(JavaMethod)]), declared by the class of binary name `owner`, named `name`, of
+    /// descriptor `descriptor`, a field's type for a field: a visible member of a declared class, reached the way
+    /// its kind says, and written only if it is writable; the canonical constructor or an accessor of a struct
+    /// record; or a type test of a declared class or a struct record.
+    boolean isHostMember(int kind, String owner, String name, String descriptor) {
+        ClassDesc ownerClass;
+        try {
+            ownerClass = ClassDesc.of(owner);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+        if (kind == HostLookups.TYPE_TEST) {
+            return "isInstance".equals(name)
+                    && TYPE_TEST_DESCRIPTOR.equals(descriptor)
+                    && testableClasses.contains(ownerClass);
+        }
+        var isField = kind >= MethodHandleInfo.REF_getField && kind <= MethodHandleInfo.REF_putStatic;
+        var recordMember = isField ? null : recordMembers.get(new MemberKey(ownerClass, name, descriptor, false));
+        if (recordMember != null) {
+            var recordKind = recordMember == Opcode.INVOKESPECIAL
+                    ? MethodHandleInfo.REF_newInvokeSpecial
+                    : MethodHandleInfo.REF_invokeVirtual;
+            return kind == recordKind;
+        }
+        return isReachedAs(visibleMembers.get(new MemberKey(ownerClass, name, descriptor, isField)), kind);
+    }
+
+    /// Returns whether `member`, if any, is reached through a handle of reference kind `kind`: a method as its kind
+    /// says, a field read as its kind says, or written if it is writable.
+    private static boolean isReachedAs(@Nullable JavaMember member, int kind) {
+        return switch (member) {
+            case JavaMethod method -> kind == HostLookups.kindOf(method);
+            case JavaField field ->
+                kind == HostLookups.kindOf(field, false)
+                        || (field.writable() && kind == HostLookups.kindOf(field, true));
+            case null -> false;
+        };
     }
 
     /// Checks that a visible member is invoked the right way; other invocations are not Java members.

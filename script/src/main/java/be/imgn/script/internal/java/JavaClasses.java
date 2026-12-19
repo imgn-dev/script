@@ -4,6 +4,7 @@ import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -34,6 +35,9 @@ public final class JavaClasses implements ClassLookup {
     /// The Java enum mapped to each script enum, by the enum's module and name (`monsters.Element`).
     private final Map<String, Class<?>> enumMappings;
 
+    /// The lookups through which the host opens types that are not public to scripts (design 5.15).
+    private final List<MethodHandles.Lookup> lookups;
+
     JavaClasses(
             SequencedMap<Class<?>, ClassModel> modelsByClass,
             StructRecords structRecords,
@@ -48,9 +52,10 @@ public final class JavaClasses implements ClassLookup {
         this.stackMapHierarchy = StackMapHierarchy.of(classes, this.boundaryTypes);
         this.exceptionMappings = exceptionMappingsOf(this.modelsByClass.values());
         this.enumMappings = Map.of();
+        this.lookups = List.of();
     }
 
-    private JavaClasses(JavaClasses classes, Map<String, Class<?>> enumMappings) {
+    private JavaClasses(JavaClasses classes, Map<String, Class<?>> enumMappings, List<MethodHandles.Lookup> lookups) {
         this.modelsByClass = classes.modelsByClass;
         this.boundaryTypes = classes.boundaryTypes;
         this.structRecords = classes.structRecords;
@@ -58,13 +63,28 @@ public final class JavaClasses implements ClassLookup {
         this.stackMapHierarchy = classes.stackMapHierarchy;
         this.exceptionMappings = classes.exceptionMappings;
         this.enumMappings = Map.copyOf(enumMappings);
+        this.lookups = List.copyOf(lookups);
     }
 
     /// Returns this table with the Java enums `enumMappings` maps to script enums, by each script enum's module
     /// and name (`monsters.Element`): the host's mappings (design 5.19), which the compiler checks against the
     /// enums' variants (E0298) and the host's reads and calls use.
     public JavaClasses withEnumMappings(Map<String, Class<?>> enumMappings) {
-        return enumMappings.isEmpty() && this.enumMappings.isEmpty() ? this : new JavaClasses(this, enumMappings);
+        return enumMappings.isEmpty() && this.enumMappings.isEmpty()
+                ? this
+                : new JavaClasses(this, enumMappings, lookups);
+    }
+
+    /// Returns this table with the lookups `lookups`, through which the host opens types that are not public to
+    /// scripts (design 5.15): the engine checks a host interface that is not public against them.
+    public JavaClasses withLookups(List<MethodHandles.Lookup> lookups) {
+        return lookups.isEmpty() && this.lookups.isEmpty() ? this : new JavaClasses(this, enumMappings, lookups);
+    }
+
+    /// Returns the lookups through which the host opens types that are not public to scripts, in the order it gave
+    /// them.
+    public List<MethodHandles.Lookup> lookups() {
+        return lookups;
     }
 
     /// Returns the Java enum mapped to the script enum `qualifiedName`, its module's name, a `.` and its own
@@ -95,9 +115,23 @@ public final class JavaClasses implements ClassLookup {
     /// @throws IllegalStateException if a declaration maps exceptions for a method or constructor that is not
     ///     visible, or if two classes scripts can reach have the same binary name
     public static JavaClasses of(List<DeclarationOptions> declarations, List<StructDeclaration> structDeclarations) {
+        return of(declarations, structDeclarations, List.of());
+    }
+
+    /// Computes the table as [#of(List, List)] does, on an engine whose builder was given `lookups`, against which
+    /// the records declared or mapped as structs are checked (design 5.15); the table does not keep them
+    /// ([#withLookups(List)]).
+    ///
+    /// @throws IllegalArgumentException if a struct declaration is invalid
+    /// @throws IllegalStateException as [#of(List, List)] does, if a member of a type opened through a lookup
+    ///     cannot be reached, or if such a class extends a declared class that is public
+    public static JavaClasses of(
+            List<DeclarationOptions> declarations,
+            List<StructDeclaration> structDeclarations,
+            List<MethodHandles.Lookup> lookups) {
         return declarations.isEmpty() && structDeclarations.isEmpty()
                 ? EMPTY
-                : JavaClassesBuilder.build(declarations, structDeclarations);
+                : JavaClassesBuilder.build(declarations, structDeclarations, lookups);
     }
 
     /// Returns the declared classes, in declaration order.

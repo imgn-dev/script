@@ -12,6 +12,7 @@ import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -429,7 +430,8 @@ public final class Vm {
     /// ```
     ///
     /// The interface must be public, not sealed, in a package its module exports to everyone (any package on the
-    /// class path), and have exactly one abstract method, not counting those that match a public method of
+    /// class path), or opened to scripts by a lookup given to the engine builder ([Engine.Builder#lookup]), and
+    /// have exactly one abstract method, not counting those that match a public method of
     /// [Object], such as a redeclared `equals`. That method's parameter and return types give the function's
     /// signature, as for [#defineFunction(String, MethodHandle)]. A generic interface's erased types do not map:
     /// `Supplier<String>` returns an `Object`, so a `string` result needs an interface of its own.
@@ -450,8 +452,8 @@ public final class Vm {
         runtime.requireDefinitionsUnlocked();
         defineFunction(
                 name,
-                DefinitionChecks.boundImplementation(name, functionalInterface, implementation),
-                DefinitionChecks.parameterTypesOf(functionalInterface),
+                DefinitionChecks.boundImplementation(name, functionalInterface, implementation, lookups()),
+                DefinitionChecks.parameterTypesOf(functionalInterface, lookups()),
                 null);
     }
 
@@ -474,8 +476,8 @@ public final class Vm {
         requireNonNull(description, "description");
         defineFunction(
                 name,
-                DefinitionChecks.boundImplementation(name, functionalInterface, implementation),
-                DefinitionChecks.parameterTypesOf(functionalInterface),
+                DefinitionChecks.boundImplementation(name, functionalInterface, implementation, lookups()),
+                DefinitionChecks.parameterTypesOf(functionalInterface, lookups()),
                 description);
     }
 
@@ -2003,5 +2005,10 @@ public final class Vm {
         runtime.globals().describe(name, description);
         runtime.afterHostWrite();
         return variable;
+    }
+
+    /// Returns the lookups through which the engine's builder opened types that are not public (design 5.15).
+    private List<MethodHandles.Lookup> lookups() {
+        return engine.state().javaClasses().lookups();
     }
 }

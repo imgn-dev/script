@@ -16,7 +16,6 @@ the owner's request of 2026-12-17.
 Numbers are those of the list. D6 above is its number 6.
 
 6. A trap's full position (line, column, offsets), the name of its source, and a `Diagnostic` from a trap.
-12. Declaring a non-public type through a `MethodHandles.Lookup`.
 
 ## J. Delivery (must before the game's release)
 

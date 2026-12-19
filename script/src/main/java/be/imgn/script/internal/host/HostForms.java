@@ -7,6 +7,7 @@ import be.imgn.script.internal.host.HostForm.OptionForm;
 import be.imgn.script.internal.host.HostForm.RecordForm;
 import be.imgn.script.internal.host.HostForm.ScalarForm;
 import be.imgn.script.internal.host.HostForm.SequenceForm;
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.layout.ColumnLayout;
 import be.imgn.script.internal.layout.Layouts;
@@ -22,14 +23,14 @@ import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.SumTypeSymbol;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.semantics.TypeOrigin;
+import java.lang.invoke.MethodHandleInfo;
+import java.lang.invoke.MethodHandleProxies;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.GenericArrayType;
-import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.RecordComponent;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -194,9 +195,7 @@ public final class HostForms {
             StructType struct, Class<?> record, Direction direction, Type whole, java.lang.reflect.Type wholeJavaType) {
         var fields = struct.symbol().fields();
         var recordComponents = record.getRecordComponents();
-        var componentTypes =
-                Arrays.stream(recordComponents).map(RecordComponent::getType).toArray(Class<?>[]::new);
-        var accessors = new ArrayList<Method>();
+        var accessors = new ArrayList<HostForm.ComponentReader>();
         var names = new ArrayList<String>();
         var components = new ArrayList<HostForm>();
         var positions = new ArrayList<int[]>();
@@ -205,18 +204,31 @@ public final class HostForms {
             var field = fields.get(index);
             var component = recordComponents[index];
             var count = layouts.layoutOf(field.type()).scalarCount();
-            accessors.add(component.getAccessor());
+            var accessor = HostLookups.handleOf(
+                    MethodHandleInfo.REF_invokeVirtual,
+                    record,
+                    component.getName(),
+                    MethodType.methodType(component.getType()));
+            accessors.add(MethodHandleProxies.asInterfaceInstance(HostForm.ComponentReader.class, accessor));
             names.add(component.getName());
             components.add(formOf(field.type(), component.getGenericType(), direction, whole, wholeJavaType));
             positions.add(HostForm.consecutive(offset, count));
             offset += count;
         }
-        try {
-            var constructor = record.getDeclaredConstructor(componentTypes);
-            return new RecordForm(struct, record, constructor, accessors, names, components, positions);
-        } catch (NoSuchMethodException exception) {
-            throw new IllegalStateException("a record has no canonical constructor: " + record.getName(), exception);
-        }
+        var constructor = HostLookups.handleOf(
+                        MethodHandleInfo.REF_newInvokeSpecial,
+                        record,
+                        "<init>",
+                        HostLookups.canonicalConstructorType(record))
+                .asSpreader(Object[].class, recordComponents.length);
+        return new RecordForm(
+                struct,
+                record,
+                MethodHandleProxies.asInterfaceInstance(HostForm.RecordConstructor.class, constructor),
+                accessors,
+                names,
+                components,
+                positions);
     }
 
     private HostForm enumForm(

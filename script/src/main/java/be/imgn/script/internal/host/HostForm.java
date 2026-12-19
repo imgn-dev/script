@@ -9,9 +9,6 @@ import be.imgn.script.internal.save.ScalarSource;
 import be.imgn.script.internal.save.StorageScalars;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.reflect.Array;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -175,12 +172,15 @@ public abstract sealed class HostForm {
     }
 
     /// A struct, as one of its records: built from its fields' values in a new record through its canonical
-    /// constructor, and read back through its accessors, every accessor called before any scalar is written.
+    /// constructor, and read back through its accessors, every accessor called before any scalar is written. Both
+    /// are called through proxies of their method handles, found with the lookup that opened the record if it is
+    /// not public (design 5.15): an exception either throws, unchecked (JLS 8.10.3, 8.10.4), reaches the host
+    /// unchanged.
     static final class RecordForm extends HostForm {
 
         private final Class<?> record;
-        private final Constructor<?> constructor;
-        private final List<Method> accessors;
+        private final RecordConstructor constructor;
+        private final List<ComponentReader> accessors;
         private final List<String> componentNames;
         private final List<HostForm> components;
         private final List<int[]> positions;
@@ -188,8 +188,8 @@ public abstract sealed class HostForm {
         RecordForm(
                 Type type,
                 Class<?> record,
-                Constructor<?> constructor,
-                List<Method> accessors,
+                RecordConstructor constructor,
+                List<ComponentReader> accessors,
                 List<String> componentNames,
                 List<HostForm> components,
                 List<int[]> positions) {
@@ -212,13 +212,7 @@ public abstract sealed class HostForm {
             for (var index = 0; index < values.length; index++) {
                 values[index] = components.get(index).read(source, partSlots(slots, positions.get(index)), entry);
             }
-            try {
-                return constructor.newInstance(values);
-            } catch (InvocationTargetException exception) {
-                throw rethrown(exception);
-            } catch (ReflectiveOperationException exception) {
-                throw new IllegalStateException("cannot build a record " + record.getName(), exception);
-            }
+            return constructor.construct(values);
         }
 
         @Override
@@ -231,13 +225,7 @@ public abstract sealed class HostForm {
             }
             var values = new @Nullable Object[components.size()];
             for (var index = 0; index < values.length; index++) {
-                try {
-                    values[index] = accessors.get(index).invoke(value);
-                } catch (InvocationTargetException exception) {
-                    throw rethrown(exception);
-                } catch (ReflectiveOperationException exception) {
-                    throw new IllegalStateException("cannot read a record " + record.getName(), exception);
-                }
+                values[index] = accessors.get(index).read(value);
             }
             for (var index = 0; index < values.length; index++) {
                 components
@@ -250,19 +238,6 @@ public abstract sealed class HostForm {
                                 shapes,
                                 "component '" + componentNames.get(index) + "' of " + what);
             }
-        }
-
-        /// Returns the unchecked exception or error a record's constructor or accessor threw, which reaches the
-        /// host unchanged: neither can declare a checked one (JLS 8.10.3, 8.10.4).
-        private static RuntimeException rethrown(InvocationTargetException exception) {
-            var cause = exception.getCause();
-            if (cause instanceof RuntimeException runtime) {
-                return runtime;
-            }
-            if (cause instanceof Error error) {
-                throw error;
-            }
-            return new IllegalStateException(cause);
         }
     }
 
@@ -566,5 +541,22 @@ public abstract sealed class HostForm {
 
         /// Returns the VM's shape of the storages of descriptor `descriptor`.
         ColumnShape shapeOf(String descriptor);
+    }
+
+    /// Builds a record from its components' values: a proxy of the handle of its canonical constructor.
+    @FunctionalInterface
+    public interface RecordConstructor {
+
+        /// Returns a new record of `values`, in the order of its components.
+        Object construct(@Nullable Object[] values);
+    }
+
+    /// Reads a component of a record: a proxy of the handle of its accessor.
+    @FunctionalInterface
+    public interface ComponentReader {
+
+        /// Returns the component's value in `record`.
+        @Nullable
+        Object read(Object record);
     }
 }

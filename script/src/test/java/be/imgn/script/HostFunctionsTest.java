@@ -26,6 +26,10 @@ import org.junit.jupiter.api.Test;
 /// `defineFunction`, the type and interface rules, redefinition, traps, and calls back into the VM.
 class HostFunctionsTest {
 
+    /// The end of the message that refuses a type when the engine builder has no lookup (design 5.15).
+    private static final String NO_LOOKUP =
+            ", and the engine builder has no lookup that could open it to scripts (Engine.Builder.lookup)";
+
     private final List<String> printed = new ArrayList<>();
     private final Engine engine = Engine.create();
     private final Vm vm = engine.newVm(printed::add);
@@ -115,7 +119,8 @@ class HostFunctionsTest {
     void interfacesThatAreNotHostInterfacesAreRejected() {
         assertThatThrownBy(() -> vm.defineFunction("f", Hidden.class, () -> 1))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("cannot use " + Hidden.class.getName() + " as a host interface: it is not public");
+                .hasMessage(
+                        "cannot use " + Hidden.class.getName() + " as a host interface: it is not public" + NO_LOOKUP);
         assertThatThrownBy(() -> vm.defineFunction("f", Closed.class, new ClosedImplementation()))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessageEndingWith(": it is sealed");

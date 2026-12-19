@@ -194,8 +194,9 @@ final class ClassModelBuilder {
         }
         var safeType = allowsErasedParameters(declaring) || !UnsafeGenerics.isUnsafe(field.getGenericType());
         // A field of an inaccessible type is read with the result mapping, but no script value can be written to
-        // it: a value of a declared subclass would make the verifier load the inaccessible type.
-        return safeType && ValueTypes.isAccessible(field.getType())
+        // it: a value of a declared subclass would make the verifier load the inaccessible type. A declared class
+        // opened through a lookup is written through the field's handle (design 5.15).
+        return safeType && (ValueTypes.isAccessible(field.getType()) || valueTypes.isDeclared(field.getType()))
                 ? JavaField.Writability.WRITABLE
                 : JavaField.Writability.READ_ONLY;
     }

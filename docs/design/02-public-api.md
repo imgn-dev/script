@@ -405,6 +405,19 @@ Typed readers, declared enums and signature checks without a VM (5.19, 5.15, 5.5
   an interface that does not fit names what differs, a parameter with both types, the counts or the result, not both
   method types.
 
+Types opened through a lookup (5.15) add:
+
+- **The lookups.** `Engine.Builder.lookup(MethodHandles.Lookup)`, callable several times, which refuses a lookup
+  without full privilege access (`IllegalArgumentException`, `NullPointerException` for `null`). A record, enum, class
+  or interface that is not public, or whose package its module does not export to the unit loaders, is accepted by
+  `declareStruct`, `declareClass`, `declareEnum`, `mapRecord`, `defineFunction(name, Class<F>, F)` (on the builder and on
+  a VM), `Vm.function`, `Vm.event`, `Vm.snippet` and `CompiledModule.functionMismatch` when one of the builder's
+  lookups can access it (`mapEnum` never needed one); scripts still see only its public members, and a record's
+  components.
+- **Changed behaviour.** A refusal of a type for its access adds that the builder has no lookup that could open it
+  (naming `Engine.Builder.lookup`) or that none of its lookups can access it. `build()` refuses
+  (`IllegalStateException`) a class opened through a lookup that extends a public declared class.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).
@@ -423,7 +436,8 @@ parameter), so that no `null` or object of the wrong class reaches script code a
 `ClassCastException`. `vm.function`, `vm.snippet` and `defineFunction(path, interface, implementation)` take a **host
 functional interface**: a public, non-sealed interface with exactly one abstract method in the sense of JLS 9.8
 (abstract methods matching a public method of `Object` do not count), in a package its module exports to everyone (any
-package on the class path). The engine finds the method with `Class.getMethods()`, reaches it with
+package on the class path), or such an interface that one of the engine builder's lookups opens (5.15), whose method
+is found and whose instances are made through that lookup instead. The engine finds the method with `Class.getMethods()`, reaches it with
 `MethodHandles.publicLookup().findVirtual` on the interface itself, and builds instances with
 `MethodHandleProxies.asInterfaceInstance`, which need exactly those access conditions: the method may be inherited from
 an interface that is not public, since it is reached through the public one, as Java code would call it. A generic

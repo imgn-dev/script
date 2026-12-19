@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.codegen.GlobalBridgeEmitter;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.GeneratedClass;
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
@@ -72,9 +73,14 @@ final class GlobalBridgeCompiler implements StructBridgeCompiler {
                 cells,
                 javaClasses.reachableClasses());
         var bridgeClass = loadBridgeClass(loader, className);
-        var getter = findBridge(bridgeClass, GlobalBridgeEmitter.GETTER_NAME, MethodType.methodType(recordClass));
+        var getter = findBridge(
+                bridgeClass,
+                GlobalBridgeEmitter.GETTER_NAME,
+                HostLookups.carrierType(MethodType.methodType(recordClass)));
         var setter = findBridge(
-                bridgeClass, GlobalBridgeEmitter.SETTER_NAME, MethodType.methodType(void.class, recordClass));
+                bridgeClass,
+                GlobalBridgeEmitter.SETTER_NAME,
+                HostLookups.carrierType(MethodType.methodType(void.class, recordClass)));
         return new StructBridge(
                 MethodHandleProxies.asInterfaceInstance(StructGetter.class, getter.asType(GETTER_TYPE)),
                 MethodHandleProxies.asInterfaceInstance(StructSetter.class, setter.asType(SETTER_TYPE)));

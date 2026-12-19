@@ -5,6 +5,7 @@ import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.host.HostForms;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.StructRecord;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.JavaClassType;
@@ -70,9 +71,14 @@ public final class HostCalls {
     /// function taking or returning structs, its host bridge `f$host` (milestone 4 design 8.3). The call site of a
     /// function whose signature has another compound type or a counted type targets the function's own method,
     /// whose scalars the host's values are converted to and from (design 5.19). A function the host cannot call,
-    /// a coroutine or one with a type that cannot cross, gets no call site.
+    /// a coroutine or one with a type that cannot cross, gets no call site. A call site takes and returns the Java
+    /// types of the engine's classes `javaClasses`, which the method holds as [Object] if the host opened them
+    /// through a lookup (design 5.15).
     static Map<String, ExportedCall> exportedCalls(
-            ScriptClassLoader loader, String moduleName, List<ExportedFunction> exportedFunctions) {
+            ScriptClassLoader loader,
+            String moduleName,
+            List<ExportedFunction> exportedFunctions,
+            JavaClasses javaClasses) {
         var functionsByMethod = new HashMap<String, ExportedFunction>();
         var calls = new HashMap<String, ExportedCall>();
         for (var function : exportedFunctions) {
@@ -92,8 +98,8 @@ public final class HostCalls {
                 // initialiser (ModuleClassEmitter).
                 var function = functionsByMethod.get(method.getName());
                 if (Modifier.isPublic(method.getModifiers()) && function != null) {
-                    var callSite =
-                            new MutableCallSite(MethodHandles.publicLookup().unreflect(method));
+                    var handle = MethodHandles.publicLookup().unreflect(method);
+                    var callSite = new MutableCallSite(handle.asType(javaTypeOf(handle.type(), function, javaClasses)));
                     calls.put(
                             function.name(),
                             new ExportedCall.Callable(function, callSite, function.typeWithoutRecord() != null));
@@ -103,6 +109,42 @@ public final class HostCalls {
             throw new IllegalStateException("generated module class is not loadable: " + moduleName, exception);
         }
         return calls;
+    }
+
+    /// Returns `methodType`, the type of the method the call site of `function` targets, with each class the host
+    /// opened through a lookup, which the method holds as [Object] (design 5.15), in place of its carrier: a
+    /// declared class, or a struct's primary record in `javaClasses`. The method of a function the host calls
+    /// through conversions takes scalars, and keeps its type.
+    private static MethodType javaTypeOf(MethodType methodType, ExportedFunction function, JavaClasses javaClasses) {
+        if (function.typeWithoutRecord() != null) {
+            return methodType;
+        }
+        var type =
+                methodType.changeReturnType(javaClassOf(function.returnType(), methodType.returnType(), javaClasses));
+        for (var index = 0; index < methodType.parameterCount(); index++) {
+            var parameterClass =
+                    javaClassOf(function.parameterTypes().get(index), methodType.parameterType(index), javaClasses);
+            type = type.changeParameterType(index, parameterClass);
+        }
+        return type;
+    }
+
+    /// Returns the Java class of a value of `type` that generated code holds as `carrier`.
+    private static Class<?> javaClassOf(Type type, Class<?> carrier, JavaClasses javaClasses) {
+        if (carrier != Object.class) {
+            return carrier;
+        }
+        return switch (type) {
+            case JavaClassType(var declaredClass) -> declaredClass.javaClass();
+            case NullableType(var base) -> javaClassOf(base, carrier, javaClasses);
+            case StructType(var symbol) ->
+                javaClasses
+                        .structRecords()
+                        .primaryRecord(symbol)
+                        .<Class<?>>map(StructRecord::record)
+                        .orElse(carrier);
+            default -> carrier;
+        };
     }
 
     /// Returns `call` if the host can call it.
@@ -141,7 +183,8 @@ public final class HostCalls {
             String functionName,
             Class<?> functionalInterface,
             HostForms forms) {
-        var method = HostInterfaces.functionalMethod(functionalInterface);
+        var method = HostInterfaces.functionalMethod(
+                functionalInterface, forms.classes().lookups());
         for (var function : functions) {
             if (function.name().equals(functionName)) {
                 return Optional.ofNullable(mismatch(moduleName, function, functionalInterface, method, forms));

@@ -59,6 +59,7 @@ descriptor:
 | `I32Cell`, `F32Cell`, `BoolCell`, `StringCell`: `get` and `set` of the value's type (`I32Cell.get()I`, `I32Cell.set(I)V`...) | module and global variables (5.2) | M2 |
 | `DeterministicRandom.nextI32(I)I`, `nextF32()F`, `rangeI32(II)I`, `rangeF32(FF)F` | `random` ([language 14.5](../language/14-standard-library.md)) | M2 |
 | `Linkage.callSite(Lookup, String, MethodType, int)CallSite` (bootstrap only) | host function calls (5.5) | M2 |
+| `Linkage.hostMember(Lookup, String, MethodType, int, String, String, String)CallSite` (bootstrap only) | the members of the types opened through a lookup, and the members whose signatures name them (5.15) | after M10 |
 | `Strings.equalsNullable(String, String)Z`       | `==` on `string?` ([language 6.3](../language/06-expressions.md))                          | M3        |
 | `ReferenceCell.get()Object`, `set(Object)V`     | module and global variables of Java class, nullable and opaque types (5.2) | M3 |
 | `JavaBoundary.trap(Exception)Exception`         | the handler of every Java call (5.6)                         | M3        |
@@ -155,10 +156,14 @@ script code can trigger a boundary type's static initialiser, and every exceptio
 of `Overflows.trap` followed by `athrow` (`OverflowHandlerAudit`), so that generated code never goes on after an
 overflow. *(M4)* Of a record declared or mapped as a struct (5.16), the audit accepts exactly `new`, the `invokespecial`
 of its canonical constructor and the `invokevirtual` of its accessors, nothing else of it: a struct record's other
-methods and fields are never visible to generated code. The audit also rejects the instructions the compiler never emits
-and that could reach state outside the class: `monitorenter` and `monitorexit` (a script could otherwise hold the lock
-of a host object), `arraylength`, `newarray`, `multianewarray`, `anewarray` of another type than `String` (the
-interpolation and text-form arrays), and the loads and stores of `char`, `short`, `long` and `double` arrays.
+methods and fields are never visible to generated code. A host member's bootstrap (`Linkage.hostMember`, 5.15)
+is accepted only with its four static arguments, an `int` and three strings, naming what `JavaMemberAudit.isHostMember`
+allows, the way its reference kind says: a visible member of a declared class (a write only of a writable field), a
+struct record's canonical constructor or accessor, or a type test of a declared class or struct record; any other is
+a violation. The audit also rejects the instructions the compiler never emits and that could reach state outside the
+class: `monitorenter` and `monitorexit` (a script could otherwise hold the lock of a host object), `arraylength`,
+`newarray`, `multianewarray`, `anewarray` of another type than `String` (the interpolation and text-form arrays), and
+the loads and stores of `char`, `short`, `long` and `double` arrays.
 
 *(M5)* **Array provenance.** Collection code indexes arrays, so the audit admits array instructions only on arrays whose
 origin it can prove (`ArrayProvenance`), rather than relying on what the compiler emits. For each method it runs a

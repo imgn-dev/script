@@ -5,6 +5,7 @@ import be.imgn.script.internal.codegen.EventBridgeEmitter;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.runtime.support.EventRegistry;
 import be.imgn.script.internal.vm.EngineEvents;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandle;
@@ -31,7 +32,8 @@ public final class EventBridgeCompiler {
     private EventBridgeCompiler() {}
 
     /// Returns the raiser of each event of `events`, by path, on an engine declaring `javaClasses`: the event's
-    /// host-facing method if it has record parameters, else its dispatcher; empty if there is no event.
+    /// host-facing method if it has record parameters, else its dispatcher, of type `(EventRegistry, P...)V`, `P`
+    /// the event's Java types; empty if there is no event.
     /// `unitSink`, if not `null`, receives the unit's class bytes, for the digest of the test suite's classes.
     ///
     /// @throws IllegalStateException if the generated unit leaves the sandbox, which the compiler never causes
@@ -67,7 +69,11 @@ public final class EventBridgeCompiler {
                 var records = EventBridgeEmitter.hasRecords(event);
                 var name = (records ? EventBridgeEmitter.RAISE_PREFIX : EventBridgeEmitter.DISPATCH_PREFIX) + index;
                 var type = records ? EventBridgeEmitter.raiseTypeOf(event) : EventBridgeEmitter.dispatchTypeOf(event);
-                raisers.put(event.path(), lookup.findStatic(bridgeClass, name, methodTypeOf(type, loader)));
+                // A type the host opened through a lookup is Object in the unit (design 5.15): the raiser takes
+                // the event's Java types.
+                var raiser = lookup.findStatic(bridgeClass, name, methodTypeOf(type, loader));
+                raisers.put(
+                        event.path(), raiser.asType(event.methodType().insertParameterTypes(0, EventRegistry.class)));
             }
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("the event bridge unit defines no raiser", exception);

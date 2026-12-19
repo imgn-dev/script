@@ -6,7 +6,6 @@ import be.imgn.script.internal.layout.Scalar;
 import be.imgn.script.internal.semantics.StructType;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
-import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
@@ -52,7 +51,7 @@ public final class GlobalBridgeEmitter {
     /// the host sees as `recordClass`, on an engine declaring `javaClasses`.
     public static byte[] emit(
             String className, String path, StructType type, Class<?> recordClass, JavaClasses javaClasses) {
-        var record = describe(recordClass);
+        var record = RecordTransfers.describe(recordClass);
         var layouts = new Layouts();
         return ModuleClassEmitter.build(
                 className,
@@ -119,9 +118,5 @@ public final class GlobalBridgeEmitter {
 
     private String constantNameOf(Scalar scalar) {
         return VariableEmitter.constantNameOf(path, scalar.path());
-    }
-
-    private static ClassDesc describe(Class<?> type) {
-        return type.describeConstable().orElseThrow();
     }
 }

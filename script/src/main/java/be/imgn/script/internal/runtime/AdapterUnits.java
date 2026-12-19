@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.codegen.AdapterEmitter;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.GeneratedClass;
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.DispatchStack;
@@ -73,7 +74,7 @@ public final class AdapterUnits {
                         .bindTo(new IllegalStateException("the warm-up proxy's call")),
                 0,
                 interfaceType.parameterList());
-        var proxy = MethodHandleProxies.asInterfaceInstance(functionalInterface, throwing);
+        var proxy = InterfaceProxies.of(functionalInterface, throwing);
         var arguments = new ArrayList<@Nullable Object>();
         for (var parameterClass : method.getParameterTypes()) {
             arguments.add(parameterClass.isPrimitive() ? zeroOf(parameterClass) : null);
@@ -222,8 +223,11 @@ public final class AdapterUnits {
         try {
             // Initialised here, so that the first conversion deep in a script initialises no class (design 4).
             var adapterClass = Class.forName(CLASS_NAME, true, loader);
+            // A class the host opened through a lookup is its carrier in the adapter's own type.
+            var type = adapterTypeOf(method);
             return MethodHandles.lookup()
-                    .findStatic(adapterClass, AdapterEmitter.ADAPTER_METHOD_NAME, adapterTypeOf(method));
+                    .findStatic(adapterClass, AdapterEmitter.ADAPTER_METHOD_NAME, HostLookups.carrierType(type))
+                    .asType(type);
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException(
                     "the adapter unit of " + functionalInterface.getName() + " defines no adapter", exception);

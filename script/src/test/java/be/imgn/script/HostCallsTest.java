@@ -23,6 +23,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 @EnumSource(Metering.class)
 class HostCallsTest {
 
+    /// The end of the message that refuses a type when the engine builder has no lookup (design 5.15).
+    private static final String NO_LOOKUP =
+            ", and the engine builder has no lookup that could open it to scripts (Engine.Builder.lookup)";
+
     /// What the refusal of a function the host cannot call points to (milestone 9 design 2.4).
     private static final String HINT = "; call it with Vm.console(), or see the VM's state with Vm.inspect()";
 
@@ -309,7 +313,8 @@ class HostCallsTest {
 
         assertThatThrownBy(() -> vm.function("game", "tick", Hidden.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("cannot use " + Hidden.class.getName() + " as a host interface: it is not public");
+                .hasMessage(
+                        "cannot use " + Hidden.class.getName() + " as a host interface: it is not public" + NO_LOOKUP);
         assertThatThrownBy(() -> vm.function("game", "tick", String.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("cannot use java.lang.String as a host interface: it is not an interface");

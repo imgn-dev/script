@@ -11,10 +11,11 @@ value receiver it follows the ordinary lookup, so a local of that name hides the
 **Declaration checks.** `declareClass` throws `IllegalArgumentException`, saying why, unless the class:
 
 - is a public class, interface, enum or record, top level or nested in public classes (a non-static inner class's
-  constructors take the outer instance first, as in reflection);
+  constructors take the outer instance first, as in reflection), or one a lookup given to the builder opens (below);
 - is not an array, a primitive, `void`, `String`, a boxed primitive class, `Object` (which would make `wait`,
   `notify` and the identity `hashCode` and `toString` members of every class) or a forbidden type (below);
-- is in a package exported to the unit loaders' unnamed modules (5.3), unless it is the warm-up's own class;
+- is in a package exported to the unit loaders' unnamed modules (5.3), unless it is the warm-up's own class or a
+  lookup opens it;
 - has a script name that is an identifier, not a keyword, not a predeclared name (`java.util.List` must be renamed)
   and not the name of another declared class, and is not declared twice.
 
@@ -110,6 +111,48 @@ fail with an `IllegalAccessError`. An inaccessible result type is seen as its ne
 the nearest accessible class on its superclass chain (opaque), ending at `Object`; it is not a boundary type, though
 it stays in the member's descriptor, after which the emitter casts (3.5). A member with a parameter of an inaccessible
 type is not visible, and a field of one is read-only.
+
+**Types opened through a lookup.** `Engine.Builder.lookup(lookup)`, callable several times, gives the builder lookups
+with full privilege access (`IllegalArgumentException` otherwise: the proxies of a host interface are hidden classes
+defined with the lookup). A record, enum, class or interface that the checks above refuse for its access alone (not
+public, nested in a class that is not, or in a package not exported to the unit loaders) is accepted when one of the
+lookups can access it (`Lookup.accessClass`), and for a record its canonical constructor too: `declareClass` and
+`declareEnum` check the lookups given before them, `build()` those of the structs and mappings (5.16), the host
+interface checks (5.5) the engine's. The first lookup that can is kept as the type's (`HostLookups.find`). A refusal
+says why the type needs a lookup and adds that the builder has none (naming `Engine.Builder.lookup`) or that none of
+its lookups can access the type; an annotation, hidden, anonymous or local class stays refused. A lookup changes which
+types scripts may name, never which members: they are the visible members of the rules above, public ones and a
+record's components, and `mapEnum` needs none, since it reads constants with `getEnumConstants()`.
+
+A unit class cannot name such a type, which its loader cannot access, so it holds a value of one as its **carrier**,
+`Object` (`HostLookups.carrierOf`), in every descriptor, layout scalar and stack map, and reaches its members through
+the `invokedynamic` of a **host member** (`HostMemberEmitter`): bootstrap `Linkage.hostMember`, static arguments the
+member's reference kind (`MethodHandleInfo.REF_*`, or `0` for a type test), its owner's binary name, its name and its
+descriptor (a field's type for a field), and as type the handle's with each class replaced by its carrier. The
+bootstrap finds the owner through the calling class's loader (which resolves only the engine's classes), then the
+member's handle through the owner's lookup, else that of a type its signature names, else the public lookup; refuses a
+member that is neither public nor a record's canonical constructor; adapts it to the carriers; and returns a
+`ConstantCallSite`, so the JIT compiles the call as a direct one. Routed this way are every member of such a class, a
+member of a public class whose signature names a declared class or struct record that needs a lookup
+(`HostLookups.isHostMember`), the canonical constructor and accessors of a record that needs one or has a component
+that does (`isHostRecord`), and the type tests and enum constants of patterns. A public type keeps its direct
+instructions, its code and speed unchanged. When the builder has lookups, `build()` finds every routed handle once, so
+an engine whose lookups cannot reach one fails to build, and keeps it per member for the bootstraps; the first run of
+each instruction still runs its bootstrap and links its call site, at the depth it runs. Since the verifier would not
+pass an `Object` where a class is expected, `build()` refuses (`IllegalStateException`) a class opened through a lookup
+that extends a declared class generated code names directly; one that implements a declared interface is fine, the
+verifier treating interfaces as `Object`.
+
+At the host's side, values of such types cross typed by their Java classes (5.5, 5.16, 5.19): a call site typed by them
+that generated code calls through `Linkage.callSite` is called through a constant call site over its dynamic invoker
+adapted to the carriers, the host call sites of exported functions (`HostCalls.exportedCalls`) and the raisers of
+events (`EventBridgeCompiler`) are adapted to the Java classes, and adapters and global bridges are found with their
+carrier types. A host interface that is not public is accepted when a lookup opens it, its method found through that
+lookup (`HostInterfaces`), and its instances are made by `InterfaceProxies`: a proxy of `MethodHandleProxies` for a
+public interface or one of the engine's own, else an instance of a hidden class defined with the interface's lookup,
+in that lookup's package, that holds the target adapted to each abstract method and calls it with `invokeExact`. The
+sandbox audit (5.4) accepts a host member's bootstrap only if its arguments name a member scripts may use the way its
+kind says, so a lookup opens nothing a public declaration would not.
 
 **Nullness.** Each reference type of a visible member is non-null or nullable: a declaration override
 (`nullable`, `nonNull`) of the result or field type wins, that of the class the member is seen through winning over

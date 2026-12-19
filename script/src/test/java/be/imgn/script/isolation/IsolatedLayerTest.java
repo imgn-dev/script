@@ -14,6 +14,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.constant.ModuleDesc;
 import java.lang.constant.PackageDesc;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.module.ModuleFinder;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntBinaryOperator;
+import java.util.function.IntSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,6 +44,10 @@ import org.junit.jupiter.api.io.TempDir;
 /// and the rejection of a host interface or a class in a package its module does not export need a module of their
 /// own, generated in a temporary directory.
 class IsolatedLayerTest {
+
+    /// The end of the message that refuses a type when the engine builder has no lookup (design 5.15).
+    private static final String NO_LOOKUP =
+            ", and the engine builder has no lookup that could open it to scripts (Engine.Builder.lookup)";
 
     /// The module of the generated host interface.
     private static final String HOSTS_MODULE = "isolated.hosts";
@@ -160,7 +166,7 @@ class IsolatedLayerTest {
         assertThat(failure)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("cannot use isolated.hosts.internal.Hidden as a host interface: its module isolated.hosts "
-                        + "does not export its package isolated.hosts.internal to everyone");
+                        + "does not export its package isolated.hosts.internal to everyone" + NO_LOOKUP);
     }
 
     /// A class of a named module in a fresh layer can be declared when its package is exported (milestone 3 design
@@ -214,7 +220,44 @@ class IsolatedLayerTest {
         assertThat(failure)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("cannot declare isolated.hosts.internal.Secret: its module isolated.hosts does not export "
-                        + "its package isolated.hosts.internal to the unnamed modules of script class loaders");
+                        + "its package isolated.hosts.internal to the unnamed modules of script class loaders"
+                        + NO_LOOKUP);
+    }
+
+    /// A class and a host interface whose package their module does not export are opened through a lookup of
+    /// that package (design 5.15): scripts construct the class and return it to the host through its handles, and
+    /// a snippet is called through the interface, the module's exports unchanged.
+    @Test
+    void opensAClassAndAnInterfaceOfAPackageItsModuleDoesNotExportThroughALookup(@TempDir Path hostsModule)
+            throws ReflectiveOperationException, URISyntaxException, IOException {
+        writeHostsModule(hostsModule);
+        var api = new IsolatedApi(hostsModule);
+        var secretClass = api.loadClass(HOSTS_MODULE, HIDDEN_CLASS);
+        // The lookup of Secret, which Token passes on from the exported package: a host would take
+        // MethodHandles.lookup() in its own code.
+        var tokenClass = api.loadClass(HOSTS_MODULE, TOKEN_CLASS);
+        var lookup = (MethodHandles.Lookup) tokenClass.getMethod("lookup").invoke(null);
+        var builder = api.engineClass.getMethod("builder").invoke(null);
+        api.invoke(builder, "lookup", List.of(MethodHandles.Lookup.class), lookup);
+        api.invoke(builder, "declareClass", List.of(Class.class), secretClass);
+        var vm = api.newVm(api.invoke(builder, "build", List.of()), new ArrayList<>());
+
+        api.invoke(vm, "load", List.of(api.sourceClass), api.source("secrets.script", """
+                export fn make() -> Secret { return new Secret(); }
+                """));
+        var made = api.invoke(
+                vm, "call", List.of(String.class, String.class, Object[].class), "secrets", "make", new Object[0]);
+        var hidden = api.loadClass(HOSTS_MODULE, HIDDEN_INTERFACE);
+        var snippet = api.invoke(vm, "snippet", List.of(String.class, Class.class), "41 + 1", hidden);
+        var value = MethodHandleProxies.asInterfaceInstance(
+                        IntSupplier.class,
+                        lookup.findVirtual(hidden, "value", MethodType.methodType(int.class))
+                                .bindTo(snippet))
+                .getAsInt();
+
+        assertThat(made).isInstanceOf(secretClass);
+        assertThat(value).isEqualTo(42);
+        assertThat(secretClass.getModule().isExported(HIDDEN_PACKAGE)).isFalse();
     }
 
     private static MethodHandle addExact() throws ReflectiveOperationException {
@@ -224,7 +267,8 @@ class IsolatedLayerTest {
 
     /// Writes an exploded module `isolated.hosts` to `directory`: a public interface `Hidden`, with one abstract
     /// method `int value()`, and a public class `Secret`, in a package the module does not export; and a public
-    /// class `Token`, with a public constructor, in a package it exports.
+    /// class `Token`, with a public constructor, in a package it exports. Each class has a public static method
+    /// `lookup()`: `Secret`'s returns its own lookup, and `Token`'s passes it on.
     private static void writeHostsModule(Path directory) throws IOException {
         var classFile = ClassFile.of();
         var moduleInfo = classFile.buildModule(
@@ -247,26 +291,31 @@ class IsolatedLayerTest {
         var packageDirectory = directory.resolve(HIDDEN_PACKAGE.replace('.', '/'));
         Files.createDirectories(packageDirectory);
         Files.write(packageDirectory.resolve("Hidden.class"), hidden);
-        writeClass(directory, HIDDEN_CLASS, publicClass(classFile, HIDDEN_CLASS));
-        writeClass(directory, TOKEN_CLASS, publicClass(classFile, TOKEN_CLASS));
+        writeClass(directory, HIDDEN_CLASS, publicClass(classFile, HIDDEN_CLASS, ConstantDescs.CD_MethodHandles));
+        writeClass(directory, TOKEN_CLASS, publicClass(classFile, TOKEN_CLASS, ClassDesc.of(HIDDEN_CLASS)));
     }
 
-    /// Returns a public final class `name` with a public constructor without parameters.
-    private static byte[] publicClass(ClassFile classFile, String name) {
-        return classFile.build(
-                ClassDesc.of(name),
-                type -> type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
-                        .withSuperclass(ConstantDescs.CD_Object)
-                        .withMethodBody(
-                                ConstantDescs.INIT_NAME,
-                                ConstantDescs.MTD_void,
-                                ClassFile.ACC_PUBLIC,
-                                code -> code.aload(0)
-                                        .invokespecial(
-                                                ConstantDescs.CD_Object,
-                                                ConstantDescs.INIT_NAME,
-                                                ConstantDescs.MTD_void)
-                                        .return_()));
+    /// Returns a public final class `name` with a public constructor without parameters, and a public static method
+    /// `lookup()` that returns `lookupOwner.lookup()`: for `MethodHandles`, the class's own lookup.
+    private static byte[] publicClass(ClassFile classFile, String name, ClassDesc lookupOwner) {
+        var lookupType = MethodTypeDesc.of(ConstantDescs.CD_MethodHandles_Lookup);
+        return classFile.build(ClassDesc.of(name), type -> {
+            type.withMethodBody(
+                    "lookup",
+                    lookupType,
+                    ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                    code -> code.invokestatic(lookupOwner, "lookup", lookupType).areturn());
+            type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
+                    .withSuperclass(ConstantDescs.CD_Object)
+                    .withMethodBody(
+                            ConstantDescs.INIT_NAME,
+                            ConstantDescs.MTD_void,
+                            ClassFile.ACC_PUBLIC,
+                            code -> code.aload(0)
+                                    .invokespecial(
+                                            ConstantDescs.CD_Object, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
+                                    .return_());
+        });
     }
 
     private static void writeClass(Path directory, String className, byte[] bytes) throws IOException {

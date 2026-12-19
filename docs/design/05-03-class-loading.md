@@ -55,11 +55,13 @@ named `script:<adapter ` followed by the interface's binary name and `>`, and it
   Generated code can access a declared class only if its package is exported to the unit's unnamed module, so
   `declareClass` (M3) checks `module.isExported(packageName, probe)`, where `probe` is the unnamed module of a tiny
   class loader of its own (`ProbeModule`): the package must be exported unconditionally, or to all unnamed modules
-  (`--add-exports` or `--add-opens ...=ALL-UNNAMED`); otherwise the class is rejected with a message saying so. On the
-  class path every package is exported. M2's host-interface check stays stricter (exported to everyone), since host
-  interfaces are reached through `MethodHandles.publicLookup()`. A boundary type must be accessible in the same sense
-  (public, its package exported to the probe), or it is replaced by an accessible supertype (5.15). The warm-up's own
-  engine declares a class of the runtime support package itself, which only an internal entry
+  (`--add-exports` or `--add-opens ...=ALL-UNNAMED`); otherwise the class is rejected with a message saying so, unless a
+  lookup given to the builder opens it: generated code then never names it, and reaches it through the handles of its
+  members (5.15), though the unit loaders still resolve it by name, for the bootstraps. On the class path every package
+  is exported. M2's host-interface check stays stricter (exported to everyone), since host interfaces are reached
+  through `MethodHandles.publicLookup()`, or through the lookup that opens one. A boundary type must be accessible in
+  the same sense (public, its package exported to the probe), or it is replaced by an accessible supertype (5.15). The
+  warm-up's own engine declares a class of the runtime support package itself, which only an internal entry
   (`declareRuntimeSupportClass`) accepts (5.6).
 - **Struct records (M4).** A record declared or mapped as a struct (5.16) is a declared class for every rule at the
   class level: `JavaClasses.reachableClasses()` includes it, so a unit loader resolves it by name, its package must be

@@ -3,6 +3,7 @@ package be.imgn.script.internal.codegen;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.BindingSource;
 import be.imgn.script.internal.patterns.DecisionTree;
@@ -252,27 +253,39 @@ final class MatchEmitter {
             branch(nullTest.whenNull(), notNull, nullTest.otherwise());
         }
 
-        /// An `instanceof` of the tested class; the bindings of the *yes* path cast the value to it as
+        /// An `instanceof` of the tested class, or the type test of a host member for a class opened through a
+        /// lookup ([HostMemberEmitter]); the bindings of the *yes* path cast the value to it as
         /// they store it. A type pattern that the cells still possible settle has no test of its own: the
         /// builder left none.
         private void emitTypeTest(DecisionTree.TypeTest typeTest) {
             var code = context.code();
             var no = code.newLabel();
             load(valueAt(typeTest.occurrence()));
-            code.instanceOf(describe(typeTest.type()));
+            var testedClass = typeTest.type().javaClass();
+            if (HostLookups.needsLookup(testedClass)) {
+                HostMemberEmitter.testType(code, testedClass);
+            } else {
+                code.instanceOf(describe(typeTest.type()));
+            }
             // Stack: whether the value is an instance of the class.
             code.ifeq(no);
             branch(typeTest.yes(), no, typeTest.no());
         }
 
-        /// A comparison by identity with the enum constant, read from its static field: a declared enum's
-        /// constants are its only instances, so identity is equality.
+        /// A comparison by identity with the enum constant, read from its static field, through its handle for an
+        /// enum opened through a lookup: a declared enum's constants are its only instances, so identity is
+        /// equality.
         private void emitEnumTest(DecisionTree.EnumTest enumTest) {
             var code = context.code();
             var other = code.newLabel();
-            var enumClass = describe(enumTest.enumClass());
+            var enumClass = enumTest.enumClass().javaClass();
             load(valueAt(enumTest.occurrence()));
-            code.getstatic(enumClass, enumTest.constant(), enumClass);
+            if (HostLookups.needsLookup(enumClass)) {
+                HostMemberEmitter.readStatic(code, enumClass, enumTest.constant(), enumClass);
+            } else {
+                var enumDescriptor = describe(enumTest.enumClass());
+                code.getstatic(enumDescriptor, enumTest.constant(), enumDescriptor);
+            }
             // Stack: value, constant.
             code.if_acmpne(other);
             branch(enumTest.yes(), other, enumTest.no());

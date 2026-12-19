@@ -26,6 +26,10 @@ import org.junit.jupiter.api.Test;
 /// that the records nested in it can be declared.
 public class RecordMappingTest {
 
+    /// The end of the message that refuses a type when the engine builder has no lookup (design 5.15).
+    private static final String NO_LOOKUP =
+            ", and the engine builder has no lookup that could open it to scripts (Engine.Builder.lookup)";
+
     /// Exported functions of [#bridgeEngine()]'s structs, each called through its host bridge.
     private static final String BRIDGED = """
             export fn moved(p: Placement, by: vec3) -> Placement {
@@ -333,7 +337,7 @@ public class RecordMappingTest {
     void theRecordMustPassTheChecksOfADeclaredClass() {
         assertRejected(
                 Engine.builder().declareStruct(Hidden.class),
-                "cannot declare " + Hidden.class.getName() + ": it is not public");
+                "cannot declare " + Hidden.class.getName() + ": it is not public" + NO_LOOKUP);
     }
 
     @Test

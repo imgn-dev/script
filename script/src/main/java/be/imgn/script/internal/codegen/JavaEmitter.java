@@ -1,8 +1,10 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.compiler.LinkageRequest;
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.layout.Layout;
 import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.runtime.CompilerRuntime;
@@ -43,6 +45,10 @@ import org.jspecify.annotations.Nullable;
 /// position, which lowering stores in a hidden local; the reads of its components are Java calls of their own, each
 /// with its handler (milestone 4 design 8.2). A record that goes to Java is built by its canonical constructor, a
 /// Java call with its handler too.
+///
+/// A member of a type the host opened through a lookup, or one whose signature names such a type, and the canonical
+/// constructor and accessors of such a record, go through the `invokedynamic` of a host member instead
+/// ([HostMemberEmitter]), under the same handler: no `new` before a constructor, and a result typed as its carrier.
 final class JavaEmitter {
 
     private final EmissionContext context;
@@ -68,6 +74,12 @@ final class JavaEmitter {
         var owner = ownerOf(constructor);
         var code = context.code();
         context.markLine(construction.span());
+        if (HostLookups.isHostMember(constructor)) {
+            emitAll(construction.arguments());
+            context.markLine(construction.span());
+            // Stack: arguments -> object.
+            return invokeCovered(() -> HostMemberEmitter.invoke(code, constructor));
+        }
         // Stack: object (uninitialised), object (uninitialised).
         code.new_(owner).dup();
         emitAll(construction.arguments());
@@ -105,7 +117,7 @@ final class JavaEmitter {
         context.markLine(call.nameSpan());
         var handler = invokeCovered(() -> invoke(method));
         // Stack: result, as the method's descriptor types it (nothing for a void method).
-        adaptResult(method.result().descriptor(), call.heldValueType());
+        adaptResult(resultDescriptorOf(method, method.result()), call.heldValueType());
         // Stack: result, as the script types it, or the record object of a record declared or mapped as a struct.
         return handler;
     }
@@ -245,13 +257,16 @@ final class JavaEmitter {
             expressions.emit(receiver);
         }
         context.markLine(read.span());
-        if (field.isStatic()) {
+        if (HostLookups.isHostMember(field)) {
+            // Stack: receiver, if any -> value.
+            HostMemberEmitter.access(code, field, false);
+        } else if (field.isStatic()) {
             code.getstatic(owner, field.name(), field.descriptor());
         } else {
             // Stack: receiver -> value.
             code.getfield(owner, field.name(), field.descriptor());
         }
-        adaptResult(field.descriptor(), read.heldType());
+        adaptResult(resultDescriptorOf(field, field.type()), read.heldType());
     }
 
     /// Emits the read of a component of a record that Java gave scripts (milestone 4 design 8.2): the record object
@@ -266,10 +281,11 @@ final class JavaEmitter {
         // Stack: record.
         code.aload(context.slots().slotOf(accessor.record()));
         context.markLine(accessor.span());
-        var handler =
-                invokeCovered(() -> code.invokevirtual(owner, component.getName(), MethodTypeDesc.of(componentType)));
-        // Stack: component, as the accessor's descriptor types it.
-        adaptResult(componentType, accessor.type());
+        var handler = HostLookups.isHostRecord(component.getDeclaringRecord())
+                ? invokeCovered(() -> HostMemberEmitter.readComponent(code, component))
+                : invokeCovered(() -> code.invokevirtual(owner, component.getName(), MethodTypeDesc.of(componentType)));
+        // Stack: component, as the accessor's descriptor types it, its carrier through a handle.
+        adaptResult(JvmTypes.describe(HostLookups.carrierOf(component.getType())), accessor.type());
         emitHandler(handler);
     }
 
@@ -282,6 +298,12 @@ final class JavaEmitter {
         var owner = recordClass.describeConstable().orElseThrow();
         var code = context.code();
         context.markLine(construction.span());
+        if (HostLookups.isHostRecord(recordClass)) {
+            emitAll(construction.components());
+            // Stack: components -> record.
+            emitHandler(invokeCovered(() -> HostMemberEmitter.construct(code, recordClass)));
+            return;
+        }
         // Stack: record (uninitialised), record (uninitialised).
         code.new_(owner).dup();
         emitAll(construction.components());
@@ -316,7 +338,10 @@ final class JavaEmitter {
             expressions.emit(receiver);
         }
         expressions.emit(assignment.value());
-        if (field.isStatic()) {
+        if (HostLookups.isHostMember(field)) {
+            // Stack: receiver, if any, value -> empty.
+            HostMemberEmitter.access(code, field, true);
+        } else if (field.isStatic()) {
             // Stack: value -> empty.
             code.putstatic(owner, field.name(), field.descriptor());
         } else {
@@ -350,7 +375,7 @@ final class JavaEmitter {
         context.markLine(callback.span());
         // Stack: proxy, as an Object.
         RuntimeReferences.invokeVirtual(code, CompilerRuntime.JAVA_ADAPTER_TO_JAVA);
-        code.checkcast(target.javaClass().describeConstable().orElseThrow());
+        code.checkcast(JvmTypes.describe(HostLookups.carrierOf(target.javaClass())));
     }
 
     /// Emits the invocation of `method`, with its receiver and arguments on the stack.
@@ -358,7 +383,9 @@ final class JavaEmitter {
         var code = context.code();
         var owner = ownerOf(method);
         var isInterface = method.ownerIsInterface();
-        if (method.isStatic()) {
+        if (HostLookups.isHostMember(method)) {
+            HostMemberEmitter.invoke(code, method);
+        } else if (method.isStatic()) {
             code.invokestatic(owner, method.name(), method.descriptor(), isInterface);
         } else if (isInterface) {
             code.invokeinterface(owner, method.name(), method.descriptor());
@@ -417,6 +444,14 @@ final class JavaEmitter {
         for (var expression : expressionsToEmit) {
             expressions.emit(expression);
         }
+    }
+
+    /// Returns the class a reference to `member` types its result or value `type` as: its descriptor's, or the
+    /// carrier of a host member's ([HostLookups#carrierOf(Class)]), whose handle returns that.
+    private static ClassDesc resultDescriptorOf(JavaMember member, JavaValueType type) {
+        return HostLookups.isHostMember(member)
+                ? JvmTypes.describe(HostLookups.carrierOf(type.javaClass()))
+                : type.descriptor();
     }
 
     /// Returns the owner of the reference to `member`: the declared class that declares it (design 7.1).

@@ -222,7 +222,8 @@ public final class VmEvents {
     ///     host interface, or its method does not take exactly the event's Java types or does not return `void`
     public <F> F event(String path, Class<F> functionalInterface) {
         var event = signature(path);
-        var method = HostInterfaces.functionalMethod(functionalInterface);
+        var method = HostInterfaces.functionalMethod(
+                functionalInterface, engineState.javaClasses().lookups());
         var methodType = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
         if (!methodType.equals(event.methodType())) {
             throw new IllegalArgumentException("cannot raise event '" + path + "' through "

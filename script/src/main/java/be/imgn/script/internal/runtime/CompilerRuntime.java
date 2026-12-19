@@ -143,6 +143,23 @@ public final class CompilerRuntime {
             MethodTypeDesc.of(CD_CallSite, CD_MethodHandles_Lookup, CD_String, CD_MethodType, CD_int),
             MemberKind.BOOTSTRAP_METHOD);
 
+    /// The bootstrap of the `invokedynamic` instructions that reach a type the host opened through a lookup (design
+    /// 5.15): a member, a record's canonical constructor or accessor, or a type test; only valid as a bootstrap
+    /// method.
+    public static final RuntimeMember LINKAGE_HOST_MEMBER = new RuntimeMember(
+            LINKAGE,
+            "hostMember",
+            MethodTypeDesc.of(
+                    CD_CallSite,
+                    CD_MethodHandles_Lookup,
+                    CD_String,
+                    CD_MethodType,
+                    CD_int,
+                    CD_String,
+                    CD_String,
+                    CD_String),
+            MemberKind.BOOTSTRAP_METHOD);
+
     public static final RuntimeMember VM_SERVICES_PRINT =
             new RuntimeMember(VM_SERVICES, "print", MethodTypeDesc.of(CD_void, CD_String), MemberKind.INSTANCE_METHOD);
 
@@ -1144,6 +1161,7 @@ public final class CompilerRuntime {
                     Stream.of(
                             LINKAGE_ENTRY,
                             LINKAGE_CALL_SITE,
+                            LINKAGE_HOST_MEMBER,
                             VM_SERVICES_PRINT,
                             TEXT_FORM_OF_I32,
                             TEXT_FORM_OF_I64,

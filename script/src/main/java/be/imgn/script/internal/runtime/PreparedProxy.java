@@ -1,7 +1,6 @@
 package be.imgn.script.internal.runtime;
 
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MutableCallSite;
 import java.lang.reflect.InvocationTargetException;
@@ -12,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 /// A proxy of an interface over a method handle whose first calls can be made ahead of time, without running the
 /// handle (design 5.20): the host's handles, the ticks' entry and the scheduler's resumer.
 ///
-/// A proxy of [MethodHandleProxies] calls its handle with `invokeExact` on a handle it holds in a field. The first
+/// A proxy of [InterfaceProxies] calls its handle with `invokeExact` on a handle it holds in a field. The first
 /// such call links the invoker of the method's type, and the JDK counts the calls of each handle invoked that way:
 /// at the 128th, it **customizes** the handle, compiling a form of its own for it into a new hidden class or two
 /// (`java.lang.invoke.MethodHandle.CUSTOMIZE_THRESHOLD`, 127). Both would happen during the game's frames. So the
@@ -42,7 +41,7 @@ final class PreparedProxy<F> {
         this.callSite = new MutableCallSite(target);
         this.target = target;
         this.method = method;
-        this.proxy = MethodHandleProxies.asInterfaceInstance(functionalInterface, callSite.dynamicInvoker());
+        this.proxy = InterfaceProxies.of(functionalInterface, callSite.dynamicInvoker());
     }
 
     /// Returns a proxy of the interface `functionalInterface`, whose one abstract method is `method`, over `target`,
@@ -88,7 +87,8 @@ final class PreparedProxy<F> {
     /// Makes the proxy's first calls, which link and customize what its later calls run, unless it was prepared
     /// already; its target runs at none of them. The calls go through reflection, whose own handle for the method
     /// the JDK customizes once per method of an interface, not once per proxy. A proxy of an interface this module
-    /// cannot call reflectively, one of a package its module does not export to this one, stays unprepared.
+    /// cannot call reflectively, one of a package its module does not export to this one or one that is not public
+    /// (opened through a lookup, design 5.15), stays unprepared.
     void prepare() {
         if (prepared) {
             return;

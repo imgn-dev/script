@@ -1,5 +1,6 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.layout.Scalar;
 import be.imgn.script.internal.runtime.CompilerRuntime;
@@ -27,7 +28,8 @@ import java.util.List;
 /// that of `None`. A record is read by calling every accessor, recursively, into the locals, checking each non-null
 /// reference component for `null` as any record from Java is (`java returned null`); a `null` nullable nested record
 /// gives the tag of `None` and neutral values in the other slots of its `Option`. No call is covered by a handler:
-/// an exception of a record's constructor or accessor propagates unchanged.
+/// an exception of a record's constructor or accessor propagates unchanged. A record the host opened through a lookup,
+/// or one with a component of such a type, is built and read through the handles of its members ([HostMemberEmitter]).
 final class RecordTransfers {
 
     private final CodeBuilder code;
@@ -98,14 +100,24 @@ final class RecordTransfers {
                         default -> scalarSlots.get(fieldIndices.getFirst());
                     });
         }
+        if (HostLookups.isHostRecord(recordClass)) {
+            loadComponents(components, componentSlots);
+            // Stack: components -> record.
+            HostMemberEmitter.construct(code, recordClass);
+            return;
+        }
         var owner = describe(recordClass);
         // Stack: record (uninitialised), record (uninitialised).
         code.new_(owner).dup();
+        loadComponents(components, componentSlots);
+        // Stack: record (uninitialised), record (uninitialised), components -> record.
+        code.invokespecial(owner, ConstantDescs.INIT_NAME, JavaEmitter.canonicalConstructorDescriptor(recordClass));
+    }
+
+    private void loadComponents(RecordComponent[] components, List<Integer> componentSlots) {
         for (var index = 0; index < components.length; index++) {
             code.loadLocal(TypeKind.from(components[index].getType()).asLoadable(), componentSlots.get(index));
         }
-        // Stack: record (uninitialised), record (uninitialised), components -> record.
-        code.invokespecial(owner, ConstantDescs.INIT_NAME, JavaEmitter.canonicalConstructorDescriptor(recordClass));
     }
 
     /// Builds the record of the struct `type` from the scalars of `indices` into a new local, and returns its slot.
@@ -223,6 +235,10 @@ final class RecordTransfers {
     }
 
     private void invokeAccessor(RecordComponent component) {
+        if (HostLookups.isHostRecord(component.getDeclaringRecord())) {
+            HostMemberEmitter.readComponent(code, component);
+            return;
+        }
         var owner = describe(component.getDeclaringRecord());
         code.invokevirtual(owner, component.getName(), MethodTypeDesc.of(describe(component.getType())));
     }
@@ -251,7 +267,9 @@ final class RecordTransfers {
         return JvmTypes.typeKindOf(type).asLoadable();
     }
 
+    /// Returns the descriptor of `type` in the signature of a generated method: its carrier
+    /// ([HostLookups#carrierOf(Class)]).
     static ClassDesc describe(Class<?> type) {
-        return type.describeConstable().orElseThrow();
+        return HostLookups.carrierOf(type).describeConstable().orElseThrow();
     }
 }

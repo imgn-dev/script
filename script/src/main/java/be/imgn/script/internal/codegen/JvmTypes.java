@@ -1,5 +1,6 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
@@ -32,6 +33,9 @@ import java.util.Map;
 /// design 7.3). An array or a list is a `ColumnStorage`, a map a `MapStorage` (milestone 5 design 2.2), a
 /// function type a `FunctionValue` (milestone 6 design 2.1). An expression of type `never` leaves nothing on
 /// the stack, as its end is never reached: its JVM type is `void`.
+///
+/// A class that the host opened through a lookup, which generated code cannot name, is its carrier, [Object]
+/// ([HostLookups#carrierOf(Class)]), as a Java class type and as an opaque type (a record object).
 final class JvmTypes {
 
     private static final Map<Type, ClassDesc> DESCRIPTORS = Map.of(
@@ -47,9 +51,9 @@ final class JvmTypes {
     static ClassDesc descriptorOf(Type type) {
         return switch (type) {
             case BuiltinType builtin -> builtinDescriptorOf(builtin);
-            case JavaClassType(var declaredClass) -> describe(declaredClass.javaClass());
+            case JavaClassType(var declaredClass) -> describe(HostLookups.carrierOf(declaredClass.javaClass()));
             case NullableType(var base) -> descriptorOf(base);
-            case OpaqueType(var opaqueClass) -> describe(opaqueClass);
+            case OpaqueType(var opaqueClass) -> describe(HostLookups.carrierOf(opaqueClass));
             case CountedType counted -> countedDescriptorOf(counted);
             case SubscriptionType _ -> CompilerRuntime.SUBSCRIPTION;
             case CoroutineType _ -> CompilerRuntime.COROUTINE_HANDLE;
@@ -84,14 +88,17 @@ final class JvmTypes {
         return new IllegalStateException("not lowered: " + type.displayName());
     }
 
-    private static ClassDesc describe(Class<?> type) {
+    static ClassDesc describe(Class<?> type) {
         return type.describeConstable().orElseThrow();
     }
 
     /// Returns the descriptor of a call of a host function of `signature`: its JVM type, which names the record
-    /// class through which each struct crosses (milestone 4 design 8.2).
+    /// class through which each struct crosses (milestone 4 design 8.2), each class that needs a lookup as its
+    /// carrier.
     static MethodTypeDesc methodTypeOf(FunctionSignature signature) {
-        return signature.methodType().describeConstable().orElseThrow();
+        return HostLookups.carrierType(signature.methodType())
+                .describeConstable()
+                .orElseThrow();
     }
 
     /// Returns how the JVM loads, stores and returns a value of `type`.

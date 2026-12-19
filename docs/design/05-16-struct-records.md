@@ -8,17 +8,17 @@ is built only where a struct goes to Java and taken apart where one comes from J
 type**: an engine-level definition at a one-segment path, its script name, with the signature
 `Signature.StructSignature`, like a declared class (5.15), visible to every module and snippet of the engine's VMs and
 never redefined; its fields are the record's components, in order. `mapRecord(R, structName)` maps another record to an
-existing struct, a built-in vector type or one `declareStruct` declares, before or after the call; several records
-may map to one struct, which is how a host uses its own vector class, or those of two libraries. The name is checked
-at the call, as for `declareClass`; the records are checked at `build()` (`StructRecordsBuilder`), with an
+existing struct, a built-in vector type or one `declareStruct` declares, before or after the call; several records may
+map to one struct, which is how a host uses its own vector class, or those of two libraries. The name is checked at the
+call, as for `declareClass`; the records are checked at `build()` (`StructRecordsBuilder`), with an
 `IllegalArgumentException` naming the record and the reason, in this order: M3's class checks (public, exported to the
-unit loaders' unnamed modules, not forbidden), a record class, no type parameters, component names that are field
-names a script can write (an identifier, `Lexer.isIdentifier`, that is not a keyword: no `$`, whose linkage names
-would otherwise collide, `b$c` with the field `c` of `b`), not declared as a class nor declared or mapped twice; the
-mapping's target struct; the component types (`int`, `long`, `float`, `boolean`, `String`, a declared
-class or enum, or a record declared or mapped as a struct); no containment cycle; depth, then scalar count (the limits
-of script structs); last, a mapping's components against the struct's fields, in name, order and type. A component is
-nullable by a JSpecify annotation on its type, else by the null-marked scope of its accessor
+unit loaders' unnamed modules, unless one of the builder's lookups opens it, 5.15; not forbidden), a record class, no
+type parameters, component names that are field names a script can write (an identifier, `Lexer.isIdentifier`, that is
+not a keyword: no `$`, whose linkage names would otherwise collide, `b$c` with the field `c` of `b`), not declared as a
+class nor declared or mapped twice; the mapping's target struct; the component types (`int`, `long`, `float`, `boolean`,
+`String`, a declared class or enum, or a record declared or mapped as a struct); no containment cycle; depth, then
+scalar count (the limits of script structs); last, a mapping's components against the struct's fields, in name, order
+and type. A component is nullable by a JSpecify annotation on its type, else by the null-marked scope of its accessor
 (`Nullness.isComponentNullable`); a nullable record component is a field of type `Option<S>`.
 
 **Primary records.** The host-facing forms that name no record class (`vm.call`, `vm.function` and the untyped
@@ -28,18 +28,19 @@ use another mapped record must map that one first. A typed snippet and a struct 
 class, which may be any record declared or mapped to the struct.
 
 **The table.** `StructRecords` (in `internal.java`) holds each engine struct with its records, the primary first, and
-each record with its struct. It is part of the engine's `JavaClasses`, built before the class models, so it travels
-with every definitions snapshot (5.11) and the compiler reads it on any thread. An engine builder can build several
-engines, so each `build()` makes new `StructSymbol`s and adds their `StructSignature` definitions to a copy of the
-builder's table. For the class-level rules a struct record is a declared class: export check, binary-name collisions,
-loader visibility (5.3), the restricted stack-map hierarchy (3.5), and initialisation at `build()` (5.15). But it is no
-class **type** in scripts: a Java signature type that is a struct record is classified as `JavaValueType.StructRecord`
-before M3's rules for declared, seen-as-declared and opaque classes, so it is always its struct (or `Option` of it in a
+each record with its struct. It is part of the engine's `JavaClasses`, built before the class models, so it travels with
+every definitions snapshot (5.11) and the compiler reads it on any thread. An engine builder can build several engines,
+so each `build()` makes new `StructSymbol`s and adds their `StructSignature` definitions to a copy of the builder's
+table. For the class-level rules a struct record is a declared class: export check, binary-name collisions, loader
+visibility (5.3), the restricted stack-map hierarchy (3.5), and initialisation at `build()` (5.15). But it is no class
+**type** in scripts: a Java signature type that is a struct record is classified as `JavaValueType.StructRecord` before
+M3's rules for declared, seen-as-declared and opaque classes, so it is always its struct (or `Option` of it in a
 nullable position), never a class, nor seen as a declared sealed supertype; `new Position(...)` and a `Position p`
 pattern are E0229, and in pattern analysis a struct record permitted by a sealed type stops the sealed closure (3.7).
 The engine-aware audit (`JavaMemberAudit`, 5.4) accepts of a struct record exactly `new`, the `invokespecial` of its
-canonical constructor and the `invokevirtual` of its accessors. Members of declared classes that take or return struct
-records are in the class model like any other.
+canonical constructor and the `invokevirtual` of its accessors, or for a record opened through a lookup, or with a
+component of such a type, the host members of its canonical constructor and accessors (5.15). Members of declared
+classes that take or return struct records are in the class model like any other.
 
 **Crossing in generated code** (`RecordLowering`, 3.4). A record crosses at a Java method or constructor's argument
 and result, a Java field read or write, and a host function's argument and result:

@@ -36,10 +36,12 @@ print("${world.monsterCount()} monsters"); // expect: 2 monsters
 ```
 
 The calls compile to the JVM instructions Java code would use: no reflection and no boxing. An object is shared, not
-copied, so the game sees the wolf's health change. A result has the type of its Java signature: `world.spawn(zmiy)` returns a `Monster`, even for a dragon. The class must be public, in a package its module exports (every
-package of the class path is), and the builder checks it. [`ClassDeclaration`](api:be.imgn.script.ClassDeclaration),
-the configuration of `declareClass`, renames a class for scripts (`name("Bag")`), narrows it to some members
-(`expose`) or hides some (`hide`), and states nullness.
+copied, so the game sees the wolf's health change. A result has the type of its Java signature: `world.spawn(zmiy)`
+returns a `Monster`, even for a dragon. The class must be public, in a package its module exports (every package of the
+class path is), and the builder checks it, unless the game opens it with a lookup ([classes that are not
+public](#classes-that-are-not-public)). [`ClassDeclaration`](api:be.imgn.script.ClassDeclaration), the configuration of
+`declareClass`, renames a class for scripts (`name("Bag")`), narrows it to some members (`expose`) or hides some
+(`hide`), and states nullness.
 
 ## Types across the boundary
 
@@ -217,6 +219,38 @@ let health = wolf.health(); // expect error E0230: 'Monster' has no member 'heal
 
 A class whose declaration exposes nothing is still a type: scripts can name it, hold its objects and pass them back to
 the game. Records declared or mapped as structs are not classes: their fields are always visible.
+
+## Classes that are not public
+
+A class made for scripts need not be part of the game's public API. Give the builder a lookup of a class that can
+access it, `MethodHandles.lookup()` called in that class, and the builder accepts the classes, enums, records and
+interfaces that lookup can reach: package-private ones, nested private ones, those of a package the game's module does
+not export.
+
+```java
+static Engine declare() {
+    return Engine.builder()
+            .lookup(MethodHandles.lookup())
+            .declareClass(Lair.class)
+            .declareStruct(Loot.class)
+            .build();
+}
+```
+
+Scripts use them as they use any other, and see the same members: the public ones, and a record's components.
+
+```script fixture=Hideout
+let lair = new Lair("cave");
+let loot = lair.plunder();
+print("${lair.name()} holds ${loot.gold} gold and a ${loot.item}"); // expect: cave holds 30 gold and a silver ring
+```
+
+`lookup` may be called several times, once per package, and the lookup must be the full one `MethodHandles.lookup()`
+returns. A class must come after a lookup that reaches it; a record is checked when the engine is built. Host functions
+and the interfaces of `vm.function`, `vm.event` and `vm.snippet` accept the opened types too. Scripts reach these types
+through method handles the engine finds when it is built, in constant call sites the JIT compiles as direct calls;
+public classes keep their plain JVM instructions. Without a lookup that reaches it, a class that is not public is
+refused, and the message says so.
 
 ## What scripts cannot reach
 

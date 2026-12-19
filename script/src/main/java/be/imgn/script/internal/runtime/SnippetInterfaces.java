@@ -19,7 +19,7 @@ public final class SnippetInterfaces {
     /// @throws IllegalArgumentException if `functionalInterface` is not a host interface, or its method takes
     ///     parameters or returns a type with no script type
     public static ScriptType resultTypeOf(Class<?> functionalInterface, JavaClasses classes) {
-        var method = HostInterfaces.functionalMethod(functionalInterface);
+        var method = HostInterfaces.functionalMethod(functionalInterface, classes.lookups());
         if (method.getParameterCount() != 0) {
             throw notASnippetInterface(functionalInterface, method, "it takes parameters");
         }

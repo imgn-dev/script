@@ -15,6 +15,7 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.semantics.TypeOrigin;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.SourceSpan;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,6 +58,7 @@ final class StructRecordsBuilder {
 
     private final List<StructDeclaration> declarations;
     private final Map<Class<?>, DeclaredClass> declaredClasses;
+    private final List<MethodHandles.Lookup> lookups;
 
     /// The struct each declared or mapped record stands for, by record class.
     private final Map<Class<?>, StructSymbol> structsByRecord = new HashMap<>();
@@ -67,17 +69,24 @@ final class StructRecordsBuilder {
     /// The nesting depth of each engine struct measured so far.
     private final IdentityHashMap<StructSymbol, Integer> depths = new IdentityHashMap<>();
 
-    private StructRecordsBuilder(List<StructDeclaration> declarations, Map<Class<?>, DeclaredClass> declaredClasses) {
+    private StructRecordsBuilder(
+            List<StructDeclaration> declarations,
+            Map<Class<?>, DeclaredClass> declaredClasses,
+            List<MethodHandles.Lookup> lookups) {
         this.declarations = declarations;
         this.declaredClasses = declaredClasses;
+        this.lookups = lookups;
     }
 
     /// Checks `declarations`, in builder call order, on an engine whose declared classes are `declaredClasses`, by
-    /// Java class, and returns the table they make.
+    /// Java class, whose builder was given `lookups`, and returns the table they make.
     ///
     /// @throws IllegalArgumentException if one is invalid
-    static StructRecords build(List<StructDeclaration> declarations, Map<Class<?>, DeclaredClass> declaredClasses) {
-        return new StructRecordsBuilder(declarations, declaredClasses).build();
+    static StructRecords build(
+            List<StructDeclaration> declarations,
+            Map<Class<?>, DeclaredClass> declaredClasses,
+            List<MethodHandles.Lookup> lookups) {
+        return new StructRecordsBuilder(declarations, declaredClasses, lookups).build();
     }
 
     private StructRecords build() {
@@ -118,7 +127,7 @@ final class StructRecordsBuilder {
     /// parameters, not declared as a class, nor declared or mapped twice.
     private void requireDeclarableRecord(StructDeclaration declaration) {
         var record = declaration.record();
-        DeclarableClasses.requireDeclarable(record, declaration.exportCheck());
+        DeclarableClasses.requireDeclarable(record, declaration.exportCheck(), lookups);
         if (!record.isRecord()) {
             throw invalid(declaration, "it is not a record class");
         }

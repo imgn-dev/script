@@ -32,7 +32,9 @@ call's arguments and return registers, a module's cells, a constant's scalars, t
 `ScalarSink`; a collection form reads its storage's columns with `StorageScalars`, as the inspection does (5.18), so the
 element layouts are those of 4.2, nested collections included. Every value the host receives is a copy: a fresh array or
 an unmodifiable list built for that read, never a view of the VM's storage, so a script that changes the collection
-afterwards changes nothing the host holds.
+afterwards changes nothing the host holds. A record form builds and reads a record through proxies of the handles of its
+canonical constructor and accessors (`HostLookups.handleOf`), found with the lookup that opened the record if it is not
+public (5.15).
 
 **Enums.** `Engine.Builder.mapEnum(enumClass, "module.Enum")` maps a Java enum to the enum a module declares, named by
 the module's whole name and the enum's own. The binder checks the mapping where the module declares the enum

@@ -2,6 +2,7 @@ package be.imgn.script.internal.layout;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.java.HostLookups;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.CoroutineHandle;
 import be.imgn.script.internal.runtime.support.FunctionValue;
@@ -130,8 +131,9 @@ public final class Layouts {
         return switch (type) {
             case BuiltinType builtin -> builtinScalarOf(builtin);
             case JavaClassType(var declaredClass) ->
-                new Scalar("", ScalarKind.REFERENCE, describe(declaredClass.javaClass()), type);
-            case OpaqueType(var opaqueClass) -> new Scalar("", ScalarKind.REFERENCE, describe(opaqueClass), type);
+                new Scalar("", ScalarKind.REFERENCE, describe(HostLookups.carrierOf(declaredClass.javaClass())), type);
+            case OpaqueType(var opaqueClass) ->
+                new Scalar("", ScalarKind.REFERENCE, describe(HostLookups.carrierOf(opaqueClass)), type);
             case MapType _ -> new Scalar("", ScalarKind.REFERENCE, MAP_STORAGE, type);
             case CollectionType _ -> new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE, type);
             case FunctionType _ -> new Scalar("", ScalarKind.REFERENCE, FUNCTION_VALUE, type);

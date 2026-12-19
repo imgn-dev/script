@@ -53,7 +53,7 @@ public final class CallbackInterfaces {
         if (!javaClass.isInterface()) {
             return null;
         }
-        var method = functionalMethodOf(javaClass);
+        var method = functionalMethodOf(javaClass, classes);
         if (method == null) {
             return new Mapping.Refused(NOT_IMPLEMENTABLE);
         }
@@ -71,10 +71,11 @@ public final class CallbackInterfaces {
         return mappingThrough(method, classes);
     }
 
-    /// Returns the one abstract method of `javaClass`, an interface, if it is a host interface; else `null`.
-    private static @Nullable Method functionalMethodOf(Class<?> javaClass) {
+    /// Returns the one abstract method of `javaClass`, an interface, if it is a host interface on an engine whose
+    /// classes are `classes`; else `null`.
+    private static @Nullable Method functionalMethodOf(Class<?> javaClass, JavaClasses classes) {
         try {
-            return HostInterfaces.functionalMethod(javaClass);
+            return HostInterfaces.functionalMethod(javaClass, classes.lookups());
         } catch (IllegalArgumentException _) {
             return null;
         }

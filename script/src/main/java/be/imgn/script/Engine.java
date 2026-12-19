@@ -30,6 +30,7 @@ import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -91,8 +92,9 @@ public final class Engine {
         var declarations = builder.classes.declarations().stream()
                 .map(declaration -> exposedMembersOnly ? declaration.withExposedOnly() : declaration)
                 .toList();
-        var javaClasses =
-                JavaClasses.of(declarations, List.copyOf(builder.structs)).withEnumMappings(builder.enumMappings);
+        var javaClasses = JavaClasses.of(declarations, List.copyOf(builder.structs), builder.lookups)
+                .withEnumMappings(builder.enumMappings)
+                .withLookups(builder.lookups);
         var definitions = builder.definitions.build(javaClasses, builder.builtInRandom, builder.ticksPerSecond);
         var saveConfiguration = builder.saveConfiguration(definitions);
         this.state = new EngineState(
@@ -483,6 +485,7 @@ public final class Engine {
         private final List<CodecTable.Codec> codecs = new ArrayList<>();
         private final List<String> savedHostArrays = new ArrayList<>();
         private final Map<String, Class<?>> enumMappings = new LinkedHashMap<>();
+        private final List<MethodHandles.Lookup> lookups = new ArrayList<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
         private CompilerSettings compilerSettings = CompilerSettings.PRODUCTION;
 
@@ -597,8 +600,10 @@ public final class Engine {
         ///     namespace or extends a definition of this builder
         /// @since 0.1.0
         public <F> Builder defineFunction(String name, Class<F> functionalInterface, F implementation) {
-            var boundImplementation = DefinitionChecks.boundImplementation(name, functionalInterface, implementation);
-            return defineFunction(name, boundImplementation, DefinitionChecks.parameterTypesOf(functionalInterface));
+            var boundImplementation =
+                    DefinitionChecks.boundImplementation(name, functionalInterface, implementation, lookups);
+            return defineFunction(
+                    name, boundImplementation, DefinitionChecks.parameterTypesOf(functionalInterface, lookups));
         }
 
         /// Defines a host function that every VM of the engine starts with, as
@@ -760,6 +765,52 @@ public final class Engine {
             return this;
         }
 
+        /// Opens to scripts the types `lookup` can access: a record, enum, class or interface that is not
+        /// public, or is nested in a class that is not, or whose package is not exported to the unnamed modules
+        /// of script class loaders, which this builder would otherwise refuse. Such a type can then be declared
+        /// ([#declareClass(Class, Consumer)], [#declareEnum(Class, Consumer)]), declared or mapped as a struct
+        /// ([#declareStruct(Class, String)], [#mapRecord(Class, String)]), and be a host interface
+        /// ([#defineFunction(String, Class, Object)], [Vm#function(String, String, Class)],
+        /// [Vm#event(String, Class)]), as long as one of the builder's lookups can access it, and for a record
+        /// its canonical constructor: test fixtures can stay private or package-private.
+        ///
+        /// ```java
+        /// // In the test class: private record Hit(int damage) {}
+        /// var engine = Engine.builder()
+        ///         .lookup(MethodHandles.lookup())
+        ///         .declareStruct(Hit.class)
+        ///         .build();
+        /// ```
+        ///
+        /// Pass the lookup of a class that can access the types, such as `MethodHandles.lookup()` in a class of
+        /// their package, or in the class that nests private types; call this method once per package or nest
+        /// opened this way. A class, enum or host interface is checked against the lookups given before its
+        /// declaration or definition, a record when [#build()] checks the structs, so give the lookup first.
+        ///
+        /// Scripts reach such a type through method handles found with the lookup, which the JIT compiles as it
+        /// would direct calls, while public types keep the direct instructions of generated code. They see the
+        /// same members as on a public type, its public members and a record's components: the lookup gives
+        /// them nothing else. A class opened this way cannot extend a declared class that scripts reach
+        /// directly ([#build()] refuses it).
+        ///
+        /// @param lookup a lookup with full privilege access ([MethodHandles.Lookup#hasFullPrivilegeAccess()])
+        /// @return this builder
+        /// @throws NullPointerException if `lookup` is `null`
+        /// @throws IllegalArgumentException if `lookup` does not have full privilege access, which a host
+        ///     interface opened through it needs, since the engine defines its proxies with the lookup
+        /// @since 0.1.0
+        public Builder lookup(MethodHandles.Lookup lookup) {
+            requireNonNull(lookup, "lookup");
+            if (!lookup.hasFullPrivilegeAccess()) {
+                throw new IllegalArgumentException(
+                        "the lookup of " + lookup.lookupClass().getName()
+                                + " does not have full privilege access: pass MethodHandles.lookup() of a class that"
+                                + " can access the types it opens");
+            }
+            lookups.add(lookup);
+            return this;
+        }
+
         /// Declares the Java class `type` with its default configuration: scripts name it by its simple
         /// name and see every public member it declares or inherits from a declared class. The same as
         /// `declareClass(type, declaration -> {})`; see [#declareClass(Class, Consumer)].
@@ -787,7 +838,8 @@ public final class Engine {
         /// The class must be a public class, interface, enum or record, top level or nested in public
         /// classes, and its package must be exported to the unnamed modules of script class loaders:
         /// unconditionally, or to all unnamed modules (`--add-exports` or `--add-opens` with
-        /// `ALL-UNNAMED`), as every package of the class path is. It cannot be a primitive type, an array,
+        /// `ALL-UNNAMED`), as every package of the class path is; or else one of the lookups given before to
+        /// [#lookup(MethodHandles.Lookup)] must be able to access it. It cannot be a primitive type, an array,
         /// [String] (the script type `string`), a boxed primitive class, [Object] (whose members would be
         /// members of every declared class), nor a class that leads to reflection, class loading or method
         /// handles: [Class], [ClassLoader] and its subclasses, [Module], [ModuleLayer], [Package],
@@ -801,7 +853,8 @@ public final class Engine {
         /// otherwise make the first use of a class near the end of the stack, where a [StackOverflowError] in
         /// the static initialiser would leave the class unusable for the rest of the process.
         ///
-        /// **Functional interfaces.** A public interface of a package its module exports to every module, with
+        /// **Functional interfaces.** A public interface of a package its module exports to every module, or an
+        /// interface one of the builder's lookups opens ([#lookup(MethodHandles.Lookup)]), with
         /// a single abstract method whose parameter and result types each map to a script type (`int`, `long`,
         /// `float`, `boolean`, `String`, a declared class, a record declared or mapped as a struct, and `void`
         /// for no result), is a host functional interface: scripts pass functions where it is expected, which
@@ -901,7 +954,7 @@ public final class Engine {
         /// Checks the class and its configuration, then defines the class's script name and records the
         /// declaration; nothing changes if a check fails.
         private Builder declare(Class<?> type, Consumer<ClassDeclaration> configuration, ExportCheck exportCheck) {
-            DeclarableClasses.requireDeclarable(type, exportCheck);
+            DeclarableClasses.requireDeclarable(type, exportCheck, lookups);
             classes.requireNotDeclared(type);
             var options = ClassDeclaration.configure(type, configuration);
             classes.requireScriptNameAvailable(options.declaredClass());
@@ -940,15 +993,17 @@ public final class Engine {
         ///
         /// [#build()] checks the record, and fails with an [IllegalArgumentException] that names the record and
         /// the reason, unless the record passes the checks of [#declareClass(Class, Consumer)] on the class
-        /// itself, is a record class without type parameters, is declared once on the builder (as a class, as a
-        /// struct or by [#mapRecord(Class, String)]), names each component as a script can name a field (an
-        /// identifier of ASCII letters, digits and `_` that is not a keyword: no `$`), and has components of
-        /// these types only: `int` (`i32`), `long` (`i64`), `float` (`f32`), `boolean` (`bool`), [String]
-        /// (`string`, or `string?` when nullable), a declared class or enum (`T`, or `T?` when nullable), or a
-        /// record declared or mapped as a struct (`S`, or `Option<S>` when nullable). A component is nullable
-        /// as the result of a declared class's method is: by a JSpecify annotation on its type, else by the
-        /// null-marked scope of its record. The struct must not contain itself, and must have at most 127
-        /// values and nest types at most 32 levels deep, as a script's struct.
+        /// itself (with each lookup of [#lookup(MethodHandles.Lookup)], whenever it was given; a record opened
+        /// through one needs its canonical constructor accessible too), is a record class without type
+        /// parameters, is declared once on the builder (as a class, as a struct or by
+        /// [#mapRecord(Class, String)]), names each component as a script can name a field (an identifier
+        /// of ASCII letters, digits and `_` that is not a keyword: no `$`), and has components of these
+        /// types only: `int` (`i32`), `long` (`i64`), `float` (`f32`), `boolean` (`bool`), [String]
+        /// (`string`, or `string?` when nullable), a declared class or enum (`T`, or `T?` when nullable), or
+        /// a record declared or mapped as a struct (`S`, or `Option<S>` when nullable). A component is
+        /// nullable as the result of a declared class's method is: by a JSpecify annotation on its type, else
+        /// by the null-marked scope of its record. The struct must not contain itself, and must have at most
+        /// 127 values and nest types at most 32 levels deep, as a script's struct.
         ///
         /// @param record the record to declare
         /// @param scriptName the struct's name in scripts

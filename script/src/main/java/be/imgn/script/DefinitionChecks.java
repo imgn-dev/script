@@ -14,6 +14,7 @@ import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.util.List;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -92,10 +93,12 @@ final class DefinitionChecks {
         HostFunctions.requireScriptTypes(name, implementation.type(), parameters, classes, isStructRecord);
     }
 
-    /// Returns the Java types of the parameters of the method of `functionalInterface`, a host interface: generic,
-    /// so that a `List` parameter names its element type.
-    static List<java.lang.reflect.Type> parameterTypesOf(Class<?> functionalInterface) {
-        return List.of(HostInterfaces.functionalMethod(functionalInterface).getGenericParameterTypes());
+    /// Returns the Java types of the parameters of the method of `functionalInterface`, a host interface, opened by
+    /// one of `lookups` if it is not public: generic, so that a `List` parameter names its element type.
+    static List<java.lang.reflect.Type> parameterTypesOf(
+            Class<?> functionalInterface, List<MethodHandles.Lookup> lookups) {
+        return List.of(
+                HostInterfaces.functionalMethod(functionalInterface, lookups).getGenericParameterTypes());
     }
 
     /// Returns the Java types of the parameters of `implementation`: their classes.
@@ -110,13 +113,15 @@ final class DefinitionChecks {
     }
 
     /// Checks the arguments of a host function implemented by an instance of a host interface, and returns a handle
-    /// on the interface's method bound to the instance.
-    static MethodHandle boundImplementation(String name, Class<?> functionalInterface, Object implementation) {
+    /// on the interface's method bound to the instance; an interface that is not public must be opened by one of
+    /// `lookups` (design 5.15).
+    static MethodHandle boundImplementation(
+            String name, Class<?> functionalInterface, Object implementation, List<MethodHandles.Lookup> lookups) {
         requireNonNull(name, "name");
         requireNonNull(functionalInterface, "functionalInterface");
         requireNonNull(implementation, "implementation");
         GlobalPaths.validate(name);
-        return HostInterfaces.boundMethod(functionalInterface, implementation);
+        return HostInterfaces.boundMethod(functionalInterface, implementation, lookups);
     }
 
     private static void requireNotVoid(String name, ScriptType type) {

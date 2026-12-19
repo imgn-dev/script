@@ -3,7 +3,9 @@ package be.imgn.script.internal.java;
 import be.imgn.script.Engine;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.Linkage;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Modifier;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -12,9 +14,9 @@ import org.jspecify.annotations.Nullable;
 /// [IllegalArgumentException] that says why.
 ///
 /// [#requireNamable(Class)] rejects the classes that can never be declared, whatever the engine: those a host API
-/// token of a class type cannot stand for. [#requireDeclarable(Class, ExportCheck)] adds what a declaration
-/// needs: a public class, interface, enum or record that script code can reach, and that is not a class of the
-/// script library itself.
+/// token of a class type cannot stand for. [#requireDeclarable(Class, ExportCheck, List)] adds what a
+/// declaration needs: a class, interface, enum or record that script code can reach, as a public type or through a
+/// lookup the host gives, and that is not a class of the script library itself.
 public final class DeclarableClasses {
 
     /// The package of the runtime library, which the engine exports to each script class loader only as it
@@ -66,22 +68,25 @@ public final class DeclarableClasses {
         }
     }
 
-    /// Checks that `type` may be declared: [#requireNamable(Class)], and a public class, interface, enum or
-    /// record, top level or nested in public classes, whose package is exported to script class loaders and that
-    /// is not a class of the script library, unless `exportCheck` allows it.
+    /// Checks that `type` may be declared: [#requireNamable(Class)], a named class, interface, enum or record that
+    /// is not a class of the script library, unless `exportCheck` allows it, and either public, top level or nested
+    /// in public classes, of a package exported to script class loaders, or accessible to one of `lookups`, which
+    /// then opens it to scripts ([HostLookups#find]).
     ///
     /// @throws IllegalArgumentException if it may not
-    public static void requireDeclarable(Class<?> type, ExportCheck exportCheck) {
+    public static void requireDeclarable(Class<?> type, ExportCheck exportCheck, List<MethodHandles.Lookup> lookups) {
         requireNamable(type);
-        var reason = whyNotAccessible(type);
+        var reason = whyNotNamed(type);
         if (reason != null) {
             throw cannotDeclare(type, reason);
         }
-        if (!ProbeModule.isExportedToScripts(type) && !isExempt(type, exportCheck)) {
-            throw cannotDeclare(
-                    type,
-                    "its module " + type.getModule().getName() + " does not export its package " + type.getPackageName()
-                            + " to the unnamed modules of script class loaders");
+        reason = whyNotPublic(type);
+        if (reason == null && !ProbeModule.isExportedToScripts(type) && !isExempt(type, exportCheck)) {
+            reason = "its module " + type.getModule().getName() + " does not export its package "
+                    + type.getPackageName() + " to the unnamed modules of script class loaders";
+        }
+        if (reason != null && HostLookups.find(lookups, type) == null) {
+            throw cannotDeclare(type, reason + HostLookups.noLookupReason(lookups));
         }
         if (isLibraryClass(type) && !isExempt(type, exportCheck)) {
             throw cannotDeclare(type, "it is a class of the script library");
@@ -123,13 +128,17 @@ public final class DeclarableClasses {
         return reason;
     }
 
-    private static @Nullable String whyNotAccessible(Class<?> type) {
+    private static @Nullable String whyNotNamed(Class<?> type) {
         if (type.isAnnotation()) {
             return "it is an annotation interface";
         }
         if (type.isHidden() || type.isAnonymousClass() || type.isLocalClass()) {
             return "it has no name that code outside it can use";
         }
+        return null;
+    }
+
+    private static @Nullable String whyNotPublic(Class<?> type) {
         for (Class<?> current = type; current != null; current = current.getEnclosingClass()) {
             if (!Modifier.isPublic(current.getModifiers())) {
                 return current == type

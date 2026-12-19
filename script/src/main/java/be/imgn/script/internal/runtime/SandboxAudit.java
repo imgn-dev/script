@@ -14,6 +14,7 @@ import java.lang.classfile.Opcode;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantDynamicEntry;
 import java.lang.classfile.constantpool.FieldRefEntry;
+import java.lang.classfile.constantpool.IntegerEntry;
 import java.lang.classfile.constantpool.InterfaceMethodRefEntry;
 import java.lang.classfile.constantpool.InvokeDynamicEntry;
 import java.lang.classfile.constantpool.LoadableConstantEntry;
@@ -23,6 +24,7 @@ import java.lang.classfile.constantpool.MethodTypeEntry;
 import java.lang.classfile.constantpool.ModuleEntry;
 import java.lang.classfile.constantpool.PackageEntry;
 import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.classfile.constantpool.StringEntry;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.ExceptionCatch;
 import java.lang.classfile.instruction.FieldInstruction;
@@ -66,6 +68,10 @@ import org.jspecify.annotations.Nullable;
 /// The compiler only emits allowed references; this audit is the independent check the script test suite runs on every
 /// class it compiles.
 public final class SandboxAudit {
+
+    /// The number of string arguments of a host member's bootstrap, after its reference kind: owner, name and
+    /// descriptor.
+    private static final int HOST_MEMBER_STRINGS = 3;
 
     private static final String STATIC_INITIALIZER_NAME = "<clinit>";
 
@@ -179,8 +185,31 @@ public final class SandboxAudit {
                         "bootstrap method not allowed: " + describe(target.owner(), target.name(), target.type()));
             }
             bootstrap.arguments().forEach(this::auditBootstrapArgument);
+            if (CompilerRuntime.LINKAGE_HOST_MEMBER.equals(member)) {
+                auditHostMember(bootstrap.arguments());
+            }
         }
         return bootstrapHandles;
+    }
+
+    /// Checks the static arguments of a host member's bootstrap (design 5.15): its reference kind, owner, name and
+    /// descriptor must name a member scripts may use the way the kind says ([JavaMemberAudit#isHostMember]).
+    private void auditHostMember(List<LoadableConstantEntry> arguments) {
+        var strings = arguments.stream()
+                .skip(1)
+                .map(argument -> argument instanceof StringEntry string ? string.stringValue() : null)
+                .toList();
+        var allowed = !arguments.isEmpty()
+                && arguments.getFirst() instanceof IntegerEntry kind
+                && strings.size() == HOST_MEMBER_STRINGS
+                && !strings.contains(null)
+                && javaMembers.isHostMember(kind.intValue(), strings.get(0), strings.get(1), strings.get(2));
+        if (!allowed) {
+            var described = arguments.stream()
+                    .map(argument -> String.valueOf(argument.constantValue()))
+                    .collect(Collectors.joining(" "));
+            violations.add("host member not allowed: " + described);
+        }
     }
 
     private void auditBootstrapArgument(LoadableConstantEntry argument) {
