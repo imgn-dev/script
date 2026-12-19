@@ -21,7 +21,7 @@ of a script. The builder's other options each have their page:
 
 | Option | For |
 |---|---|
-| `declareClass`, `declareStruct`, `mapRecord`, `declareHostArray` | [Java classes](java-classes.md) |
+| `declareClass`, `declareEnum`, `declareStruct`, `mapRecord`, `declareHostArray` | [Java classes](java-classes.md) |
 | `exposedMembersOnly` | [Java classes](java-classes.md#showing-only-what-you-expose) |
 | `declareEvent` | [host events](host-events.md) |
 | `mapEnum` | [reading content](content.md) |
@@ -195,9 +195,11 @@ The JDK's interfaces fit where their types do (`Runnable`, `IntUnaryOperator`, `
 a Java array or a `List`, an `Optional`, a Java enum or the variant's name ([reading content](content.md)). A function
 whose signature holds a sum type with fields, a `Result`, a function type or a struct declared by a script is for
 scripts only, and so is a `coroutine fn`, which scripts start: the host gets an `IllegalArgumentException` naming the
-type, as it does for a private function or a wrong argument. A trap in the call throws a `ScriptTrap` with the script's
-stack, the function whose code trapped and the entry point, here the function called; what the script wrote before it
-stays, and the VM stays usable. The [errors](errors.md#traps) page lists the traps.
+type, as it does for a private function or a wrong argument, and for an interface that does not fit, saying what
+differs. `CompiledModule.functionMismatch` makes the same check before the module is installed
+([checking a mod's functions](content.md#checking-a-mods-functions)). A trap in the call throws a `ScriptTrap` with
+the script's stack, the function whose code trapped and the entry point, here the function called; what the script
+wrote before it stays, and the VM stays usable. The [errors](errors.md#traps) page lists the traps.
 
 A handle is prepared as it is made: the JDK's one-time work for its first calls is done then, which takes a fraction
 of a millisecond, so a game takes its handles while it loads. Once its modules are loaded and its handles taken, it

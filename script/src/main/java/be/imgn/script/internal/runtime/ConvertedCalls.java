@@ -58,10 +58,8 @@ final class ConvertedCalls {
     /// Returns an instance of the host interface `functionalInterface`, whose method is `method`, that calls the
     /// exported function `call` of the module `moduleName`, whose host call site targets its own method, through a
     /// host entry into the VM whose state is `entryState`: each argument crossing as the method's parameter type
-    /// declares it, the result as its return type does, or discarded for `void`.
-    ///
-    /// @throws IllegalArgumentException if the method's arity is not the function's, a parameter or the result
-    ///     cannot cross as the method declares it, or the method returns a value of a function that has none
+    /// declares it, the result as its return type does, or discarded for `void`. The method matches the function's
+    /// signature ([HostCalls#mismatch(String, ExportedFunction, Class, Method, HostForms)]).
     static <F> F typedEntryPoint(
             String moduleName,
             HostCalls.ExportedCall.Callable call,
@@ -72,37 +70,17 @@ final class ConvertedCalls {
             HostForm.Shapes shapes) {
         HostWarmUp.ensureDone();
         var function = call.function();
-        var through = "cannot call function '" + function.name() + "' of module '" + moduleName + "' through "
-                + functionalInterface.getName() + ": ";
+        var parameterForms = new ArrayList<HostForm>();
+        for (var index = 0; index < method.getParameterCount(); index++) {
+            parameterForms.add(forms.of(
+                    function.parameterTypes().get(index),
+                    method.getGenericParameterTypes()[index],
+                    HostForms.Direction.TO_SCRIPT));
+        }
+        var resultForm = method.getReturnType() == void.class
+                ? null
+                : forms.of(function.returnType(), method.getGenericReturnType(), HostForms.Direction.TO_HOST);
         var arity = function.parameterTypes().size();
-        if (method.getParameterCount() != arity) {
-            throw new IllegalArgumentException(through + "its method " + method.getName() + " takes "
-                    + method.getParameterCount() + " parameters, and the function " + arity);
-        }
-        var discardsResult = method.getReturnType() == void.class;
-        if (!discardsResult && function.returnType() == BuiltinType.UNIT) {
-            throw new IllegalArgumentException(
-                    through + "its method " + method.getName() + " returns a value, and the function none");
-        }
-        List<HostForm> parameterForms;
-        @Nullable HostForm resultForm;
-        try {
-            parameterForms = forms.ofEach(
-                    function.parameterTypes(),
-                    List.of(method.getGenericParameterTypes()),
-                    HostForms.Direction.TO_SCRIPT,
-                    index -> parameterName(function, index));
-            resultForm = discardsResult
-                    ? null
-                    : forms.ofEach(
-                                    List.of(function.returnType()),
-                                    List.of(method.getGenericReturnType()),
-                                    HostForms.Direction.TO_HOST,
-                                    _ -> "its result")
-                            .getFirst();
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException(through + exception.getMessage(), exception);
-        }
         var handle = converted(moduleName, call, parameterForms, resultForm, entryState, forms.layouts(), shapes)
                 .asCollector(Object[].class, arity)
                 .asType(MethodType.methodType(method.getReturnType(), method.getParameterTypes()));
@@ -139,7 +117,7 @@ final class ConvertedCalls {
                     function.parameterTypes(),
                     objects,
                     HostForms.Direction.TO_SCRIPT,
-                    index -> parameterName(function, index));
+                    index -> HostCalls.parameterName(function, index));
             resultForm = function.returnType() == BuiltinType.UNIT
                     ? null
                     : forms.ofEach(
@@ -159,10 +137,6 @@ final class ConvertedCalls {
         // A proxy calls the handle without the engine's Java code catching Throwable, as HostCalls.call does.
         Supplier<?> supplier = MethodHandleProxies.asInterfaceInstance(Supplier.class, boxedCall);
         return supplier.get();
-    }
-
-    private static String parameterName(ExportedFunction function, int index) {
-        return "parameter " + (index + 1) + " ('" + function.parameterNames().get(index) + "')";
     }
 
     /// Returns the handle `(Object[] arguments)Object` that writes `arguments` with `parameterForms`, calls `call`

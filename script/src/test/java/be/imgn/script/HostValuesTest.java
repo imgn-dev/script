@@ -1,6 +1,5 @@
 package be.imgn.script;
 
-import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -31,6 +30,7 @@ import be.imgn.script.internal.runtime.VmInvariants;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -70,6 +70,7 @@ class HostValuesTest {
             export const HARD: bool = true;
             export const TITLE: string = "crypt";
             export let nickname: string? = null;
+            export let aliases: List<string?> = ["bones", null];
             export const NOTHING: Option<i32> = None;
             export const SOMETHING: Option<i32> = Some(3);
             export const BIG: Option<i64> = Some(9000000000i64);
@@ -198,7 +199,7 @@ class HostValuesTest {
     void aMapIsReadAsAnUnmodifiableMapInIterationOrder() {
         var vm = monsters();
 
-        SequencedMap<?, ?> loot = requireNonNull(vm.value("monsters", "loot", SequencedMap.class));
+        SequencedMap<?, ?> loot = vm.value("monsters", "loot", SequencedMap.class);
 
         assertThat(loot).isEqualTo(Map.of("sword", 10, "shield", 5, "axe", 7));
         assertThat(new ArrayList<Object>(loot.keySet())).containsExactly("sword", "shield", "axe");
@@ -224,11 +225,91 @@ class HostValuesTest {
         assertThat(vm.value("monsters", "SOMETHING", OptionalInt.class)).isEqualTo(OptionalInt.of(3));
         assertThat(vm.value("monsters", "NOTHING", OptionalInt.class)).isEqualTo(OptionalInt.empty());
         assertThat(vm.value("monsters", "BIG", OptionalLong.class)).isEqualTo(OptionalLong.of(9_000_000_000L));
-        assertThat(vm.value("monsters", "BOSS", MonsterDef.class)).isEqualTo(SKELETON);
-        assertThat(vm.value("monsters", "NO_BOSS", MonsterDef.class)).isNull();
         assertThat((Object) vm.value("monsters", "NO_BOSS", Optional.class)).isEqualTo(Optional.empty());
         assertThat(vm.value("monsters", "WEAKNESS", Element.class)).isEqualTo(Element.ICE);
         assertThat(vm.value("monsters", "WEAKNESS", String.class)).isEqualTo("ICE");
+    }
+
+    /// The typed reader never gives `null`: it refuses every form that could, whatever the value is now, and
+    /// [Vm#optionalValue(String, String, Class)] reads those of a nullable type and of an `Option` instead.
+    @Test
+    void aFormThatCanReadNullIsReadAsAnOptional() {
+        var vm = monsters();
+
+        assertThat(vm.optionalValue("monsters", "BOSS", MonsterDef.class)).contains(SKELETON);
+        assertThat(vm.optionalValue("monsters", "NO_BOSS", MonsterDef.class)).isEmpty();
+        assertThat(vm.optionalValue("monsters", "SOMETHING", Integer.class)).contains(3);
+        assertThat(vm.optionalValue("monsters", "NOTHING", Integer.class)).isEmpty();
+        assertThat(vm.optionalValue("monsters", "nickname", String.class)).isEmpty();
+        assertThat(vm.optionalValue("monsters", "TITLE", String.class)).contains("crypt");
+        assertThat(vm.value("monsters", "aliases")).isEqualTo(Arrays.asList("bones", null));
+        for (var name : List.of("BOSS", "NO_BOSS")) {
+            assertThatThrownBy(() -> vm.value("monsters", name, MonsterDef.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("cannot read '" + name + "' of module 'monsters' as " + MonsterDef.class.getName()
+                            + ": a value of type 'Option<MonsterDef>' can be or hold null in that form; read it with "
+                            + "Vm.optionalValue(), or as nullable with Vm.value(module, name)");
+        }
+        assertThatThrownBy(() -> vm.value("monsters", "nickname", String.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("cannot read 'nickname' of module 'monsters' as java.lang.String: a value of "
+                        + "type 'string?' can be or hold null in that form");
+        assertThatThrownBy(() -> vm.value("monsters", "aliases", String[].class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("cannot read 'aliases' of module 'monsters' as java.lang.String[]: a value of "
+                        + "type 'List<string?>' can be or hold null in that form");
+        assertThatThrownBy(() -> vm.optionalValue("monsters", "missing", String.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("module 'monsters' exports no constant or variable 'missing'");
+        assertThatThrownBy(() -> vm.optionalValue("monsters", "BOSS", String.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("cannot read 'BOSS' of module 'monsters': a value of type "
+                        + "'Option<MonsterDef>' cannot cross as java.lang.String");
+    }
+
+    /// [Vm#values(String, String, Class)] reads a list or an array as an unmodifiable list of the class given.
+    @Test
+    void aCollectionIsReadAsAListOfTheClassGiven() {
+        var vm = monsters();
+
+        var all = vm.values("monsters", "all", MonsterDef.class);
+
+        assertThat(all).containsExactly(SKELETON, GHOUL);
+        assertThatThrownBy(all::clear).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(vm.values("monsters", "rates", Integer.class)).containsExactly(3, 1, 4);
+        assertThat(vm.values("monsters", "names", String.class)).containsExactly("skeleton", "ghoul");
+        assertThat(vm.values("monsters", "weaknesses", Element.class)).containsExactly(Element.FIRE, Element.ICE);
+        assertThat(vm.values("monsters", "weaknesses", String.class)).containsExactly("FIRE", "ICE");
+        assertThat(vm.values("monsters", "grid", int[].class))
+                .hasSize(3)
+                .first()
+                .isEqualTo(new int[] {1, 2});
+        assertThat(vm.values("monsters", "empty", Integer.class)).isEmpty();
+    }
+
+    @Test
+    void readingAListFailsClearly() {
+        var vm = monsters();
+
+        assertThatThrownBy(() -> vm.values("monsters", "missing", MonsterDef.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("module 'monsters' exports no constant or variable 'missing': the host reads exported "
+                        + "constants and variables only");
+        assertThatThrownBy(() -> vm.values("monsters", "all", String.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot read 'all' of module 'monsters': a value of type 'List<MonsterDef>' cannot "
+                        + "cross as java.lang.String[]: struct 'MonsterDef' crosses as one of its records "
+                        + MonsterDef.class.getName() + ", or Object");
+        assertThatThrownBy(() -> vm.values("monsters", "LEVEL", Integer.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot read 'LEVEL' of module 'monsters': a value of type 'i32' cannot cross as "
+                        + "java.lang.Integer[]: 'i32' crosses as int, java.lang.Integer or Object");
+        assertThatThrownBy(() -> vm.values("monsters", "rates", int.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("cannot read a value as the primitive class int");
+        assertThatThrownBy(() -> vm.values("monsters", "aliases", String.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a value of type 'List<string?>' can be or hold null in that form");
     }
 
     @Test
@@ -246,8 +327,8 @@ class HostValuesTest {
     void aReadValueIsACopy() {
         var vm = monsters();
         var rates = vm.value("monsters", "rates", int[].class);
-        List<?> list = requireNonNull(vm.value("monsters", "rates", List.class));
-        List<?> all = requireNonNull(vm.value("monsters", "all", List.class));
+        List<?> list = vm.value("monsters", "rates", List.class);
+        List<?> all = vm.value("monsters", "all", List.class);
 
         vm.call("monsters", "bump");
         vm.call("monsters", "grow", 2);
@@ -267,7 +348,7 @@ class HostValuesTest {
         var vm = monsters();
         vm.call("monsters", "grow", 10_000);
 
-        var all = requireNonNull(vm.value("monsters", "all", MonsterDef[].class));
+        var all = vm.value("monsters", "all", MonsterDef[].class);
         var returned = vm.function("monsters", "monsterList", MonsterListSupplier.class)
                 .get();
 

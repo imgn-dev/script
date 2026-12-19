@@ -4,8 +4,11 @@ import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.DiagnosticOrder;
 import be.imgn.script.internal.compiler.ModuleCompilation;
 import be.imgn.script.internal.host.Exports;
+import be.imgn.script.internal.host.HostForms;
+import be.imgn.script.internal.runtime.HostCalls;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /// A module compiled by an [Engine] and not yet installed: the result of [Engine#compile(Source, VmDefinitions)] and
 /// [Vm#load(Source)], and of [Engine#compileAll(List, VmDefinitions)] and [Vm#loadAll(List)]; or, compiled for a
@@ -67,6 +70,42 @@ public final class CompiledModule {
     public List<Export> exports() {
         var moduleInterface = Objects.requireNonNull(result.moduleInterface(), "moduleInterface");
         return Exports.of(moduleInterface, engine.state().javaClasses());
+    }
+
+    /// Returns why the host could not take the exported function `functionName` through `functionalInterface`,
+    /// known before any VM installs the module: what [Vm#function(String, String, Class)] would throw, by exactly
+    /// its rules, in a VM where the module is installed. A host checks a mod's functions with it when it loads
+    /// them, and reports each wrong signature at the function's declaration ([#exports()]).
+    ///
+    /// ```java
+    /// // spells.script: export fn cost(level: i32) -> i32 { ... }
+    /// module.functionMismatch("cost", IntUnaryOperator.class); // empty
+    /// module.functionMismatch("cost", IntSupplier.class);
+    /// // "cannot call function 'cost' of module 'spells' through java.util.function.IntSupplier: its method
+    /// // getAsInt takes 0 parameters, and the function 1"
+    /// ```
+    ///
+    /// The message says what differs: the number of parameters; a parameter, by its index and name, with its
+    /// script type and the Java type the interface declares, or what it would have to be; or the result. A
+    /// function the host cannot call at all, a coroutine function or one whose signature has a type that cannot
+    /// cross to the host, has a message whatever the interface.
+    ///
+    /// @param functionName the name of the exported function
+    /// @param functionalInterface the host functional interface, as [Vm#function(String, String, Class)] takes it
+    /// @return the message of what differs, or empty if the host can take the function through the interface
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `functionalInterface` is not a host functional interface, or the module
+    ///     exports no function `functionName`
+    /// @since 0.1.0
+    public Optional<String> functionMismatch(String functionName, Class<?> functionalInterface) {
+        Objects.requireNonNull(functionName, "functionName");
+        Objects.requireNonNull(functionalInterface, "functionalInterface");
+        return HostCalls.functionMismatch(
+                moduleName(),
+                result.exportedFunctions(),
+                functionName,
+                functionalInterface,
+                new HostForms(engine.state().javaClasses()));
     }
 
     /// Returns the analysis of the module's source, the one [Engine#analyze(Source, VmDefinitions)] gives for the

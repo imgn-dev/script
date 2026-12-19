@@ -280,26 +280,27 @@ class HostCallsTest {
     }
 
     @Test
-    void aSignatureMismatchShowsBothSignatures() {
+    void aSignatureMismatchSaysWhatDiffers() {
         load("export fn shown(x: f32) -> f32 { return x; }\nexport fn tick() { }\n"
                 + "export fn add(a: i32, b: i32) -> i32 { return a + b; }");
 
         assertThatThrownBy(() -> vm.function("game", "shown", IntUnaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("cannot call function 'shown' of module 'game', fn(f32) -> f32, through "
-                        + "java.util.function.IntUnaryOperator: its method applyAsInt is (int)int, and it must be "
-                        + "(float)float or (float)void");
+                .hasMessage("cannot call function 'shown' of module 'game' through java.util.function.IntUnaryOperator:"
+                        + " parameter 1 ('x') of type 'f32' must be float, not int");
         assertThatThrownBy(() -> vm.function("game", "tick", IntSupplier.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("cannot call function 'tick' of module 'game', fn(), through "
-                        + "java.util.function.IntSupplier: its method getAsInt is ()int, and it must be ()void");
+                .hasMessage("cannot call function 'tick' of module 'game' through "
+                        + "java.util.function.IntSupplier: its method getAsInt returns a value, and the function none");
         assertThatThrownBy(() -> vm.function("game", "add", IntUnaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessageEndingWith(
-                        "its method applyAsInt is (int)int, and it must be (int,int)int or (int,int)void");
+                .hasMessageEndingWith(": its method applyAsInt takes 1 parameter, and the function 2");
         assertThatThrownBy(() -> vm.function("game", "shown", Supplier.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessageEndingWith("its method get is ()Object, and it must be (float)float or (float)void");
+                .hasMessageEndingWith(": its method get takes 0 parameters, and the function 1");
+        assertThatThrownBy(() -> vm.function("game", "add", IntBinaryFloatOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageEndingWith(": the result of type 'i32' must be int, not float");
     }
 
     @Test
@@ -430,9 +431,9 @@ class HostCallsTest {
         assertThatThrownBy(() -> vm.call("game", "size"))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("function 'size' of module 'game', fn(string?) -> i32, takes 1 argument, not 0");
-        assertThatThrownBy(() -> vm.function("game", "size", IntSupplier.class))
+        assertThatThrownBy(() -> vm.function("game", "size", IntUnaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("cannot call function 'size' of module 'game', fn(string?) -> i32, through");
+                .hasMessageEndingWith(": parameter 1 ('text') of type 'string?' must be java.lang.String, not int");
     }
 
     @SuppressWarnings("NullAway")
@@ -512,6 +513,11 @@ class HostCallsTest {
     /// A host interface with an `f32` parameter and result, which no JDK functional interface has.
     public interface Half {
         float half(float x);
+    }
+
+    /// A host interface with two `i32` parameters and an `f32` result.
+    public interface IntBinaryFloatOperator {
+        float apply(int a, int b);
     }
 
     /// A host interface with a `bool` result and an `i32` parameter.

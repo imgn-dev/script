@@ -36,11 +36,11 @@ import org.junit.jupiter.api.Test;
 /// checker sees them, sorted by name, with the host's descriptions, which never change what scripts compile to.
 class VmDefinitionsTest {
 
-    private static final TypeInfo I32 = new TypeInfo.Builtin("i32");
-    private static final TypeInfo F32 = new TypeInfo.Builtin("f32");
-    private static final TypeInfo BOOL = new TypeInfo.Builtin("bool");
-    private static final TypeInfo STRING = new TypeInfo.Builtin("string");
-    private static final TypeInfo UNIT = new TypeInfo.Builtin("()");
+    private static final TypeInfo I32 = TypeInfo.Builtin.I32;
+    private static final TypeInfo F32 = TypeInfo.Builtin.F32;
+    private static final TypeInfo BOOL = TypeInfo.Builtin.BOOL;
+    private static final TypeInfo STRING = TypeInfo.Builtin.STRING;
+    private static final TypeInfo UNIT = TypeInfo.Builtin.UNIT;
     private static final TypeInfo CREATURE = new TypeInfo.JavaClass("Creature", Creature.class);
 
     private final Engine engine = Engine.builder()

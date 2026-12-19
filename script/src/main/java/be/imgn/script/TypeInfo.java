@@ -26,18 +26,53 @@ public sealed interface TypeInfo {
     /// @since 0.1.0
     String name();
 
-    /// A built-in type: `i32`, `i64`, `f32`, `bool`, `string` or `()`, the unit type.
+    /// A built-in type: `i32`, `i64`, `f32`, `bool`, `string` or `()`, the unit type, each a constant of this
+    /// record, which a host compares types with: `type.equals(TypeInfo.Builtin.I32)`. No other name makes one.
     ///
     /// @param name the type's name
     /// @since 0.1.0
     record Builtin(String name) implements TypeInfo {
 
-        /// Creates a built-in type.
+        /// The type `i32`.
+        ///
+        /// @since 0.1.0
+        public static final Builtin I32 = new Builtin("i32");
+
+        /// The type `i64`.
+        ///
+        /// @since 0.1.0
+        public static final Builtin I64 = new Builtin("i64");
+
+        /// The type `f32`.
+        ///
+        /// @since 0.1.0
+        public static final Builtin F32 = new Builtin("f32");
+
+        /// The type `bool`.
+        ///
+        /// @since 0.1.0
+        public static final Builtin BOOL = new Builtin("bool");
+
+        /// The type `string`.
+        ///
+        /// @since 0.1.0
+        public static final Builtin STRING = new Builtin("string");
+
+        /// The unit type `()`: the result of a function without a value.
+        ///
+        /// @since 0.1.0
+        public static final Builtin UNIT = new Builtin("()");
+
+        /// Creates a built-in type, equal to the constant of that name.
         ///
         /// @throws NullPointerException if `name` is `null`
+        /// @throws IllegalArgumentException if `name` names no built-in type
         /// @since 0.1.0
         public Builtin {
             requireNonNull(name, "name");
+            if (!List.of("i32", "i64", "f32", "bool", "string", "()").contains(name)) {
+                throw new IllegalArgumentException("'" + name + "' is no built-in type");
+            }
         }
     }
 
@@ -243,7 +278,7 @@ public sealed interface TypeInfo {
     /// The type of a function: a function's own, or a function type.
     ///
     /// @param parameters its parameter types
-    /// @param result its result type, [Builtin] `()` for a function without a value
+    /// @param result its result type, [Builtin#UNIT] for a function without a value
     /// @since 0.1.0
     record FunctionOf(List<TypeInfo> parameters, TypeInfo result) implements TypeInfo {
 
@@ -260,9 +295,7 @@ public sealed interface TypeInfo {
         public String name() {
             var text = new StringJoiner(", ", "fn(", ")");
             parameters.forEach(parameter -> text.add(parameter.name()));
-            return result instanceof Builtin(var resultName) && resultName.equals("()")
-                    ? text.toString()
-                    : text + " -> " + result.name();
+            return result.equals(Builtin.UNIT) ? text.toString() : text + " -> " + result.name();
         }
     }
 

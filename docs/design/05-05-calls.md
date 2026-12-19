@@ -68,7 +68,11 @@ call; repeated calls should use `vm.function`. A call through a proxy costs abou
 Java call (milestone 2 benchmarks). The proxy is prepared as it is made, so its first call links and generates
 nothing; making one may generate a class or two at its depth, and the `Vm.function` Javadoc tells hosts not to make one
 deep in a script's recursion. *(after M10)* The module class is initialised when its call sites are made, so the
-handles on its methods carry no initialisation barrier (5.20.4).
+handles on its methods carry no initialisation barrier (5.20.4). *(after M10)* Whether the interface fits is decided
+before anything is built, by `HostCalls.mismatch`, which `CompiledModule.functionMismatch` shares to give the same
+answer before installation (5.19): the arity, a value returned by a method of a function without one, then each
+parameter and the result against the JVM type of the call site, computed from the function's script types and the
+engine's primary records; the message names what differs (`parameter 1 ('x') of type 'f32' must be float, not int`).
 
 *(M3)* Nullness is not in a JVM type, so the compiler returns each exported function's parameter names and script
 types (`CompilationResult.exportedFunctions()`), and the VM keeps them with its call site. `vm.call` checks each

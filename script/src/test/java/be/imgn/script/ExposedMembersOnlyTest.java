@@ -7,6 +7,7 @@ import be.imgn.script.DefinitionsFixtures.Creature;
 import be.imgn.script.DefinitionsFixtures.Golem;
 import be.imgn.script.DefinitionsFixtures.Mood;
 import be.imgn.script.DefinitionsFixtures.Stats;
+import be.imgn.script.DefinitionsFixtures.Temper;
 import be.imgn.script.VmDefinitions.ClassDefinition;
 import be.imgn.script.VmDefinitions.FieldDefinition;
 import be.imgn.script.VmDefinitions.MethodDefinition;
@@ -81,7 +82,7 @@ class ExposedMembersOnlyTest {
                 .allSatisfy(type -> assertThat(type.methods())
                         .singleElement()
                         .extracting(MethodDefinition::parameterTypes)
-                        .isEqualTo(List.of(new TypeInfo.Builtin("i32"))));
+                        .isEqualTo(List.of(TypeInfo.Builtin.I32)));
     }
 
     @Test
@@ -147,6 +148,59 @@ class ExposedMembersOnlyTest {
                 .extracting(FieldDefinition::name)
                 .containsExactly("CALM");
         assertThat(errorsOf(engine, "let angry = Mood.ANGRY;")).containsExactly("E0230: 'Mood' has no member 'ANGRY'");
+    }
+
+    /// [Engine.Builder#declareEnum(Class)] exposes every constant of the enum, so that a struct's record can use it,
+    /// and nothing else.
+    @Test
+    void aDeclaredEnumExposesEveryConstant() {
+        var engine = Engine.builder()
+                .exposedMembersOnly(true)
+                .declareEnum(Mood.class)
+                .declareStruct(Temper.class)
+                .build();
+        var vm = engine.newVm(_ -> {});
+
+        vm.load(Source.of("tempers.script", """
+                export let WOLF: Temper = Temper { name: "wolf", mood: Mood.ANGRY };
+                export var cat: Temper = Temper { name: "cat", mood: Mood.CALM };
+                """));
+
+        var mood = engine.definitions().classes().getFirst();
+        assertThat(mood.fields()).extracting(FieldDefinition::name).containsExactlyInAnyOrder("CALM", "ANGRY");
+        assertThat(mood.methods()).isEmpty();
+        assertThat(vm.value("tempers", "WOLF", Temper.class)).isEqualTo(new Temper("wolf", Mood.ANGRY));
+        assertThat(vm.value("tempers", "cat", Temper.class)).isEqualTo(new Temper("cat", Mood.CALM));
+        assertThat(errorsOf(engine, "let moods = Mood.values();"))
+                .containsExactly("E0230: 'Mood' has no member 'values'");
+    }
+
+    /// The configuration of [Engine.Builder#declareEnum(Class, java.util.function.Consumer)] exposes more members,
+    /// or hides a constant; an engine that shows every member shows the same.
+    @Test
+    void aDeclaredEnumIsConfiguredFurther() {
+        var hidden = Engine.builder()
+                .exposedMembersOnly(true)
+                .declareEnum(Mood.class, mood -> mood.hide("ANGRY").expose("valueOf"))
+                .build();
+        var shown = Engine.builder().declareEnum(Mood.class).build();
+
+        var mood = hidden.definitions().classes().getFirst();
+
+        assertThat(mood.fields()).extracting(FieldDefinition::name).containsExactly("CALM");
+        assertThat(mood.methods()).extracting(MethodDefinition::name).containsExactly("valueOf");
+        assertThat(shown.definitions().classes().getFirst().fields()).hasSize(2);
+        assertThat(shown.definitions().classes().getFirst().methods()).isEmpty();
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    @Test
+    void declaringAClassThatIsNoEnumAsAnEnumIsRefused() {
+        var notAnEnum = (Class<? extends Enum<?>>) (Class) Creature.class;
+
+        assertThatThrownBy(() -> Engine.builder().declareEnum(notAnEnum))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot declare " + Creature.class.getName() + " as an enum: it is not one");
     }
 
     @Test

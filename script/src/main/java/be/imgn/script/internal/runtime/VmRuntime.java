@@ -1465,7 +1465,12 @@ public final class VmRuntime {
     /// @throws IllegalArgumentException if the module is not installed, it has no exported function of that name,
     ///     or the method does not match the function's signature
     <F> F function(String moduleName, String functionName, Class<F> functionalInterface, Method method) {
-        var call = exportedCall(moduleName, functionName);
+        var exported = exportedCall(moduleName, functionName);
+        var mismatch = HostCalls.mismatch(moduleName, exported.function(), functionalInterface, method, hostForms());
+        if (mismatch != null) {
+            throw new IllegalArgumentException(mismatch);
+        }
+        var call = HostCalls.callable(exported);
         if (call.scalarised()) {
             return ConvertedCalls.typedEntryPoint(
                     moduleName, call, functionalInterface, method, entryState, hostForms(), this::hostShape);
@@ -1481,7 +1486,7 @@ public final class VmRuntime {
     ///     or the arguments do not match the function's parameters
     /// @throws be.imgn.script.ScriptTrap if the call traps
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object[] arguments) {
-        var call = exportedCall(moduleName, functionName);
+        var call = HostCalls.callable(exportedCall(moduleName, functionName));
         if (call.scalarised()) {
             return ConvertedCalls.call(moduleName, call, arguments, entryState, hostForms(), this::hostShape);
         }
@@ -1490,25 +1495,27 @@ public final class VmRuntime {
 
     /// Returns the value of the exported constant or module variable `name` of the installed module `moduleName`,
     /// in the form of the Java type `javaType` (design 5.19): a new Java object, never a view of the VM's storage.
+    /// With `nonNull`, a form that reads `null` is refused ([HostForm#readsNull()]).
     ///
     /// @throws IllegalArgumentException if no module of that name is installed, it declares no constant or
-    ///     variable `name`, does not export it, or its type cannot cross as `javaType`
+    ///     variable `name`, does not export it, or its type cannot cross as `javaType`, or with `nonNull`, only
+    ///     in a form that reads `null`
     /// @throws IllegalStateException if a restore runs the initialisers of the variables new to its state, from a
     ///     host function they call, and the variable's has not run yet
-    public @Nullable Object value(String moduleName, String name, java.lang.reflect.Type javaType) {
+    public @Nullable Object value(String moduleName, String name, java.lang.reflect.Type javaType, boolean nonNull) {
         var module = installedModule(moduleName);
         var moduleInterface = Objects.requireNonNull(module.compiled().moduleInterface(), "moduleInterface");
         var what = "'" + name + "' of module '" + moduleName + "'";
         return switch (moduleInterface.export(name)) {
             case ModuleExport.ConstantExport(var _, var type, var value) -> {
-                var form = hostForm(type, javaType, what);
+                var form = hostForm(type, javaType, nonNull, what);
                 var scalars = value instanceof BoundExpression.CompoundConstant compound
                         ? compound.scalars()
                         : Collections.singletonList(value);
                 yield form.read(BoxedScalars.of(scalars), consecutive(scalars.size()), 0);
             }
             case ModuleExport.VariableExport(var _, var type, var _) -> {
-                var form = hostForm(type, javaType, what);
+                var form = hostForm(type, javaType, nonNull, what);
                 var variable = Objects.requireNonNull(module.schema().variableNamed(name), name);
                 var cells = new ArrayList<Object>();
                 for (var cellName : variable.cellNames()) {
@@ -1543,12 +1550,22 @@ public final class VmRuntime {
     }
 
     private HostForm hostForm(
-            be.imgn.script.internal.semantics.Type type, java.lang.reflect.Type javaType, String what) {
+            be.imgn.script.internal.semantics.Type type,
+            java.lang.reflect.Type javaType,
+            boolean nonNull,
+            String what) {
+        HostForm form;
         try {
-            return hostForms().of(type, javaType, HostForms.Direction.TO_HOST);
+            form = hostForms().of(type, javaType, HostForms.Direction.TO_HOST);
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("cannot read " + what + ": " + exception.getMessage(), exception);
         }
+        if (nonNull && form.readsNull()) {
+            throw new IllegalArgumentException("cannot read " + what + " as " + javaType.getTypeName()
+                    + ": a value of type '" + type.displayName() + "' can be or hold null in that form; read it with "
+                    + "Vm.optionalValue(), or as nullable with Vm.value(module, name)");
+        }
+        return form;
     }
 
     private static int[] consecutive(int count) {
@@ -1575,10 +1592,9 @@ public final class VmRuntime {
         return hostShapes.computeIfAbsent(descriptor, this::newShape);
     }
 
-    /// Returns the exported function `functionName` of the installed module `moduleName`, with its call site: only
-    /// installed modules are callable, not one whose initialiser runs (design 5.2), and only functions without
-    /// compound types (milestone 4 design 8.3).
-    private HostCalls.ExportedCall.Callable exportedCall(String moduleName, String functionName) {
+    /// Returns the exported function `functionName` of the installed module `moduleName`, with its call site if the
+    /// host can call it: only installed modules are callable, not one whose initialiser runs (design 5.2).
+    private HostCalls.ExportedCall exportedCall(String moduleName, String functionName) {
         var module = modulesByName.get(moduleName);
         if (module == null) {
             throw new IllegalArgumentException("no module named '" + moduleName + "' is installed");
@@ -1589,10 +1605,9 @@ public final class VmRuntime {
         }
         var call = module.exportedFunctions().get(functionName);
         if (call == null) {
-            throw new IllegalArgumentException(
-                    "module '" + moduleName + "' has no exported function '" + functionName + "'");
+            throw HostCalls.noExportedFunction(moduleName, functionName);
         }
-        return HostCalls.callable(call);
+        return call;
     }
 
     /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return

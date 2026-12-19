@@ -25,11 +25,11 @@ callable on a value of type `Entity`, and Java's virtual dispatch then runs `Her
 (`exposedMembersOnly`): every declaration is then a selection, even one that exposes nothing, so a script sees only
 the members the host exposed, by name (every overload of it, and a field of that name; `new` for the constructors) or
 one overload exactly. A member inherited from a declared supertype is seen through a subclass only if both classes'
-declarations expose it; an enum's constants are static fields, exposed by name; a class that exposes nothing is still
-a type, which scripts name, hold and pass. A member that is not exposed is, to a script, a member the class does not
-have: `'Hero' has no member 'tag'` (E0230), and `new` of a class whose constructors are not exposed is E0251. The
-records that stand for structs (10.9) and mapped enums are not declared classes: their fields and variants are always
-there.
+declarations expose it; an enum's constants are static fields, exposed by name (`declareEnum` exposes them all); a
+class that exposes nothing is still a type, which scripts name, hold and pass. A member that is not exposed is, to a
+script, a member the class does not have: `'Hero' has no member 'tag'` (E0230), and `new` of a class whose
+constructors are not exposed is E0251. The records that stand for structs (10.9) and mapped enums are not declared
+classes: their fields and variants are always there.
 
 *(after M10)* **What the engine lists.** The host can list everything a script reaches, from the same data the
 checker uses (`Engine.definitions()`, [design 5.15](../design/05-15-declared-java-classes.md)): for each declared
@@ -544,11 +544,13 @@ do not show in what the host holds:
 | `Option<T>`                    | `Optional`, `OptionalInt`, `OptionalLong`, or the payload itself with `null` for `None`   |
 | an enum whose variants have no fields | the Java enum mapped to it, or the name of the variant                            |
 
-The Java type the host asks for chooses among the forms of a row. A sum type with fields, a `Result`, a function type,
-a `Subscription`, a coroutine and a struct without a record (one a module declares) do not cross: the host gets an
-`IllegalArgumentException` naming the type and the reason, and scripts still use them freely. A host function takes a
-`List` or an `Array` as a Java array parameter, or a `java.util.List` parameter of a host interface's method, and
-receives a copy for each call; it cannot return a collection.
+The Java type the host asks for chooses among the forms of a row; the reader that names a class never gives `null`,
+and a value a module may leave out, of a nullable type or an `Option`, is read as an `Optional` of that class
+(`Vm.optionalValue`). A sum type with fields, a `Result`, a function type, a `Subscription`, a coroutine and a struct
+without a record (one a module declares) do not cross: the host gets an `IllegalArgumentException` naming the type and
+the reason, and scripts still use them freely. A host function takes a `List` or an `Array` as a Java array parameter,
+or a `java.util.List` parameter of a host interface's method, and receives a copy for each call; it cannot return a
+collection.
 
 **Enums mapped to Java enums.** The host may map a Java enum to an enum a module declares, by the module's name and the
 enum's (`Engine.Builder.mapEnum(Element.class, "monsters.Element")`). The enum's variants must then name the Java

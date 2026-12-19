@@ -387,6 +387,24 @@ The syntax tree as stable API, and the analysis of a compiled source (3.8), add:
 - **Changed behaviour.** `Vm.load` compiles against a snapshot of the VM's definitions, as `compile(source,
   definitions())` does, so that its module's analysis is checked against definitions that do not change.
 
+Typed readers, declared enums and signature checks without a VM (5.19, 5.15, 5.5) add:
+
+- **Typed readers.** `Vm.value(String, String, Class<T>)` returns a non-null `T`, and refuses a form that could read
+  `null` (a nullable type, an `Option` as its payload's class, or a collection of those as an array) with
+  `IllegalArgumentException`; `Vm.optionalValue(String, String, Class<T>)`, an `Optional<T>`, empty for `null` and
+  `None`; `Vm.values(String, String, Class<T>)`, the elements of a `List` or `Array` export as an unmodifiable
+  `List<T>`. `Vm.value(String, String)` stays `@Nullable`.
+- **Declared enums.** `Engine.Builder.declareEnum(Class<? extends Enum<?>>)` and `declareEnum(Class<? extends
+  Enum<?>>, Consumer<ClassDeclaration>)`, which declare an enum with every constant exposed.
+- **Signature checks.** `CompiledModule.functionMismatch(String functionName, Class<?> functionalInterface)`, an
+  `Optional<String>`: empty when `Vm.function` accepts the function through the interface, else the message it would
+  throw; `IllegalArgumentException` for a name that is no exported function or a class that is no host functional
+  interface. `TypeInfo.Builtin.I32`, `I64`, `F32`, `BOOL`, `STRING` and `UNIT`, its constructor refusing any other name.
+- **Changed behaviour.** `Vm.value(String, String, Class<T>)` is no longer `@Nullable`; it refuses the forms above,
+  among them an `Option` read as its payload's class, which gave `null` for `None`. The message of `Vm.function` for
+  an interface that does not fit names what differs, a parameter with both types, the counts or the result, not both
+  method types.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).

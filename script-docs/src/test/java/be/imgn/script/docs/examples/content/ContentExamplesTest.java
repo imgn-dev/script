@@ -46,10 +46,30 @@ class ContentExamplesTest {
     @Test
     void otherValuesAreReadInTheFormTheGameAsksFor() {
         int[] spawnRates = vm.value("monsters.undead", "spawnRates", int[].class);
-        var weakTo = vm.value("monsters.undead", "weakTo");
+        List<Element> weakTo = vm.values("monsters.undead", "weakTo", Element.class);
 
         assertThat(spawnRates).containsExactly(5, 2);
-        assertThat(weakTo).isEqualTo(List.of(Element.FIRE));
+        assertThat(weakTo).containsExactly(Element.FIRE);
+    }
+
+    @Test
+    void aFunctionOfAnotherSignatureIsReportedAtItsDeclaration() {
+        var good = Source.of("monsters/rats.script", "export fn dropRate(level: i32) -> i32 { return level * 2; }");
+        var bad = Source.of("monsters/bats.script", "export fn dropRate(level: f32) -> i32 { return 1; }");
+
+        var engine = MonsterTable.engine();
+        table.check(engine.compile(good, engine.definitions()), good);
+        table.check(engine.compile(bad, engine.definitions()), bad);
+
+        assertThat(table.problems()).extracting(Diagnostic::render).containsExactly("""
+                error[MONSTER02]: cannot call function 'dropRate' of module 'monsters.bats' through \
+                be.imgn.script.docs.examples.content.DropRate: parameter 1 ('level') of type 'f32' must be float, \
+                not int
+                 --> monsters/bats.script:1:11
+                  |
+                1 | export fn dropRate(level: f32) -> i32 { return 1; }
+                  |           ^^^^^^^^
+                """);
     }
 
     @Test

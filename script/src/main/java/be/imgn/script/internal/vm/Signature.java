@@ -132,7 +132,8 @@ public sealed interface Signature {
             return MethodType.methodType(jvmClassOf(returnType), parameterClasses);
         }
 
-        private static Class<?> jvmClassOf(Type type) {
+        /// Returns the JVM class of a value of `type`, a type with one scalar or the unit type (`void`).
+        public static Class<?> jvmClassOf(Type type) {
             return switch (type) {
                 case BuiltinType.I32 -> int.class;
                 case BuiltinType.I64 -> long.class;

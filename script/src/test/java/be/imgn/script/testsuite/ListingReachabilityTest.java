@@ -258,7 +258,7 @@ class ListingReachabilityTest {
     /// write it.
     private static @Nullable String scriptType(TypeInfo type, Set<String> imports) {
         return switch (type) {
-            case TypeInfo.Builtin(var name) -> name.equals("()") ? null : name;
+            case TypeInfo.Builtin builtin -> builtin.equals(TypeInfo.Builtin.UNIT) ? null : builtin.name();
             case TypeInfo.Struct(var name, var _) -> name;
             case TypeInfo.JavaClass(var name, var _) -> name;
             case TypeInfo.EnumType(var name, var module, var _, var _) -> {
@@ -281,7 +281,7 @@ class ListingReachabilityTest {
             case TypeInfo.ResultOf(var ok, var error) -> parts.addAll(List.of(ok, error));
             case TypeInfo.FunctionOf(var parameters, var result) -> {
                 parts.addAll(parameters);
-                if (!result.equals(new TypeInfo.Builtin("()"))) {
+                if (!result.equals(TypeInfo.Builtin.UNIT)) {
                     parts.add(result);
                 }
             }

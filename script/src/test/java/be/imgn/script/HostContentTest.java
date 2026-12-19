@@ -99,9 +99,28 @@ class HostContentTest {
         assertThat(exports.get(4).type()).isEqualTo(new TypeInfo.ListOf(monsterDef));
         assertThat(exports.get(5).type()).isEqualTo(new TypeInfo.OptionOf(monsterDef));
         assertThat(exports.get(8).type())
-                .isEqualTo(
-                        new TypeInfo.FunctionOf(List.of(new TypeInfo.Builtin("string")), new TypeInfo.Builtin("i32")));
+                .isEqualTo(new TypeInfo.FunctionOf(List.of(TypeInfo.Builtin.STRING), TypeInfo.Builtin.I32));
         assertThatThrownBy(() -> exports.add(exports.getFirst())).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    /// The built-in types are the constants of [TypeInfo.Builtin], which no other name makes.
+    @Test
+    void theBuiltInTypesAreConstants() {
+        assertThat(List.of(
+                        TypeInfo.Builtin.I32,
+                        TypeInfo.Builtin.I64,
+                        TypeInfo.Builtin.F32,
+                        TypeInfo.Builtin.BOOL,
+                        TypeInfo.Builtin.STRING,
+                        TypeInfo.Builtin.UNIT))
+                .extracting(TypeInfo::name)
+                .containsExactly("i32", "i64", "f32", "bool", "string", "()");
+        assertThat(new TypeInfo.Builtin("i64")).isEqualTo(TypeInfo.Builtin.I64);
+        assertThat(new TypeInfo.FunctionOf(List.of(TypeInfo.Builtin.I32), TypeInfo.Builtin.UNIT).name())
+                .isEqualTo("fn(i32)");
+        assertThatThrownBy(() -> new TypeInfo.Builtin("f64"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("'f64' is no built-in type");
     }
 
     @Test

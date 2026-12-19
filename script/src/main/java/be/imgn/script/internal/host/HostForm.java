@@ -50,6 +50,12 @@ public abstract sealed class HostForm {
     ///     has not run
     public abstract @Nullable Object read(ScalarSource source, int[] slots, int entry);
 
+    /// Returns whether a value read in this form can be `null`, or hold `null` as an element of the Java array or
+    /// list it is: the form of a nullable type, of an `Option` as its payload's class, or of a collection of those.
+    public boolean readsNull() {
+        return false;
+    }
+
     /// Writes `value` into the scalars of entry `entry` of `sink` at `slots`, creating the storages of its
     /// collections through `shapes`, each held once: by the sink. `what` names the value in messages, such as
     /// `argument 1 ('defs') of function 'spawn'`.
@@ -149,6 +155,11 @@ public abstract sealed class HostForm {
                 case BOOL -> sink.setBool(slots[0], entry, (Boolean) value);
                 default -> sink.setReference(slots[0], entry, value);
             }
+        }
+
+        @Override
+        public boolean readsNull() {
+            return nullable;
         }
 
         /// Returns what a value of this form must be.
@@ -378,6 +389,11 @@ public abstract sealed class HostForm {
             };
         }
 
+        @Override
+        public boolean readsNull() {
+            return kind == Wrapping.NULLABLE;
+        }
+
         private static Object requireValue(@Nullable Object value) {
             if (value == null) {
                 throw new IllegalStateException("a primitive option holds no value");
@@ -435,6 +451,11 @@ public abstract sealed class HostForm {
             this.columns = columns;
             this.elementSlots = consecutive(0, columns.columns().size());
             this.component = component;
+        }
+
+        @Override
+        public boolean readsNull() {
+            return element.readsNull();
         }
 
         @Override

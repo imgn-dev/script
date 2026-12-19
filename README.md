@@ -82,9 +82,11 @@ module named after its path (`monsters/skeleton.script` is `monsters.skeleton`, 
 monsters.skeleton;`), and the batch installs in an order its imports and names fix, whatever the file system's.
 
 Content declared in scripts reaches the game's Java code as copies: `vm.value("monsters", "SKELETON", MonsterDef.class)`
-reads an exported constant as a record, `vm.value("monsters", "spawnRates", int[].class)` a list as an array, and
-`vm.exports("monsters")` lists every export with its type and the location of its declaration, where
-`Diagnostic.error` reports the game's own validation errors.
+reads an exported constant as a record, `vm.value("monsters", "spawnRates", int[].class)` a list as an array,
+`vm.values("monsters", "pack", MonsterDef.class)` a list as a `List<MonsterDef>`, and `vm.exports("monsters")` lists
+every export with its type and the location of its declaration, where `Diagnostic.error` reports the game's own
+validation errors. `CompiledModule.functionMismatch` checks an exported function against the game's interface before
+the module is installed.
 
 What scripts can reach is the game's to decide and to document: an engine built with `exposedMembersOnly(true)` shows
 scripts only the members of the game's classes that their declarations expose, and `engine.definitions()` lists every

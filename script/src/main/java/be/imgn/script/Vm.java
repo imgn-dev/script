@@ -13,6 +13,7 @@ import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -683,7 +684,8 @@ public final class Vm {
     ///     receive (a sum type with fields, a `Result`, a `Map` parameter, a function type, a `Subscription`, or a
     ///     struct without a primary record), or the interface's method does not match the function's signature,
     ///     such as a record that is not the primary record of its struct, or a Java type a collection, an
-    ///     `Option` or an enum cannot cross as; the message then shows both
+    ///     `Option` or an enum cannot cross as; the message then says what differs, the text that
+    ///     [CompiledModule#functionMismatch(String, Class)] gives before installation
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         runtime.requireUsable();
@@ -754,7 +756,8 @@ public final class Vm {
     /// an enum whose variants have no fields, the constant of the Java enum mapped to it
     /// ([Engine.Builder#mapEnum(Class, String)]), or else the variant's name. `null` stands for the `null` of a
     /// nullable type, such as `string?`. A sum type with fields, a `Result`, a function type and a struct without a
-    /// record cannot be read.
+    /// record cannot be read. The typed readers [#value(String, String, Class)], [#optionalValue(String, String,
+    /// Class)] and [#values(String, String, Class)] give the value as the host's own type, without a cast.
     ///
     /// The host reads exported declarations only: the module's `export` is its interface, to the host as to other
     /// modules, and a declaration that is not exported can change or disappear in a reload without breaking it. A
@@ -774,11 +777,11 @@ public final class Vm {
         runtime.requireUsable();
         requireNonNull(moduleName, "moduleName");
         requireNonNull(name, "name");
-        return runtime.value(moduleName, name, Object.class);
+        return runtime.value(moduleName, name, Object.class, false);
     }
 
     /// Returns the value of an exported constant or module variable of an installed module, as `type`: a new Java
-    /// object that holds a copy of the value, never a view of the VM's storage.
+    /// object that holds a copy of the value, never a view of the VM's storage, and never `null`.
     ///
     /// ```java
     /// // monsters.script: export const SKELETON: MonsterDef = MonsterDef { name: "skeleton", health: 30 }
@@ -794,17 +797,56 @@ public final class Vm {
     /// element's form (`int[]`, `long[]`, `float[]`, `boolean[]`, `String[]`, a record's array, or arrays of those
     /// for nested collections) or an unmodifiable [List] of the elements' default forms; for a `Map`, an
     /// unmodifiable [java.util.SequencedMap]; for an `Option`, an [Optional], an [java.util.OptionalInt] for an
-    /// `Option<i32>`, an [java.util.OptionalLong] for an `Option<i64>`, or the payload's own class, `null` for
-    /// `none`, when the payload is a reference that cannot itself be `null`; for an enum whose variants have no
+    /// `Option<i32>` or an [java.util.OptionalLong] for an `Option<i64>`; for an enum whose variants have no
     /// fields, the Java enum mapped to it ([Engine.Builder#mapEnum(Class, String)]) or `String` for the variant's
     /// name. [Object] gives the default form of [#value(String, String)]. The rules on exported declarations, on
     /// copies and on reloads are those of [#value(String, String)].
+    ///
+    /// The value is never `null`, nor the elements of the array it is: a form that could read `null` is refused
+    /// whatever the value is now, so that a module's change of value never breaks a host that read it before. Such
+    /// are the forms of a nullable type, such as `string?` or a Java class's, of an `Option` read as its
+    /// payload's own class (`MonsterDef` for an `Option<MonsterDef>`, `null` for `None`), and of a collection of
+    /// those read as an array. [#optionalValue(String, String, Class)] reads the first two as an [Optional], empty
+    /// for `null` and `None`; [#value(String, String)] reads them all, with `null`.
     ///
     /// @param <T> the type of the value
     /// @param moduleName the name of the installed module
     /// @param name the name of the exported constant or variable
     /// @param type the class to read the value as
-    /// @return the value, or `null` for the `null` of a nullable type or a `none` read as the payload's class
+    /// @return the value
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed (a module whose top-level statements
+    ///     are running is not installed yet), the module declares no constant or module variable `name`, does not
+    ///     export it, `type` is a primitive class, or the value's type cannot cross to the host as `type`, or only
+    ///     in a form that can read `null`; the message then shows both
+    /// @throws IllegalStateException if this VM is unusable after a failed restore, or if a host function reads,
+    ///     during a restore, a variable new to the save whose initialiser has not run yet
+    /// @since 0.1.0
+    public <T> T value(String moduleName, String name, Class<T> type) {
+        requireReadable(moduleName, name, type, "type");
+        return type.cast(requireNonNull(runtime.value(moduleName, name, type, true), name));
+    }
+
+    /// Returns the value of an exported constant or module variable of an installed module, as `type`, or empty
+    /// for the `null` of a nullable type or the `None` of an `Option`: the reader of a value the module may leave
+    /// out.
+    ///
+    /// ```java
+    /// // monsters.script: export const BOSS: Option<MonsterDef> = None; export let title: string? = "crypt";
+    /// Optional<MonsterDef> boss = vm.optionalValue("monsters", "BOSS", MonsterDef.class); // empty
+    /// Optional<String> title = vm.optionalValue("monsters", "title", String.class); // "crypt"
+    /// ```
+    ///
+    /// `type` is the class of the value itself: of the payload of an `Option<T>`, such as `MonsterDef` or
+    /// `Integer`, when `T` is not itself an `Option` nor nullable. Every other form is that of
+    /// [#value(String, String, Class)], whose rules apply, and a value of a type that is neither nullable nor an
+    /// `Option` is always present.
+    ///
+    /// @param <T> the type of the value
+    /// @param moduleName the name of the installed module
+    /// @param name the name of the exported constant or variable
+    /// @param type the class to read the value, or the payload of an `Option`, as
+    /// @return the value, or empty for `null` or `None`
     /// @throws NullPointerException if an argument is `null`
     /// @throws IllegalArgumentException if no module of that name is installed (a module whose top-level statements
     ///     are running is not installed yet), the module declares no constant or module variable `name`, does not
@@ -813,16 +855,54 @@ public final class Vm {
     /// @throws IllegalStateException if this VM is unusable after a failed restore, or if a host function reads,
     ///     during a restore, a variable new to the save whose initialiser has not run yet
     /// @since 0.1.0
-    public <T> @Nullable T value(String moduleName, String name, Class<T> type) {
+    public <T> Optional<T> optionalValue(String moduleName, String name, Class<T> type) {
+        requireReadable(moduleName, name, type, "type");
+        return Optional.ofNullable(type.cast(runtime.value(moduleName, name, type, false)));
+    }
+
+    /// Returns the elements of an exported `List` or `Array` constant or variable of an installed module, each as
+    /// `elementType`: a new unmodifiable list, never a view of the VM's storage, whose elements are never `null`.
+    ///
+    /// ```java
+    /// // monsters.script: export let all: List<MonsterDef> = [SKELETON, GHOUL];
+    /// List<MonsterDef> all = vm.values("monsters", "all", MonsterDef.class);
+    /// ```
+    ///
+    /// Each element takes the form [#value(String, String, Class)] gives a value of the element's type as
+    /// `elementType`: a record declared or mapped to a struct, a box, `String`, a Java class, a Java enum or
+    /// `String` for an enum, a Java array or a list for a nested collection. Its rules apply: an element type
+    /// whose form could read `null`, such as `string?`, is refused.
+    ///
+    /// @param <T> the type of the elements
+    /// @param moduleName the name of the installed module
+    /// @param name the name of the exported constant or variable
+    /// @param elementType the class to read each element as
+    /// @return the elements, in order; empty for an empty collection
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if no module of that name is installed (a module whose top-level statements
+    ///     are running is not installed yet), the module declares no constant or module variable `name`, does not
+    ///     export it, its type is no `List` nor `Array`, `elementType` is a primitive class, or the elements cannot
+    ///     cross to the host as `elementType`, or only in a form that can read `null`; the message then shows the
+    ///     types
+    /// @throws IllegalStateException if this VM is unusable after a failed restore, or if a host function reads,
+    ///     during a restore, a variable new to the save whose initialiser has not run yet
+    /// @since 0.1.0
+    public <T> List<T> values(String moduleName, String name, Class<T> elementType) {
+        requireReadable(moduleName, name, elementType, "elementType");
+        var elements = (Object[]) requireNonNull(runtime.value(moduleName, name, elementType.arrayType(), true), name);
+        return Arrays.stream(elements).map(elementType::cast).toList();
+    }
+
+    /// Checks the arguments of a typed reader of values.
+    private void requireReadable(String moduleName, String name, Class<?> type, String typeParameter) {
         runtime.requireUsable();
         requireNonNull(moduleName, "moduleName");
         requireNonNull(name, "name");
-        requireNonNull(type, "type");
+        requireNonNull(type, typeParameter);
         if (type.isPrimitive()) {
             throw new IllegalArgumentException("cannot read a value as the primitive class " + type.getName()
                     + ": read it as its box, such as Integer.class for an i32");
         }
-        return type.cast(runtime.value(moduleName, name, type));
     }
 
     /// Returns the exported declarations of an installed module, in source order, with their kinds, types and the

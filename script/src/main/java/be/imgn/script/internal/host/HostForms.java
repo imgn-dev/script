@@ -407,6 +407,11 @@ public final class HostForms {
         return forms;
     }
 
+    /// Returns the classes and records of the engine whose types these forms convert.
+    public JavaClasses classes() {
+        return classes;
+    }
+
     /// Returns the layouts the forms read values through.
     public Layouts layouts() {
         return layouts;

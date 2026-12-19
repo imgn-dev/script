@@ -166,7 +166,7 @@ public final class VmDefinitions {
             return parameterTypes;
         }
 
-        /// Returns the function's result type, [TypeInfo.Builtin] `()` for a function without a value.
+        /// Returns the function's result type, [TypeInfo.Builtin#UNIT] for a function without a value.
         ///
         /// @return the result type
         /// @since 0.1.0

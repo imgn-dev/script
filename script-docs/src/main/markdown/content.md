@@ -47,16 +47,17 @@ export enum Element { FIRE, ICE, POISON } // expect error E0298: enum 'Element' 
 ## Reading values
 
 [`vm.value`](api:be.imgn.script.Vm) reads an exported constant or variable of an installed module, as the class the
-game asks for:
+game asks for, and [`vm.values`](api:be.imgn.script.Vm) the elements of a list or an array, as a `List` of that class:
 
 ```java
 int[] spawnRates = vm.value("monsters.undead", "spawnRates", int[].class);
-var weakTo = vm.value("monsters.undead", "weakTo");
+List<Element> weakTo = vm.values("monsters.undead", "weakTo", Element.class);
 ```
 
-`spawnRates` is a new `int[]` of `5` and `2`; `weakTo`, read without a class, is in its default form, an unmodifiable
-list holding `Element.FIRE`. Every value is a copy: a script that changes `spawnRates` later changes nothing the game
-holds, and the game reads again to see the change, after a reload or a restore too. The forms:
+`spawnRates` is a new `int[]` of `5` and `2`; `weakTo` an unmodifiable list holding `Element.FIRE`. Every value is a
+copy: a script that changes `spawnRates` later changes nothing the game holds, and the game reads again to see the
+change, after a reload or a restore too. A name the module does not export, or a type that does not fit the class,
+throws an `IllegalArgumentException` that says why. The forms:
 
 | Script type | Java |
 |---|---|
@@ -64,8 +65,13 @@ holds, and the game reads again to see the change, after a reload or a restore t
 | a struct the engine declares | its record, such as `MonsterDef` |
 | `List<T>`, `Array<T>` | an unmodifiable `List`, or a Java array: `int[]`, `String[]`, `MonsterDef[]`, `int[][]`... |
 | `Map<K, V>` | an unmodifiable `SequencedMap`, in the map's order |
-| `Option<T>` | an `Optional`, `OptionalInt`, `OptionalLong`, or the value itself with `null` for `None` |
+| `Option<T>` | an `Optional`, `OptionalInt`, `OptionalLong`, or through `vm.function` the value itself with `null` for `None` |
 | an enum without fields | the Java enum mapped to it, or the variant's name as a `String` |
+
+`vm.value` and `vm.values` never give `null`. A value the module may leave out, an `Option` or a nullable type such as
+`string?`, is read with `vm.optionalValue` instead, as an `Optional` of the class asked for: `vm.optionalValue(module,
+"boss", MonsterDef.class)` is empty for `None`. `vm.value` without a class reads every value in its default form, with
+`null` for the `null` of a nullable type.
 
 The same forms cross when the game calls an exported function with `vm.call` or `vm.function`, which may take and
 return collections, `Option`s and enums, and when a script passes a collection to a host function that takes a Java
@@ -86,7 +92,7 @@ void read(Vm vm, Source source) {
         if (export.kind() == Inspection.Kind.CONSTANT
                 && export.type() instanceof TypeInfo.Struct struct
                 && struct.records().contains(MonsterDef.class)) {
-            var monster = Objects.requireNonNull(vm.value(module, export.name(), MonsterDef.class));
+            var monster = vm.value(module, export.name(), MonsterDef.class);
             if (monster.health() > 0) {
                 monsters.put(monster.name(), monster);
             } else {
@@ -145,3 +151,37 @@ crypt.script:3: no monster named 'skeletn'
 
 Any other exception a host function throws traps too, its message naming the exception, as
 `java exception: java.lang.IllegalStateException: ...`: the form for a bug of the game rather than of the script.
+
+## Checking a mod's functions
+
+The game calls some functions of a mod through interfaces of its own, with `vm.function`: here a `dropRate` that a
+monster module may export, through `DropRate`, whose method takes an `int` and returns an `int`.
+[`CompiledModule.functionMismatch`](api:be.imgn.script.CompiledModule) tells, before any VM installs the module,
+whether `vm.function` will accept the function through the interface, by the same rules, and if not, what differs:
+the number of parameters, a parameter with its index and both types, or the result. The message is the one
+`vm.function` would throw, so the game reports it at the function's declaration:
+
+```java
+void check(CompiledModule module, Source source) {
+    for (var export : module.exports()) {
+        if (export.kind() == Inspection.Kind.FUNCTION && export.name().equals("dropRate")) {
+            module.functionMismatch("dropRate", DropRate.class)
+                    .ifPresent(message ->
+                            problems.add(Diagnostic.error(export.location(), "MONSTER02", message, source)));
+        }
+    }
+}
+```
+
+A module `monsters/bats.script` that declares `export fn dropRate(level: f32) -> i32` is reported as:
+
+```text
+error[MONSTER02]: cannot call function 'dropRate' of module 'monsters.bats' through be.imgn.script.docs.examples.content.DropRate: parameter 1 ('level') of type 'f32' must be float, not int
+ --> monsters/bats.script:1:11
+  |
+1 | export fn dropRate(level: f32) -> i32 { return 1; }
+  |           ^^^^^^^^
+```
+
+An export's type tells the rest: a function's is a `TypeInfo.FunctionOf`, whose parameters and result compare with
+the constants of `TypeInfo.Builtin`, such as `TypeInfo.Builtin.I32`.

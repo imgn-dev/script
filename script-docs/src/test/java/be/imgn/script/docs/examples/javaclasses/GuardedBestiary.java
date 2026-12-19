@@ -17,6 +17,7 @@ final class GuardedBestiary implements Fixture {
                 .exposedMembersOnly(true)
                 .declareClass(Entity.class, entity -> entity.expose("name"))
                 .declareClass(Monster.class, monster -> monster.expose("new", "name", "hit"))
+                .declareEnum(Element.class)
                 .build();
     }
 }

@@ -3,9 +3,12 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.host.HostForms;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CoroutineType;
 import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
@@ -16,9 +19,11 @@ import java.lang.invoke.MethodType;
 import java.lang.invoke.MutableCallSite;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -107,93 +112,183 @@ public final class HostCalls {
     static ExportedCall.Callable callable(ExportedCall call) {
         return switch (call) {
             case ExportedCall.Callable callable -> callable;
-            case ExportedCall.NotCallable(var function, var type)
-            when type == CoroutineType.COROUTINE ->
-                throw new IllegalArgumentException(
-                        "function '" + function.name() + "' is a coroutine: start it from script code");
-            case ExportedCall.NotCallable(var function, var type) -> {
-                var reason = type instanceof StructType ? "has no record" : "cannot cross to the host";
-                throw new IllegalArgumentException("function '" + function.name()
-                        + "' cannot be called from the host: its type '" + type.displayName() + "' " + reason
-                        + "; call it with Vm.console(), or see the VM's state with Vm.inspect()");
+            case ExportedCall.NotCallable(var function, var type) ->
+                throw new IllegalArgumentException(notCallable(function, type));
+        };
+    }
+
+    /// Returns why the host cannot call `function`: it is a coroutine function, whose handle's type is `type`, or
+    /// `type` is the first type of its signature that cannot cross.
+    private static String notCallable(ExportedFunction function, Type type) {
+        if (type == CoroutineType.COROUTINE) {
+            return "function '" + function.name() + "' is a coroutine: start it from script code";
+        }
+        var reason = type instanceof StructType ? "has no record" : "cannot cross to the host";
+        return "function '" + function.name() + "' cannot be called from the host: its type '" + type.displayName()
+                + "' " + reason + "; call it with Vm.console(), or see the VM's state with Vm.inspect()";
+    }
+
+    /// Returns why the host cannot take the exported function `functionName` of `functions`, those of the module
+    /// `moduleName` compiled for the engine whose classes and records `forms` converts, through the host interface
+    /// `functionalInterface`, as [#mismatch(String, ExportedFunction, Class, Method, HostForms)] tells it; empty if
+    /// it can. A compiled module answers with it before any VM installs it (design 5.19).
+    ///
+    /// @throws IllegalArgumentException if `functionalInterface` is not a host interface, or `functions` has no
+    ///     function `functionName`
+    public static Optional<String> functionMismatch(
+            String moduleName,
+            List<ExportedFunction> functions,
+            String functionName,
+            Class<?> functionalInterface,
+            HostForms forms) {
+        var method = HostInterfaces.functionalMethod(functionalInterface);
+        for (var function : functions) {
+            if (function.name().equals(functionName)) {
+                return Optional.ofNullable(mismatch(moduleName, function, functionalInterface, method, forms));
             }
+        }
+        throw noExportedFunction(moduleName, functionName);
+    }
+
+    /// Returns the error of a module that has no exported function `functionName`.
+    static IllegalArgumentException noExportedFunction(String moduleName, String functionName) {
+        return new IllegalArgumentException(
+                "module '" + moduleName + "' has no exported function '" + functionName + "'");
+    }
+
+    /// Returns why the host cannot take the exported function `function` of the module `moduleName` through
+    /// `method`, the method of the host interface `functionalInterface` (design 5.5, 5.19), or `null` if it can:
+    /// the rules of `Vm.function`, which throws this text, and of `CompiledModule.functionMismatch`, which returns
+    /// it. The host cannot call a coroutine function, nor one with a type that cannot cross. The method takes as
+    /// many parameters as the function, and returns `void`, or a value if the function has one. A function whose
+    /// types the typed paths carry (scalars, Java classes, structs with a primary record) needs each parameter to
+    /// be exactly its JVM type (`int` for `i32`, the primary record for a struct), and the result too unless it
+    /// is `void`; any other needs each to have a form as the method declares it ([HostForms]).
+    static @Nullable String mismatch(
+            String moduleName,
+            ExportedFunction function,
+            Class<?> functionalInterface,
+            Method method,
+            HostForms forms) {
+        var typeThatCannotCross = function.typeThatCannotCross();
+        if (typeThatCannotCross != null) {
+            return notCallable(function, typeThatCannotCross);
+        }
+        var difference = difference(function, method, forms);
+        return difference == null
+                ? null
+                : "cannot call function '" + function.name() + "' of module '" + moduleName + "' through "
+                        + functionalInterface.getName() + ": " + difference;
+    }
+
+    /// Returns what differs between the signature of `function`, which the host can call, and that of `method`,
+    /// or `null` if nothing does.
+    private static @Nullable String difference(ExportedFunction function, Method method, HostForms forms) {
+        var arity = function.parameterTypes().size();
+        var count = method.getParameterCount();
+        if (count != arity) {
+            return "its method " + method.getName() + " takes " + count + (count == 1 ? " parameter" : " parameters")
+                    + ", and the function " + arity;
+        }
+        if (method.getReturnType() != void.class && function.returnType() == BuiltinType.UNIT) {
+            return "its method " + method.getName() + " returns a value, and the function none";
+        }
+        return function.typeWithoutRecord() == null
+                ? typedDifference(function, method, hostMethodType(function, forms.classes()))
+                : convertedDifference(function, method, forms);
+    }
+
+    /// Returns which parameter or result of `method`, of the arity of `function`, is not exactly of the JVM type
+    /// `hostType` of the function's host call site, or `null` if none.
+    private static @Nullable String typedDifference(ExportedFunction function, Method method, MethodType hostType) {
+        for (var index = 0; index < hostType.parameterCount(); index++) {
+            var parameterClass = method.getParameterTypes()[index];
+            if (parameterClass != hostType.parameterType(index)) {
+                return parameterName(function, index)
+                        + mustBe(function.parameterTypes().get(index), hostType.parameterType(index), parameterClass);
+            }
+        }
+        var result = method.getReturnType();
+        return result == void.class || result == hostType.returnType()
+                ? null
+                : "the result" + mustBe(function.returnType(), hostType.returnType(), result);
+    }
+
+    /// Returns which parameter or result of `method`, of the arity of `function`, has no form as the method
+    /// declares it ([HostForms]), with the reason, or `null` if none.
+    private static @Nullable String convertedDifference(ExportedFunction function, Method method, HostForms forms) {
+        try {
+            forms.ofEach(
+                    function.parameterTypes(),
+                    List.of(method.getGenericParameterTypes()),
+                    HostForms.Direction.TO_SCRIPT,
+                    index -> parameterName(function, index));
+            if (method.getReturnType() != void.class) {
+                forms.ofEach(
+                        List.of(function.returnType()),
+                        List.of(method.getGenericReturnType()),
+                        HostForms.Direction.TO_HOST,
+                        _ -> "the result");
+            }
+            return null;
+        } catch (IllegalArgumentException exception) {
+            return exception.getMessage();
+        }
+    }
+
+    private static String mustBe(Type type, Class<?> hostClass, Class<?> other) {
+        return " of type '" + type.displayName() + "' must be "
+                + (type instanceof StructType ? "its primary record " : "") + hostClass.getName() + ", not "
+                + other.getName();
+    }
+
+    /// Returns how messages name parameter `index` of `function`: `parameter 1 ('defs')`.
+    static String parameterName(ExportedFunction function, int index) {
+        return "parameter " + (index + 1) + " ('" + function.parameterNames().get(index) + "')";
+    }
+
+    /// Returns the JVM type of the host call site of `function`, whose types the typed paths carry, on an engine
+    /// whose classes and records are `classes` (design 5.5): the type of its method, or of its host bridge, which
+    /// takes and returns the primary record of each struct (milestone 4 design 8.3).
+    private static MethodType hostMethodType(ExportedFunction function, JavaClasses classes) {
+        var parameterClasses = new ArrayList<Class<?>>();
+        for (var type : function.parameterTypes()) {
+            parameterClasses.add(hostClassOf(type, classes));
+        }
+        return MethodType.methodType(hostClassOf(function.returnType(), classes), parameterClasses);
+    }
+
+    private static Class<?> hostClassOf(Type type, JavaClasses classes) {
+        return switch (type) {
+            case StructType(var symbol) ->
+                classes.structRecords().recordsOf(symbol).getFirst().record();
+            case NullableType(var base) -> FunctionSignature.jvmClassOf(base);
+            default -> FunctionSignature.jvmClassOf(type);
         };
     }
 
     /// Returns an instance of the host interface `functionalInterface`, whose method is `method`, that calls the
     /// exported function `call` of the module `moduleName` through a host entry into the VM whose state
     /// is `entryState` (design 5.1). Its reference arguments of a non-null type are checked for `null`
-    /// before the call enters script code.
-    ///
-    /// @throws IllegalArgumentException if the method's parameter types are not exactly the function's, or its
-    ///     return type is neither the function's nor `void`; for a struct, the function's type is its
-    ///     primary record
+    /// before the call enters script code. The method matches the function's signature
+    /// ([#mismatch(String, ExportedFunction, Class, Method, HostForms)]).
     static <F> F typedEntryPoint(
             String moduleName,
             ExportedCall.Callable call,
             Class<F> functionalInterface,
             Method method,
             HostEntryState entryState) {
-        var functionName = call.function().name();
-        var functionType = call.callSite().type();
-        var methodType = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
-        var discardsResult = methodType.returnType() == void.class;
-        var matches = methodType.parameterList().equals(functionType.parameterList())
-                && (discardsResult || methodType.returnType() == functionType.returnType());
-        if (!matches) {
-            var through = "cannot call function '" + functionName + "' of module '" + moduleName + "', "
-                    + describe(call) + ", through " + functionalInterface.getName() + ": ";
-            var otherRecord = otherRecordOf(call, methodType);
-            if (otherRecord != null) {
-                throw new IllegalArgumentException(through + otherRecord);
-            }
-            var accepted = functionType.returnType() == void.class
-                    ? functionType.toString()
-                    : functionType + " or " + functionType.changeReturnType(void.class);
-            throw new IllegalArgumentException(
-                    through + "its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
-        }
         var entry = withNullChecks(
                 moduleName,
                 call,
                 HostEntry.wrap(
-                        call.callSite().dynamicInvoker(), entryState, EntryPoint.function(moduleName, functionName)));
-        if (discardsResult) {
+                        call.callSite().dynamicInvoker(),
+                        entryState,
+                        EntryPoint.function(moduleName, call.function().name())));
+        if (method.getReturnType() == void.class) {
             entry = MethodHandles.dropReturn(entry);
         }
         return PreparedProxy.prepared(functionalInterface, method, entry);
-    }
-
-    /// Returns what a host interface method of the type `methodType`, of the arity of the exported function `call`,
-    /// passes or receives in place of a struct's primary record, the first in parameter order, then its result
-    /// (milestone 4 design 8.3): `parameter 1 ('p') of type 'vec3' must be its primary record com.example.Position,
-    /// not com.example.Other`; `null` if it has another arity or passes each primary record.
-    private static @Nullable String otherRecordOf(ExportedCall.Callable call, MethodType methodType) {
-        var function = call.function();
-        var functionType = call.callSite().type();
-        if (methodType.parameterCount() != functionType.parameterCount()) {
-            return null;
-        }
-        for (var index = 0; index < functionType.parameterCount(); index++) {
-            var type = function.parameterTypes().get(index);
-            var primaryRecord = functionType.parameterType(index);
-            if (type instanceof StructType && methodType.parameterType(index) != primaryRecord) {
-                var parameter = "parameter " + (index + 1) + " ('"
-                        + function.parameterNames().get(index) + "')";
-                return otherRecord(parameter, type, primaryRecord, methodType.parameterType(index));
-            }
-        }
-        var result = methodType.returnType();
-        var primaryRecord = functionType.returnType();
-        if (function.returnType() instanceof StructType && result != primaryRecord && result != void.class) {
-            return otherRecord("the result", function.returnType(), primaryRecord, result);
-        }
-        return null;
-    }
-
-    private static String otherRecord(String what, Type type, Class<?> primaryRecord, Class<?> other) {
-        return what + " of type '" + type.displayName() + "' must be its primary record " + primaryRecord.getName()
-                + ", not " + other.getName();
     }
 
     /// Calls the exported function `call` of the module `moduleName` with `arguments`, boxed, through a host entry

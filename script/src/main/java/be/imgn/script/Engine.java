@@ -30,7 +30,9 @@ import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -822,6 +824,71 @@ public final class Engine {
             requireNonNull(type, "type");
             requireNonNull(configuration, "configuration");
             return declare(type, configuration, ExportCheck.EVERY_CLASS);
+        }
+
+        /// Declares the Java enum `type` with each of its constants exposed: the same as
+        /// `declareEnum(type, declaration -> {})`; see [#declareEnum(Class, Consumer)].
+        ///
+        /// @param type the enum to declare
+        /// @return this builder
+        /// @throws NullPointerException if `type` is `null`
+        /// @throws IllegalArgumentException if `type` is not an enum, cannot be declared, or is declared
+        ///     already, or its simple name is not a valid script name or is the script name of another declared
+        ///     class (see [#declareClass(Class, Consumer)])
+        /// @throws IllegalStateException if this builder defines a constant or function at the path of the
+        ///     enum's script name, or one under it
+        /// @since 0.1.0
+        public Builder declareEnum(Class<? extends Enum<?>> type) {
+            return declareEnum(type, _ -> {});
+        }
+
+        /// Declares the Java enum `type` as [#declareClass(Class, Consumer)] does, with each of its constants
+        /// exposed ([ClassDeclaration#expose(String...)]) before `configuration` runs: scripts see the
+        /// constants (`Element.FIRE`), and the other members `configuration` exposes. The declaration is
+        /// narrowed to them on every engine: on one that shows only exposed members
+        /// ([#exposedMembersOnly(boolean)]), this is how an enum that a struct's record or a member uses
+        /// becomes usable without naming each constant; on any other, it shows the same, rather than every
+        /// public member as [#declareClass(Class)] does. `configuration` may still hide a constant, since
+        /// hiding wins.
+        ///
+        /// ```java
+        /// var engine = Engine.builder()
+        ///         .exposedMembersOnly(true)
+        ///         .declareEnum(Element.class)
+        ///         .declareStruct(MonsterDef.class) // record MonsterDef(String name, Element weakness)
+        ///         .build();
+        /// ```
+        ///
+        /// @param type the enum to declare
+        /// @param configuration configures the declaration further
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException if `type` is not an enum, cannot be declared, saying why, or is
+        ///     declared already; if an option of the declaration is invalid (see [ClassDeclaration]); or if the
+        ///     script name is not an identifier, is a keyword or a predeclared name, or is the script name of
+        ///     another declared class
+        /// @throws IllegalStateException if this builder defines a constant or function at the path of the
+        ///     enum's script name, or one under it
+        /// @since 0.1.0
+        public Builder declareEnum(Class<? extends Enum<?>> type, Consumer<ClassDeclaration> configuration) {
+            requireNonNull(type, "type");
+            requireNonNull(configuration, "configuration");
+            if (!type.isEnum()) {
+                throw new IllegalArgumentException("cannot declare " + type.getName() + " as an enum: it is not one");
+            }
+            var constants = Arrays.stream(type.getDeclaredFields())
+                    .filter(Field::isEnumConstant)
+                    .map(Field::getName)
+                    .toArray(String[]::new);
+            return declare(
+                    type,
+                    declaration -> {
+                        if (constants.length > 0) {
+                            declaration.expose(constants);
+                        }
+                        configuration.accept(declaration);
+                    },
+                    ExportCheck.EVERY_CLASS);
         }
 
         /// Declares `type`, configured by `configuration`, as [#declareClass(Class, Consumer)] does, except that a

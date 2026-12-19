@@ -167,7 +167,7 @@ public class RecordMappingTest {
 
         assertThatThrownBy(() -> vm.function("game", "sum", OtherSum.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("cannot call function 'sum' of module 'game', " + signature + ", through "
+                .hasMessage("cannot call function 'sum' of module 'game' through "
                         + OtherSum.class.getName() + ": parameter 1 ('v') of type 'vec3' must be its primary record "
                         + Position.class.getName() + ", not " + OtherPosition.class.getName());
         assertThatThrownBy(() -> vm.function("game", "origin", OtherOrigin.class))

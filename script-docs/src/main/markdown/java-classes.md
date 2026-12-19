@@ -196,6 +196,7 @@ static Engine declare() {
             .exposedMembersOnly(true)
             .declareClass(Entity.class, entity -> entity.expose("name"))
             .declareClass(Monster.class, monster -> monster.expose("new", "name", "hit"))
+            .declareEnum(Element.class)
             .build();
 }
 ```
@@ -203,10 +204,12 @@ static Engine declare() {
 A name exposes every overload of it, and a field of that name; `"new"` exposes the constructors, and a reflected
 `Method`, `Field` or `Constructor` one exact overload. A member a class inherits from a declared supertype needs both
 declarations to expose it: `name` above is exposed by `Entity` and by `Monster`. An enum's constants are exposed by
-name, like fields. Everything else is a member the class does not have, with the same error as a hidden one:
+name, like fields; `declareEnum` declares an enum with every constant exposed, and its other members only if its
+configuration exposes them. Everything else is a member the class does not have, with the same error as a hidden one:
 
 ```script invalid fixture=GuardedBestiary
 let wolf = new Monster("wolf", 20);
+let weakness = Element.STORM;
 wolf.hit(5);
 let name = wolf.name();
 let health = wolf.health(); // expect error E0230: 'Monster' has no member 'health'

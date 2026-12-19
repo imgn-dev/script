@@ -52,6 +52,20 @@ exported declarations only: `export` is the module's interface to the host as to
 is not exported can be renamed, folded away or removed by a reload without breaking the host. A constant that is not
 exported has no cell either, since uses fold it, so reading it would need state that exists for the host alone.
 
+**Typed readers.** The reader that names a class, `Vm.value(module, name, Class<T>)`, returns a non-null `T`: a host
+reading content wants its type without a cast or a `null` check, and an absent name or a type that does not fit is an
+`IllegalArgumentException` already. A `null` could come from two forms only: a nullable type (`string?`, a Java
+class's), and an `Option` read as its payload's own class, `null` for `None`. `VmRuntime.value` refuses them by
+form, before reading (`HostForm.readsNull()`, also true of an array or list of them), not by value: a refusal that
+depended on the value would let a host pass its tests and break once a modder writes `None`. The untyped
+`value(module, name)` keeps every form and stays `@Nullable`. `Vm.optionalValue(module, name, Class<T>)` reads with
+the same forms and nothing refused, wrapping the result in an `Optional`: so the payload form of an `Option` and the
+reference of a nullable type give an `Optional<T>`, typed by the class, which `value(module, name, Optional.class)`,
+a raw `Optional`, could not give without an unchecked conversion. `Vm.values(module, name, Class<T>)` reads a list or
+an array as `T[]` (`elementType.arrayType()`), through the sequence form a Java array already has, then returns its
+elements as an unmodifiable `List<T>`; the refusal of a form that reads `null` covers the elements, and an element
+type that is primitive is refused as for `value`, its box giving the same values.
+
 **Converted calls.** An exported function whose signature has a type that is neither primitive, string, Java class nor
 struct with a record is **scalarised**: `HostCalls.ExportedCall.Callable(function, callSite, true)`, whose call site
 targets the function's own method rather than a host bridge (8.3 of milestone 4). `vm.function` and `vm.call` then build
@@ -84,7 +98,24 @@ lists the records that stand for it, so a host finds every exported `MonsterDef`
 `NullableOf` their parts; `JavaClass` the class; `Opaque` the class of an opaque Java type; `FunctionOf` the
 signature, named as scripts write it (`fn(i32)` for a function without a value); `Other` the rest by name. The same
 tree types the engine's listing (`VmDefinitions`, 5.15), which also lists the mapped enums, each with the constants of
-its Java enum and the host's description.
+its Java enum and the host's description. `Builtin` is a record with one constant per built-in type (`I32`, `I64`,
+`F32`, `BOOL`, `STRING`, `UNIT`), whose constructor refuses any other name, so a host compares with the constants and
+no misspelt name can exist. An enum would have suited a closed set better, but `Enum.name()` is final and returns the
+constant's name, `I32`, where `TypeInfo.name()` must return `i32`.
+
+**Checking a function without a VM.** `CompiledModule.functionMismatch(name, interface)` tells whether `vm.function`
+will accept an exported function through a host functional interface, and what differs if not, from the compiled
+module alone, so that a host reports every wrong signature of a mod when it loads it. Both go through
+`HostCalls.mismatch`, the one statement of the rules: a function that cannot be called at all (a coroutine, or a type
+that cannot cross) gets `callable`'s message; then the arity, then a method returning a value of a function without
+one; then, for a function the typed paths carry, each parameter and the result must be exactly the JVM type of its
+host call site, and for any other each must have a form as the method declares it. The VM's call site does not exist
+before installation, so the JVM type is computed (`HostCalls.hostMethodType`): the scalars' classes as for a host
+function (`FunctionSignature.jvmClassOf`), a nullable type's base class, the primary record of a struct, which is
+the type the call site gets from the module class's method or bridge. `Vm.function` throws the message the check
+returns, and builds its entry point only after it, so the converting path builds forms that cannot fail. The message
+names the function, the module and the interface, then the parameter (index and name) with its script type and both
+Java types, the counts, or the result.
 
 **Reporting at a declaration.** `Diagnostic.error(location, code, message, source)` builds an error at a location the
 host has, such as `Export.location()`, under a code of the host's choosing: its `render()` shows the source line and

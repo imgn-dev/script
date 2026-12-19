@@ -1,5 +1,6 @@
 package be.imgn.script.docs.examples.content;
 
+import be.imgn.script.CompiledModule;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.HostFunctionException;
@@ -11,7 +12,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /// The game's table of monsters, read from the scripts that declare them, and checked as it is read.
 final class MonsterTable {
@@ -33,13 +33,23 @@ final class MonsterTable {
             if (export.kind() == Inspection.Kind.CONSTANT
                     && export.type() instanceof TypeInfo.Struct struct
                     && struct.records().contains(MonsterDef.class)) {
-                var monster = Objects.requireNonNull(vm.value(module, export.name(), MonsterDef.class));
+                var monster = vm.value(module, export.name(), MonsterDef.class);
                 if (monster.health() > 0) {
                     monsters.put(monster.name(), monster);
                 } else {
                     problems.add(Diagnostic.error(
                             export.location(), "MONSTER01", "'" + monster.name() + "' needs some health", source));
                 }
+            }
+        }
+    }
+
+    void check(CompiledModule module, Source source) {
+        for (var export : module.exports()) {
+            if (export.kind() == Inspection.Kind.FUNCTION && export.name().equals("dropRate")) {
+                module.functionMismatch("dropRate", DropRate.class)
+                        .ifPresent(message ->
+                                problems.add(Diagnostic.error(export.location(), "MONSTER02", message, source)));
             }
         }
     }

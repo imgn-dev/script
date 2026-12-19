@@ -88,6 +88,12 @@ public final class DefinitionsFixtures {
     /// @param speed the speed
     public record Stats(int hp, float speed) {}
 
+    /// The temper of a creature, declared as a struct whose component is an enum.
+    ///
+    /// @param name the creature's name
+    /// @param mood its mood
+    public record Temper(String name, Mood mood) {}
+
     /// A point, mapped to the built-in `vec3`.
     ///
     /// @param x the first coordinate

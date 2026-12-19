@@ -70,7 +70,13 @@ exposed by name. An exposed or mapped `Member` that is not visible through `C` f
 mapping by name that names no visible member. A member that is not visible is one the class does not have: E0230, and
 E0251 for `new` of a class without a visible constructor. A class that exposes nothing is still a type (an engine-level
 definition, a supertype for subtyping, a boundary for nearest declared supertypes). Struct records (5.16) and mapped
-enums (5.19) are not declared classes and are not narrowed.
+enums (5.19) are not declared classes and are not narrowed. `Engine.Builder.declareEnum(type)` and
+`declareEnum(type, configuration)` declare an enum (`IllegalArgumentException` for another class) as `declareClass`
+does, with every constant exposed by name before the configuration runs: the names of its fields that are enum
+constants (`Field.isEnumConstant`), read without initialising the class, which `build()` does. So an enum that a
+struct's record or a member uses needs no constant listed by hand on such an engine; the configuration may expose
+more or hide a constant. The declaration is narrowed on every engine, as any that exposes members is (rule 4): an
+enum declared so shows its constants, not `values` and `valueOf`, whatever the engine.
 
 **Forbidden types.** A member whose erased signature mentions one of these, or an array of one, is never visible, and
 declaring one is rejected: `Class`, `ClassLoader` and its subclasses, `Module`, `ModuleLayer`, `Package`,
