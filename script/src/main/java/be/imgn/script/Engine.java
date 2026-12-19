@@ -4,10 +4,11 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.BatchCompiler;
-import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.CompilerSettings;
+import be.imgn.script.internal.compiler.ModuleCompilation;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.compiler.ParsedModule;
 import be.imgn.script.internal.java.ClassDeclarations;
 import be.imgn.script.internal.java.DeclarableClasses;
 import be.imgn.script.internal.java.DeclarableClasses.ExportCheck;
@@ -159,7 +160,9 @@ public final class Engine {
     ///
     /// The module is named after the source ([Source#moduleName()]) and checked as
     /// [#compile(Source, VmDefinitions)] checks it, but a source with errors throws no exception: its diagnostics
-    /// are part of the analysis. Nothing is installed, and no class is defined or run.
+    /// are part of the analysis. Nothing is installed, and no class is defined or run. A host that compiles the
+    /// source anyway takes its analysis from the compiled module, [CompiledModule#analysis()], or from the
+    /// [CompilationException], rather than parsing it again here.
     ///
     /// @param source the module's source
     /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
@@ -255,18 +258,23 @@ public final class Engine {
         return batch;
     }
 
-    private List<CompiledModule> compiledModules(List<CompilationResult> results, boolean forReload) {
+    private List<CompiledModule> compiledModules(List<ModuleCompilation> compilations, boolean forReload) {
         var diagnostics = new LinkedHashMap<String, List<Diagnostic>>();
+        var analyses = new ArrayList<LazyAnalysis>();
         var failed = false;
-        for (var result : results) {
+        for (var compilation : compilations) {
+            var result = compilation.result();
             diagnostics.put(result.sourceName(), result.diagnostics());
             failed |= result.hasErrors();
+            if (compilation.parsed() != null) {
+                analyses.add(new LazyAnalysis(compilation));
+            }
         }
         if (failed) {
-            throw CompilationException.ofBatch(diagnostics);
+            throw CompilationException.ofBatch(diagnostics, analyses);
         }
-        return results.stream()
-                .map(result -> new CompiledModule(this, result, forReload))
+        return compilations.stream()
+                .map(compilation -> new CompiledModule(this, compilation, forReload))
                 .toList();
     }
 
@@ -337,15 +345,18 @@ public final class Engine {
         return new CompiledSnippet(this, key, SnippetCompiler.compile(state, key, definitions.scope()));
     }
 
-    /// Compiles `source` as the module `moduleName`, already validated, against the global definitions `globals`.
+    /// Compiles `source` as the module `moduleName`, already validated, against the global definitions `globals`, a
+    /// snapshot, which the module's analysis is checked against when asked for.
     ///
     /// @throws CompilationException if the source has compile errors
     CompiledModule compileModule(Source source, String moduleName, GlobalScope globals) {
-        var result = Compiler.compile(source, moduleName, globals, state.compilerSettings());
+        var compilation =
+                Compiler.compile(source, ParsedModule.parse(source), moduleName, globals, state.compilerSettings());
+        var result = compilation.result();
         if (result.hasErrors()) {
-            throw CompilationException.of(source.name(), result.diagnostics());
+            throw CompilationException.of(source.name(), result.diagnostics(), List.of(new LazyAnalysis(compilation)));
         }
-        return new CompiledModule(this, result);
+        return new CompiledModule(this, compilation, false);
     }
 
     EngineState state() {

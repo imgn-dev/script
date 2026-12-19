@@ -1,20 +1,23 @@
 package be.imgn.script.docs.examples.tooling;
 
 import be.imgn.script.CompilationException;
+import be.imgn.script.CompiledModule;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
 import be.imgn.script.SourceAnalysis;
 import be.imgn.script.SymbolInfo;
+import be.imgn.script.SyntaxNode;
 import be.imgn.script.Vm;
 import be.imgn.script.Watch;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/// The development tools of a game: an editor's problems, hovers and completions, a console, watches, a profiler and
-/// a list of the running coroutines.
+/// The development tools of a game: an editor's problems, hovers and completions, the texts of a module, a
+/// console, watches, a profiler and a list of the running coroutines.
 final class DevTools {
 
     private final List<String> changes = new ArrayList<>();
@@ -48,6 +51,21 @@ final class DevTools {
         return analysis.completionsAt(line, column).stream()
                 .map(SymbolInfo::name)
                 .toList();
+    }
+
+    /// Returns the text of each string `module` writes, with its line: what a translator must see. A string with
+    /// interpolations gives its pieces of text.
+    static List<String> texts(CompiledModule module) {
+        var texts = new ArrayList<String>();
+        var pending = new ArrayDeque<SyntaxNode>(List.of(module.analysis().syntaxTree()));
+        while (!pending.isEmpty()) {
+            var node = pending.pop();
+            if (node.kind() == SyntaxNode.Kind.STRING_LITERAL || node.kind() == SyntaxNode.Kind.STRING_PART) {
+                texts.add(node.location().line() + ": " + node.value().orElseThrow());
+            }
+            node.children().reversed().forEach(pending::push);
+        }
+        return texts;
     }
 
     /// Runs one line typed in the console, in the scope of `module`, and returns what the console shows.

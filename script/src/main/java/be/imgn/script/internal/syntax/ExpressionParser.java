@@ -576,8 +576,9 @@ final class ExpressionParser {
     private Expression parseInterpolatedString() {
         var first = tokens.advance();
         var pieces = new ArrayList<String>();
+        var pieceSpans = new ArrayList<SourceSpan>();
         var parts = new ArrayList<Expression>();
-        var isValid = addPiece(pieces, first);
+        var isValid = addPiece(pieces, pieceSpans, first);
         var wasInCondition = tokens.setInCondition(false);
         try {
             var piece = first;
@@ -589,19 +590,20 @@ final class ExpressionParser {
                     return new ErrorExpression(first.span().to(tokens.previous().span()));
                 }
                 piece = tokens.advance();
-                isValid &= addPiece(pieces, piece);
+                isValid &= addPiece(pieces, pieceSpans, piece);
             }
             var span = first.span().to(piece.span());
-            return isValid ? new InterpolatedString(pieces, parts, span) : new ErrorExpression(span);
+            return isValid ? new InterpolatedString(pieces, pieceSpans, parts, span) : new ErrorExpression(span);
         } finally {
             tokens.setInCondition(wasInCondition);
         }
     }
 
-    /// Adds the text of a string piece; returns whether it had one, rather than an error.
-    private static boolean addPiece(List<String> pieces, Token piece) {
+    /// Adds the text and the span of a string piece; returns whether it had a text, rather than an error.
+    private static boolean addPiece(List<String> pieces, List<SourceSpan> pieceSpans, Token piece) {
         var text = piece.value() instanceof String string ? string : "";
         pieces.add(text);
+        pieceSpans.add(piece.span());
         return piece.value() != null;
     }
 

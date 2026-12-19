@@ -4,25 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.SyntaxNode;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeSet;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-/// [SyntaxTrees] (milestone 9 design 6.1): every kind of syntax record a module can hold, found from the sealed
-/// hierarchies and the record components under [ModuleSyntax], is a node of the tree of a source that writes each
-/// construct, with its children inside it and in source order.
+/// [SyntaxTrees] (design 3.8): every kind of node is in the tree of a source that writes every construct, with each
+/// name and literal in a node of its own, every child but the root with a role, inside its parent and in source
+/// order.
 class SyntaxTreesTest {
+
+    /// The words that are names only after `wait`, which the tree keeps as flags or forms, not as names.
+    private static final Set<String> CONTEXTUAL_WORDS = Set.of("next", "until", "ticks");
 
     /// A source that writes every construct of the language, one with a syntax error included.
     private static final String EVERY_CONSTRUCT = """
-            import combat;
+            import combat as fight;
             from combat import hit, Damage;
 
             struct Point {
@@ -84,19 +82,33 @@ class SyntaxTreesTest {
             """;
 
     @Test
-    void everyKindOfSyntaxRecordIsANodeOfTheTreeOfASourceThatWritesIt() {
-        var kinds = nodeKindsUnder(ModuleSyntax.class);
+    void everyKindIsANodeOfTheTreeOfASourceThatWritesEveryConstruct() {
         var tree = treeOf(EVERY_CONSTRUCT);
 
-        assertThat(kinds).hasSizeGreaterThan(60);
-        assertThat(kindsIn(tree)).containsAll(kinds);
+        assertThat(kindsIn(tree)).containsAll(EnumSet.allOf(SyntaxNode.Kind.class));
     }
 
+    /// A component of a syntax record that the tree leaves out would leave its names and literals in a node that
+    /// has neither text nor value: the innermost node around each holds it as its text or value.
     @Test
-    void theNodeKindsAreDistinctSimpleNames() {
-        var classes = nodeClassesUnder(ModuleSyntax.class);
+    void theInnermostNodeAroundEachNameAndLiteralHasATextOrAValue() {
+        var source = new SourceText("every.script", EVERY_CONSTRUCT);
+        var tokens = Lexer.tokenize(source, new DiagnosticBag(source));
+        var tree = treeOf(EVERY_CONSTRUCT);
 
-        assertThat(classes.stream().map(Class::getSimpleName).distinct()).hasSameSizeAs(classes);
+        var written = tokens.stream()
+                .filter(token -> token.kind().category() == TokenCategory.IDENTIFIER
+                        || token.kind().category() == TokenCategory.LITERAL)
+                .filter(token -> !CONTEXTUAL_WORDS.contains(token.text()))
+                .toList();
+
+        assertThat(written).hasSizeGreaterThan(100);
+        for (var token : written) {
+            var innermost = innermostAround(tree, token.span());
+            assertThat(innermost.text().isPresent() || innermost.value().isPresent())
+                    .as("%s at %s, in %s", token.text(), token.span(), innermost)
+                    .isTrue();
+        }
     }
 
     @Test
@@ -105,7 +117,14 @@ class SyntaxTreesTest {
 
         assertThat(tree.location().startOffset()).isZero();
         assertThat(tree.location().endOffset()).isEqualTo(EVERY_CONSTRUCT.length());
+        assertThat(tree.role()).isEmpty();
         assertNested(tree);
+    }
+
+    @Test
+    void everyNodeButTheRootHasARole() {
+        assertThat(nodesIn(treeOf(EVERY_CONSTRUCT)).stream().skip(1))
+                .allMatch(node -> node.role().isPresent());
     }
 
     @Test
@@ -114,13 +133,39 @@ class SyntaxTreesTest {
     }
 
     @Test
-    void aNodeWithoutASpanComponentSpansWhatItHolds() {
+    void aNodeWithoutASpanOfItsOwnSpansWhatItHolds() {
         var text = "fn f(a: i32) { let r = if a > 0 { 1 } else { 2 }; }";
-        var ifArm = find(treeOf(text), "IfArm");
+        var ifArm = find(treeOf(text), SyntaxNode.Kind.IF_ARM);
 
         assertThat(text.substring(
                         ifArm.location().startOffset(), ifArm.location().endOffset()))
                 .isEqualTo("a > 0 { 1 }");
+    }
+
+    @Test
+    void aWrapperIsTheNodeOfWhatItWrapsAndAConditionIsItsExpression() {
+        var tree = treeOf("fn f(a: bool) { if a { } { } print(1); }");
+
+        var body = find(tree, SyntaxNode.Kind.FUNCTION_DECLARATION)
+                .child(SyntaxNode.Role.BODY)
+                .orElseThrow();
+        assertThat(body.children(SyntaxNode.Role.STATEMENT))
+                .extracting(SyntaxNode::kind)
+                .containsExactly(SyntaxNode.Kind.IF, SyntaxNode.Kind.BLOCK, SyntaxNode.Kind.EXPRESSION_STATEMENT);
+        var arm = find(tree, SyntaxNode.Kind.IF_ARM);
+        assertThat(arm.child(SyntaxNode.Role.CONDITION).orElseThrow().kind())
+                .isEqualTo(SyntaxNode.Kind.NAME_EXPRESSION);
+    }
+
+    @Test
+    void thePiecesOfAnInterpolatedStringSpanTheirTokens() {
+        var text = "let s = \"a${1}b${ 2 }\";";
+        var string = find(treeOf(text), SyntaxNode.Kind.INTERPOLATED_STRING);
+
+        assertThat(string.children(SyntaxNode.Role.PART))
+                .extracting(part -> text.substring(
+                        part.location().startOffset(), part.location().endOffset()))
+                .containsExactly("\"a${", "1", "}b${", "2", "}\"");
     }
 
     private static SyntaxNode treeOf(String text) {
@@ -130,84 +175,35 @@ class SyntaxTreesTest {
         return SyntaxTrees.of(Parser.parse(source, tokens, diagnostics));
     }
 
-    private static Set<String> nodeKindsUnder(Class<?> root) {
-        var kinds = new TreeSet<String>();
-        for (var type : nodeClassesUnder(root)) {
-            kinds.add(type.getSimpleName());
-        }
-        return kinds;
-    }
-
-    /// Returns the node classes reachable from `root`: the records of the syntax package that its components hold,
-    /// alone or in a list, and the records those hold, through the permitted subclasses of sealed interfaces.
-    private static List<Class<?>> nodeClassesUnder(Class<?> root) {
-        var found = new LinkedHashSet<Class<?>>();
-        var pending = new ArrayDeque<Class<?>>();
-        pending.add(root);
-        var seen = new LinkedHashSet<Class<?>>();
-        while (!pending.isEmpty()) {
-            var type = pending.poll();
-            if (!seen.add(type)) {
-                continue;
-            }
-            if (type.isSealed()) {
-                pending.addAll(List.of(type.getPermittedSubclasses()));
-            }
-            if (type.isRecord()) {
-                if (SyntaxTrees.isNodeClass(type)) {
-                    found.add(type);
-                }
-                for (var component : type.getRecordComponents()) {
-                    pending.addAll(syntaxClassesIn(component.getGenericType()));
-                }
-            }
-        }
-        return new ArrayList<>(found);
-    }
-
-    private static List<Class<?>> syntaxClassesIn(Type type) {
-        if (type instanceof ParameterizedType parameterized) {
-            var classes = new ArrayList<Class<?>>();
-            for (var argument : parameterized.getActualTypeArguments()) {
-                classes.addAll(syntaxClassesIn(argument));
-            }
-            return classes;
-        }
-        if (type instanceof Class<?> syntaxClass
-                && syntaxClass.getPackageName().equals(SyntaxTrees.class.getPackageName())) {
-            return List.of(syntaxClass);
-        }
-        return List.of();
-    }
-
-    private static List<String> kindsIn(SyntaxNode node) {
-        var kinds = new ArrayList<String>();
-        kinds.add(node.kind());
+    private static List<SyntaxNode> nodesIn(SyntaxNode node) {
+        var nodes = new ArrayList<SyntaxNode>();
+        nodes.add(node);
         for (var child : node.children()) {
-            kinds.addAll(kindsIn(child));
+            nodes.addAll(nodesIn(child));
         }
-        return kinds;
+        return nodes;
     }
 
-    private static SyntaxNode find(SyntaxNode node, String kind) {
-        var found = findOrNull(node, kind);
-        if (found == null) {
-            throw new AssertionError("no " + kind + " in the tree");
-        }
-        return found;
+    private static List<SyntaxNode.Kind> kindsIn(SyntaxNode node) {
+        return nodesIn(node).stream().map(SyntaxNode::kind).toList();
     }
 
-    private static @Nullable SyntaxNode findOrNull(SyntaxNode node, String kind) {
-        if (node.kind().equals(kind)) {
-            return node;
-        }
+    /// Returns the innermost node of `node` whose location holds `span`.
+    private static SyntaxNode innermostAround(SyntaxNode node, SourceSpan span) {
         for (var child : node.children()) {
-            var found = findOrNull(child, kind);
-            if (found != null) {
-                return found;
+            if (child.location().startOffset() <= span.start()
+                    && span.end() <= child.location().endOffset()) {
+                return innermostAround(child, span);
             }
         }
-        return null;
+        return node;
+    }
+
+    private static SyntaxNode find(SyntaxNode node, SyntaxNode.Kind kind) {
+        return nodesIn(node).stream()
+                .filter(candidate -> candidate.kind() == kind)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no " + kind + " in the tree"));
     }
 
     private static void assertNested(SyntaxNode node) {

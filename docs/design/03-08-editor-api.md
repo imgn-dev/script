@@ -1,4 +1,4 @@
-### 3.8 Editor API *(M9, M10)*
+### 3.8 Editor API *(M9, M10; stable tree and compiled sources after M10)*
 
 Editors read a module's source through `Engine.analyze(Source, VmDefinitions)`, which compiles it as `compile` does
 and returns a `SourceAnalysis` instead of a `CompiledModule`: its tokens, its syntax tree, its diagnostics, the symbol
@@ -10,7 +10,7 @@ against a snapshot of a VM's definitions.
 ```java
 SourceAnalysis analysis = engine.analyze(Source.of("combat.script", text), vm.definitions());
 analysis.tokens();              // SourceToken(kind, location), comments included, in source order
-analysis.syntaxTree();          // SyntaxNode(kind, location, children), the root spanning the whole source
+analysis.syntaxTree();          // SyntaxNode: kind, role, location, children, text, value, flags; the root spans all
 analysis.diagnostics();         // those compile reports, in source order
 analysis.symbolAt(12, 9);       // Optional<SymbolInfo>: name, kind, type, reference, definition, module
 analysis.completionsAt(12, 9);  // List<SymbolInfo>: what completes the name being written there
@@ -26,29 +26,63 @@ gives an empty result, a line or column below 1 an `IllegalArgumentException`.
 
 #### Tokens
 
-The lexer keeps the span of each comment when asked (`Lexer.tokenizeKeepingComments`; `compile` does not ask, and its
-lexer keeps nothing). `SourceTokens` merges the comments into the tokens by position and maps each `TokenKind` to a
-`SourceToken.Kind`: the keywords (`coroutine`, `start` and `wait` among them; `next`, `until`, `ticks` and `tick` are
-identifiers), `true`, `false`, `null` and `_` are `KEYWORD`; literals are `NUMBER` or `STRING`, the string parts of an interpolation
-(`"hi ${`, `}!"`) being strings and its expressions ordinary tokens; brackets, `,`, `;`, `:`, `.`, `->`, `=>` and `?`
-are `PUNCTUATION`; every other symbol, ranges included, is an `OPERATOR`; a token the lexer rejected is `BAD`. Tokens
-never overlap, and only whitespace lies between them. The end of the file, which is empty, is left out.
+The lexer keeps the span of each comment when asked (`Lexer.tokenizeKeepingComments`, which every module compilation
+calls through `ParsedModule.parse`; a snippet's lexer keeps nothing). `SourceTokens` merges the comments into the tokens
+by position and maps each `TokenKind` to a `SourceToken.Kind`: the keywords (`coroutine`, `start` and `wait` among them;
+`next`, `until`, `ticks` and `tick` are identifiers), `true`, `false`, `null` and `_` are `KEYWORD`; literals are
+`NUMBER` or `STRING`, the string parts of an interpolation (`"hi ${`, `}!"`) being strings and its expressions ordinary
+tokens; brackets, `,`, `;`, `:`, `.`, `->`, `=>` and `?` are `PUNCTUATION`; every other symbol, ranges included, is an
+`OPERATOR`; a token the lexer rejected is `BAD`. Tokens never overlap, and only whitespace lies between them. The end of
+the file, which is empty, is left out.
 
 #### Syntax tree
 
-`SyntaxTrees` turns the parser's tree (3.2) into `SyntaxNode`s with one reflective walk, so that the syntax records stay
-internal and a new construct appears in the tree with no new code. A node is a record of `internal.syntax` (other than
-`SourceSpan`, `Token` and the two roots); its `kind` is the record's simple name (`FunctionDeclaration`,
-`BinaryExpression`, `MatchArm`, `Named` for a named type); its children are its components that are such records, alone
-or in a list, sorted by where they start, since a record's components are not always in source order (a type's
-methods come before its operator definitions). Its span is its `span` component, or else the union of the spans it
-holds and of its children's (`IfArm`, `MapEntry`). The accessors of each record class are looked up once
-(`ClassValue`). The walk reflects only on the library's own records and runs no script code, so the sandbox (5.4) is
-unaffected. The root, `ModuleSyntax`, spans the whole source.
+The tree is stable API, for editors and for hosts that check their content in scripts: the kinds, roles and attributes
+that `SyntaxNode` documents keep their meaning, and a later version only adds kinds, roles and flags for new syntax.
+It is one node class, not a public hierarchy of node types: a `SyntaxNode` has a `kind()`, the enum `SyntaxNode.Kind`,
+one constant per construct; its `location()`; its `children()` in source order, each with its `role()` in it, the enum
+`SyntaxNode.Role`, so that `child(Role)` and `children(Role)` give a construct's parts by name, never by position;
+`text()`, the name a name node writes or the operator of an operation; `value()`, a literal's value, a `String` with
+its escapes decoded by the lexer, an `Integer`, a `Long`, a `Float` or a `Boolean`; and `flags()`, the enum
+`SyntaxNode.Flag`: `export`, `export global`, `var`, `coroutine`, a shorthand field, `..`, `?`, `..=`, a negated
+constant, `ticks`. Names are nodes of kind `NAME`, so that a declaration's name has its text and its location; a
+module's name or a path is one `NAME` whose text joins its segments with `.`. The documentation of each kind lists the
+roles of its children and its attributes.
+
+`SyntaxTrees` builds the nodes from the parser's records (3.2) with one exhaustive `switch` per sealed hierarchy
+(`TopLevelItem`, `Statement`, `Expression`, `Pattern`, `TypeSyntax`, `IfCondition`), so that a new record does not
+compile until it is given a node, and the kinds never derive from class names. A record that only wraps another as a
+statement or an expression is the node of what it wraps (`IfStatement` and `IfExpression` are both `IF`,
+`BlockStatement` and `BlockExpression` both `BLOCK`), and a boolean condition of an `if` arm is its expression. A
+node's span is its record's, or else what its children span (`IF_ARM`, `MAP_ENTRY`, `PARAMETER`); for the few names
+the records keep no span of, the parser keeps one where needed (the path of a struct or variant pattern, the
+pieces of an interpolated string, each spanning its token), or the walk computes it (a type pattern's binding and a
+loop variable's name, the last token of their record's span). A shorthand field initialiser, `Point { x }`, has its
+`NAME` and the flag `SHORTHAND`, and no `VALUE`. Children are sorted by where they start, since a record's components
+are not always in source order. The root, `MODULE`, spans the whole source.
 
 A source with syntax errors has a tree too: recovery (3.2) keeps what it parsed, and what it could not is an
-`ErrorExpression` or missing. `SyntaxTreesTest` finds every record class a module can hold from the sealed interfaces
-and the record components under `ModuleSyntax`, and checks that each is a node of a source writing every construct.
+`ERROR_EXPRESSION` or missing. `SyntaxTreesTest` checks that every kind is in the tree of a source writing every
+construct, and that the innermost node around each of its names and literals has a text or a value, which a record
+component the walk forgot would not.
+
+#### Compiled sources
+
+`CompiledModule.analysis()` gives a compiled source's `SourceAnalysis`, so that a host that reads the trees of the
+sources it compiles parses each once. Compiling keeps the source parsed (`ParsedModule`: its tokens, comments and
+tree; the lexer keeps comment spans on every module compilation, which costs a list) and the definitions it was
+compiled against, in a `ModuleCompilation` that `CompiledModule` holds, never the installed module, so a VM retains
+none of it. The analysis is built when first asked (`LazyAnalysis`, once per module): the tree is checked again
+with a `SymbolRecorder`, its diagnostics discarded, since the binders are what records symbols and compiling records
+none; nothing is lowered or emitted, and the diagnostics are the compilation's. Recording symbols on every compile
+instead cost about a fifth of compile time for hosts that never ask; checking again and building the public form
+costs a host that asks about two thirds of a compile, less than analysing the source too, which parses, checks,
+lowers and emits it again. For the symbols to be those `analyze` records, the definitions must not change:
+`Engine.compile` gets a snapshot, `Vm.load` now compiles against one (copy-on-write, 5.11), and each source of a
+batch has its own `BatchScope`, which no longer changes as the batch goes on. A batch parses each source once, for
+its imports and to compile it. `CompilationException.analyses()` gives those of the sources a failed compilation
+compiled, from the same `LazyAnalysis`; a source of a batch not compiled, after an import cycle or an import of a
+source with errors, has none.
 
 #### Symbols
 
@@ -100,12 +134,16 @@ A source ending at the `.` has no member access to record: `x.` does not parse a
 analysing the text with a placeholder name after the `.` and asking at its end. The list is not filtered by what is
 already written; an editor filters it as the user types.
 
-**Tests.** `SourceAnalysisTest`: tokens of every kind with comments and interpolations, the tree's kinds and nesting,
-diagnostics equal to `compile`'s for a source with several errors, `symbolAt` on every kind of name (local, parameter,
-captured local, pattern binding, loop variable, module variable, constant, function, struct, enum, variant, field,
-method, operator, import, publication, host constant, function, variable, namespace and host array, built-in member,
-event, Java class and member, predeclared name, *(M10)* a coroutine function at its declaration, a `start` and a
-`wait`), declarations, whitespace and unresolved names, completions of names and of members of each kind of
-receiver, an analysis on another thread defining and running nothing, an analysis read by several threads, and the
-argument checks. `SyntaxTreesTest`, above. `InterfaceFingerprintTest`: an importer installs
-where its module's declarations moved, and an analysis finds them where they are.
+**Tests.** `SyntaxNodeTest`: one walk over a module writing every top-level form, its kinds and named parts, literal
+values (plain, escaped and interpolated strings, numbers, booleans, names) and a shorthand initialiser.
+`CompiledModuleAnalysisTest`: the analysis of `compile`, `compileAll`, `compileReload`, `Vm.load` and `loadAll`, and
+those of a `CompilationException`, equal to `analyze`'s for the same source and definitions, symbols and completions at
+every position included. `SourceAnalysisTest`: tokens of every kind with comments and interpolations, the tree's kinds
+and nesting, diagnostics equal to `compile`'s for a source with several errors, `symbolAt` on every kind of name (local,
+parameter, captured local, pattern binding, loop variable, module variable, constant, function, struct, enum, variant,
+field, method, operator, import, publication, host constant, function, variable, namespace and host array, built-in
+member, event, Java class and member, predeclared name, *(M10)* a coroutine function at its declaration, a `start` and a
+`wait`), declarations, whitespace and unresolved names, completions of names and of members of each kind of receiver, an
+analysis on another thread defining and running nothing, an analysis read by several threads, and the argument checks.
+`SyntaxTreesTest`, above. `InterfaceFingerprintTest`: an importer installs where its module's declarations moved, and an
+analysis finds them where they are.

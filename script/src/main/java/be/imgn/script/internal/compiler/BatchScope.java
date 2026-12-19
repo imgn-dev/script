@@ -17,37 +17,37 @@ import org.jspecify.annotations.Nullable;
 /// if they were installed, and the publications of those it is ordered after, its imports and theirs (design
 /// 7.2). A path another source of the batch publishes is not in the scope of a source that is not ordered after
 /// it, which would otherwise compile or fail depending on the order of the list: E0310 names the source to
-/// import. Used by one compilation of a batch, on one thread.
+/// import. Each source has its own scope, which never changes, so that its analysis is checked against it again.
 final class BatchScope implements GlobalScope {
 
     private final GlobalScope snapshot;
-    private final Map<String, ModuleInterface> compiled = new LinkedHashMap<>();
+
+    /// The interfaces of the sources of the batch compiled before this one, in the order they were compiled.
+    private final Map<String, ModuleInterface> compiled;
 
     /// The modules of the batch that publish each path, in the order of the list, by path. Only looked up.
     private final Map<String, List<String>> publishers;
 
-    /// The module of the source being compiled.
-    private String current = "";
+    /// The module of the source compiled in this scope.
+    private final String current;
 
-    /// The modules of the batch the source being compiled is ordered after. Only looked up.
-    private Set<String> visible = Set.of();
+    /// The modules of the batch the source is ordered after.
+    private final Set<String> visible;
 
-    /// Returns a scope over `snapshot` for a batch whose sources publish the paths `publishers` lists.
-    BatchScope(GlobalScope snapshot, Map<String, List<String>> publishers) {
+    /// Returns the scope over `snapshot` of the source of `moduleName`, in a batch whose sources publish the paths
+    /// `publishers` lists, after the sources whose interfaces are `compiled`, ordered after the modules of the
+    /// batch `orderedAfter` names.
+    BatchScope(
+            GlobalScope snapshot,
+            Map<String, List<String>> publishers,
+            Map<String, ModuleInterface> compiled,
+            String moduleName,
+            Set<String> orderedAfter) {
         this.snapshot = snapshot;
         this.publishers = publishers;
-    }
-
-    /// Adds the interface of a source of the batch that compiled.
-    void add(ModuleInterface moduleInterface) {
-        compiled.put(moduleInterface.moduleName(), moduleInterface);
-    }
-
-    /// Makes this the scope of the source of `moduleName`, ordered after the modules of the batch `orderedAfter`
-    /// names.
-    void compiling(String moduleName, Set<String> orderedAfter) {
-        current = moduleName;
-        visible = orderedAfter;
+        this.compiled = new LinkedHashMap<>(compiled);
+        this.current = moduleName;
+        this.visible = Set.copyOf(orderedAfter);
     }
 
     @Override

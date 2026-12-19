@@ -14,6 +14,8 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -242,7 +244,7 @@ public final class CanonicalSyntax {
         var components = type.getRecordComponents();
         for (var index = components.length - 1; index >= 0; index--) {
             var component = components[index];
-            if (component.getType() == SourceSpan.class) {
+            if (isPosition(component)) {
                 continue;
             }
             try {
@@ -263,6 +265,13 @@ public final class CanonicalSyntax {
                 throw new IllegalStateException("the syntax tree cannot be read: " + type, exception);
             }
         }
+    }
+
+    /// Returns whether `component` holds positions only: a span, or a list of spans (an interpolation's pieces).
+    private static boolean isPosition(RecordComponent component) {
+        return component.getType() == SourceSpan.class
+                || (component.getGenericType() instanceof ParameterizedType list
+                        && list.getActualTypeArguments()[0] == SourceSpan.class);
     }
 
     private static void appendString(StringBuilder text, String string) {

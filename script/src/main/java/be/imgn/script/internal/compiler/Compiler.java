@@ -65,18 +65,19 @@ public final class Compiler {
     /// `globals`: a VM's live definitions on its own thread, or a snapshot of them on any thread (design 7).
     public static CompilationResult compile(
             Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
-        // The types of other modules are named with their module in every diagnostic (milestone 6 design 6.2).
-        return CompilingModule.compile(moduleName, () -> compileModule(source, moduleName, globals, settings));
+        return compile(source, ParsedModule.parse(source), moduleName, globals, settings)
+                .result();
     }
 
-    private static CompilationResult compileModule(
-            Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
-        var sourceText = new SourceText(source.name(), source.text());
-        var diagnostics = new DiagnosticBag(sourceText);
-        var tokens = Lexer.tokenize(sourceText, diagnostics);
-        var syntax = Parser.parse(sourceText, tokens, diagnostics);
-        return compileParsed(
-                source, new ParsedModule(tokens, syntax, diagnostics), moduleName, globals, settings, null);
+    /// Compiles `parsed`, the source `source` parsed, as the module `moduleName` with the settings `settings`,
+    /// resolving global names against `globals`, which must not change if the compilation's analysis is asked for
+    /// ([ModuleCompilation#analysis()]).
+    public static ModuleCompilation compile(
+            Source source, ParsedModule parsed, String moduleName, GlobalScope globals, CompilerSettings settings) {
+        // The types of other modules are named with their module in every diagnostic (milestone 6 design 6.2).
+        var result = CompilingModule.compile(
+                moduleName, () -> compileParsed(source, parsed, moduleName, globals, settings, null));
+        return new ModuleCompilation(result, source, moduleName, parsed, globals, settings);
     }
 
     /// Analyses `source` as the module `moduleName` for an editor (milestone 9 design 6): compiles it as
@@ -85,15 +86,28 @@ public final class Compiler {
     /// defined or run.
     public static Analysis analyze(Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
         return CompilingModule.compile(moduleName, () -> {
-            var sourceText = new SourceText(source.name(), source.text());
-            var diagnostics = new DiagnosticBag(sourceText);
-            var comments = new ArrayList<SourceSpan>();
-            var tokens = Lexer.tokenizeKeepingComments(sourceText, diagnostics, comments);
-            var syntax = Parser.parse(sourceText, tokens, diagnostics);
-            var symbols = new SymbolRecorder(sourceText, tokens, moduleName, globals);
-            var parsed = new ParsedModule(tokens, syntax, diagnostics);
+            var parsed = ParsedModule.parse(source);
+            var symbols = new SymbolRecorder(parsed.text(), parsed.tokens(), moduleName, globals);
             var result = compileParsed(source, parsed, moduleName, globals, settings, symbols);
-            return new Analysis(sourceText, tokens, comments, syntax, result.diagnostics(), symbols);
+            return new Analysis(parsed, result.diagnostics(), symbols);
+        });
+    }
+
+    /// Returns the analysis of `parsed`, compiled as the module `moduleName` against `globals` with `settings`,
+    /// which reported `diagnostics`: as [#analyze] finds it, by checking `parsed` again with a [SymbolRecorder],
+    /// since the binders are what records the symbols, and nothing after them reports to it. The diagnostics of
+    /// checking it again, those already reported, are left out.
+    static Analysis analysisOf(
+            ParsedModule parsed,
+            String moduleName,
+            GlobalScope globals,
+            CompilerSettings settings,
+            List<Diagnostic> diagnostics) {
+        return CompilingModule.compile(moduleName, () -> {
+            var symbols = new SymbolRecorder(parsed.text(), parsed.tokens(), moduleName, globals);
+            var again = new DiagnosticBag(parsed.text());
+            Checker.check(parsed.syntax(), moduleName, globals, again, settings.aliasWriteCheck(), symbols);
+            return new Analysis(parsed, diagnostics, symbols);
         });
     }
 

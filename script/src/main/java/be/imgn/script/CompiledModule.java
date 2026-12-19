@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.DiagnosticOrder;
+import be.imgn.script.internal.compiler.ModuleCompilation;
 import be.imgn.script.internal.host.Exports;
 import java.util.List;
 import java.util.Objects;
@@ -21,14 +22,12 @@ public final class CompiledModule {
     private final CompilationResult result;
     private final List<Diagnostic> warnings;
     private final boolean compiledForReload;
+    private final LazyAnalysis analysis;
 
-    CompiledModule(Engine engine, CompilationResult result) {
-        this(engine, result, false);
-    }
-
-    CompiledModule(Engine engine, CompilationResult result, boolean compiledForReload) {
+    CompiledModule(Engine engine, ModuleCompilation compilation, boolean compiledForReload) {
         this.engine = engine;
-        this.result = result;
+        this.result = compilation.result();
+        this.analysis = new LazyAnalysis(compilation);
         this.compiledForReload = compiledForReload;
         this.warnings = DiagnosticOrder.sorted(result.diagnostics()).stream()
                 .filter(diagnostic -> diagnostic.severity() == Diagnostic.Severity.WARNING)
@@ -68,6 +67,25 @@ public final class CompiledModule {
     public List<Export> exports() {
         var moduleInterface = Objects.requireNonNull(result.moduleInterface(), "moduleInterface");
         return Exports.of(moduleInterface, engine.state().javaClasses());
+    }
+
+    /// Returns the analysis of the module's source, the one [Engine#analyze(Source, VmDefinitions)] gives for the
+    /// same source against the definitions it was compiled against: the same tokens, syntax tree, diagnostics (its
+    /// warnings) and symbols, without parsing the source again. A host that reads the syntax tree of the sources it
+    /// compiles, to check their content, takes it from here rather than analysing them as well. For a module of a
+    /// batch ([Engine#compileAll(List, VmDefinitions)]), the definitions are those of the batch plus the
+    /// interfaces of the modules compiled before it, which it may import.
+    ///
+    /// The analysis is built the first time this method is called, from what compiling kept: the module's syntax
+    /// tree is checked again to record the symbols of its names, which compiling does not record, and nothing is
+    /// lowered or generated. Until then, a compiled module keeps its source's tokens and syntax tree and the
+    /// snapshot of the definitions it was compiled against; afterwards, the analysis too, which is returned again
+    /// on every call.
+    ///
+    /// @return the analysis of the source
+    /// @since 0.1.0
+    public SourceAnalysis analysis() {
+        return analysis.get();
     }
 
     /// Returns whether the module was compiled for a reload ([Engine#compileReload(List, VmDefinitions)]), so that

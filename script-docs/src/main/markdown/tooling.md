@@ -96,6 +96,41 @@ text with a placeholder name after the dot, and asks at its end. On an engine wi
 ([a game's own generator](standard-library.md#a-games-own-generator)), completion does not offer `random`, a hover
 over it shows nothing, and the diagnostics hold E0314 where a script uses it.
 
+## The syntax tree
+
+A game that checks its content in scripts, beyond what the compiler checks, reads their syntax tree: the root of
+`SourceAnalysis.syntaxTree()` is the whole module, and each [`SyntaxNode`](api:be.imgn.script.SyntaxNode) has a
+`kind()`, a location, and its children, each with its `role()` in its parent. The tree is stable API: a kind, a role
+or an attribute keeps its meaning from one version to the next. A node gives its parts by role, `child(Role.NAME)` for
+a declaration's name, `child(Role.VALUE)` for its initialiser, `children(Role.FIELD)` for the field initialisers of a
+construction; a name is a node of kind `NAME` whose `text()` is the name; a literal has its `value()`, a string's
+with its escapes decoded; and `flags()` holds the modifiers, such as `EXPORTED`. The documentation of `SyntaxNode.Kind`
+lists the parts of each kind.
+
+A game that compiles the sources it checks takes their analysis from the compiled module, `CompiledModule.analysis()`,
+rather than analysing them again, so that each source is parsed once; a
+[`CompilationException`](api:be.imgn.script.CompilationException) gives the analyses of the sources it compiled,
+`analyses()`, so that the checks run on a source that failed too:
+
+```java
+/// Returns the text of each string `module` writes, with its line: what a translator must see. A string with
+/// interpolations gives its pieces of text.
+static List<String> texts(CompiledModule module) {
+    var texts = new ArrayList<String>();
+    var pending = new ArrayDeque<SyntaxNode>(List.of(module.analysis().syntaxTree()));
+    while (!pending.isEmpty()) {
+        var node = pending.pop();
+        if (node.kind() == SyntaxNode.Kind.STRING_LITERAL || node.kind() == SyntaxNode.Kind.STRING_PART) {
+            texts.add(node.location().line() + ": " + node.value().orElseThrow());
+        }
+        node.children().reversed().forEach(pending::push);
+    }
+    return texts;
+}
+```
+
+On `hero`, it lists `11: The hero wakes up`.
+
 ## A reference for modders
 
 `engine.definitions()` lists everything the engine offers scripts, from the definitions the compiler resolves names

@@ -131,27 +131,37 @@ class SourceAnalysisTest {
         var analysis = analyze("game.script", GAME);
         var root = analysis.syntaxTree();
 
-        assertThat(root.kind()).isEqualTo("ModuleSyntax");
+        assertThat(root.kind()).isEqualTo(SyntaxNode.Kind.MODULE);
         assertThat(root.location().startOffset()).isZero();
         assertThat(root.location().endOffset()).isEqualTo(GAME.length());
         assertThat(root.children())
                 .extracting(SyntaxNode::kind)
                 .containsExactly(
-                        "ModuleImport",
-                        "FromImport",
-                        "StructDeclaration",
-                        "EnumDeclaration",
-                        "ConstantDeclaration",
-                        "VariableDeclaration",
-                        "FunctionDeclaration",
-                        "EventHandler");
+                        SyntaxNode.Kind.MODULE_IMPORT,
+                        SyntaxNode.Kind.FROM_IMPORT,
+                        SyntaxNode.Kind.STRUCT_DECLARATION,
+                        SyntaxNode.Kind.ENUM_DECLARATION,
+                        SyntaxNode.Kind.CONSTANT_DECLARATION,
+                        SyntaxNode.Kind.VARIABLE_DECLARATION,
+                        SyntaxNode.Kind.FUNCTION_DECLARATION,
+                        SyntaxNode.Kind.EVENT_HANDLER);
         var point = root.children().get(2);
         assertThat(textOf(GAME, point.location())).startsWith("struct Point {").endsWith("}");
         assertThat(point.children())
                 .extracting(SyntaxNode::kind)
-                .containsExactly("FieldDeclaration", "FieldDeclaration", "FunctionDeclaration", "OperatorDeclaration");
+                .containsExactly(
+                        SyntaxNode.Kind.NAME,
+                        SyntaxNode.Kind.FIELD_DECLARATION,
+                        SyntaxNode.Kind.FIELD_DECLARATION,
+                        SyntaxNode.Kind.FUNCTION_DECLARATION,
+                        SyntaxNode.Kind.OPERATOR_DECLARATION);
         assertNested(root);
-        assertThat(kindsIn(root)).contains("MatchArm", "FieldPattern", "ConstructionExpression", "InterpolatedString");
+        assertThat(kindsIn(root))
+                .contains(
+                        SyntaxNode.Kind.MATCH_ARM,
+                        SyntaxNode.Kind.FIELD_PATTERN,
+                        SyntaxNode.Kind.CONSTRUCTION_EXPRESSION,
+                        SyntaxNode.Kind.INTERPOLATED_STRING);
     }
 
     @Test
@@ -409,7 +419,11 @@ class SourceAnalysisTest {
                         tuple(SourceToken.Kind.IDENTIFIER, "next"),
                         tuple(SourceToken.Kind.IDENTIFIER, "until"));
         assertThat(kindsIn(analysis.syntaxTree()))
-                .contains("StartExpression", "WaitStatement", "WaitUntilStatement", "WaitExpression");
+                .contains(
+                        SyntaxNode.Kind.START_EXPRESSION,
+                        SyntaxNode.Kind.WAIT_STATEMENT,
+                        SyntaxNode.Kind.WAIT_UNTIL_STATEMENT,
+                        SyntaxNode.Kind.WAIT_EXPRESSION);
         for (var needle : List.of("ask(n", "ask(2)")) {
             var symbol = symbolAt(analysis, text, needle, 0);
             assertThat(symbol)
@@ -633,8 +647,8 @@ class SourceAnalysisTest {
         }
     }
 
-    private static List<String> kindsIn(SyntaxNode node) {
-        var kinds = new ArrayList<String>();
+    private static List<SyntaxNode.Kind> kindsIn(SyntaxNode node) {
+        var kinds = new ArrayList<SyntaxNode.Kind>();
         kinds.add(node.kind());
         for (var child : node.children()) {
             kinds.addAll(kindsIn(child));

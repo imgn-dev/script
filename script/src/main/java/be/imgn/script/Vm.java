@@ -119,7 +119,7 @@ public final class Vm {
         requireNonNull(source, "source");
         var moduleName = source.moduleName();
         runtime.requireNameIsFree(moduleName);
-        var module = engine.compileModule(source, moduleName, runtime.globals().scope());
+        var module = engine.compileModule(source, moduleName, runtime.globals().snapshot());
         runtime.install(module.compilationResult());
         return module;
     }

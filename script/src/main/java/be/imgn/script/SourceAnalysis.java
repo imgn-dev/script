@@ -31,10 +31,11 @@ public final class SourceAnalysis {
     private final SymbolRecorder symbols;
 
     SourceAnalysis(Source source, Analysis analysis) {
+        var parsed = analysis.parsed();
         this.source = source;
-        this.text = analysis.source();
-        this.tokens = SourceTokens.of(text, analysis.tokens(), analysis.comments());
-        this.syntaxTree = SyntaxTrees.of(analysis.syntax());
+        this.text = parsed.text();
+        this.tokens = SourceTokens.of(text, parsed.tokens(), parsed.comments());
+        this.syntaxTree = SyntaxTrees.of(parsed.syntax());
         this.diagnostics = DiagnosticOrder.sorted(analysis.diagnostics());
         this.symbols = analysis.symbols();
     }
@@ -56,7 +57,8 @@ public final class SourceAnalysis {
         return tokens;
     }
 
-    /// Returns the syntax tree of the source, whose root, of kind `ModuleSyntax`, spans the whole source.
+    /// Returns the syntax tree of the source, whose root, of kind [SyntaxNode.Kind#MODULE], spans the whole source.
+    /// The tree is stable API: its kinds, roles and attributes are documented by [SyntaxNode].
     ///
     /// @return the root of the tree
     /// @since 0.1.0

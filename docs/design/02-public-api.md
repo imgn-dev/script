@@ -373,6 +373,20 @@ What an engine forbids its modules (5.8) adds:
   `globalDeclarations` makes `global` E0318, at `global`; an import outside its module's rule is E0319, at the
   imported module's name (language 2, 11.3).
 
+The syntax tree as stable API, and the analysis of a compiled source (3.8), add:
+
+- **The tree.** `SyntaxNode` becomes a final class: `kind()`, now the enum `SyntaxNode.Kind` (one constant per
+  construct; the `String` kind is gone), `role()`, an `Optional<SyntaxNode.Role>`, its role in its parent, empty for
+  the root, `location()`, `children()`, `child(Role)`, an `Optional<SyntaxNode>`, and `children(Role)`, `text()`, an
+  `Optional<String>`, the name or the operator a node writes, `value()`, an `Optional<Object>`, a literal's value,
+  and `flags()`, a `Set<SyntaxNode.Flag>`; a public constructor with all seven, which rejects a value that is no
+  literal's (`IllegalArgumentException`); equality by value, children included.
+- **The analysis of a compiled source.** `CompiledModule.analysis()`, the `SourceAnalysis` `analyze` gives for the
+  same source against the definitions it was compiled against, built when first asked, and
+  `CompilationException.analyses()`, those of the sources compiled, empty for a snippet and after Java serialization.
+- **Changed behaviour.** `Vm.load` compiles against a snapshot of the VM's definitions, as `compile(source,
+  definitions())` does, so that its module's analysis is checked against definitions that do not change.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).

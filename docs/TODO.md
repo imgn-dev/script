@@ -15,14 +15,11 @@ the owner's request of 2026-12-17.
 
 Numbers are those of the list. D6 above is its number 6.
 
-4. The `SourceAnalysis` of a source from the result of compiling it, so that a host parses once.
-5. Syntax node kinds as public, stable API, with named children.
 6. A trap's full position (line, column, offsets), the name of its source, and a `Diagnostic` from a trap.
 7. Typed readers: a non-null `vm.value` that throws when absent, and `vm.values` for a list of structs.
 9. `declareEnum(Class)`, which exposes every constant.
 10. A check, without a VM, of an exported function against a host functional interface; constants for the built-in
     types of `TypeInfo`.
-11. Literal values in the syntax tree: a string's decoded value, a field initialiser's field name.
 12. Declaring a non-public type through a `MethodHandles.Lookup`.
 
 ## J. Delivery (must before the game's release)

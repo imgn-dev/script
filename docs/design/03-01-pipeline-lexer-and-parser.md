@@ -28,10 +28,11 @@ column are computed from a line-start table on demand). Invalid characters, unte
 malformed or out-of-range literals become diagnostics plus an error token, and lexing continues.
 
 *(M9)* Comments are skipped, and their text is no token. For the editor API (3.8), `Lexer.tokenizeKeepingComments`
-also returns the span of each comment, an unterminated block comment included; `tokenize`, which `compile` calls,
-keeps none.
+also returns the span of each comment, an unterminated block comment included; every module compilation calls it
+(`ParsedModule.parse`), so that a compiled module's analysis has its comments; `tokenize`, which snippets call, keeps
+none.
 
-### 3.2 Parser *(M0, syntax tree exposed M9)*
+### 3.2 Parser *(M0, syntax tree exposed M9, stable after M10)*
 
 Hand-written recursive descent with precedence climbing for binary operators. The syntax tree is a set of records
 implementing sealed interfaces (`Expression`, `Statement`, `Declaration`, `Pattern` and `TypeSyntax`), each with
@@ -42,9 +43,9 @@ the end of the file, or where a line starts with a top-level `fn` or `export`; a
 body or to the next declaration, and the function stays declared, so its calls report nothing more (M1). A missing `;`
 before a token on a new line is reported and parsing resumes at that token. No syntax error is reported in a statement
 that contains a token the lexer already rejected. After an unterminated string, which the lexer ends at the end of
-its line, parsing resumes on the next line. The editor API exposes the tree as generic `SyntaxNode`s (M9, 3.8), one per
-record, spanning its own span or, for the few records without one (`IfArm`, `MapEntry`), what it holds; so every node
-keeps its exact span.
+its line, parsing resumes on the next line. The editor API exposes the tree as `SyntaxNode`s, stable API (3.8): one per
+construct, of a kind, with its parts by role, spanning its record's span or, for the few records without one (`IfArm`,
+`MapEntry`), what it holds; so every node keeps its exact span.
 
 *(M4)* The grammar of data types is in [language 16](../language/16-grammar-summary.md).
 

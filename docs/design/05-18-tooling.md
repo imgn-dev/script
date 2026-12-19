@@ -5,11 +5,12 @@ holds, and **change notifications** on variables. Both use one walker over value
 **timing**, measures what each module and each entry point consumes (5.18.3), and the **console** runs snippets of any
 result type in the global scope or in a module's, showing their results as inspection text (5.18.4). Editors read a
 module's source rather than a VM, through the editor API (3.8). On an engine without the built-in generator (5.14), the
-console reports `random` as E0314 like any snippet, and the editor API offers no `random` to complete or hover. A tool
-that documents the host's API rather than a module, such as a generated reference for modders or an editor's library
-pane, reads `Engine.definitions()` or `Vm.definitions()` (5.15): everything scripts reach, by name, with script types
-and the host's descriptions. `SymbolInfo` does not carry descriptions: a hover that wants one looks the symbol's path
-up in that listing.
+console reports `random` as E0314 like any snippet, and the editor API offers no `random` to complete or hover. A host
+that checks its content in scripts reads their syntax tree, stable API, from the analysis of each compiled module
+(`CompiledModule.analysis()`, 3.8), without parsing the sources again. A tool that documents the host's API rather
+than a module, such as a generated reference for modders or an editor's library pane, reads `Engine.definitions()` or
+`Vm.definitions()` (5.15): everything scripts reach, by name, with script types and the host's descriptions.
+`SymbolInfo` does not carry descriptions: a hover that wants one looks the symbol's path up in that listing.
 
 #### 5.18.1 Inspection
 

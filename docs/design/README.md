@@ -22,13 +22,13 @@ subsection instead; the introduction of each is in the file of its first subsect
 - [2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7, M8, M9, M10; shape for all milestones)*](02-public-api.md)
 - [3. Compiler pipeline](03-01-pipeline-lexer-and-parser.md)
   - [3.1 Lexer *(M0, comment spans M9)*](03-01-pipeline-lexer-and-parser.md)
-  - [3.2 Parser *(M0, syntax tree exposed M9)*](03-01-pipeline-lexer-and-parser.md)
+  - [3.2 Parser *(M0, syntax tree exposed M9, stable after M10)*](03-01-pipeline-lexer-and-parser.md)
   - [3.3 Binder and checker *(M0, grows every milestone)*](03-03-binder-and-checker.md)
   - [3.4 Lowering *(M1, M4, M5, M10)*](03-04-lowering.md)
   - [3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4, collections M5, metering M8, coroutines M10)*](03-05-emitter.md)
   - [3.6 Diagnostics *(M0, rendering M1, source order M2)*](03-06-diagnostics.md)
   - [3.7 Pattern analysis *(M4)*](03-07-pattern-analysis.md)
-  - [3.8 Editor API *(M9, M10)*](03-08-editor-api.md)
+  - [3.8 Editor API *(M9, M10; stable tree and compiled sources after M10)*](03-08-editor-api.md)
 - [4. Data layout *(M4, M5, M6, M8, M9, M10)*](04-data-layout.md)
   - 4.1 Scalarisation of structs and sum types *(M4)*
   - 4.2 Structure-of-arrays storage *(M5, M6, M8, M9)*

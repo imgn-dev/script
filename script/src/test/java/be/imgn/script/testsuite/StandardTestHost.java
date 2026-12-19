@@ -17,6 +17,7 @@ import be.imgn.script.internal.compiler.BatchCompiler;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.GeneratedClass;
+import be.imgn.script.internal.compiler.ModuleCompilation;
 import be.imgn.script.internal.runtime.MeteringAudit;
 import be.imgn.script.internal.runtime.SandboxAudit;
 import be.imgn.script.internal.runtime.StateSchemaAgreement;
@@ -439,8 +440,8 @@ final class StandardTestHost {
             section.setup().forEach(this::perform);
             batch.add(new BatchCompiler.BatchSource(Source.of(sourceName, section.text()), section.moduleName()));
         }
-        var results = BatchCompiler.compileAll(
-                batch, runtime.globals().scope(), runtime.engineState().compilerSettings());
+        var results = results(BatchCompiler.compileAll(
+                batch, runtime.globals().scope(), runtime.engineState().compilerSettings()));
         var compiles = true;
         for (var compiled : results) {
             diagnostics.addAll(compiled.diagnostics());
@@ -618,10 +619,10 @@ final class StandardTestHost {
     /// must leave it as it was, saving the same bytes, and the file goes on in it.
     private boolean reloadBatch(List<TestScript.BatchSection> batch) {
         batch.getFirst().setup().forEach(this::perform);
-        var results = BatchCompiler.compileReload(
+        var results = results(BatchCompiler.compileReload(
                 batchSources(batch, new LinkedHashMap<>()),
                 runtime.globals().scope(),
-                runtime.engineState().compilerSettings());
+                runtime.engineState().compilerSettings()));
         if (!acceptCompiled(results, runtime)) {
             return false;
         }
@@ -667,10 +668,10 @@ final class StandardTestHost {
         var bindings = bindingsOfRestore(target, targetArrays, setup);
         var targetRuntime = ApiAccess.factory().runtimeOf(target);
         var sources = new LinkedHashMap<>(moduleSources);
-        var results = BatchCompiler.compileAll(
+        var results = results(BatchCompiler.compileAll(
                 batchSources(batch, sources),
                 targetRuntime.globals().scope(),
-                targetRuntime.engineState().compilerSettings());
+                targetRuntime.engineState().compilerSettings()));
         if (!acceptCompiled(results, targetRuntime)) {
             return false;
         }
@@ -747,6 +748,10 @@ final class StandardTestHost {
     /// Returns the sources of a batch's compilation: the modules of `sources`, the texts of installed modules by
     /// name, with each section of `batch` replacing the text of its module or added after them, and each
     /// `// restore: name removed` section removing its module; `sources` is updated so.
+    private static List<CompilationResult> results(List<ModuleCompilation> compilations) {
+        return compilations.stream().map(ModuleCompilation::result).toList();
+    }
+
     private List<BatchCompiler.BatchSource> batchSources(
             List<TestScript.BatchSection> batch, Map<String, Source> sources) {
         for (var section : batch) {

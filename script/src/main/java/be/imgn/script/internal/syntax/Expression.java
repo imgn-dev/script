@@ -114,10 +114,15 @@ public sealed interface Expression {
 
     /// A string with interpolations, `"hp: ${hp}"` (design 6.5): `pieces` has one more element than `parts`, and the
     /// value is the first piece, then each part followed by the next piece.
-    record InterpolatedString(List<String> pieces, List<Expression> parts, SourceSpan span) implements Expression {
+    ///
+    /// @param pieceSpans where each piece is written, with the quote, `${` or `}` that bounds it: the span of its
+    ///     token
+    record InterpolatedString(List<String> pieces, List<SourceSpan> pieceSpans, List<Expression> parts, SourceSpan span)
+            implements Expression {
 
         public InterpolatedString {
             pieces = List.copyOf(pieces);
+            pieceSpans = List.copyOf(pieceSpans);
             parts = List.copyOf(parts);
         }
     }

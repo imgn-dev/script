@@ -5,9 +5,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.FunctionDeclaration;
 import be.imgn.script.internal.syntax.ImportDeclaration;
-import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.ModuleSyntax;
-import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.syntax.Statement;
@@ -43,6 +41,10 @@ public final class BatchCompiler {
     private static final int NOT_REACHED = -1;
 
     private final List<BatchSource> sources;
+
+    /// Each source lexed and parsed, once: for its imports and publications, then to compile it.
+    private final List<ParsedModule> parsed = new ArrayList<>();
+
     private final List<List<Import>> imports = new ArrayList<>();
 
     /// The modules of the batch that publish each path, in the order of their module names, by path. Only looked up.
@@ -57,7 +59,9 @@ public final class BatchCompiler {
             indexes.put(sources.get(index).moduleName(), index);
         }
         for (var source : sources) {
-            var syntax = parse(source.source());
+            var parsedSource = ParsedModule.parse(source.source());
+            parsed.add(parsedSource);
+            var syntax = parsedSource.syntax();
             imports.add(importsOf(syntax));
             for (var path : publishedNames(syntax)) {
                 publishers.computeIfAbsent(path, _ -> new ArrayList<>()).add(source.moduleName());
@@ -72,13 +76,13 @@ public final class BatchCompiler {
     ///
     /// @throws IllegalArgumentException if two sources are of the same module, or a source's module is
     ///     installed in `globals`
-    public static List<CompilationResult> compileAll(
+    public static List<ModuleCompilation> compileAll(
             List<BatchSource> sources, GlobalScope globals, CompilerSettings settings) {
         requireDistinctNewModules(sources, globals);
         var batch = new BatchCompiler(byModuleName(sources));
         var order = batch.dependencyOrder();
         if (order.size() < sources.size()) {
-            return batch.cycleResults();
+            return batch.notCompiled(batch.cycleResults(), globals, settings);
         }
         return batch.compileInOrder(order, globals, settings);
     }
@@ -90,7 +94,7 @@ public final class BatchCompiler {
     /// imports it is a cycle (E0304), and then nothing is compiled.
     ///
     /// @throws IllegalArgumentException if two sources are of the same module
-    public static List<CompilationResult> compileReload(
+    public static List<ModuleCompilation> compileReload(
             List<BatchSource> sources, GlobalScope globals, CompilerSettings settings) {
         var names = new HashSet<String>();
         var replaced = new HashSet<String>();
@@ -106,11 +110,11 @@ public final class BatchCompiler {
         var batch = new BatchCompiler(byModuleName(sources));
         var order = batch.dependencyOrder();
         if (order.size() < sources.size()) {
-            return batch.cycleResults();
+            return batch.notCompiled(batch.cycleResults(), globals, settings);
         }
         var cycles = batch.installedCycleResults(globals, replaced);
         if (!cycles.isEmpty()) {
-            return cycles;
+            return batch.notCompiled(cycles, globals, settings);
         }
         return batch.compileInOrder(order, new ReloadScope(globals, replaced), settings);
     }
@@ -200,13 +204,6 @@ public final class BatchCompiler {
         }
     }
 
-    /// Returns the syntax of the module `source`. Its diagnostics are left to its compilation.
-    private static ModuleSyntax parse(Source source) {
-        var text = new SourceText(source.name(), source.text());
-        var diagnostics = new DiagnosticBag(text);
-        return Parser.parse(text, Lexer.tokenize(text, diagnostics), diagnostics);
-    }
-
     /// Returns the names `syntax` publishes into the global scope with `export global` (milestone 6 design 7.2),
     /// each the path it publishes, in source order.
     private static List<String> publishedNames(ModuleSyntax syntax) {
@@ -270,28 +267,46 @@ public final class BatchCompiler {
         return imported;
     }
 
-    private List<CompilationResult> compileInOrder(
+    /// Compiles the sources in `order`, each against `globals` and the interfaces of the sources compiled before
+    /// it, in a scope of its own that does not change afterwards, so that its analysis checks it against the same.
+    private List<ModuleCompilation> compileInOrder(
             List<Integer> order, GlobalScope globals, CompilerSettings settings) {
-        var scope = new BatchScope(globals, publishers);
+        var compiled = new LinkedHashMap<String, ModuleInterface>();
         var failed = new HashSet<Integer>();
-        var results = new ArrayList<CompilationResult>();
+        var results = new ArrayList<ModuleCompilation>();
         for (var index : order) {
             if (batchImportsOf(index).stream().anyMatch(failed::contains)) {
                 failed.add(index);
                 continue;
             }
             var source = sources.get(index);
-            scope.compiling(source.moduleName(), orderedAfter(index));
-            var result = Compiler.compile(source.source(), source.moduleName(), scope, settings);
-            results.add(result);
-            var compiledInterface = result.moduleInterface();
+            var scope = new BatchScope(globals, publishers, compiled, source.moduleName(), orderedAfter(index));
+            var compilation =
+                    Compiler.compile(source.source(), parsed.get(index), source.moduleName(), scope, settings);
+            results.add(compilation);
+            var compiledInterface = compilation.result().moduleInterface();
             if (compiledInterface == null) {
                 failed.add(index);
             } else {
-                scope.add(compiledInterface);
+                compiled.put(compiledInterface.moduleName(), compiledInterface);
             }
         }
         return results;
+    }
+
+    /// Returns `results`, those of sources that were not compiled, as compilations without an analysis.
+    private List<ModuleCompilation> notCompiled(
+            List<CompilationResult> results, GlobalScope globals, CompilerSettings settings) {
+        var compilations = new ArrayList<ModuleCompilation>();
+        for (var result : results) {
+            var source = sources.stream()
+                    .filter(batchSource -> batchSource.moduleName().equals(result.moduleName()))
+                    .findFirst()
+                    .orElseThrow();
+            compilations.add(
+                    new ModuleCompilation(result, source.source(), source.moduleName(), null, globals, settings));
+        }
+        return compilations;
     }
 
     /// Returns the names of the modules of the batch the source `index` is ordered after: those it imports,

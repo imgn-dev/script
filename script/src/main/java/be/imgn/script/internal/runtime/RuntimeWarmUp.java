@@ -14,6 +14,7 @@ import be.imgn.script.internal.compiler.BatchCompiler.BatchSource;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.CompilerSettings;
+import be.imgn.script.internal.compiler.ModuleCompilation;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
@@ -1317,11 +1318,14 @@ final class RuntimeWarmUp {
         var moduleName = MODULE_NAME + "Entries";
         var importerName = MODULE_NAME + "Importer";
         var modules = BatchCompiler.compileAll(
-                List.of(
-                        new BatchSource(Source.of(importerName + ".script", IMPORTER_MODULE), importerName),
-                        new BatchSource(Source.of(moduleName + ".script", ENTRIES_MODULE), moduleName)),
-                runtime.globals().scope(),
-                CompilerSettings.PRODUCTION);
+                        List.of(
+                                new BatchSource(Source.of(importerName + ".script", IMPORTER_MODULE), importerName),
+                                new BatchSource(Source.of(moduleName + ".script", ENTRIES_MODULE), moduleName)),
+                        runtime.globals().scope(),
+                        CompilerSettings.PRODUCTION)
+                .stream()
+                .map(ModuleCompilation::result)
+                .toList();
         for (var compiled : modules) {
             if (compiled.hasErrors()) {
                 throw new IllegalStateException("the warm-up module does not compile: " + compiled.diagnostics());

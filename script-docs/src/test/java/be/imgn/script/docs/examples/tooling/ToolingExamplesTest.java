@@ -43,6 +43,13 @@ class ToolingExamplesTest {
     }
 
     @Test
+    void theTextsOfAModuleComeFromTheAnalysisOfItsCompilation() {
+        var module = engine.compile(Source.of("hero.script", script("hero.script")), engine.definitions());
+
+        assertThat(DevTools.texts(module)).containsExactly("11: The hero wakes up");
+    }
+
+    @Test
     void theEditorShowsSymbolsAndCompletions() {
         var analysis = tools.analyze("hero.script", script("hero.script"));
 

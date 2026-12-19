@@ -115,13 +115,13 @@ final class PatternParser {
     private Pattern parsePathPattern() {
         var first = tokens.current();
         var path = parsePath();
+        var span = first.span().to(tokens.previous().span());
         if (!tokens.statementHasError() && tokens.at(TokenKind.LEFT_PARENTHESIS)) {
-            return parseVariant(path, first);
+            return parseVariant(path, span);
         }
         if (!tokens.statementHasError() && tokens.at(TokenKind.LEFT_BRACE)) {
-            return parseStruct(path, first);
+            return parseStruct(path, span);
         }
-        var span = first.span().to(tokens.previous().span());
         return path.size() == 1 ? new BindingPattern(first.text(), span) : new PathPattern(path, span);
     }
 
@@ -187,9 +187,9 @@ final class PatternParser {
         return new TypePattern(type, binding.text(), name.span().to(binding.span()));
     }
 
-    /// Parses the parenthesised patterns of a variant pattern after its `path`, whose first token is `first`: any
+    /// Parses the parenthesised patterns of a variant pattern after its `path`, written at `pathSpan`: any
     /// number of patterns separated by `,`, with an optional trailing comma.
-    private Pattern parseVariant(List<String> path, Token first) {
+    private Pattern parseVariant(List<String> path, SourceSpan pathSpan) {
         tokens.advance();
         var arguments = new ArrayList<Pattern>();
         while (!tokens.at(TokenKind.RIGHT_PARENTHESIS) && !tokens.statementHasError()) {
@@ -200,13 +200,13 @@ final class PatternParser {
             tokens.advance();
         }
         var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
-        return new VariantPattern(path, arguments, first.span().to(closing.span()));
+        return new VariantPattern(path, pathSpan, arguments, pathSpan.to(closing.span()));
     }
 
-    /// Parses the field patterns of a struct pattern after its `path`, whose first token is `first`, from its `{`:
+    /// Parses the field patterns of a struct pattern after its `path`, written at `pathSpan`, from its `{`:
     /// fields separated by `,`, then optionally `..`, then `}`. After a syntax error inside the braces, the parser
     /// skips past their `}`, so that recovery does not take it for the end of an enclosing block.
-    private Pattern parseStruct(List<String> path, Token first) {
+    private Pattern parseStruct(List<String> path, SourceSpan pathSpan) {
         tokens.advance();
         var fields = new ArrayList<FieldPattern>();
         var rest = false;
@@ -232,14 +232,14 @@ final class PatternParser {
         if (!tokens.statementHasError()) {
             var closing = tokens.expect(TokenKind.RIGHT_BRACE);
             if (closing.kind() == TokenKind.RIGHT_BRACE) {
-                return new StructPattern(path, fields, rest, first.span().to(closing.span()));
+                return new StructPattern(path, pathSpan, fields, rest, pathSpan.to(closing.span()));
             }
         }
         if (!tokens.abandoned()) {
             tokens.skipRestOfBody();
         }
         return new StructPattern(
-                path, fields, rest, first.span().to(tokens.previous().span()));
+                path, pathSpan, fields, rest, pathSpan.to(tokens.previous().span()));
     }
 
     /// Parses a field of a struct pattern, `name` or `name: pattern`, or reports that none is there and returns

@@ -15,6 +15,7 @@ import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,16 +36,16 @@ import org.jspecify.annotations.Nullable;
 final class Completions {
 
     /// The constructs whose locals are visible only inside them.
-    private static final Set<String> SCOPE_KINDS = Set.of(
-            "Block",
-            "MatchArm",
-            "IfArm",
-            "Lambda",
-            "FunctionDeclaration",
-            "OperatorDeclaration",
-            "EventHandler",
-            "ForStatement",
-            "WhileStatement");
+    private static final Set<SyntaxNode.Kind> SCOPE_KINDS = EnumSet.of(
+            SyntaxNode.Kind.BLOCK,
+            SyntaxNode.Kind.MATCH_ARM,
+            SyntaxNode.Kind.IF_ARM,
+            SyntaxNode.Kind.LAMBDA,
+            SyntaxNode.Kind.FUNCTION_DECLARATION,
+            SyntaxNode.Kind.OPERATOR_DECLARATION,
+            SyntaxNode.Kind.EVENT_HANDLER,
+            SyntaxNode.Kind.FOR_STATEMENT,
+            SyntaxNode.Kind.WHILE_STATEMENT);
 
     private static final String FILLED = "filled";
 

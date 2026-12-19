@@ -62,9 +62,11 @@ public sealed interface Pattern {
     /// A struct or named variant with field patterns: `Point { x, y: 0.0, .. }`, `Outcome.Hit { damage, .. }`.
     ///
     /// @param path the names before `{`, one or more
+    /// @param pathSpan where the names are written, from the first to the last
     /// @param fields the field patterns in written order
     /// @param rest whether `..` ends the list, standing for the fields not listed
-    record StructPattern(List<String> path, List<FieldPattern> fields, boolean rest, SourceSpan span)
+    record StructPattern(
+            List<String> path, SourceSpan pathSpan, List<FieldPattern> fields, boolean rest, SourceSpan span)
             implements Pattern {
 
         public StructPattern {
@@ -83,8 +85,10 @@ public sealed interface Pattern {
     /// and any number of patterns; the binder checks them against the variant.
     ///
     /// @param path the names before `(`, one or more
+    /// @param pathSpan where the names are written, from the first to the last
     /// @param arguments the patterns between the parentheses, in written order
-    record VariantPattern(List<String> path, List<Pattern> arguments, SourceSpan span) implements Pattern {
+    record VariantPattern(List<String> path, SourceSpan pathSpan, List<Pattern> arguments, SourceSpan span)
+            implements Pattern {
 
         public VariantPattern {
             path = List.copyOf(path);
