@@ -249,8 +249,7 @@ public class RecordMappingTest {
             assertThatThrownBy(call::run)
                     .isInstanceOfSatisfying(ScriptTrap.class, trap -> {
                         assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
-                        assertThat(trap.scriptStackTrace().getFirst())
-                                .isEqualTo(new ScriptStackFrame("game", "game.script", "sum", 2));
+                        assertThat(trap.scriptStackTrace().getFirst()).hasToString("sum (game.script:2:11)");
                     })
                     .hasCauseExactlyInstanceOf(UnsupportedOperationException.class);
         }

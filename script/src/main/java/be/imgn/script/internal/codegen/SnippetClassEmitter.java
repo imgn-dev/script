@@ -59,7 +59,9 @@ public final class SnippetClassEmitter {
                 javaClasses,
                 classBuilder -> emitClass(classBuilder, snippet, linkage, metered, scopeModule));
         return new EmittedModule(
-                new GeneratedClass(CLASS_NAME, classBytes), linkage.requests(), linkage.valueCallTypes());
+                new GeneratedClass(CLASS_NAME, classBytes, snippet.source()),
+                linkage.requests(),
+                linkage.valueCallTypes());
     }
 
     private static void emitClass(

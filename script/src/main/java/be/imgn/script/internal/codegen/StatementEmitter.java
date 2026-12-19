@@ -6,6 +6,7 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.CharacterRange;
 import java.util.List;
 import java.util.Objects;
 
@@ -48,14 +49,30 @@ final class StatementEmitter {
                 emit(statements.get(index));
                 index++;
             } else {
+                var start = context.startPosition();
                 context.markLine(writes.getFirst().span());
                 collections.emitWholeElementStore(writes);
+                context.endPosition(start, writes.getFirst().span(), CharacterRange.FLAG_STATEMENT);
                 index += writes.size();
             }
         }
     }
 
+    /// Emits `statement`, recorded as a position of the method's code ([EmissionContext#endPosition]), except a
+    /// block, whose statements are, and a cleanup at a block's exit, which may emit nothing: a trap of the
+    /// statement's code that no expression inside it holds, such as a metered loop's charge at its head, reports
+    /// the statement's span.
     void emit(BoundStatement statement) {
+        if (statement instanceof BoundStatement.BlockStatement || statement instanceof BoundStatement.ExitCleanup) {
+            emitCode(statement);
+            return;
+        }
+        var start = context.startPosition();
+        emitCode(statement);
+        context.endPosition(start, statement.span(), CharacterRange.FLAG_STATEMENT);
+    }
+
+    private void emitCode(BoundStatement statement) {
         context.markLine(statement.span());
         switch (statement) {
             case BoundStatement.ExpressionStatement expressionStatement -> {

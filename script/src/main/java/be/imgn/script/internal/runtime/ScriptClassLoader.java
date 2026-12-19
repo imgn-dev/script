@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.runtime.support.LinkageProvider;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /// The class loader of one compiled script unit (`docs/design/05-03-class-loading.md` 5.3): it defines the unit's
 /// classes and holds its linkage table.
@@ -14,13 +15,20 @@ public final class ScriptClassLoader extends ClassLoader implements LinkageProvi
 
     private final List<Object> linkageTable;
     private final Map<String, Class<?>> visibleClasses;
+    private final @Nullable UnitPositions positions;
 
-    /// Creates the loader of the unit compiled from module `moduleName`, named `script:<moduleName>`, which resolves
-    /// `visibleClasses` by binary name: an immutable map, which the loaders of an engine share rather than copy.
-    public ScriptClassLoader(String moduleName, List<Object> linkageTable, Map<String, Class<?>> visibleClasses) {
+    /// Creates the loader of the unit compiled from module `moduleName`, named `script:<moduleName>`, which
+    /// resolves `visibleClasses` by binary name: an immutable map, which the loaders of an engine share rather than
+    /// copy. The unit's code stands at `positions`, `null` for a unit of no script source.
+    public ScriptClassLoader(
+            String moduleName,
+            List<Object> linkageTable,
+            Map<String, Class<?>> visibleClasses,
+            @Nullable UnitPositions positions) {
         super(ScriptStacks.LOADER_NAME_PREFIX + moduleName, null);
         this.linkageTable = List.copyOf(linkageTable);
         this.visibleClasses = visibleClasses;
+        this.positions = positions;
     }
 
     /// {@inheritDoc}
@@ -37,6 +45,12 @@ public final class ScriptClassLoader extends ClassLoader implements LinkageProvi
     /// Returns the unit's linkage table, an immutable list; for the checks of tests.
     public List<Object> linkageTable() {
         return linkageTable;
+    }
+
+    /// Returns the positions of the unit's code, which a trap's frames are resolved by (design 5.6), or `null`
+    /// for a unit the runtime generates, which has no script source.
+    public @Nullable UnitPositions positions() {
+        return positions;
     }
 
     /// Defines one of the unit's classes.

@@ -85,9 +85,9 @@ class ContentExamplesTest {
                 """)));
 
         assertThat(trap.render()).isEqualTo("""
-                crypt.script:3: no monster named 'skeletn'
-                    at wave (crypt.script:3)
-                    at <module initialiser> (crypt.script:5)
+                crypt.script:3:5: no monster named 'skeletn'
+                    at wave (crypt.script:3:5)
+                    at <module initialiser> (crypt.script:5:1)
                 """);
         assertThat(table.spawned()).containsExactly("skeleton");
     }

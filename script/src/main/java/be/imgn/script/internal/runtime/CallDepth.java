@@ -12,8 +12,9 @@ final class CallDepth {
 
     private CallDepth() {}
 
-    /// Returns the trap for `overflow`; its script stack trace is the overflow's.
-    static ScriptTrap trap(StackOverflowError overflow) {
-        return ApiAccess.factory().newScriptTrap(TrapKind.CALL_DEPTH_EXCEEDED, overflow);
+    /// Returns the trap for `overflow`; its script stack trace is the overflow's, the positions of its frames
+    /// those of the units `units` finds (design 5.6).
+    static ScriptTrap trap(StackOverflowError overflow, ScriptStacks.Units units) {
+        return ApiAccess.factory().newScriptTrap(TrapKind.CALL_DEPTH_EXCEEDED, overflow, units);
     }
 }

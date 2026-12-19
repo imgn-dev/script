@@ -2,8 +2,9 @@
 
 A trap is a `ScriptTrap` (a `RuntimeException`) with a `TrapKind`, a message, the module at fault, a script stack trace
 and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw them.
-The script stack trace is computed from the Java stack trace by keeping the frames whose class loader name marks a unit
-loader (5.3) and mapping them to module, function and line through the `SourceFile` and `LineNumberTable` attributes; a
+The script stack trace is computed from the Java stack by keeping the frames whose class loader name marks a unit
+loader (5.3) and mapping them to module, function and line through the `SourceFile` and `LineNumberTable` attributes,
+and to a position (below); a
 snippet's frames name `<snippet>` as module and function, and a module's `$initialize` and `$init$` methods `<module
 initialiser>`. *(M4)* A type's method `T$m` shows as `T.m`, an operator definition `T$operator$multiply$k` as
 `T.operator *`, and a host bridge `f$host` as `f`, left out when the frame it called is `f` itself (5.16). *(M6)* A
@@ -53,14 +54,57 @@ exceeded` takes its cause's trace, because it is created at the host entry after
 
 The message of a `java exception` trap names its cause: `java exception: ` followed by the exception's `toString()`, its
 class and message, so that a log line of the trap says what failed. A `HostFunctionException`, the host's way to report
-a problem of the script (5.19), gives its message alone. `ScriptTrap.location()` is the position of the innermost script
-frame, line only, since the `LineNumberTable` records no column, and `render()` writes `source:line: message` followed
-by one line per script frame, as a diagnostic of the script reads. The trap's kind is `JAVA_EXCEPTION` in both cases.
+a problem of the script (5.19), gives its message alone. The trap's kind is `JAVA_EXCEPTION` in both cases.
 
-A column would need a table from bytecode offsets to columns, kept beside the class so that its bytes and its hot paths
-stay as they are; but a `StackTraceElement` carries no bytecode offset, and `StackWalker`, which has one, cannot walk
-the trace of a cause created elsewhere, which `java exception` and `call depth exceeded` take. So the column is not
-recorded, rather than recorded for some traps only.
+**Positions (after M10).** Each script frame has a position, a `SourceLocation` as a diagnostic has: the span of what
+its code was running, in its unit's source. For the innermost frame it is the expression that trapped (the operator of
+a division, an indexing, the call of a host function or of a Java method), for an outer frame the call the next frame
+runs, and for code that no such expression holds (a metered loop's charge at its head) the statement around it.
+`ScriptTrap.location()` is the innermost frame's; `render()` writes `source:line:column: message` followed by one line
+per script frame, `f (source:line:column)`; and `diagnostic(code)` is the trap as an error under the host's code, with
+the trap's message, at that position, and the text of its line, which the trap took from the unit's source, so that a
+host never has to find the source a position lies in. The location names that source, and `moduleName()` the module,
+which tells a fault inside an imported module apart from the module being installed; the outer frames name the
+installing module's call. `diagnostic` is empty for a trap without a script frame (a deserialized trap, or one raised
+where no script code runs) and for one whose innermost frame has no known source (below).
+
+*Encoding.* The emitter records each statement and each expression that can trap (a call, checked integer arithmetic
+and negation, string concatenation, a conversion, an indexing, a runtime call or a collection helper, a Java field
+read, a record crossing, a new storage) in its method's `CharacterRangeTable` attribute, the one `javac -Xjcov`
+writes and the JVM ignores: one entry per expression, covering its code, operands included, with the source offsets
+of its span as its character positions (not `javac`'s packed lines and columns) and the flags `FLAG_STATEMENT` for a
+statement, `FLAG_INVOKE` for a call, 0 for another operation. An operator's span is its token and a Java method call's
+starts at the method's name, so a position starts on the line the `LineNumberTable` gives its code. No instruction is
+added: the code, its line numbers and the hot paths are unchanged, and a class file grows by 14 bytes per entry (the
+suite's unmetered class digests, 6, were rewritten once for it). The table is per method, its count a `u2`; each entry
+holds an instruction no other entry of its kind holds, in at most 65,535 bytes of code, so the count fits. A unit's
+`ScriptClassLoader` holds its source and its classes (`UnitPositions`), the classes already kept by the compiled
+module.
+
+*Resolution.* A trap created where its fault happened, every trap but the stack overflow fallback, takes its script
+frames by walking the stack with `StackWalker` rather than from its Java stack trace's elements, which carry no
+bytecode index: each frame gives its class, whose loader is the unit's, and its bytecode index. The walk reads at most
+1024 frames, the JVM's default depth of a stack trace, so a trap's frames are those its Java stack trace shows. Nothing
+is resolved while the trap is created: the frames are kept as the walk gave them, and resolved the first time the trap's
+stack is read; a method's entries are read from its class bytes then, once, and kept. A frame's position is the
+innermost entry that holds its index. So creating a trap costs a stack walk where it cost the stack trace's elements,
+and code that does not trap pays nothing.
+
+The `call depth exceeded` trap of the fallback is created at the host entry after the stack unwound, from the error's
+stack trace elements: the host entry finds a frame's unit through its VM (the module installed or being installed of
+the loader's name, `HostEntryState.units()`), and the frame, which has no bytecode index, its position by its line:
+the calls among the entries of its method that start on that line, from the first to the last, which is the call for an
+outer frame on a line of one call, and `fib(n - 1) + fib(n - 2)` for a line of two; else every entry on the line; else
+the line. A walked frame whose index lies in no entry, a function's prologue, is resolved by its line too. The frame of
+a unit the VM does not find by name, a snippet's (every snippet's loader has one name) or another VM's, keeps its line
+alone, with column 1 and offsets 0, and its trap has no diagnostic.
+
+*Alternative rejected.* Line numbers that index a per-class table of positions would resolve the fallback's frames as
+exactly as the others with no `StackWalker`, but a raw Java stack trace would then show indexes for script frames:
+`ScriptTrap` promises hosts a Java stack trace whose script frames have source names and lines, the brief asks for
+stack traces that point at script lines, and a debugger sets breakpoints and steps by those lines (5.3). A stack trace
+element also names no class loader object, so every frame, not only the fallback's, would need a registry from loader
+names to tables. The lines stay, and the positions live in the attribute the JVM ignores.
 
 **The function at fault and the entry point (after M10).** A trap names two `ScriptFunction` records, each a kind
 (`FUNCTION`, `LAMBDA`, `HANDLER`, `COROUTINE`, `INITIALIZER`, `SNIPPET`), a module and the name a frame gives it.

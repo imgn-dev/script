@@ -178,7 +178,7 @@ class TrapEntryPointTest {
 
     @Test
     void aTrapWithoutScriptFrameNamesNoFunction() {
-        var trap = new ScriptTrap(TrapKind.JAVA_EXCEPTION, new IllegalStateException("no script"), false);
+        var trap = new ScriptTrap(TrapKind.JAVA_EXCEPTION, new IllegalStateException("no script"), _ -> null);
 
         assertThat(trap.function()).isEqualTo(Optional.empty());
         assertThat(trap.entryPoint()).isEqualTo(Optional.empty());

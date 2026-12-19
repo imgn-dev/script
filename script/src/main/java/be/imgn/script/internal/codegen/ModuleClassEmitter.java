@@ -90,7 +90,9 @@ public final class ModuleClassEmitter {
                 javaClasses,
                 classBuilder -> emitClass(classBuilder, module, linkage, metered));
         return new EmittedModule(
-                new GeneratedClass(className, classBytes), linkage.requests(), linkage.valueCallTypes());
+                new GeneratedClass(className, classBytes, module.source()),
+                linkage.requests(),
+                linkage.valueCallTypes());
     }
 
     /// Builds the class `className` of a unit, which `unit` describes in messages, with `classBody`, for an engine

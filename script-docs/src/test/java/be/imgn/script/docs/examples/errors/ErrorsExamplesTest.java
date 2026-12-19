@@ -35,4 +35,24 @@ class ErrorsExamplesTest {
         assertThat(faults.faults())
                 .isEqualTo(Map.of(new ScriptFunction(ScriptFunction.Kind.FUNCTION, "shop", "reward"), 2));
     }
+
+    @Test
+    void aTrapWhileLoadingIsLoggedAsADiagnosticAtItsExpression() {
+        var vm = Engine.create().newVm(_ -> {});
+
+        faults.reportLoad(catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("shop.script", """
+                fn share(gold: i32, heroes: List<string>) -> i32 {
+                    return gold / heroes.length;
+                }
+                print(share(90, []));
+                """))));
+
+        assertThat(faults.log()).containsExactly("""
+                error[MOD01]: integer division by zero
+                 --> shop.script:2:17
+                  |
+                2 |     return gold / heroes.length;
+                  |                 ^
+                """);
+    }
 }

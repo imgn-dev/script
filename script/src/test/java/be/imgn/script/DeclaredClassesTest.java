@@ -167,8 +167,7 @@ class DeclaredClassesTest {
                 ScriptTrap.class, () -> vm.load(Source.of("arena.script", "print(1);\nlet h: Hero = nobody();")));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_RETURNED_NULL);
-        assertThat(trap.scriptStackTrace().getFirst())
-                .isEqualTo(new ScriptStackFrame("arena", "arena.script", "<module initialiser>", 2));
+        assertThat(trap.scriptStackTrace().getFirst()).hasToString("<module initialiser> (arena.script:2:15)");
         assertThat(printed).containsExactly("1");
     }
 

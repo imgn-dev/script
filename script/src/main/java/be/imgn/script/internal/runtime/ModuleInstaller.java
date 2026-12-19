@@ -31,7 +31,7 @@ final class ModuleInstaller {
             List<GeneratedClass> classes,
             List<Object> linkageTable,
             Map<String, Class<?>> visibleClasses) {
-        var loader = new ScriptClassLoader(unitName, linkageTable, visibleClasses);
+        var loader = new ScriptClassLoader(unitName, linkageTable, visibleClasses, UnitPositions.of(classes));
         var unitModule = loader.getUnnamedModule();
         // The support package stays unexported; only this unit's code may use it. On the class path both calls are
         // no-ops, since everything is in unnamed modules.

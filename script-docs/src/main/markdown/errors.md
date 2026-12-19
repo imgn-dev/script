@@ -70,7 +70,7 @@ body changes the collection it iterates), W0008 (a lambda that keeps an old valu
 
 Some faults can only happen while the script runs: an `i32` division by zero, an index out of range, a missing map
 key. Each is a **trap**: it ends the call the game made into the script, and the game [receives
-it](embedding.md#calling-scripts) with the script's stack, module, function and line for each frame:
+it](embedding.md#calling-scripts) with the script's stack, module, function and position for each frame:
 
 ```script trap
 fn share(gold: i32, heroes: List<string>) -> i32 {
@@ -103,13 +103,37 @@ A call of `shop.reward` that traps in its helper `share` logs `shop.reward faile
 The kinds of traps, like the diagnostic codes, are a stable list: a kind keeps its meaning, and later versions may add
 kinds.
 
-A host function that rejects what a script passed it, such as a monster name the game does not know, throws a
-[`HostFunctionException`](api:be.imgn.script.HostFunctionException): the trap's message is then the game's own, shown
-at the script's line by `ScriptTrap.render()`:
+Each frame of the stack has a position, as a diagnostic has: the line, the column and the span of what its code was
+running. The innermost frame's, `location()`, is the expression that trapped, here the `/` of `share`; the others are
+the calls that led there. A game that loads mods can report a trap as it reports their compile errors: `diagnostic`
+gives the trap as a [`Diagnostic`](api:be.imgn.script.Diagnostic) under a code of the game's, at that position, in the
+source it lies in:
+
+```java
+void reportLoad(ScriptTrap trap) {
+    log.add(trap.diagnostic("MOD01").map(Diagnostic::render).orElseGet(trap::render));
+}
+```
 
 ```text
-crypt.script:3: no monster named 'skeletn'
-    at wave (crypt.script:3)
+error[MOD01]: integer division by zero
+ --> shop.script:2:17
+  |
+2 |     return gold / heroes.length;
+  |                 ^
+```
+
+That source may be another module's than the one being loaded, when the trap lies in a function the mod imports:
+`moduleName()` names the module whose code trapped, and the outer frames the mod's call. A trap without a script
+frame has no diagnostic, nor has a runaway recursion's whose source the VM cannot find, such as a snippet's.
+
+A host function that rejects what a script passed it, such as a monster name the game does not know, throws a
+[`HostFunctionException`](api:be.imgn.script.HostFunctionException): the trap's message is then the game's own, shown
+at the script's call by `ScriptTrap.render()`:
+
+```text
+crypt.script:3:5: no monster named 'skeletn'
+    at wave (crypt.script:3:5)
 ```
 
 Any other Java exception traps with `java exception`, the message naming the exception. The

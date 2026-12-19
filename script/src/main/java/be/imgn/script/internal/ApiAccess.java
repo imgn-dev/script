@@ -17,6 +17,7 @@ import be.imgn.script.StateMismatchException;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.compiler.CompilationResult;
+import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.save.evolution.Answer;
 import java.lang.invoke.MethodHandles;
@@ -74,8 +75,9 @@ public final class ApiAccess {
         /// value of a failed installation (milestone 6 design 2.5, 8).
         ScriptTrap newScriptTrap(TrapKind kind, String moduleName);
 
-        /// Creates a trap whose script frames come from `cause`, the error raised where the fault happened.
-        ScriptTrap newScriptTrap(TrapKind kind, Throwable cause);
+        /// Creates a trap whose script frames come from `cause`, the error raised where the fault happened, their
+        /// positions from the units `units` finds (design 5.6).
+        ScriptTrap newScriptTrap(TrapKind kind, Throwable cause, ScriptStacks.Units units);
 
         /// Creates a trap caused by `cause` whose script frames come from the stack where it is created: for a fault
         /// raised while the script frames that caused it are still on the stack (milestone 2 design 9).

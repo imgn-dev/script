@@ -40,9 +40,8 @@ class JavaCallTrapsTest {
                         Failing.StacklessException.class,
                         cause -> assertThat(cause.getStackTrace()).isEmpty());
         assertThat(trap.scriptStackTrace())
-                .containsExactly(
-                        new ScriptStackFrame("deep", "deep.script", "dig", 4),
-                        new ScriptStackFrame("deep", "deep.script", "<module initialiser>", 6));
+                .map(ScriptStackFrame::toString)
+                .containsExactly("dig (deep.script:4:10)", "<module initialiser> (deep.script:6:1)");
     }
 
     @Test
@@ -70,7 +69,6 @@ class JavaCallTrapsTest {
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
         assertThat(trap.getCause()).isNull();
         assertThat(trap.moduleName()).isEqualTo("bomb");
-        assertThat(trap.scriptStackTrace().getFirst())
-                .isEqualTo(new ScriptStackFrame("bomb", "bomb.script", "explode", 3));
+        assertThat(trap.scriptStackTrace().getFirst()).hasToString("explode (bomb.script:3:13)");
     }
 }

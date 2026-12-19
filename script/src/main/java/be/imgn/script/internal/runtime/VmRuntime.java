@@ -234,6 +234,7 @@ public final class VmRuntime {
         this.faults = new ModuleFaults(dispatches, this::indexOfInstalled);
         this.entryState = new HostEntryState(
                 registers, pinStack, this::countRoots, meter, dispatches, faults, this::recountCoroutines);
+        entryState.findUnitsWith(this::positionsOfUnit);
         this.unitDefiner = unitDefiner;
         this.dependantRegistrar = dependantRegistrar;
         this.globals = new GlobalState(engineState.definitions());
@@ -1897,6 +1898,18 @@ public final class VmRuntime {
     /// Returns the roots of the VM's state (milestone 8 design TX4): what its saves, recounts and transactions read.
     VmRoots roots() {
         return new VmRoots(this, modulesByName, pendingSubscriptions);
+    }
+
+    /// Returns the positions of the unit of the module installed, or being installed, whose class loader is named
+    /// `loaderName`, `null` if there is none (design 5.6): what the frames of a `call depth exceeded` trap made
+    /// from a stack overflow are resolved by. A snippet's unit is not found, every snippet's loader having one
+    /// name.
+    private @Nullable UnitPositions positionsOfUnit(String loaderName) {
+        if (!loaderName.startsWith(ScriptStacks.LOADER_NAME_PREFIX)) {
+            return null;
+        }
+        var module = modulesByName.get(loaderName.substring(ScriptStacks.LOADER_NAME_PREFIX.length()));
+        return module == null ? null : module.loader().positions();
     }
 
     /// Returns the state the VM's host entries keep: its pin stack and whether its counts are dirty; for the checks of

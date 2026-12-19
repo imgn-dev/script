@@ -126,11 +126,10 @@ carets as the compiler's do (3.6). The source must be the one the location names
 **Host function failures.** A `JAVA_EXCEPTION` trap's message is `java exception: ` followed by the cause's
 `toString()`, its class and message, so that the trap alone says what failed. A `HostFunctionException` is the host's
 way to report a problem of the script, such as an unknown monster name: the trap's message is then the exception's
-message alone. `ScriptTrap.location()` is the innermost script frame's position, and `render()` gives `source:line:
-message` followed by the script stack trace, one frame a line. The position has the line only: a frame's position comes
-from the line number table of the generated class (5.6), which records no columns, and a column for every call would
-need a table of its own in each class. The trap's kind stays `JAVA_EXCEPTION` either way: only the message tells the two
-apart.
+message alone. `ScriptTrap.location()` is the innermost script frame's position, the span of the host function's
+call (5.6), `render()` gives `source:line:column: message` followed by the script stack trace, one frame a line, and
+`diagnostic(code)` the trap as an error at that span, with its source line. The trap's kind stays `JAVA_EXCEPTION`
+either way: only the message tells the two apart.
 
 **Known limits.** A `Map` crosses to the host only. Host functions take collections, never return them, and take no
 `Option` and no enum mapped with `mapEnum`. A constant that is not exported reports that the module exports no constant

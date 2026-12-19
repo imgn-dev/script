@@ -235,10 +235,10 @@ class HostContentTest {
 
         assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
         assertThat(trap).hasMessage("no monster named 'skeletn'").hasCauseInstanceOf(HostFunctionException.class);
-        assertThat(trap.location()).contains(new SourceLocation("monsters/skeleton.script", 11, 1, 0, 0));
+        assertThat(trap.location()).contains(new SourceLocation("monsters/skeleton.script", 11, 48, 572, 583));
         assertThat(trap.render()).isEqualTo("""
-                        monsters/skeleton.script:11: no monster named 'skeletn'
-                            at summon (monsters/skeleton.script:11)
+                        monsters/skeleton.script:11:48: no monster named 'skeletn'
+                            at summon (monsters/skeleton.script:11:48)
                         """);
     }
 
@@ -252,8 +252,9 @@ class HostContentTest {
         assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
         assertThat(trap).hasMessage("java exception: java.lang.IllegalStateException: a name is needed");
         assertThat(trap.render())
-                .startsWith("monsters/skeleton.script:11: java exception: java.lang.IllegalStateException: a name is "
-                        + "needed\n");
+                .startsWith(
+                        "monsters/skeleton.script:11:48: java exception: java.lang.IllegalStateException: a name is "
+                                + "needed\n");
     }
 
     @Test
@@ -268,7 +269,8 @@ class HostContentTest {
                                 + "let a = summon(\"skeletn\");")));
 
         assertThat(trap.location()).map(SourceLocation::line).contains(2);
-        assertThat(trap.render()).startsWith("monsters/skeleton.script:2: no monster named 'skeletn'\n    at summon ");
+        assertThat(trap.render())
+                .startsWith("monsters/skeleton.script:2:12: no monster named 'skeletn'\n    at summon ");
         assertThat(trap.render().lines()).hasSize(1 + trap.scriptStackTrace().size());
     }
 

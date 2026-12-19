@@ -12,6 +12,10 @@ scope-end label is always bound, even after code that cannot complete, since the
 an unbound label. Slots are allocated in stack order and reused after their block ends; every M1 value takes one
 slot, and a compound local one per scalar, each with its own entry (`p$x`, 4.1).
 
+Each method also gets a `CharacterRangeTable` (after M10): an entry per statement and per expression that can trap,
+over the range of its code, holding the source offsets of its span, from which a trap resolves the position of each
+script frame by its bytecode index (5.6). It adds no instruction, and the JVM ignores it.
+
 The integer operators that can trap, the `i32` and `i64` `+ - * / %` and unary `-`, are each an `invokestatic` of
 `IntegerArithmetic` or `LongArithmetic` after a line entry at the operator (`ArithmeticEmitter`), so that a trap names
 the operator's line; the JIT inlines the helpers, and those of `i32` use the intrinsic `Math.addExact` and its

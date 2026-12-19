@@ -239,10 +239,9 @@ class ModuleFoldersTest {
 
         assertThat(trap.moduleName()).isEqualTo("monsters.skeleton");
         assertThat(trap.scriptStackTrace())
-                .containsExactly(
-                        new ScriptStackFrame("monsters.skeleton", "monsters/skeleton.script", "hit", 2),
-                        new ScriptStackFrame("game", "game.script", "run", 2));
-        assertThat(trap.scriptStackTrace().getFirst()).hasToString("hit (monsters/skeleton.script:2)");
+                .map(ScriptStackFrame::toString)
+                .containsExactly("hit (monsters/skeleton.script:2:15)", "run (game.script:2:33)");
+        assertThat(trap.scriptStackTrace().getFirst().moduleName()).isEqualTo("monsters.skeleton");
         assertThat(trap.getStackTrace()).anySatisfy(element -> {
             assertThat(element.getClassLoaderName()).isEqualTo("script:monsters.skeleton");
             assertThat(element.getClassName()).isEqualTo("script.monsters.skeleton");

@@ -2370,7 +2370,7 @@ final class RuntimeWarmUp {
             results.add(trap.moduleName());
         }
         addOrTrapKind(results, () -> Strings.substring("", 1, 0));
-        results.add(CallDepth.trap(new StackOverflowError()).scriptStackTrace());
+        results.add(CallDepth.trap(new StackOverflowError(), _ -> null).scriptStackTrace());
         warmUpJavaBoundary(results);
         warmUpJavaConversions(results);
         if (results.contains(null)) {

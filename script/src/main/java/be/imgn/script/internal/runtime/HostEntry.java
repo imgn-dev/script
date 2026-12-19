@@ -65,7 +65,9 @@ final class HostEntry {
         try {
             var lookup = MethodHandles.lookup();
             CALL_DEPTH_TRAP = lookup.findStatic(
-                    CallDepth.class, "trap", MethodType.methodType(ScriptTrap.class, StackOverflowError.class));
+                    CallDepth.class,
+                    "trap",
+                    MethodType.methodType(ScriptTrap.class, StackOverflowError.class, ScriptStacks.Units.class));
             ENTER = lookup.findVirtual(HostEntryState.class, "enter", MethodType.methodType(int.class));
             EXIT = lookup.findVirtual(HostEntryState.class, "exit", MethodType.methodType(void.class, Throwable.class));
             ENTER_METERED = lookup.findVirtual(
@@ -181,7 +183,8 @@ final class HostEntry {
             MethodHandle target, HostEntryState state, MethodHandle enter, @Nullable ScriptFunction function) {
         var type = target.type();
         var trap = MethodHandles.filterReturnValue(
-                CALL_DEPTH_TRAP, MethodHandles.throwException(type.returnType(), ScriptTrap.class));
+                MethodHandles.insertArguments(CALL_DEPTH_TRAP, 1, state.units()),
+                MethodHandles.throwException(type.returnType(), ScriptTrap.class));
         var overflowHandler = MethodHandles.dropArguments(trap, 1, type.parameterList());
         var trapping = MethodHandles.catchException(target, StackOverflowError.class, overflowHandler);
         // (int, A...)R: the target, after the pin stack's depth on entry.

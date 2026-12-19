@@ -140,13 +140,13 @@ fn wave() {
 wave();
 ```
 
-`ScriptTrap.render()` gives the trap as a diagnostic at the script's line, then the script's stack; `location()` gives
-the line alone, for an editor to jump to:
+`ScriptTrap.render()` gives the trap as a diagnostic at the script's call, then the script's stack; `location()` gives
+the call's position, its line, column and span, for an editor to jump to:
 
 ```text
-crypt.script:3: no monster named 'skeletn'
-    at wave (crypt.script:3)
-    at <module initialiser> (crypt.script:5)
+crypt.script:3:5: no monster named 'skeletn'
+    at wave (crypt.script:3:5)
+    at <module initialiser> (crypt.script:5:1)
 ```
 
 Any other exception a host function throws traps too, its message naming the exception, as

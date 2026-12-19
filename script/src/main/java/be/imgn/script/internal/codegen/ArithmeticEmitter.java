@@ -3,6 +3,7 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.util.EnumMap;
@@ -47,6 +48,17 @@ final class ArithmeticEmitter {
         return SINGLE_INSTRUCTION_OPERATORS.containsKey(operator)
                 || TRAPPING_OPERATORS.containsKey(operator)
                 || operator == BoundBinaryOperator.STRING_CONCATENATE;
+    }
+
+    /// Returns whether the operator `operator` can trap: the checked integer operators, which overflow or divide by
+    /// zero, and string concatenation, whose result may exceed a limit.
+    static boolean traps(BoundBinaryOperator operator) {
+        return TRAPPING_OPERATORS.containsKey(operator) || operator == BoundBinaryOperator.STRING_CONCATENATE;
+    }
+
+    /// Returns whether the operator `operator` can trap: the integer negations, which overflow.
+    static boolean traps(BoundUnaryOperator operator) {
+        return operator == BoundUnaryOperator.I32_NEGATE || operator == BoundUnaryOperator.I64_NEGATE;
     }
 
     void emitBinary(BoundExpression.Binary binary) {

@@ -94,6 +94,10 @@ final class HostEntryState {
     /// What ends a batch operation, shared by all of them.
     private final Batch batchEnd = new Batch(this);
 
+    /// Finds the units of the VM by their loaders' names, for the frames of a `call depth exceeded` trap made from
+    /// a stack overflow (design 5.6); none until the VM sets it ([#findUnitsWith]).
+    private ScriptStacks.Units units = _ -> null;
+
     /// Creates the state of a VM whose return registers are `registers`, whose pin stack is `pinStack`, and whose
     /// counted references outside storages `roots` lists when a recount asks.
     HostEntryState(ReturnRegisters registers, PinStack pinStack, Supplier<List<VmCounts.Root>> roots) {
@@ -132,6 +136,17 @@ final class HostEntryState {
         this.faults = faults;
         this.meter = meter;
         this.meterDepths = new int[meter != null ? INITIAL_NESTING : 0];
+    }
+
+    /// Makes `units` find the units of the VM for the traps its host entries make from a stack overflow. Set before
+    /// any entry is made.
+    void findUnitsWith(ScriptStacks.Units units) {
+        this.units = units;
+    }
+
+    /// Returns what finds the units of the VM by their loaders' names.
+    ScriptStacks.Units units() {
+        return units;
     }
 
     ReturnRegisters registers() {

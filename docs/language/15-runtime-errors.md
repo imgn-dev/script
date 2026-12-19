@@ -25,9 +25,13 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 | `too many coroutines`                  | in a metered engine, a `start` by a module that started as many live coroutines as its VM's `maxCoroutines` allows, whatever module declares the coroutine function (13.2); the message gives the limit (`too many coroutines (limit 65536)`) | M10 |
 | `integer overflow`                      | an `i32` or `i64` `+`, `-`, `*`, unary `-` or `/`, or its compound assignment, whose exact result does not fit in its type (6.2), `math.abs(i32.min)` and `math.abs(i64.min)`, and an `i64` `math.pow` or `math.mulDiv` family result that does not fit (14.3); the wrapping forms of `math` never raise it | after M10 |
 
-The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
-the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function
-or a Java call (`java exception`, `java returned null`) has as its innermost frame the line of the script call, and as
+The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function,
+position), the module at fault (that of the innermost script frame), and the Java cause if any. A frame's position is
+a source location, as a diagnostic's: line, column and offsets of the expression its code was running. The innermost
+frame's is the expression that trapped: the operator of `/`, `%` or an overflowing `+`, the indexing `list[i]`, the
+call of a host function or a Java method; an outer frame's is the call the next frame runs; code no such expression
+holds, such as the charge of a metered loop at its head, has the position of its statement. A trap raised by a host
+function or a Java call (`java exception`, `java returned null`) has as its innermost frame the script call, and as
 its cause the exception, if any, whatever the exception's own stack trace. When a host function or a Java method calls
 back into the VM and that nested call traps, the trap passes through the Java code unchanged, unless that code
 catches it, and ends the script call that called it too.
@@ -38,16 +42,20 @@ name no monster has, by throwing a `HostFunctionException`: the trap's message i
 and it renders as a diagnostic at the script's line, followed by the script stack trace, innermost frame first:
 
 ```text
-monsters/skeleton.script:12: no monster named 'skeletn'
-    at summon (monsters/skeleton.script:12)
-    at <module initialiser> (monsters/skeleton.script:20)
+monsters/skeleton.script:12:12: no monster named 'skeletn'
+    at summon (monsters/skeleton.script:12:12)
+    at <module initialiser> (monsters/skeleton.script:20:9)
 ```
 
-The position of a trap is its innermost script frame's line; no column is recorded. The trap's kind is
-`java exception` either way.
+The trap's kind is `java exception` either way. The host may also take any trap as a diagnostic of the script, under
+a code of its own, at the innermost frame's position and with its source line, in the source that position lies in:
+an imported module's, when the fault lies in a function of it, which the trap's module at fault tells apart from the
+module being loaded. A trap made from a stack overflow (`call depth exceeded`, below) knows its frames' lines but not
+the bytecode they stand at: each frame's position is then the call on its line, or the calls of the line from the
+first to the last when it has several, and a snippet's frame keeps its line alone, with no diagnostic.
 
 Each frame names its module and its source in full: a frame of the module `monsters.skeleton`, loaded from
-`monsters/skeleton.script`, reads `hit (monsters/skeleton.script:4)`, as a diagnostic gives the source
+`monsters/skeleton.script`, reads `hit (monsters/skeleton.script:4:9)`, as a diagnostic gives the source
 (`monsters/skeleton.script:4:9`), and the module at fault is `monsters.skeleton`, the name the host uses to disable it
 or read its faults. Two scripts of the same file name in different folders never share a frame's name.
 

@@ -177,8 +177,9 @@ class VmTest {
         assertThat(trap.getMessage()).isEqualTo("integer division by zero");
         assertThat(trap.moduleName()).isEqualTo("scripts.combat");
         assertThat(trap.scriptStackTrace())
-                .containsExactly(
-                        new ScriptStackFrame("scripts.combat", "scripts/combat.script", "<module initialiser>", 2));
+                .map(ScriptStackFrame::toString)
+                .containsExactly("<module initialiser> (scripts/combat.script:2:10)");
+        assertThat(trap.location()).contains(new SourceLocation("scripts/combat.script", 2, 10, 19, 20));
         assertThat(printed).containsExactly("1");
     }
 
@@ -196,11 +197,12 @@ class VmTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("calls.script", source)));
 
         assertThat(trap.scriptStackTrace())
+                .map(ScriptStackFrame::toString)
                 .containsExactly(
-                        new ScriptStackFrame("calls", "calls.script", "c", 5),
-                        new ScriptStackFrame("calls", "calls.script", "b", 3),
-                        new ScriptStackFrame("calls", "calls.script", "a", 1),
-                        new ScriptStackFrame("calls", "calls.script", "<module initialiser>", 6));
+                        "c (calls.script:5:33)",
+                        "b (calls.script:3:12)",
+                        "a (calls.script:1:30)",
+                        "<module initialiser> (calls.script:6:7)");
     }
 
     @Test
@@ -211,7 +213,11 @@ class VmTest {
 
         assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
         assertThat(trap.moduleName()).isEqualTo("deep");
-        assertThat(trap.scriptStackTrace()).first().isEqualTo(new ScriptStackFrame("deep", "deep.script", "down", 1));
+        // Each frame stands at the recursive call, found by its line in a stack overflow's frames (design 5.6).
+        assertThat(trap.scriptStackTrace()).first().hasToString("down (deep.script:1:33)");
+        assertThat(trap.diagnostic("DEEP01"))
+                .map(Diagnostic::sourceLine)
+                .contains(source.lines().findFirst().orElseThrow());
         if (metering == Metering.METERED) {
             // A metered engine counts the depth, and traps before the stack overflows (milestone 8 design 5).
             assertThat(trap.getMessage()).isEqualTo("call depth exceeded (limit 4096 units)");
@@ -300,9 +306,8 @@ class VmTest {
                 () -> vm.load(Source.of("ratio.script", "var divisor = 0;\nvar ratio =\n    10 / divisor;")));
 
         assertThat(trap.scriptStackTrace())
-                .containsExactly(
-                        new ScriptStackFrame("ratio", "ratio.script", "<module initialiser>", 3),
-                        new ScriptStackFrame("ratio", "ratio.script", "<module initialiser>", 2));
+                .map(ScriptStackFrame::toString)
+                .containsExactly("<module initialiser> (ratio.script:3:8)", "<module initialiser> (ratio.script:2:1)");
     }
 
     /// Each installation creates the module's cells: after a trap in its initialiser, loading the module again starts

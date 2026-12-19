@@ -11,6 +11,7 @@ import java.lang.classfile.Opcode;
 import java.lang.classfile.attribute.CodeAttribute;
 import java.lang.classfile.instruction.BranchInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.ExceptionCatch;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LabelTarget;
 import java.lang.classfile.instruction.LookupSwitchInstruction;
@@ -24,6 +25,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -304,14 +306,36 @@ public final class MeteringAudit {
         return next;
     }
 
-    /// Reports a return with no call of `Meter.leave` in its block, since its last label.
+    /// Reports a return with no call of `Meter.leave` in its block, since its last label that a jump, a switch or
+    /// a handler targets: the labels that only bound the positions of the code (`CharacterRangeTable`) start no
+    /// block.
     private static void auditReturns(String name, List<CodeElement> elements, List<String> violations) {
+        var targets = new HashSet<Label>();
+        for (var element : elements) {
+            switch (element) {
+                case BranchInstruction branch -> targets.add(branch.target());
+                case TableSwitchInstruction table -> {
+                    targets.add(table.defaultTarget());
+                    table.cases().forEach(switchCase -> targets.add(switchCase.target()));
+                }
+                case LookupSwitchInstruction lookup -> {
+                    targets.add(lookup.defaultTarget());
+                    lookup.cases().forEach(switchCase -> targets.add(switchCase.target()));
+                }
+                case ExceptionCatch handler -> targets.add(handler.handler());
+                default -> {
+                    // Not a jump: it targets no label.
+                }
+            }
+        }
         for (var index = 0; index < elements.size(); index++) {
             if (!(elements.get(index) instanceof ReturnInstruction)) {
                 continue;
             }
             var left = false;
-            for (var at = index - 1; at >= 0 && !(elements.get(at) instanceof LabelTarget); at--) {
+            for (var at = index - 1;
+                    at >= 0 && !(elements.get(at) instanceof LabelTarget target && targets.contains(target.label()));
+                    at--) {
                 left |= isMeterCall(elements.get(at), "leave");
             }
             if (!left) {

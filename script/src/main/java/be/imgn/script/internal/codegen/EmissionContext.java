@@ -258,6 +258,22 @@ final class EmissionContext {
         }
     }
 
+    /// Returns a label bound where the code emitted next starts: the start of a statement, or of an expression that
+    /// can trap, whose code [#endPosition] then records as its position.
+    Label startPosition() {
+        return code.newBoundLabel();
+    }
+
+    /// Records the code emitted since `start` as the position `span` in the method's `CharacterRangeTable`, so that
+    /// a trap raised by an instruction of it reports `span`, unless a range inside it holds the instruction too
+    /// (`docs/design/05-06-traps.md` 5.6). The range's character positions are the span's offsets in the source,
+    /// not `javac`'s packed lines and columns; `flags` is `FLAG_STATEMENT` for a statement,
+    /// `FLAG_INVOKE` for a call and 0 for another operation ([java.lang.classfile.instruction.CharacterRange]). The
+    /// code must not be empty.
+    void endPosition(Label start, SourceSpan span, int flags) {
+        code.characterRange(start, code.newBoundLabel(), span.start(), span.end(), flags);
+    }
+
     /// The labels a `continue` and a `break` jump to, and what they leave behind (milestone 5 design 5.4 rule 4).
     ///
     /// @param continueLabel where the next iteration starts: before the loop's step

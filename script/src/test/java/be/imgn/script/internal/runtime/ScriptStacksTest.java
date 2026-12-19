@@ -7,6 +7,7 @@ import be.imgn.script.Engine;
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
+import be.imgn.script.SourceLocation;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
@@ -36,8 +37,8 @@ class ScriptStacksTest {
 
         assertThat(ScriptStacks.scriptFrames(stackTrace))
                 .containsExactly(
-                        new ScriptStackFrame("combat", "combat.script", "<module initialiser>", 3),
-                        new ScriptStackFrame("combat", "combat.script", "update", 7));
+                        lineFrame("combat", "combat.script", "<module initialiser>", 3),
+                        lineFrame("combat", "combat.script", "update", 7));
     }
 
     @Test
@@ -61,7 +62,7 @@ class ScriptStacksTest {
         };
 
         assertThat(ScriptStacks.scriptFrames(stackTrace))
-                .containsExactly(new ScriptStackFrame("<snippet>", "<snippet>", "<snippet>", 2));
+                .containsExactly(lineFrame("<snippet>", "<snippet>", "<snippet>", 2));
     }
 
     /// A struct-returning function is a method of its own, whose frame names the function and the line of the trap,
@@ -83,12 +84,12 @@ class ScriptStacksTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("split.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-        assertThat(trap.scriptStackTrace())
+        assertThat(lines(trap.scriptStackTrace()))
                 .containsExactly(
-                        new ScriptStackFrame("split", "split.script", "split", 3),
-                        new ScriptStackFrame("split", "split.script", "halve", 6),
-                        new ScriptStackFrame("split", "split.script", "<module initialiser>", 7),
-                        new ScriptStackFrame("split", "split.script", "<module initialiser>", 7));
+                        lineFrame("split", "split.script", "split", 3),
+                        lineFrame("split", "split.script", "halve", 6),
+                        lineFrame("split", "split.script", "<module initialiser>", 7),
+                        lineFrame("split", "split.script", "<module initialiser>", 7));
     }
 
     /// A map's insertion helper `$slot$n` (milestone 5 design 5.3) has no line of its own: a trap inside it, here
@@ -109,10 +110,10 @@ class ScriptStacksTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("maps.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.COLLECTION_MODIFIED_DURING_ITERATION);
-        assertThat(trap.scriptStackTrace())
+        assertThat(lines(trap.scriptStackTrace()))
                 .containsExactly(
-                        new ScriptStackFrame("maps", "maps.script", "store", 3),
-                        new ScriptStackFrame("maps", "maps.script", "<module initialiser>", 6));
+                        lineFrame("maps", "maps.script", "store", 3),
+                        lineFrame("maps", "maps.script", "<module initialiser>", 6));
     }
 
     /// A collection's text helper `$text$n` (milestone 5 design 5.3) calls the `toString` of struct elements: a trap
@@ -135,11 +136,11 @@ class ScriptStacksTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("shares.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-        assertThat(trap.scriptStackTrace())
+        assertThat(lines(trap.scriptStackTrace()))
                 .containsExactly(
-                        new ScriptStackFrame("shares", "shares.script", "Share.toString", 3),
-                        new ScriptStackFrame("shares", "shares.script", "show", 6),
-                        new ScriptStackFrame("shares", "shares.script", "<module initialiser>", 8));
+                        lineFrame("shares", "shares.script", "Share.toString", 3),
+                        lineFrame("shares", "shares.script", "show", 6),
+                        lineFrame("shares", "shares.script", "<module initialiser>", 8));
     }
 
     @Test
@@ -152,8 +153,7 @@ class ScriptStacksTest {
             new StackTraceElement("script:maps", null, null, "script.maps", "store", "maps.script", 3)
         };
 
-        assertThat(ScriptStacks.scriptFrames(stackTrace))
-                .containsExactly(new ScriptStackFrame("maps", "maps.script", "store", 3));
+        assertThat(ScriptStacks.scriptFrames(stackTrace)).containsExactly(lineFrame("maps", "maps.script", "store", 3));
     }
 
     /// The host calls a function taking a struct through its host bridge `spread$host` (milestone 4 design 8.3):
@@ -171,10 +171,10 @@ class ScriptStacksTest {
 
         for (var each : List.of(trap, boxedTrap)) {
             assertThat(each.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-            assertThat(each.scriptStackTrace())
+            assertThat(lines(each.scriptStackTrace()))
                     .containsExactly(
-                            new ScriptStackFrame("spots", "spots.script", "share", 1),
-                            new ScriptStackFrame("spots", "spots.script", "spread", 4));
+                            lineFrame("spots", "spots.script", "share", 1),
+                            lineFrame("spots", "spots.script", "spread", 4));
         }
     }
 
@@ -193,8 +193,7 @@ class ScriptStacksTest {
         for (var each : List.of(trap, boxedTrap)) {
             assertThat(each.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
             assertThat(each.getCause()).isExactlyInstanceOf(IllegalStateException.class);
-            assertThat(each.scriptStackTrace())
-                    .containsExactly(new ScriptStackFrame("spots", "spots.script", "spread", 2));
+            assertThat(lines(each.scriptStackTrace())).containsExactly(lineFrame("spots", "spots.script", "spread", 2));
         }
     }
 
@@ -216,10 +215,10 @@ class ScriptStacksTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("share.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-        assertThat(trap.scriptStackTrace())
+        assertThat(lines(trap.scriptStackTrace()))
                 .containsExactly(
-                        new ScriptStackFrame("share", "share.script", "share", 5),
-                        new ScriptStackFrame("share", "share.script", "<module initialiser>", 8));
+                        lineFrame("share", "share.script", "share", 5),
+                        lineFrame("share", "share.script", "<module initialiser>", 8));
     }
 
     /// A method `m` of a type `T` is the static method `T$m`, whose frame names it `T.m` (milestone 4 design 7.10).
@@ -240,11 +239,11 @@ class ScriptStacksTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("money.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-        assertThat(trap.scriptStackTrace())
+        assertThat(lines(trap.scriptStackTrace()))
                 .containsExactly(
-                        new ScriptStackFrame("money", "money.script", "Money.dollars", 4),
-                        new ScriptStackFrame("money", "money.script", "total", 7),
-                        new ScriptStackFrame("money", "money.script", "<module initialiser>", 8));
+                        lineFrame("money", "money.script", "Money.dollars", 4),
+                        lineFrame("money", "money.script", "total", 7),
+                        lineFrame("money", "money.script", "<module initialiser>", 8));
     }
 
     /// An operator definition of a type `T` is the static method `T$operator$name$k`, whose frame names it
@@ -267,11 +266,11 @@ class ScriptStacksTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("money.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-        assertThat(trap.scriptStackTrace())
+        assertThat(lines(trap.scriptStackTrace()))
                 .containsExactly(
-                        new ScriptStackFrame("money", "money.script", "Money.operator /", 5),
-                        new ScriptStackFrame("money", "money.script", "share", 8),
-                        new ScriptStackFrame("money", "money.script", "<module initialiser>", 9));
+                        lineFrame("money", "money.script", "Money.operator /", 5),
+                        lineFrame("money", "money.script", "share", 8),
+                        lineFrame("money", "money.script", "<module initialiser>", 9));
     }
 
     /// A lambda's method is named after its enclosing function's, `$lambda$` and its ordinal, and its frame
@@ -345,12 +344,24 @@ class ScriptStacksTest {
         var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("combat.script", source)));
 
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-        assertThat(trap.scriptStackTrace())
+        assertThat(lines(trap.scriptStackTrace()))
                 .containsExactly(
-                        new ScriptStackFrame("combat", "combat.script", "update.<lambda>.<lambda>", 3),
-                        new ScriptStackFrame("combat", "combat.script", "update.<lambda>", 4),
-                        new ScriptStackFrame("combat", "combat.script", "update", 6),
-                        new ScriptStackFrame("combat", "combat.script", "<module initialiser>", 8));
+                        lineFrame("combat", "combat.script", "update.<lambda>.<lambda>", 3),
+                        lineFrame("combat", "combat.script", "update.<lambda>", 4),
+                        lineFrame("combat", "combat.script", "update", 6),
+                        lineFrame("combat", "combat.script", "<module initialiser>", 8));
+    }
+
+    /// Returns a frame at line `line` of `sourceName` alone, as one from a stack trace element is.
+    private static ScriptStackFrame lineFrame(String moduleName, String sourceName, String functionName, int line) {
+        return new ScriptStackFrame(moduleName, functionName, new SourceLocation(sourceName, line, 1, 0, 0));
+    }
+
+    /// Returns `frames` at their lines alone: what this class checks is how frames are chosen and named.
+    private static List<ScriptStackFrame> lines(List<ScriptStackFrame> frames) {
+        return frames.stream()
+                .map(frame -> lineFrame(frame.moduleName(), frame.sourceName(), frame.functionName(), frame.line()))
+                .toList();
     }
 
     private static StackTraceElement frame(String methodName) {

@@ -225,8 +225,7 @@ class EventsTest {
 
         assertThat(printed).containsExactly("first", "third", "fifth");
         assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
-        assertThat(trap.scriptStackTrace().getFirst())
-                .isEqualTo(new ScriptStackFrame("game", "game.script", "on tick", 3));
+        assertThat(trap.scriptStackTrace().getFirst()).hasToString("on tick (game.script:3:14)");
         assertThat(trap.getSuppressed()).singleElement().isInstanceOfSatisfying(ScriptTrap.class, suppressed -> {
             assertThat(suppressed.kind()).isEqualTo(TrapKind.INDEX_OUT_OF_BOUNDS);
             assertThat(suppressed.scriptStackTrace().getFirst().line()).isEqualTo(8);
@@ -285,8 +284,7 @@ class EventsTest {
 
         assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
         assertThat(trap).hasCause(stop);
-        assertThat(trap.scriptStackTrace().getFirst())
-                .isEqualTo(new ScriptStackFrame("raiser", "raiser.script", "<module initialiser>", 2));
+        assertThat(trap.scriptStackTrace().getFirst()).hasToString("<module initialiser> (raiser.script:2:1)");
         assertThat(printed).isEmpty();
         VmInvariants.check(vm);
     }

@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptStackFrame;
+import be.imgn.script.SourceLocation;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.OverloadableOperator;
@@ -89,40 +90,69 @@ public final class ScriptStacks {
 
     private static final String METER_ENTRY = "enter";
 
+    /// The most Java frames a walk of the stack reads, innermost first: the default depth of the JVM's own stack
+    /// traces (`MaxJavaStackTraceDepth`), so that a trap's script frames are those its Java stack trace shows.
+    private static final int MAX_FRAMES = 1024;
+
+    /// What a frame from a stack trace element has for its bytecode index, which it does not know.
+    private static final int UNKNOWN_BCI = -1;
+
+    private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
     private ScriptStacks() {}
 
-    /// Returns the script frames of `stackTrace`, innermost first. The frame of an exported function's host bridge
-    /// `f$host` (milestone 4 design 8.3) is left out when it called `f`, whose own frame already shows the
-    /// function; it shows as `f` when the bridge itself raised the trap, through a record's accessor or
+    /// Returns the script frames of `stackTrace`, innermost first, with the positions of their lines only: a stack
+    /// trace element names no class loader to find the unit's positions by. The frame of an exported function's
+    /// host bridge `f$host` (milestone 4 design 8.3) is left out when it called `f`, whose own frame already shows
+    /// the function; it shows as `f` when the bridge itself raised the trap, through a record's accessor or
     /// constructor. The frames of collection helpers are left out too (milestone 5 design 5.3). A fault raised in
     /// the meter's entry check of a function, a counted limit or a stack overflow there, is reported at the call
     /// (milestone 8 design TR4): the frame of the function entering is left out when a script frame lies below it.
     public static List<ScriptStackFrame> scriptFrames(StackTraceElement[] stackTrace) {
-        return List.copyOf(scriptElements(stackTrace).stream()
-                .map(ScriptStacks::toScriptFrame)
-                .toList());
+        return trace(stackTrace, _ -> null).frames().stream()
+                .map(frame -> frame.resolve(null))
+                .toList();
     }
 
-    /// Returns the script frames of `stackTrace`, as [#scriptFrames(StackTraceElement\[\])] does, with the
-    /// functions of its innermost and outermost frames.
-    public static ScriptTrace trace(StackTraceElement[] stackTrace) {
-        var elements = scriptElements(stackTrace);
+    /// Returns the script frames of the current thread's stack, innermost first, as
+    /// [#scriptFrames(StackTraceElement\[\])] selects them, with the functions of its innermost and outermost
+    /// frames. Each frame knows its unit and its bytecode index, so its position is that of the expression or
+    /// statement it stands at (design 5.6), resolved when it is read.
+    public static ScriptTrace trace() {
+        return WALKER.walk(
+                frames -> trace(frames.limit(MAX_FRAMES).map(JavaFrame::of).toList()));
+    }
+
+    /// Returns the script frames of `stackTrace`, the trace of a fault created elsewhere, as
+    /// [#trace()] does: the positions of a frame are those of the unit `units` gives for its loader's name, found
+    /// by its line, since a stack trace element has no bytecode index.
+    public static ScriptTrace trace(StackTraceElement[] stackTrace, Units units) {
+        var frames = new ArrayList<JavaFrame>(stackTrace.length);
+        for (var element : stackTrace) {
+            var loaderName = element.getClassLoaderName();
+            frames.add(JavaFrame.of(element, loaderName == null ? null : units.positionsOf(loaderName)));
+        }
+        return trace(frames);
+    }
+
+    private static ScriptTrace trace(List<JavaFrame> stack) {
+        var elements = scriptElements(stack);
         var frames =
                 List.copyOf(elements.stream().map(ScriptStacks::toScriptFrame).toList());
         return elements.isEmpty()
                 ? new ScriptTrace(frames, null, null)
-                : new ScriptTrace(frames, functionOf(elements.getFirst()), functionOf(elements.getLast()));
+                : new ScriptTrace(frames, functionOf(frames.getFirst()), functionOf(frames.getLast()));
     }
 
-    /// The elements of `stackTrace` that are script frames, innermost first.
-    private static List<StackTraceElement> scriptElements(StackTraceElement[] stackTrace) {
-        var elements = new ArrayList<StackTraceElement>();
+    /// The frames of `stack` that are script frames, innermost first.
+    private static List<JavaFrame> scriptElements(List<JavaFrame> stack) {
+        var elements = new ArrayList<JavaFrame>();
         var entering = false;
-        for (var index = 0; index < stackTrace.length; index++) {
-            var element = stackTrace[index];
+        for (var index = 0; index < stack.size(); index++) {
+            var element = stack.get(index);
             entering |= elements.isEmpty() && isMeterEntry(element);
-            var callsItsFunction = index > 0 && isBridgeCalling(element, stackTrace[index - 1]);
-            if (isScriptFrame(element) && !callsItsFunction && !isHelperMethod(element.getMethodName())) {
+            var callsItsFunction = index > 0 && isBridgeCalling(element, stack.get(index - 1));
+            if (isScriptFrame(element) && !callsItsFunction && !isHelperMethod(element.methodName())) {
                 elements.add(element);
             }
         }
@@ -132,10 +162,9 @@ public final class ScriptStacks {
         return elements;
     }
 
-    /// Returns the function whose code the script frame `element` runs, named as the frame names it.
-    private static ScriptFunction functionOf(StackTraceElement element) {
-        var frame = toScriptFrame(element);
-        return new ScriptFunction(kindOf(element.getMethodName()), frame.moduleName(), frame.functionName());
+    /// Returns the function whose code the script frame `frame` runs, named as the frame names it.
+    private static ScriptFunction functionOf(Frame frame) {
+        return new ScriptFunction(kindOf(frame.methodName()), frame.moduleName(), frame.functionName());
     }
 
     /// Returns the kind of the function whose code the method `methodName` compiles.
@@ -160,19 +189,19 @@ public final class ScriptStacks {
     }
 
     /// Returns whether `element` is the frame of the meter's check at a function's entry.
-    private static boolean isMeterEntry(StackTraceElement element) {
-        return element.getClassName().equals(METER_CLASS_NAME)
-                && element.getMethodName().equals(METER_ENTRY);
+    private static boolean isMeterEntry(JavaFrame element) {
+        return element.className().equals(METER_CLASS_NAME)
+                && element.methodName().equals(METER_ENTRY);
     }
 
     /// Returns whether `element` is the frame of a host bridge `f$host` and `callee`, the frame it called, is the
     /// frame of `f` in the same class.
-    private static boolean isBridgeCalling(StackTraceElement element, StackTraceElement callee) {
-        var methodName = element.getMethodName();
+    private static boolean isBridgeCalling(JavaFrame element, JavaFrame callee) {
+        var methodName = element.methodName();
         return methodName.endsWith(HOST_BRIDGE_SUFFIX)
-                && callee.getMethodName().equals(functionOfBridge(methodName))
-                && callee.getClassName().equals(element.getClassName())
-                && Objects.equals(callee.getClassLoaderName(), element.getClassLoaderName());
+                && callee.methodName().equals(functionOfBridge(methodName))
+                && callee.className().equals(element.className())
+                && Objects.equals(callee.loaderName(), element.loaderName());
     }
 
     /// Returns the name of the function whose host bridge is the method `methodName`.
@@ -195,8 +224,8 @@ public final class ScriptStacks {
     /// calls to read or write the variable, an adapter, through which Java calls a function value, and the
     /// event bridge unit, which dispatches events, are not script code: they have no frame, so their own traps
     /// name no module.
-    private static boolean isScriptFrame(StackTraceElement element) {
-        var loaderName = element.getClassLoaderName();
+    private static boolean isScriptFrame(JavaFrame element) {
+        var loaderName = element.loaderName();
         return loaderName != null
                 && loaderName.startsWith(LOADER_NAME_PREFIX)
                 && !loaderName.startsWith(GLOBAL_BRIDGE_UNIT_PREFIX, LOADER_NAME_PREFIX.length())
@@ -204,14 +233,22 @@ public final class ScriptStacks {
                 && !loaderName.startsWith(EVENT_BRIDGE_UNIT_NAME, LOADER_NAME_PREFIX.length());
     }
 
-    private static ScriptStackFrame toScriptFrame(StackTraceElement element) {
-        var loaderName = element.getClassLoaderName();
+    private static Frame toScriptFrame(JavaFrame element) {
+        var loaderName = element.loaderName();
         var moduleName = loaderName == null ? "" : loaderName.substring(LOADER_NAME_PREFIX.length());
-        var fileName = element.getFileName();
+        var fileName = element.fileName();
         var sourceName = fileName == null ? moduleName : fileName;
-        var methodName = element.getMethodName();
-        var functionName = functionNameOf(methodName);
-        return new ScriptStackFrame(moduleName, sourceName, functionName, element.getLineNumber());
+        var methodName = element.methodName();
+        return new Frame(
+                moduleName,
+                sourceName,
+                functionNameOf(methodName),
+                element.line(),
+                element.positions(),
+                element.className(),
+                methodName,
+                element.descriptor(),
+                element.bci());
     }
 
     /// Returns how a frame names the function of the method `methodName`: `update.<lambda>` for the method
@@ -325,7 +362,94 @@ public final class ScriptStacks {
     /// @param innermost the function of the innermost frame
     /// @param outermost the function of the outermost frame
     public record ScriptTrace(
-            List<ScriptStackFrame> frames,
+            List<Frame> frames,
             @Nullable ScriptFunction innermost,
             @Nullable ScriptFunction outermost) {}
+
+    /// Finds the positions of a unit by its class loader's name, for the frames of a stack trace (design 5.6).
+    @FunctionalInterface
+    public interface Units {
+
+        /// Returns the positions of the unit whose class loader is named `loaderName`, or `null` if it is not
+        /// known.
+        @Nullable
+        UnitPositions positionsOf(String loaderName);
+    }
+
+    /// A script frame of a trap, kept as the stack gave it until its position is read (design 5.6).
+    ///
+    /// @param moduleName the module the code belongs to
+    /// @param sourceName the name of the source the module was compiled from
+    /// @param functionName the script function, as a frame names it
+    /// @param line the line of the frame's code, as the class's line number table records it
+    /// @param positions the positions of the frame's unit, `null` if they are not known
+    /// @param className the binary name of the frame's class
+    /// @param methodName the name of the frame's method
+    /// @param descriptor the descriptor of the frame's method, `null` if it is not known
+    /// @param bci the bytecode index of the frame, `-1` if it is not known
+    public record Frame(
+            String moduleName,
+            String sourceName,
+            String functionName,
+            int line,
+            @Nullable UnitPositions positions,
+            String className,
+            String methodName,
+            @Nullable String descriptor,
+            int bci) {
+
+        /// Returns the position of the frame's code, or `null` if its unit's positions are not known.
+        public @Nullable SourceLocation locate() {
+            return positions == null ? null : positions.locate(className, methodName, descriptor, bci, line);
+        }
+
+        /// Returns the frame at `location`, its position as [#locate()] gives it; at its line alone if `null`.
+        public ScriptStackFrame resolve(@Nullable SourceLocation location) {
+            var known = location != null ? location : new SourceLocation(sourceName, Math.max(line, 1), 1, 0, 0);
+            return new ScriptStackFrame(moduleName, functionName, known);
+        }
+
+        /// Returns the text of the source line `line`, which a position [#locate()] gave is on.
+        public String lineText(int line) {
+            return Objects.requireNonNull(positions, "the frame's positions").lineText(line);
+        }
+    }
+
+    /// A Java frame of a stack: from a stack walk, which knows its unit and its bytecode index, or from a stack
+    /// trace element, which knows neither but may be given its unit.
+    private record JavaFrame(
+            @Nullable String loaderName,
+            String className,
+            String methodName,
+            @Nullable String fileName,
+            int line,
+            @Nullable UnitPositions positions,
+            @Nullable String descriptor,
+            int bci) {
+
+        static JavaFrame of(StackTraceElement element, @Nullable UnitPositions positions) {
+            return new JavaFrame(
+                    element.getClassLoaderName(),
+                    element.getClassName(),
+                    element.getMethodName(),
+                    element.getFileName(),
+                    element.getLineNumber(),
+                    positions,
+                    null,
+                    UNKNOWN_BCI);
+        }
+
+        static JavaFrame of(StackWalker.StackFrame frame) {
+            var loader = frame.getDeclaringClass().getClassLoader();
+            return new JavaFrame(
+                    loader == null ? null : loader.getName(),
+                    frame.getClassName(),
+                    frame.getMethodName(),
+                    frame.getFileName(),
+                    frame.getLineNumber(),
+                    loader instanceof ScriptClassLoader unit ? unit.positions() : null,
+                    frame.getDescriptor(),
+                    frame.getByteCodeIndex());
+        }
+    }
 }

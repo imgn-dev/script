@@ -159,7 +159,8 @@ class SnippetsTest {
             var trap = (ScriptTrap) exception;
             assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
             assertThat(trap.scriptStackTrace())
-                    .containsExactly(new ScriptStackFrame("<snippet>", "<snippet>", "<snippet>", 2));
+                    .map(ScriptStackFrame::toString)
+                    .containsExactly("<snippet> (<snippet>:2:5)");
         });
         assertThatThrownBy(() -> vm.evaluate("1 % zero")).isInstanceOf(ScriptTrap.class);
     }

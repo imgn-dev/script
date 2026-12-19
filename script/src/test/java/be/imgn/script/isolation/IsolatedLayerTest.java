@@ -90,14 +90,14 @@ class IsolatedLayerTest {
                         .getMethod("scriptStackTrace")
                         .invoke(failure)
                         .toString())
-                .isEqualTo("[<module initialiser> (trapping.script:1)]");
+                .isEqualTo("[<module initialiser> (trapping.script:1:9)]");
         // The script frames come from the loader names, which must also work in a fresh layer.
         assertThat(failure.getClass().getMethod("moduleName").invoke(failure)).isEqualTo("trapping");
         assertThat(failure.getClass()
                         .getMethod("scriptStackTrace")
                         .invoke(failure)
                         .toString())
-                .isEqualTo("[<module initialiser> (trapping.script:1)]");
+                .isEqualTo("[<module initialiser> (trapping.script:1:9)]");
     }
 
     /// Globals, host functions in both forms, `random`, typed entry points, snippet handles and `evaluate`, each of

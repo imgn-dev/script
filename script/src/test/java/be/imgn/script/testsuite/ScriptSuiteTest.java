@@ -15,7 +15,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 /// `.script` file, each carrying its file's URI so that IDEs and reports link to the script.
 ///
 /// Every class a file compiles, and at the end every unit of the engines, is checked against the committed
-/// digest of milestone 7's classes ([ClassDigests]).
+/// digest of its unmetered class ([ClassDigests]).
 ///
 /// The class name ends in `Test` so that Surefire's default includes run it.
 @ResourceLock(SuiteFiles.SUITE_RUN)

@@ -1,5 +1,6 @@
 package be.imgn.script.docs.examples.errors;
 
+import be.imgn.script.Diagnostic;
 import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptTrap;
 import java.util.ArrayList;
@@ -17,6 +18,10 @@ final class FaultLog {
         trap.entryPoint().ifPresent(entry -> faults.merge(entry, 1, Integer::sum));
         log.add(trap.entryPoint().map(Object::toString).orElse("?") + " failed in "
                 + trap.function().map(ScriptFunction::name).orElse("?") + ": " + trap.getMessage());
+    }
+
+    void reportLoad(ScriptTrap trap) {
+        log.add(trap.diagnostic("MOD01").map(Diagnostic::render).orElseGet(trap::render));
     }
 
     /// Returns the count of traps per entry point.

@@ -34,7 +34,8 @@ import org.jspecify.annotations.Nullable;
 /// (`./mvnw -B verify -Dclasses.digest.output=$PWD/script/src/test/resources/classes/unmetered.sha256`): the
 /// writer keeps every line the file has, adds the keys it lacks, and fails on a key the run met with another
 /// digest, so no key ever carries two. It is never regenerated: a changed class fails until a step removes its
-/// lines on purpose.
+/// lines on purpose: the step that gave every method a `CharacterRangeTable` (design 5.6) removed the lines of the
+/// suite files' classes and wrote them again.
 final class ClassDigests {
 
     /// The system property naming the file to write.
@@ -116,7 +117,7 @@ final class ClassDigests {
             return Optional.of("the unmetered class " + key + " has no committed digest");
         }
         if (!expected.equals(digest)) {
-            return Optional.of("the unmetered class " + key + " differs from milestone 7's");
+            return Optional.of("the unmetered class " + key + " differs from its committed digest");
         }
         return Optional.empty();
     }

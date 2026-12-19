@@ -14,14 +14,14 @@ class ScriptClassLoaderTest {
 
     @Test
     void isNamedAfterItsModule() {
-        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses());
+        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses(), null);
 
         assertThat(loader.getName()).isEqualTo("script:combat");
     }
 
     @Test
     void resolvesTheCompilerRuntimeClasses() throws ClassNotFoundException {
-        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses());
+        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses(), null);
 
         for (var entry : CompilerRuntime.loadableClasses().entrySet()) {
             assertThat(loader.loadClass(entry.getKey())).isSameAs(entry.getValue());
@@ -30,7 +30,7 @@ class ScriptClassLoaderTest {
 
     @Test
     void refusesEveryOtherClass() {
-        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses());
+        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses(), null);
 
         assertThatThrownBy(() -> loader.loadClass("java.lang.System")).isInstanceOf(ClassNotFoundException.class);
         assertThatThrownBy(() -> loader.loadClass("java.lang.reflect.Method"))
@@ -43,7 +43,7 @@ class ScriptClassLoaderTest {
     /// resolves [Exception], the catch type of the handlers of Java calls (milestone 3 design 7.5).
     @Test
     void resolvesTheThrowableTypesOfHandlers() throws ClassNotFoundException {
-        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses());
+        var loader = new ScriptClassLoader("combat", List.of(), CompilerRuntime.loadableClasses(), null);
 
         assertThat(loader.loadClass("java.lang.Throwable")).isSameAs(Throwable.class);
         assertThat(loader.loadClass("java.lang.Exception")).isSameAs(Exception.class);
@@ -51,9 +51,9 @@ class ScriptClassLoaderTest {
 
     @Test
     void refusesTheClassesOfAnotherUnit() {
-        var firstUnit = new ScriptClassLoader("first", List.of(), CompilerRuntime.loadableClasses());
+        var firstUnit = new ScriptClassLoader("first", List.of(), CompilerRuntime.loadableClasses(), null);
         firstUnit.define("script.first", ClassFile.of().build(ClassDesc.of("script.first"), classBuilder -> {}));
-        var secondUnit = new ScriptClassLoader("second", List.of(), CompilerRuntime.loadableClasses());
+        var secondUnit = new ScriptClassLoader("second", List.of(), CompilerRuntime.loadableClasses(), null);
 
         assertThatThrownBy(() -> secondUnit.loadClass("script.first")).isInstanceOf(ClassNotFoundException.class);
     }
@@ -62,7 +62,7 @@ class ScriptClassLoaderTest {
     void resolvesTheClassesItsEngineMakesReachableAndNoOthers() throws ClassNotFoundException {
         var javaClasses = TypeFixtures.scopeDeclaring(TypeFixtures.ENTITY, TypeFixtures.HERO)
                 .javaClasses();
-        var loader = new ScriptClassLoader("combat", List.of(), javaClasses.reachableClasses());
+        var loader = new ScriptClassLoader("combat", List.of(), javaClasses.reachableClasses(), null);
 
         assertThat(loader.loadClass(TypeFixtures.Hero.class.getName())).isSameAs(TypeFixtures.Hero.class);
         assertThat(loader.loadClass(TypeFixtures.Entity.class.getName())).isSameAs(TypeFixtures.Entity.class);
@@ -76,7 +76,7 @@ class ScriptClassLoaderTest {
     @Test
     void holdsTheLinkageTable() {
         var services = new Object();
-        var loader = new ScriptClassLoader("combat", List.of(services), CompilerRuntime.loadableClasses());
+        var loader = new ScriptClassLoader("combat", List.of(services), CompilerRuntime.loadableClasses(), null);
 
         assertThat(loader.linkageEntry(0)).isSameAs(services);
     }

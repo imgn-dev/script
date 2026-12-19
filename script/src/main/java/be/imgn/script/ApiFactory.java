@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
+import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.save.evolution.Answer;
 import java.util.List;
@@ -24,13 +25,13 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
-    public ScriptTrap newScriptTrap(TrapKind kind, Throwable cause) {
-        return new ScriptTrap(kind, cause);
+    public ScriptTrap newScriptTrap(TrapKind kind, Throwable cause, ScriptStacks.Units units) {
+        return new ScriptTrap(kind, cause, units);
     }
 
     @Override
     public ScriptTrap newScriptTrapAtCaller(TrapKind kind, Throwable cause) {
-        return new ScriptTrap(kind, cause, true);
+        return new ScriptTrap(kind, cause);
     }
 
     @Override

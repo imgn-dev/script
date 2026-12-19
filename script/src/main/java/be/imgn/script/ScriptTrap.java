@@ -1,7 +1,10 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.runtime.ScriptStacks;
 import java.io.Serial;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -12,9 +15,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Every trap names its kind, the module at fault (the module of the innermost script frame, or for a
 /// [TrapKind#FUNCTION_UNAVAILABLE] trap the module of the function that is not available), and the script stack
-/// trace. Its Java stack trace also contains the script frames, with script source names and lines. The frames
-/// of a snippet name `<snippet>` as their module and function, and those of a module's top-level statements
-/// name the function `<module initialiser>`.
+/// trace, each frame with its position: line, column and offsets, as a [Diagnostic] has. [#diagnostic(String)]
+/// gives the trap as a diagnostic at the innermost frame's position. Its Java stack trace also contains the script
+/// frames, with script source names and lines. The frames of a snippet name `<snippet>` as their module and
+/// function, and those of a module's top-level statements name the function `<module initialiser>`.
 ///
 /// @since 0.1.0
 public final class ScriptTrap extends RuntimeException {
@@ -27,9 +31,12 @@ public final class ScriptTrap extends RuntimeException {
 
     private final TrapKind kind;
 
-    /// The script frames, innermost first. Records are not serializable, so the field is transient, and `null` in a
-    /// deserialized trap.
-    private final transient @Nullable List<ScriptStackFrame> scriptStackTrace;
+    /// The script frames, innermost first, as the stack gave them: their positions are resolved when they are first
+    /// read (design 5.6). Transient, and `null` in a deserialized trap.
+    private final transient @Nullable List<ScriptStacks.Frame> frames;
+
+    /// The frames resolved, once they were read; `null` before.
+    private transient volatile @Nullable Resolved resolved;
 
     /// The function of the innermost script frame, `null` without one or in a deserialized trap.
     private final transient @Nullable ScriptFunction function;
@@ -81,8 +88,8 @@ public final class ScriptTrap extends RuntimeException {
     ScriptTrap(TrapKind kind, String moduleName) {
         super(kind.description());
         this.kind = kind;
-        var trace = ScriptStacks.trace(getStackTrace());
-        this.scriptStackTrace = trace.frames();
+        var trace = ScriptStacks.trace();
+        this.frames = trace.frames();
         this.function = trace.innermost();
         this.outermostFunction = trace.outermost();
         this.moduleName = moduleName;
@@ -90,31 +97,37 @@ public final class ScriptTrap extends RuntimeException {
         this.budgetOwner = null;
     }
 
-    /// Creates a trap caused by `cause`, a JVM error raised where the fault happened, such as a stack overflow: the
-    /// trap takes the cause's stack trace, and its script frames come from it.
-    ScriptTrap(TrapKind kind, @Nullable Throwable cause) {
-        this(kind, cause, cause == null);
-    }
-
-    /// Creates a trap caused by `cause`. With `ownStackTrace`, the trap keeps the stack trace captured where it is
-    /// created, and its script frames come from it: for a fault raised while the script frames that caused it are
-    /// still on the stack, such as an exception of a host function, whose own trace may be empty or belong to
-    /// another thread (milestone 2 design 9). Otherwise it takes the cause's stack trace.
-    ScriptTrap(TrapKind kind, @Nullable Throwable cause, boolean ownStackTrace) {
+    /// Creates a trap caused by `cause`, a JVM error raised where the fault happened, such as a stack overflow, and
+    /// caught once the stack unwound: the trap takes the cause's stack trace, and its script frames come from it,
+    /// their positions from the units `units` finds by their loaders' names (design 5.6).
+    ScriptTrap(TrapKind kind, Throwable cause, ScriptStacks.Units units) {
         super(messageOf(kind, cause), cause);
         this.kind = kind;
-        // The Java stack trace was captured by the superclass constructor; the script frames are computed now, while
-        // the trap is created, so that the fields can be final.
-        if (cause != null && !ownStackTrace) {
-            // The fault happened where the cause was raised, deeper than where the trap is created.
-            setStackTrace(cause.getStackTrace());
-        }
-        var trace = ScriptStacks.trace(getStackTrace());
-        var frames = trace.frames();
-        this.scriptStackTrace = frames;
+        // The fault happened where the cause was raised, deeper than where the trap is created.
+        setStackTrace(cause.getStackTrace());
+        var trace = ScriptStacks.trace(getStackTrace(), units);
+        var traceFrames = trace.frames();
+        this.frames = traceFrames;
         this.function = trace.innermost();
         this.outermostFunction = trace.outermost();
-        this.moduleName = frames.isEmpty() ? "" : frames.getFirst().moduleName();
+        this.moduleName = traceFrames.isEmpty() ? "" : traceFrames.getFirst().moduleName();
+        this.limit = NO_LIMIT;
+        this.budgetOwner = null;
+    }
+
+    /// Creates a trap caused by `cause`, if any, whose script frames come from the stack where it is created: for a
+    /// fault raised while the script frames that caused it are still on the stack, such as an exception of a host
+    /// function, whose own trace may be empty or belong to another thread (milestone 2 design 9).
+    ScriptTrap(TrapKind kind, @Nullable Throwable cause) {
+        super(messageOf(kind, cause), cause);
+        this.kind = kind;
+        // The frames are taken while the trap is created, so that the fields can be final.
+        var trace = ScriptStacks.trace();
+        var traceFrames = trace.frames();
+        this.frames = traceFrames;
+        this.function = trace.innermost();
+        this.outermostFunction = trace.outermost();
+        this.moduleName = traceFrames.isEmpty() ? "" : traceFrames.getFirst().moduleName();
         this.limit = NO_LIMIT;
         this.budgetOwner = null;
     }
@@ -125,12 +138,12 @@ public final class ScriptTrap extends RuntimeException {
     ScriptTrap(TrapKind kind, long limit, @Nullable String owner) {
         super(limitMessage(kind, limit));
         this.kind = kind;
-        var trace = ScriptStacks.trace(getStackTrace());
-        var frames = trace.frames();
-        this.scriptStackTrace = frames;
+        var trace = ScriptStacks.trace();
+        var traceFrames = trace.frames();
+        this.frames = traceFrames;
         this.function = trace.innermost();
         this.outermostFunction = trace.outermost();
-        this.moduleName = frames.isEmpty() ? "" : frames.getFirst().moduleName();
+        this.moduleName = traceFrames.isEmpty() ? "" : traceFrames.getFirst().moduleName();
         this.limit = limit;
         this.budgetOwner = owner == null || owner.equals(moduleName) ? null : owner;
     }
@@ -265,14 +278,40 @@ public final class ScriptTrap extends RuntimeException {
         return kind;
     }
 
-    /// Returns the script frames at the point of the fault, innermost first.
+    /// Returns the script frames at the point of the fault, innermost first, each with the position of its code:
+    /// the expression that trapped for the innermost, the call the next frame runs for the others.
+    ///
+    /// A frame's position is found the first time the frames are read, from the unit of its code. A frame whose
+    /// unit the trap cannot find has its line only, with column 1 and offsets 0: one of a `call depth exceeded`
+    /// trap made from a stack overflow (language 15) whose code is a snippet's, or a module's that its VM no
+    /// longer holds.
     ///
     /// @return the script stack trace; empty only for a trap that went through Java serialization, which does not
     ///     keep it, and for one that [GlobalVariable#set(Object)] or [Vm#defineVariable] raise for a record's
     ///     `null` component, where no script code runs
     /// @since 0.1.0
     public List<ScriptStackFrame> scriptStackTrace() {
-        return scriptStackTrace == null ? List.of() : scriptStackTrace;
+        return resolved().frames();
+    }
+
+    /// Returns the frames resolved, resolving them the first time.
+    private Resolved resolved() {
+        var result = resolved;
+        if (result == null) {
+            var stack = frames == null ? List.<ScriptStacks.Frame>of() : frames;
+            var resolvedFrames = new ArrayList<ScriptStackFrame>(stack.size());
+            String sourceLine = null;
+            for (var frame : stack) {
+                var location = frame.locate();
+                if (resolvedFrames.isEmpty() && location != null) {
+                    sourceLine = frame.lineText(location.line());
+                }
+                resolvedFrames.add(frame.resolve(location));
+            }
+            result = new Resolved(List.copyOf(resolvedFrames), sourceLine);
+            resolved = result;
+        }
+        return result;
     }
 
     /// Returns the script function whose code trapped: that of the innermost script frame, as
@@ -303,27 +342,62 @@ public final class ScriptTrap extends RuntimeException {
         return Optional.ofNullable(entryPoint == null ? outermostFunction : entryPoint);
     }
 
-    /// Returns where the fault happened: the source and line of the innermost script frame. A JVM stack trace
-    /// records lines only, so the column is not known: the location's column is 1, and its offsets are 0.
+    /// Returns where the fault happened: the position of the innermost script frame, the span of the expression
+    /// that trapped (such as `gold / heroes.length` for a division by zero, `list[i]` for an index out of bounds,
+    /// or the call of a host function that threw) in the source of the module whose code trapped, which
+    /// [#moduleName()] names. It may lie in another module than the one the host called or installed: in an
+    /// imported module's function, for example.
     ///
     /// @return the location, or an empty value if the trap has no script frame ([#scriptStackTrace()])
     /// @since 0.1.0
     public Optional<SourceLocation> location() {
         var frames = scriptStackTrace();
-        if (frames.isEmpty() || frames.getFirst().line() < 1) {
-            return Optional.empty();
-        }
-        var frame = frames.getFirst();
-        return Optional.of(new SourceLocation(frame.sourceName(), frame.line(), 1, 0, 0));
+        return frames.isEmpty()
+                ? Optional.empty()
+                : Optional.of(frames.getFirst().location());
     }
 
-    /// Returns the trap as a diagnostic of the script: `sourceName:line: message` at the innermost script frame,
-    /// then one line per script frame, innermost first, as a Java stack trace shows them.
+    /// Returns the trap as an error of the script, under the host's code `code`, at [#location()], with the trap's
+    /// message and the source line it lies on: for a host that reports what went wrong while a module was
+    /// installed, or called, as it reports the compiler's diagnostics. The location names the source the fault
+    /// lies in, which [#moduleName()] tells apart from the module the host installs.
+    ///
+    /// ```java
+    /// trap.diagnostic("MOD01").ifPresentOrElse(error -> log.add(error.render()), () -> log.add(trap.render()));
+    /// ```
+    ///
+    /// @param code the host's code for the problem, such as `MOD01`, as for [Diagnostic#error]
+    /// @return the error, or an empty value if the trap has no script frame, or if its innermost frame's source
+    ///     is not known ([#scriptStackTrace()])
+    /// @throws NullPointerException if `code` is `null`
+    /// @throws IllegalArgumentException if `code` is blank
+    /// @since 0.1.0
+    public Optional<Diagnostic> diagnostic(String code) {
+        requireNonNull(code, "code");
+        if (code.isBlank()) {
+            throw new IllegalArgumentException("a diagnostic needs a code");
+        }
+        var result = resolved();
+        var sourceLine = result.sourceLine();
+        if (sourceLine == null) {
+            return Optional.empty();
+        }
+        var message = getMessage();
+        return Optional.of(new Diagnostic(
+                Diagnostic.Severity.ERROR,
+                code,
+                message == null || message.isBlank() ? kind.description() : message,
+                result.frames().getFirst().location(),
+                sourceLine));
+    }
+
+    /// Returns the trap as a diagnostic of the script: `sourceName:line:column: message` at the innermost script
+    /// frame, then one line per script frame, innermost first, as a Java stack trace shows them.
     ///
     /// ```
-    /// monsters/skeleton.script:12: no monster named 'skeletn'
-    ///     at summon (monsters/skeleton.script:12)
-    ///     at <module initialiser> (monsters/skeleton.script:20)
+    /// monsters/skeleton.script:12:9: no monster named 'skeletn'
+    ///     at summon (monsters/skeleton.script:12:9)
+    ///     at <module initialiser> (monsters/skeleton.script:20:1)
     /// ```
     ///
     /// @return the trap as several lines of text, each ending with a line feed; the message alone on the first
@@ -335,6 +409,8 @@ public final class ScriptTrap extends RuntimeException {
                 .ifPresent(location -> text.append(location.sourceName())
                         .append(':')
                         .append(location.line())
+                        .append(':')
+                        .append(location.column())
                         .append(": "));
         text.append(getMessage()).append('\n');
         for (var frame : scriptStackTrace()) {
@@ -352,4 +428,9 @@ public final class ScriptTrap extends RuntimeException {
     public String moduleName() {
         return moduleName;
     }
+
+    /// The script frames of a trap with their positions, and the text of the line the innermost frame's position is
+    /// on, `null` if it is not known.
+    private record Resolved(
+            List<ScriptStackFrame> frames, @Nullable String sourceLine) {}
 }

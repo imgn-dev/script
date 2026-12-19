@@ -3,20 +3,6 @@
 Features asked for by the owner and not yet built. Remove an entry when it is done. Letters and numbers are those of
 the owner's request of 2026-12-17.
 
-## D. Getting content out of scripts (must)
-
-6. The column of a trap's script position: `ScriptTrap.location()` gives the line of the innermost script frame only.
-   A side table from bytecode offsets to columns would leave the classes and the hot paths unchanged, but a
-   `StackTraceElement` carries no bytecode offset, and the traps built from a cause's trace (`java exception`, `call
-   depth exceeded`) cannot be walked with `StackWalker` for one (design 5.6). It needs another way to find the offset
-   of a frame, such as recording it in the trap where the generated code throws, which costs bytecode.
-
-## K. What got in a host's way (owner's list of 2026-12-19)
-
-Numbers are those of the list. D6 above is its number 6.
-
-6. A trap's full position (line, column, offsets), the name of its source, and a `Diagnostic` from a trap.
-
 ## J. Delivery (must before the game's release)
 
 1. A release on Maven Central.

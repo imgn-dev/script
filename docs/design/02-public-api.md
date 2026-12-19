@@ -277,8 +277,11 @@ Values at the host boundary (5.19) add:
   below).
 - **Host errors.** `Diagnostic.error(SourceLocation, String code, String message, Source)`, an error the host reports
   at a location of a script, rendered with the source line and carets; the exception `HostFunctionException`, whose
-  message is a host function's trap's whole message; `ScriptTrap.location()`, the innermost script frame's line, and
-  `ScriptTrap.render()`, the trap as `source:line: message` and its script stack trace.
+  message is a host function's trap's whole message; `ScriptTrap.location()`, the innermost script frame's position,
+  and `ScriptTrap.render()`, the trap as `source:line:column: message` and its script stack trace. *(After M10)*
+  `ScriptTrap.diagnostic(String code)`, the trap as such an error at its position, with the source line the trap
+  took from its unit, empty without a known source; `ScriptStackFrame(moduleName, functionName, location)`, each
+  frame with its position, a `SourceLocation`, and `sourceName()`, `line()` and `column()` from it (5.6).
 - **Changed behaviour.** The message of a `java exception` trap ends with its cause's class and message. Exported
   functions with an `Option`, a collection or an enum without fields are callable from the host, and the messages of
   `vm.function` and `vm.call` for a Java type a value cannot cross as name the parameter and both types.

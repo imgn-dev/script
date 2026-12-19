@@ -265,9 +265,8 @@ class HostFunctionsTest {
                 .hasCause(failure);
         assertThat(trap.moduleName()).isEqualTo("rules");
         assertThat(trap.scriptStackTrace())
-                .containsExactly(
-                        new ScriptStackFrame("rules", "rules.script", "check", 2),
-                        new ScriptStackFrame("rules", "rules.script", "<module initialiser>", 4));
+                .map(ScriptStackFrame::toString)
+                .containsExactly("check (rules.script:2:5)", "<module initialiser> (rules.script:4:1)");
     }
 
     @Test
@@ -279,8 +278,7 @@ class HostFunctionsTest {
 
         assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_RETURNED_NULL);
         assertThat(trap).hasMessage("java returned null").hasNoCause();
-        assertThat(trap.scriptStackTrace().getFirst())
-                .isEqualTo(new ScriptStackFrame("hud", "hud.script", "<module initialiser>", 2));
+        assertThat(trap.scriptStackTrace().getFirst()).hasToString("<module initialiser> (hud.script:2:7)");
         assertThat(printed).containsExactly("1");
     }
 

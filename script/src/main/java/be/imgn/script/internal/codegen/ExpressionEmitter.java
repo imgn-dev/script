@@ -7,8 +7,10 @@ import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
 import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.CharacterRange;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.constant.ConstantDescs;
 import java.util.List;
@@ -17,6 +19,9 @@ import java.util.Objects;
 /// Emits the code of an expression, which leaves the expression's value on the operand stack (nothing for a unit
 /// expression). Dispatches by node family to the emitters of each kind of construct.
 final class ExpressionEmitter {
+
+    /// What [#positionFlags] returns for an expression that cannot trap.
+    private static final int NO_POSITION = -1;
 
     private final EmissionContext context;
     private final StatementEmitter statements;
@@ -58,7 +63,57 @@ final class ExpressionEmitter {
         return collectionEmitter;
     }
 
+    /// Emits `expression`; one that can trap is recorded as a position of the method's code
+    /// ([EmissionContext#endPosition]), so that a trap of its own code, or a frame stopped at a call of it, reports
+    /// its span.
     void emit(BoundExpression expression) {
+        var flags = positionFlags(expression);
+        if (flags == NO_POSITION) {
+            emitCode(expression);
+            return;
+        }
+        var start = context.startPosition();
+        emitCode(expression);
+        context.endPosition(start, positionOf(expression), flags);
+    }
+
+    /// Returns the flags of the `CharacterRangeTable` entry of `expression`, if it can trap (design 5.6): a call,
+    /// which an outer frame may stand at, is an invocation, another operation 0, `print` included; [#NO_POSITION]
+    /// for an expression that cannot trap, such as a literal, a read of a local or a variable, or arithmetic that
+    /// cannot overflow.
+    private static int positionFlags(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.Print _ -> 0;
+            case BoundExpression.Invocation _ -> CharacterRange.FLAG_INVOKE;
+            case BoundExpression.Binary binary -> ArithmeticEmitter.traps(binary.operator()) ? 0 : NO_POSITION;
+            case BoundExpression.Unary unary -> ArithmeticEmitter.traps(unary.operator()) ? 0 : NO_POSITION;
+            case BoundExpression.ColumnRead read -> read.checksIndex() ? 0 : NO_POSITION;
+            case BoundExpression.Conversion _,
+                    BoundExpression.JavaCallback _,
+                    BoundExpression.JavaFieldRead _,
+                    BoundExpression.RuntimeCall _,
+                    BoundExpression.HelperCall _,
+                    BoundExpression.NewStorage _,
+                    BoundExpression.RecordAccessor _,
+                    BoundExpression.RecordConstruction _ -> 0;
+            default -> NO_POSITION;
+        };
+    }
+
+    /// Returns the span a trap of `expression` reports, which starts on the line its code is attributed to: an
+    /// operator's token, a Java method's call from its name on, as `javac` reports a method call, and any other
+    /// expression's whole span.
+    private static SourceSpan positionOf(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.Binary binary -> binary.operatorSpan();
+            case BoundExpression.Unary unary -> unary.operatorSpan();
+            case BoundExpression.JavaCall call ->
+                new SourceSpan(call.nameSpan().start(), call.span().end());
+            default -> expression.span();
+        };
+    }
+
+    private void emitCode(BoundExpression expression) {
         switch (expression) {
             case BoundExpression.Literal literal -> LiteralEmitter.emit(context, literal);
             case BoundExpression.Operation operation -> emitOperation(operation);

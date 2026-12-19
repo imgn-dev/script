@@ -181,7 +181,9 @@
   loop calls `Meter.chunk` or is charged by `Meter.chargeIterations` right before it starts, its weights cover its code at one step per 256 bytes, and every method on a cycle or
   reachable other than by a direct call is metered. `ScriptSuiteTest` checks every class the unmetered suite compiles
   against a committed digest of milestone 7's (`src/test/resources/classes/unmetered.sha256`, written only by a full
-  build with `-Dclasses.digest.output`, never regenerated), so metering changes no unmetered byte. `MeterTest`,
+  build with `-Dclasses.digest.output`, never regenerated), so metering changes no unmetered byte. The digests of the
+  suite files' classes were rewritten once since, when every method gained its `CharacterRangeTable` (5.6): their
+  lines were removed on purpose and written again, the engine units' kept. `MeterTest`,
   `MeteringPlanTest`, `MeteringAuditTest`, `MeteringSwitchTest` and `ResourceLimitsTest` test the parts, and
   `WarmUpCoverageTest` runs its probe in both modes.
   The sweep then reruns each file with a trap injected at the first and the last charge of each site (a class-file
