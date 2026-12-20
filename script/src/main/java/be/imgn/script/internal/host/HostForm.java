@@ -53,6 +53,12 @@ public abstract sealed class HostForm {
         return false;
     }
 
+    /// Returns whether a value read in this form can lose a `null`: an `Option` read as an [Optional] whose payload
+    /// reads `null`, so that its `Some(null)` reads as empty, or a collection or map of those.
+    public boolean dropsNull() {
+        return false;
+    }
+
     /// Writes `value` into the scalars of entry `entry` of `sink` at `slots`, creating the storages of its
     /// collections through `shapes`, each held once: by the sink. `what` names the value in messages, such as
     /// `argument 1 ('defs') of function 'spawn'`.
@@ -369,6 +375,11 @@ public abstract sealed class HostForm {
             return kind == Wrapping.NULLABLE;
         }
 
+        @Override
+        public boolean dropsNull() {
+            return (kind == Wrapping.OPTIONAL && payload.readsNull()) || payload.dropsNull();
+        }
+
         private static Object requireValue(@Nullable Object value) {
             if (value == null) {
                 throw new IllegalStateException("a primitive option holds no value");
@@ -431,6 +442,11 @@ public abstract sealed class HostForm {
         @Override
         public boolean readsNull() {
             return element.readsNull();
+        }
+
+        @Override
+        public boolean dropsNull() {
+            return element.dropsNull();
         }
 
         @Override
@@ -507,6 +523,11 @@ public abstract sealed class HostForm {
             var keyCount = columns.keyColumns();
             this.keySlots = consecutive(0, keyCount);
             this.valueSlots = consecutive(keyCount, columns.columns().size() - keyCount);
+        }
+
+        @Override
+        public boolean dropsNull() {
+            return key.dropsNull() || value.dropsNull();
         }
 
         @Override

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.diagnostics;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -26,7 +27,7 @@ class DiagnosticBagTest {
         var last = diagnostics.get(100);
         assertThat(last.code()).isEqualTo("E0236");
         assertThat(last.message()).isEqualTo("too many errors; stopping after 100");
-        assertThat(last.location().line()).isEqualTo(101);
+        assertThat(requireNonNull(last.location()).line()).isEqualTo(101);
         assertThat(last.location().column()).isEqualTo(7);
         assertThat(bag.hasErrors()).isTrue();
     }

@@ -506,7 +506,7 @@ class UsefulnessTest {
         return diagnostics.stream()
                 .map(diagnostic -> diagnostic.code() + " " + diagnostic.message() + " @"
                         + text.substring(
-                                diagnostic.location().startOffset(),
+                                requireNonNull(diagnostic.location()).startOffset(),
                                 diagnostic.location().endOffset()))
                 .toList();
     }

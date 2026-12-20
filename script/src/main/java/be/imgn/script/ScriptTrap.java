@@ -405,13 +405,7 @@ public final class ScriptTrap extends RuntimeException {
     /// @since 0.1.0
     public String render() {
         var text = new StringBuilder();
-        location()
-                .ifPresent(location -> text.append(location.sourceName())
-                        .append(':')
-                        .append(location.line())
-                        .append(':')
-                        .append(location.column())
-                        .append(": "));
+        location().ifPresent(location -> text.append(location).append(": "));
         text.append(getMessage()).append('\n');
         for (var frame : scriptStackTrace()) {
             text.append("    at ").append(frame).append('\n');

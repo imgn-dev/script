@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import be.imgn.script.DefinitionsFixtures.Creature;
 import be.imgn.script.DefinitionsFixtures.Golem;
 import be.imgn.script.DefinitionsFixtures.Mood;
+import be.imgn.script.DefinitionsFixtures.Omen;
 import be.imgn.script.DefinitionsFixtures.Stats;
 import be.imgn.script.DefinitionsFixtures.Temper;
 import be.imgn.script.VmDefinitions.ClassDefinition;
@@ -193,14 +194,40 @@ class ExposedMembersOnlyTest {
         assertThat(shown.definitions().classes().getFirst().methods()).isEmpty();
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    /// [Engine.Builder#declareEnum(Class)] takes the `Class<?>` reflection gives, such as a record component's
+    /// type, without a cast.
+    @Test
+    void anEnumFoundByReflectionIsDeclaredWithoutACast() {
+        Class<?> componentType = Temper.class.getRecordComponents()[1].getType();
+
+        var engine = Engine.builder()
+                .exposedMembersOnly(true)
+                .declareEnum(componentType)
+                .declareStruct(Temper.class)
+                .build();
+
+        var mood = engine.definitions().classes().getFirst();
+        assertThat(mood.fields()).extracting(FieldDefinition::name).containsExactlyInAnyOrder("CALM", "ANGRY");
+    }
+
+    @Test
+    void anEnumWithoutAConstantIsDeclaredWithNone() {
+        var engine = Engine.builder().declareEnum(Omen.class).build();
+
+        var omen = engine.definitions().classes().getFirst();
+        assertThat(omen.name()).isEqualTo("Omen");
+        assertThat(omen.fields()).isEmpty();
+        assertThat(errorsOf(engine, "let omen: Omen? = null;")).isEmpty();
+    }
+
     @Test
     void declaringAClassThatIsNoEnumAsAnEnumIsRefused() {
-        var notAnEnum = (Class<? extends Enum<?>>) (Class) Creature.class;
-
-        assertThatThrownBy(() -> Engine.builder().declareEnum(notAnEnum))
+        assertThatThrownBy(() -> Engine.builder().declareEnum(Creature.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("cannot declare " + Creature.class.getName() + " as an enum: it is not one");
+        assertThatThrownBy(() -> Engine.builder().declareEnum(Enum.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot declare java.lang.Enum as an enum: it is not one");
     }
 
     @Test

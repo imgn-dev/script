@@ -59,7 +59,7 @@ final class ConvertedCalls {
     /// exported function `call` of the module `moduleName`, whose host call site targets its own method, through a
     /// host entry into the VM whose state is `entryState`: each argument crossing as the method's parameter type
     /// declares it, the result as its return type does, or discarded for `void`. The method matches the function's
-    /// signature ([HostCalls#mismatch(String, ExportedFunction, Class, Method, HostForms)]).
+    /// signature ([HostCalls#mismatch(String, ExportedFunction, Class, Method, HostForms, boolean)]).
     static <F> F typedEntryPoint(
             String moduleName,
             HostCalls.ExportedCall.Callable call,
@@ -70,16 +70,18 @@ final class ConvertedCalls {
             HostForm.Shapes shapes) {
         HostWarmUp.ensureDone();
         var function = call.function();
+        var parameterTypes = HostInterfaces.parameterTypes(functionalInterface, method);
         var parameterForms = new ArrayList<HostForm>();
         for (var index = 0; index < method.getParameterCount(); index++) {
             parameterForms.add(forms.of(
-                    function.parameterTypes().get(index),
-                    method.getGenericParameterTypes()[index],
-                    HostForms.Direction.TO_SCRIPT));
+                    function.parameterTypes().get(index), parameterTypes.get(index), HostForms.Direction.TO_SCRIPT));
         }
         var resultForm = method.getReturnType() == void.class
                 ? null
-                : forms.of(function.returnType(), method.getGenericReturnType(), HostForms.Direction.TO_HOST);
+                : forms.of(
+                        function.returnType(),
+                        HostInterfaces.returnType(functionalInterface, method),
+                        HostForms.Direction.TO_HOST);
         var arity = function.parameterTypes().size();
         var handle = converted(moduleName, call, parameterForms, resultForm, entryState, forms.layouts(), shapes)
                 .asCollector(Object[].class, arity)

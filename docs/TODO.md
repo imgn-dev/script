@@ -7,11 +7,6 @@ the owner's request of 2026-12-17.
 
 Numbers are those of the list, which continue the first (K, done).
 
-13. A diagnostic without a position: one that names only a source, or none.
-14. `CompiledModule.value(name, Class)`: an exported constant read without a VM.
-15. `declareEnum(Class<?>)`, for an enum found by reflection.
-16. An exact-result check of a function against a host interface: no dropped, nullable or `Option` result that
-    could hand the host a `null`; type variables in a host method refused or resolved.
 17. `ClassDeclaration.describe(Member, String)`.
 18. Parameter names in the definitions listing.
 19. `Engine.Builder.plainTrapMessages(...)`: host exception types whose traps read their message alone.

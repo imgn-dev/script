@@ -6,6 +6,7 @@ import be.imgn.script.TypeInfo;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructRecord;
 import be.imgn.script.internal.semantics.ArrayType;
+import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.FunctionType;
@@ -25,14 +26,52 @@ import be.imgn.script.internal.semantics.TypeOrigin;
 import be.imgn.script.internal.vm.ModuleExport;
 import be.imgn.script.internal.vm.ModuleInterface;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /// The exports of a module as the host sees them (design 5.19): each export of its [ModuleInterface] with its kind,
 /// the structure of its type and the location of its declaration.
 public final class Exports {
 
     private Exports() {}
+
+    /// Returns the form in which the host reads `what`, an exported constant or variable of type `type`, as the
+    /// Java type `javaType` (design 5.19). With `nonNull`, a form that reads `null` is refused
+    /// ([HostForm#readsNull()]), with a message that points to `nullableReaders`, the readers that accept it.
+    ///
+    /// @throws IllegalArgumentException if a value of `type` cannot cross as `javaType`, or with `nonNull`, only
+    ///     in a form that reads `null`
+    public static HostForm valueForm(
+            HostForms forms,
+            Type type,
+            java.lang.reflect.Type javaType,
+            boolean nonNull,
+            String what,
+            String nullableReaders) {
+        HostForm form;
+        try {
+            form = forms.of(type, javaType, HostForms.Direction.TO_HOST);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("cannot read " + what + ": " + exception.getMessage(), exception);
+        }
+        if (nonNull && form.readsNull()) {
+            throw new IllegalArgumentException("cannot read " + what + " as " + javaType.getTypeName()
+                    + ": a value of type '" + type.displayName() + "' can be or hold null in that form; read it with "
+                    + nullableReaders);
+        }
+        return form;
+    }
+
+    /// Returns `value`, the value of a constant as the compiler folded it ([ModuleExport.ConstantExport]), in the
+    /// form `form`: a new Java object.
+    public static @Nullable Object constantValue(HostForm form, @Nullable Object value) {
+        var scalars = value instanceof BoundExpression.CompoundConstant compound
+                ? compound.scalars()
+                : Collections.singletonList(value);
+        return form.read(BoxedScalars.of(scalars), HostForm.consecutive(0, scalars.size()), 0);
+    }
 
     /// Returns the exports of the module whose interface is `moduleInterface`, in source order, compiled for an
     /// engine whose classes and records are `classes`.

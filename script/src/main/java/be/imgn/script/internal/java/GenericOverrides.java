@@ -14,13 +14,19 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /// Whether a method overrides one of a generic supertype whose erased parameter types differ from its own, as
 /// `handle(Hero)` of a class implementing `Handler<Hero>` overrides `handle(T)`, erased to `handle(Object)`. javac
 /// then adds a bridge `handle(Object)` that calls `handle(Hero)`; reflection does not say which method a bridge
 /// calls, so this follows the Java rule instead: the supertype's parameter types, with the type arguments that the
 /// class seen through gives the supertype substituted, erase to the overriding method's parameter types.
-final class GenericOverrides {
+///
+/// The same substitution gives the types of a host interface's method as the interface sees them
+/// ([#substituted(Type, Class)]): `String` for the result of `get` through `interface Naming extends
+/// Supplier<String>`.
+public final class GenericOverrides {
 
     private GenericOverrides() {}
 
@@ -126,6 +132,37 @@ final class GenericOverrides {
         }
     }
 
+    /// Returns `type`, a type of the signature of a member of `through` or of one of its supertypes, with each type
+    /// variable that `through` gives an argument, directly or through the classes between, replaced by that
+    /// argument at any depth; a wildcard becomes its upper bound, as the forms of host values read it (design
+    /// 5.19). A type variable without an argument, such as one of `through` itself or of a generic method, stays.
+    public static Type substituted(Type type, Class<?> through) {
+        return substitute(type, typeArgumentsOf(through));
+    }
+
+    private static Type substitute(Type type, Map<TypeVariable<?>, Type> typeArguments) {
+        return switch (type) {
+            case TypeVariable<?> variable -> {
+                var argument = typeArguments.get(variable);
+                yield argument == null ? variable : substitute(argument, typeArguments);
+            }
+            case ParameterizedType parameterized ->
+                new Parameterized(
+                        parameterized.getRawType(),
+                        Arrays.stream(parameterized.getActualTypeArguments())
+                                .map(argument -> substitute(argument, typeArguments))
+                                .toList());
+            case GenericArrayType array -> {
+                var component = substitute(array.getGenericComponentType(), typeArguments);
+                yield component instanceof Class<?> componentClass
+                        ? componentClass.arrayType()
+                        : new GenericArray(component);
+            }
+            case WildcardType wildcard -> substitute(wildcard.getUpperBounds()[0], typeArguments);
+            default -> type;
+        };
+    }
+
     /// Returns the erasure of `type` once the type variables in `typeArguments` are replaced by their arguments.
     /// A type variable without an argument erases to its first bound.
     private static Class<?> erasure(Type type, Map<TypeVariable<?>, Type> typeArguments) {
@@ -141,5 +178,44 @@ final class GenericOverrides {
             case WildcardType wildcard -> erasure(wildcard.getUpperBounds()[0], typeArguments);
             default -> Object.class;
         };
+    }
+
+    /// A parameterized type whose arguments were substituted.
+    private record Parameterized(Type rawType, List<Type> arguments) implements ParameterizedType {
+
+        @Override
+        public Type[] getActualTypeArguments() {
+            return arguments.toArray(Type[]::new);
+        }
+
+        @Override
+        public Type getRawType() {
+            return rawType;
+        }
+
+        @Override
+        public @Nullable Type getOwnerType() {
+            return null;
+        }
+
+        @Override
+        public String getTypeName() {
+            return rawType.getTypeName()
+                    + arguments.stream().map(Type::getTypeName).collect(Collectors.joining(", ", "<", ">"));
+        }
+    }
+
+    /// A generic array type whose component was substituted.
+    private record GenericArray(Type component) implements GenericArrayType {
+
+        @Override
+        public Type getGenericComponentType() {
+            return component;
+        }
+
+        @Override
+        public String getTypeName() {
+            return component.getTypeName() + "[]";
+        }
     }
 }

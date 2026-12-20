@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -164,8 +165,8 @@ class ModuleFoldersTest {
                 .extracting(
                         Diagnostic::code,
                         Diagnostic::message,
-                        d -> d.location().line(),
-                        d -> d.location().column())
+                        d -> requireNonNull(d.location()).line(),
+                        d -> requireNonNull(d.location()).column())
                 .containsExactly(tuple(
                         "E0303",
                         "'skeleton' is imported from module 'items.skeleton' and already defined in this module by "
@@ -184,7 +185,9 @@ class ModuleFoldersTest {
 
         assertThat(failure.diagnostics())
                 .extracting(
-                        Diagnostic::code, Diagnostic::message, d -> d.location().column())
+                        Diagnostic::code,
+                        Diagnostic::message,
+                        d -> requireNonNull(d.location()).column())
                 .containsExactly(
                         tuple("E0301", "no module named 'monsters.ghost' is installed", 8),
                         tuple("E0301", "no module named 'monsters' is installed", 6));
@@ -212,7 +215,7 @@ class ModuleFoldersTest {
         var message = "modules 'npcs.guard' and 'quests.intro' import each other: npcs.guard imports quests.intro, "
                 + "quests.intro imports npcs.guard; move what both need into another module";
         assertThat(failure.diagnostics())
-                .extracting(d -> d.location().sourceName(), Diagnostic::code, Diagnostic::message)
+                .extracting(d -> requireNonNull(d.location()).sourceName(), Diagnostic::code, Diagnostic::message)
                 .containsExactly(
                         tuple("npcs/guard.script", "E0304", message), tuple("quests/intro.script", "E0304", message));
     }
@@ -224,7 +227,7 @@ class ModuleFoldersTest {
                 () -> vm.load(Source.of("monsters/skeleton.script", "\nlet hp: i32 = \"no\";")));
 
         var diagnostic = failure.diagnostics().getFirst();
-        assertThat(diagnostic.location().sourceName()).isEqualTo("monsters/skeleton.script");
+        assertThat(requireNonNull(diagnostic.location()).sourceName()).isEqualTo("monsters/skeleton.script");
         assertThat(diagnostic.render()).contains(" --> monsters/skeleton.script:2:15\n");
         assertThat(failure).hasMessageContaining("monsters/skeleton.script");
     }

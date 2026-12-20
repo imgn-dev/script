@@ -172,8 +172,9 @@ public final class HostCalls {
 
     /// Returns why the host cannot take the exported function `functionName` of `functions`, those of the module
     /// `moduleName` compiled for the engine whose classes and records `forms` converts, through the host interface
-    /// `functionalInterface`, as [#mismatch(String, ExportedFunction, Class, Method, HostForms)] tells it; empty if
-    /// it can. A compiled module answers with it before any VM installs it (design 5.19).
+    /// `functionalInterface`, as [#mismatch(String, ExportedFunction, Class, Method, HostForms, boolean)] tells it,
+    /// with an exact result if `exactResult`; empty if it can. A compiled module answers with it before any VM
+    /// installs it (design 5.19).
     ///
     /// @throws IllegalArgumentException if `functionalInterface` is not a host interface, or `functions` has no
     ///     function `functionName`
@@ -182,12 +183,14 @@ public final class HostCalls {
             List<ExportedFunction> functions,
             String functionName,
             Class<?> functionalInterface,
-            HostForms forms) {
+            HostForms forms,
+            boolean exactResult) {
         var method = HostInterfaces.functionalMethod(
                 functionalInterface, forms.classes().lookups());
         for (var function : functions) {
             if (function.name().equals(functionName)) {
-                return Optional.ofNullable(mismatch(moduleName, function, functionalInterface, method, forms));
+                return Optional.ofNullable(
+                        mismatch(moduleName, function, functionalInterface, method, forms, exactResult));
             }
         }
         throw noExportedFunction(moduleName, functionName);
@@ -203,21 +206,26 @@ public final class HostCalls {
     /// `method`, the method of the host interface `functionalInterface` (design 5.5, 5.19), or `null` if it can:
     /// the rules of `Vm.function`, which throws this text, and of `CompiledModule.functionMismatch`, which returns
     /// it. The host cannot call a coroutine function, nor one with a type that cannot cross. The method takes as
-    /// many parameters as the function, and returns `void`, or a value if the function has one. A function whose
-    /// types the typed paths carry (scalars, Java classes, structs with a primary record) needs each parameter to
-    /// be exactly its JVM type (`int` for `i32`, the primary record for a struct), and the result too unless it
-    /// is `void`; any other needs each to have a form as the method declares it ([HostForms]).
+    /// many parameters as the function, and returns `void`, or a value if the function has one. Its types are
+    /// those the interface gives them ([HostInterfaces#parameterTypes(Class, Method)]). A function whose types the
+    /// typed paths carry (scalars, Java classes, structs with a primary record) needs each parameter to be exactly
+    /// its JVM type (`int` for `i32`, the primary record for a struct), and the result too unless it is `void`; any
+    /// other needs each to have a form as the method declares it ([HostForms]). With `exactResult`, the rules of
+    /// `CompiledModule.exactFunctionMismatch`, the result must also reach the host whole: a `void` method takes no
+    /// function with a value, and the result's form neither reads `null` ([HostForm#readsNull()]) nor loses one
+    /// ([HostForm#dropsNull()]).
     static @Nullable String mismatch(
             String moduleName,
             ExportedFunction function,
             Class<?> functionalInterface,
             Method method,
-            HostForms forms) {
+            HostForms forms,
+            boolean exactResult) {
         var typeThatCannotCross = function.typeThatCannotCross();
         if (typeThatCannotCross != null) {
             return notCallable(function, typeThatCannotCross);
         }
-        var difference = difference(function, method, forms);
+        var difference = difference(function, functionalInterface, method, forms, exactResult);
         return difference == null
                 ? null
                 : "cannot call function '" + function.name() + "' of module '" + moduleName + "' through "
@@ -226,50 +234,75 @@ public final class HostCalls {
 
     /// Returns what differs between the signature of `function`, which the host can call, and that of `method`,
     /// or `null` if nothing does.
-    private static @Nullable String difference(ExportedFunction function, Method method, HostForms forms) {
+    private static @Nullable String difference(
+            ExportedFunction function,
+            Class<?> functionalInterface,
+            Method method,
+            HostForms forms,
+            boolean exactResult) {
         var arity = function.parameterTypes().size();
         var count = method.getParameterCount();
         if (count != arity) {
             return "its method " + method.getName() + " takes " + count + (count == 1 ? " parameter" : " parameters")
                     + ", and the function " + arity;
         }
-        if (method.getReturnType() != void.class && function.returnType() == BuiltinType.UNIT) {
+        var returnsVoid = method.getReturnType() == void.class;
+        var hasValue = function.returnType() != BuiltinType.UNIT;
+        if (!returnsVoid && !hasValue) {
             return "its method " + method.getName() + " returns a value, and the function none";
         }
-        return function.typeWithoutRecord() == null
-                ? typedDifference(function, method, hostMethodType(function, forms.classes()))
-                : convertedDifference(function, method, forms);
+        if (returnsVoid && hasValue && exactResult) {
+            return "its method " + method.getName() + " returns void, and the function a value of type '"
+                    + function.returnType().displayName() + "', which it would drop";
+        }
+        var parameterTypes = HostInterfaces.parameterTypes(functionalInterface, method);
+        var resultType = HostInterfaces.returnType(functionalInterface, method);
+        var typeDifference = function.typeWithoutRecord() == null
+                ? typedDifference(function, parameterTypes, resultType, hostMethodType(function, forms.classes()))
+                : convertedDifference(function, parameterTypes, resultType, forms);
+        return typeDifference != null || returnsVoid || !exactResult
+                ? typeDifference
+                : inexactResult(function, resultType, forms);
     }
 
     /// Returns which parameter or result of `method`, of the arity of `function`, is not exactly of the JVM type
-    /// `hostType` of the function's host call site, or `null` if none.
-    private static @Nullable String typedDifference(ExportedFunction function, Method method, MethodType hostType) {
+    /// `hostType` of the function's host call site, or `null` if none; its types are `parameterTypes` and
+    /// `resultType`, as the interface sees them.
+    private static @Nullable String typedDifference(
+            ExportedFunction function,
+            List<java.lang.reflect.Type> parameterTypes,
+            java.lang.reflect.Type resultType,
+            MethodType hostType) {
         for (var index = 0; index < hostType.parameterCount(); index++) {
-            var parameterClass = method.getParameterTypes()[index];
+            var parameterClass = HostForms.rawClassOf(parameterTypes.get(index));
             if (parameterClass != hostType.parameterType(index)) {
                 return parameterName(function, index)
                         + mustBe(function.parameterTypes().get(index), hostType.parameterType(index), parameterClass);
             }
         }
-        var result = method.getReturnType();
+        var result = HostForms.rawClassOf(resultType);
         return result == void.class || result == hostType.returnType()
                 ? null
                 : "the result" + mustBe(function.returnType(), hostType.returnType(), result);
     }
 
-    /// Returns which parameter or result of `method`, of the arity of `function`, has no form as the method
-    /// declares it ([HostForms]), with the reason, or `null` if none.
-    private static @Nullable String convertedDifference(ExportedFunction function, Method method, HostForms forms) {
+    /// Returns which parameter or result of `function`, whose Java types are `parameterTypes` and `resultType`,
+    /// has no form as the method declares it ([HostForms]), with the reason, or `null` if none.
+    private static @Nullable String convertedDifference(
+            ExportedFunction function,
+            List<java.lang.reflect.Type> parameterTypes,
+            java.lang.reflect.Type resultType,
+            HostForms forms) {
         try {
             forms.ofEach(
                     function.parameterTypes(),
-                    List.of(method.getGenericParameterTypes()),
+                    parameterTypes,
                     HostForms.Direction.TO_SCRIPT,
                     index -> parameterName(function, index));
-            if (method.getReturnType() != void.class) {
+            if (resultType != void.class) {
                 forms.ofEach(
                         List.of(function.returnType()),
-                        List.of(method.getGenericReturnType()),
+                        List.of(resultType),
                         HostForms.Direction.TO_HOST,
                         _ -> "the result");
             }
@@ -277,6 +310,22 @@ public final class HostCalls {
         } catch (IllegalArgumentException exception) {
             return exception.getMessage();
         }
+    }
+
+    /// Returns how the result of `function`, which crosses as `resultType`, would not reach the host whole: a
+    /// form that can be or hold `null`, or that loses a `null`; `null` if it reaches it whole.
+    private static @Nullable String inexactResult(
+            ExportedFunction function, java.lang.reflect.Type resultType, HostForms forms) {
+        var form = forms.of(function.returnType(), resultType, HostForms.Direction.TO_HOST);
+        var what = "the result of type '" + function.returnType().displayName() + "' ";
+        if (form.readsNull()) {
+            return what + "can be or hold null as " + resultType.getTypeName();
+        }
+        if (form.dropsNull()) {
+            return what + "loses a null as " + resultType.getTypeName()
+                    + ": its Some(null) crosses as an empty Optional";
+        }
+        return null;
     }
 
     private static String mustBe(Type type, Class<?> hostClass, Class<?> other) {
@@ -314,7 +363,7 @@ public final class HostCalls {
     /// exported function `call` of the module `moduleName` through a host entry into the VM whose state
     /// is `entryState` (design 5.1). Its reference arguments of a non-null type are checked for `null`
     /// before the call enters script code. The method matches the function's signature
-    /// ([#mismatch(String, ExportedFunction, Class, Method, HostForms)]).
+    /// ([#mismatch(String, ExportedFunction, Class, Method, HostForms, boolean)]).
     static <F> F typedEntryPoint(
             String moduleName,
             ExportedCall.Callable call,
@@ -331,6 +380,8 @@ public final class HostCalls {
         if (method.getReturnType() == void.class) {
             entry = MethodHandles.dropReturn(entry);
         }
+        // A method of a generic interface takes and returns the erasures of the types the function has.
+        entry = entry.asType(MethodType.methodType(method.getReturnType(), method.getParameterTypes()));
         return PreparedProxy.prepared(functionalInterface, method, entry);
     }
 

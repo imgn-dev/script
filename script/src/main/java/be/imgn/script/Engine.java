@@ -910,7 +910,7 @@ public final class Engine {
         /// @throws IllegalStateException if this builder defines a constant or function at the path of the
         ///     enum's script name, or one under it
         /// @since 0.1.0
-        public Builder declareEnum(Class<? extends Enum<?>> type) {
+        public Builder declareEnum(Class<?> type) {
             return declareEnum(type, _ -> {});
         }
 
@@ -931,6 +931,10 @@ public final class Engine {
         ///         .build();
         /// ```
         ///
+        /// `type` is any class, so that a host declares the enums it finds by reflection, such as the type of a
+        /// record component, without a cast; one that is no enum is refused. An enum without a constant is
+        /// declared too, with no constant to expose.
+        ///
         /// @param type the enum to declare
         /// @param configuration configures the declaration further
         /// @return this builder
@@ -942,7 +946,7 @@ public final class Engine {
         /// @throws IllegalStateException if this builder defines a constant or function at the path of the
         ///     enum's script name, or one under it
         /// @since 0.1.0
-        public Builder declareEnum(Class<? extends Enum<?>> type, Consumer<ClassDeclaration> configuration) {
+        public Builder declareEnum(Class<?> type, Consumer<ClassDeclaration> configuration) {
             requireNonNull(type, "type");
             requireNonNull(configuration, "configuration");
             if (!type.isEnum()) {

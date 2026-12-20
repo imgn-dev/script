@@ -642,7 +642,11 @@ public final class Vm {
     /// `String` for `string` and `string?`, the class for the type of a Java class, nullable or not, the primary
     /// record for a struct), and return the function's type, or `void` to discard the result. JDK interfaces fit
     /// where their types do (`IntBinaryOperator`, `LongUnaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs
-    /// an interface of its own, since the JDK has no `float` functional interfaces.
+    /// an interface of its own, since the JDK has no `float` functional interfaces. A method inherited from a
+    /// generic interface has the types the interface gives it: through `interface Naming extends
+    /// Supplier<String>`, `get` returns a `String`. [CompiledModule#exactFunctionMismatch(String, Class)] tells,
+    /// before installation, whether a result reaches the host whole: a `void` method drops a value, and a
+    /// `String` method gets `null` for a `string?` or an `Option<string>`.
     ///
     /// A struct crosses as a record: its **primary record**, the record of
     /// [Engine.Builder#declareStruct(Class)], or for a built-in vector type or `quat` the first record
@@ -900,6 +904,12 @@ public final class Vm {
         runtime.requireUsable();
         requireNonNull(moduleName, "moduleName");
         requireNonNull(name, "name");
+        requireValueClass(type, typeParameter);
+    }
+
+    /// Checks `type`, named `typeParameter`, the class a typed reader of values reads as, here or in
+    /// [CompiledModule#value(String, Class)].
+    static void requireValueClass(Class<?> type, String typeParameter) {
         requireNonNull(type, typeParameter);
         if (type.isPrimitive()) {
             throw new IllegalArgumentException("cannot read a value as the primitive class " + type.getName()

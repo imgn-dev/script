@@ -489,7 +489,8 @@ class StandardTestHostTest {
         var outcome = StandardTestHost.run(script);
 
         assertThat(outcome.diagnostics()).extracting(Diagnostic::message).containsExactly("unknown name 'y'");
-        assertThat(outcome.diagnostics().getFirst().location().line()).isEqualTo(4);
+        assertThat(requireNonNull(outcome.diagnostics().getFirst().location()).line())
+                .isEqualTo(4);
         assertThat(outcome.batches()).isEmpty();
     }
 

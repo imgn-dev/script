@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -192,7 +193,8 @@ public class DeclarationRulesTest {
 
         assertThat(failure.diagnostics())
                 .extracting(
-                        Diagnostic::code, diagnostic -> diagnostic.location().line())
+                        Diagnostic::code,
+                        diagnostic -> requireNonNull(diagnostic.location()).line())
                 .containsExactly(tuple("E0319", 1), tuple("E0319", 2));
     }
 

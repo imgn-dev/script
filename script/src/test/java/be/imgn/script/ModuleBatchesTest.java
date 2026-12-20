@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -88,7 +89,10 @@ class ModuleBatchesTest {
                 + "another module";
         assertThat(failure.diagnostics())
                 .extracting(
-                        d -> d.location().sourceName(), d -> d.location().line(), Diagnostic::code, Diagnostic::message)
+                        d -> requireNonNull(d.location()).sourceName(),
+                        d -> requireNonNull(d.location()).line(),
+                        Diagnostic::code,
+                        Diagnostic::message)
                 .containsExactly(tuple("a.script", 1, "E0304", message), tuple("b.script", 1, "E0304", message));
         assertThat(failure).hasMessageStartingWith("compilation of 'a.script' and 'b.script' failed with 2 errors");
     }
@@ -108,7 +112,10 @@ class ModuleBatchesTest {
         var message = "modules 'a', 'b' and 'c' import each other: a imports b, b imports c, c imports a; move what "
                 + "both need into another module";
         assertThat(failure.diagnostics())
-                .extracting(d -> d.location().sourceName(), d -> d.location().line(), Diagnostic::message)
+                .extracting(
+                        d -> requireNonNull(d.location()).sourceName(),
+                        d -> requireNonNull(d.location()).line(),
+                        Diagnostic::message)
                 .containsExactly(
                         tuple("a.script", 2, message), tuple("b.script", 1, message), tuple("c.script", 1, message));
     }
@@ -138,7 +145,9 @@ class ModuleBatchesTest {
                         vm.definitions()));
 
         assertThat(failure.diagnostics())
-                .extracting(d -> d.location().sourceName(), d -> d.location().line())
+                .extracting(
+                        d -> requireNonNull(d.location()).sourceName(),
+                        d -> requireNonNull(d.location()).line())
                 .containsExactly(tuple("early.script", 2), tuple("late.script", 2), tuple("late.script", 3));
         assertThat(failure.diagnostics().getFirst().code()).isEqualTo("W0001");
         assertThat(failure).hasMessageStartingWith("compilation of 'late.script' failed with 2 errors");
@@ -160,7 +169,7 @@ class ModuleBatchesTest {
                         vm.definitions()));
 
         assertThat(failure.diagnostics())
-                .extracting(d -> d.location().sourceName())
+                .extracting(d -> requireNonNull(d.location()).sourceName())
                 .containsExactly("failing.script", "independent.script");
         assertThat(failure)
                 .hasMessageStartingWith(
@@ -289,7 +298,7 @@ class ModuleBatchesTest {
                 () -> vm.loadAll(List.of(source("good", "print(1);"), source("bad", "print(1 +);"))));
 
         assertThat(failure.diagnostics())
-                .extracting(d -> d.location().sourceName())
+                .extracting(d -> requireNonNull(d.location()).sourceName())
                 .containsOnly("bad.script");
         assertThat(printed).isEmpty();
         vm.load(source("good", "print(1);"));
@@ -307,7 +316,7 @@ class ModuleBatchesTest {
                         vm.definitions()));
 
         assertThat(failure.diagnostics())
-                .extracting(d -> d.location().sourceName(), Diagnostic::code, Diagnostic::message)
+                .extracting(d -> requireNonNull(d.location()).sourceName(), Diagnostic::code, Diagnostic::message)
                 .containsExactly(tuple(
                         "ui.script",
                         "E0310",

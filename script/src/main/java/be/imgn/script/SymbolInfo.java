@@ -139,12 +139,7 @@ public final class SymbolInfo {
             text.append(", module ").append(module);
         }
         if (definition != null) {
-            text.append(", defined at ")
-                    .append(definition.sourceName())
-                    .append(':')
-                    .append(definition.line())
-                    .append(':')
-                    .append(definition.column());
+            text.append(", defined at ").append(definition);
         }
         return text.append(']').toString();
     }

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -50,7 +51,7 @@ class ReachabilityTest {
         check("{\n  while true { }\n  print(1);\n  print(2);\n}");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("unreachable code");
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(3);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(3);
         assertThat(diagnostics.getFirst().severity()).isEqualTo(Diagnostic.Severity.WARNING);
     }
 
@@ -59,7 +60,7 @@ class ReachabilityTest {
         check("while true { }\n{\n  print(1);\n  while true { }\n  print(2);\n}");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("unreachable code");
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(2);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(2);
     }
 
     @Test

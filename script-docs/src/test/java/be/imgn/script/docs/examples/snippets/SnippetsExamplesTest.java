@@ -1,5 +1,6 @@
 package be.imgn.script.docs.examples.snippets;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -41,7 +42,7 @@ class SnippetsExamplesTest {
 
         assertThat(dialogue.problems()).singleElement().satisfies(problem -> {
             assertThat(problem.code()).isEqualTo("E0202");
-            assertThat(problem.location().line()).isEqualTo(1);
+            assertThat(requireNonNull(problem.location()).line()).isEqualTo(1);
         });
         assertThat(dialogue.available()).isEmpty();
     }

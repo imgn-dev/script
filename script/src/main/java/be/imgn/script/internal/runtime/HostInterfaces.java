@@ -1,11 +1,13 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.internal.java.GenericOverrides;
 import be.imgn.script.internal.java.HostLookups;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -48,6 +50,24 @@ public final class HostInterfaces {
                     functionalInterface, "it has " + abstractMethods.size() + " abstract methods, not exactly one");
         }
         return abstractMethods.getFirst();
+    }
+
+    /// Returns the generic types of the parameters of `method`, the method of the host interface
+    /// `functionalInterface`, as the interface sees them: with the type arguments it gives the interface that
+    /// declares the method substituted (`Hero` for the parameter of `accept` through `interface OnHit extends
+    /// Consumer<Hero>`). A type variable the interface does not bind stays, and reads as its bound, as through a
+    /// raw interface.
+    public static List<Type> parameterTypes(Class<?> functionalInterface, Method method) {
+        return Arrays.stream(method.getGenericParameterTypes())
+                .map(type -> GenericOverrides.substituted(type, functionalInterface))
+                .toList();
+    }
+
+    /// Returns the generic result type of `method`, the method of the host interface `functionalInterface`, as the
+    /// interface sees it, as [#parameterTypes(Class, Method)] does: `String` for `get` through `interface Naming
+    /// extends Supplier<String>`.
+    public static Type returnType(Class<?> functionalInterface, Method method) {
+        return GenericOverrides.substituted(method.getGenericReturnType(), functionalInterface);
     }
 
     /// Returns whether `functionalInterface` is public, in a package its module exports to everyone: the engine

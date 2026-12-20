@@ -1,5 +1,7 @@
 package be.imgn.script.docs;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.CompilationException;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
@@ -88,7 +90,7 @@ final class ScriptCheck {
     }
 
     private static String describe(Diagnostic diagnostic) {
-        return "line " + diagnostic.location().line() + ": "
+        return "line " + requireNonNull(diagnostic.location()).line() + ": "
                 + diagnostic.severity().label() + " " + diagnostic.code() + ": " + diagnostic.message();
     }
 

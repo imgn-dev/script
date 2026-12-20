@@ -126,7 +126,8 @@ class ParserTest {
 
         assertThat(diagnostics)
                 .extracting(
-                        Diagnostic::code, diagnostic -> diagnostic.location().line())
+                        Diagnostic::code,
+                        diagnostic -> requireNonNull(diagnostic.location()).line())
                 .containsExactly(tuple("E0116", 1), tuple("E0116", 2));
     }
 
@@ -192,7 +193,7 @@ class ParserTest {
         parse("print(1 < 2 < 3);\nprint(a == b != c);");
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0103", "E0103");
-        assertThat(diagnostics.getFirst().location().column()).isEqualTo(13);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).column()).isEqualTo(13);
     }
 
     @Test
@@ -200,7 +201,7 @@ class ParserTest {
         parse("print(1 + );");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an expression, found ')'");
-        assertThat(diagnostics.getFirst().location().column()).isEqualTo(11);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).column()).isEqualTo(11);
     }
 
     @Test
@@ -208,7 +209,7 @@ class ParserTest {
         parse("print(1\n;");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ')', found ';'");
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(1);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(1);
         assertThat(diagnostics.getFirst().location().column()).isEqualTo(8);
     }
 
@@ -920,7 +921,7 @@ class ParserTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly("imports must come before every other item of a module");
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(2);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(2);
         assertThat(module.items()).hasSize(2);
         assertThat(module.items().getLast()).isInstanceOf(ImportDeclaration.class);
     }
@@ -1005,7 +1006,7 @@ class ParserTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly("only declarations of functions, types, constants and variables can be exported");
-        assertThat(diagnostics.getFirst().location().column()).isEqualTo(1);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).column()).isEqualTo(1);
         assertThat(module.items()).hasSize(1);
         assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(printed);
     }
@@ -1095,8 +1096,8 @@ class ParserTest {
         var module = parse("if p == Point { x: 0, y } { }\nwhile p == Point { x, y: 1 } { }");
 
         assertThat(diagnostics)
-                .extracting(diagnostic ->
-                        diagnostic.code() + " at " + diagnostic.location().startOffset())
+                .extracting(diagnostic -> diagnostic.code() + " at "
+                        + requireNonNull(diagnostic.location()).startOffset())
                 .containsExactly("E0115 at 8", "E0115 at 41");
         assertThat(module.items())
                 .extracting(SyntaxPrinter::print)
@@ -1257,7 +1258,7 @@ class ParserTest {
 
         assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
             assertThat(diagnostic.code()).isEqualTo("E0111");
-            assertThat(diagnostic.location().column()).isEqualTo(7);
+            assertThat(requireNonNull(diagnostic.location()).column()).isEqualTo(7);
         });
     }
 

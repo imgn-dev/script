@@ -397,8 +397,9 @@ Typed readers, declared enums and signature checks without a VM (5.19, 5.15, 5.5
   `IllegalArgumentException`; `Vm.optionalValue(String, String, Class<T>)`, an `Optional<T>`, empty for `null` and
   `None`; `Vm.values(String, String, Class<T>)`, the elements of a `List` or `Array` export as an unmodifiable
   `List<T>`. `Vm.value(String, String)` stays `@Nullable`.
-- **Declared enums.** `Engine.Builder.declareEnum(Class<? extends Enum<?>>)` and `declareEnum(Class<? extends
-  Enum<?>>, Consumer<ClassDeclaration>)`, which declare an enum with every constant exposed.
+- **Declared enums.** `Engine.Builder.declareEnum(Class<?>)` and `declareEnum(Class<?>, Consumer<ClassDeclaration>)`,
+  which declare an enum with every constant exposed; they take any class, so that a host passes an enum it found by
+  reflection without a cast, and refuse one that is no enum with `IllegalArgumentException`.
 - **Signature checks.** `CompiledModule.functionMismatch(String functionName, Class<?> functionalInterface)`, an
   `Optional<String>`: empty when `Vm.function` accepts the function through the interface, else the message it would
   throw; `IllegalArgumentException` for a name that is no exported function or a class that is no host functional
@@ -434,6 +435,24 @@ Definitions limited to modules (5.8), and the engine of a compiled module, add:
 - **The engine of a module.** `CompiledModule.engine()`, public, so a host handed compiled modules checks that they
   belong to the engine it makes a VM of.
 - **Changed behaviour.** A refused import (E0319) of a module that is not installed no longer reports E0301 too.
+
+A host's checks without a VM (3.6, 5.19) add:
+
+- **Diagnostics without a position.** `SourceLocation.of(String sourceName)`, a location that names a source and no
+  position in it (line, column and offsets 0; the canonical constructor accepts exactly that besides a position), and
+  `SourceLocation.hasPosition()`; `toString()` gives `name:line:column`, or `name`. `Diagnostic.error(String
+  sourceName, String code, String message)`, an error of a whole source, and `Diagnostic.error(String code, String
+  message)`, one of the whole program, whose `location()` is `null`; `Diagnostic.error(SourceLocation, ...)` takes a
+  location without a position too. `Diagnostic.sourceOrder()`, the `Comparator` of the API's lists, for a host that
+  sorts its own.
+- **Constants without a VM.** `CompiledModule.value(String name, Class<T> type)` and `optionalValue(String, Class<T>)`,
+  an exported constant's value as `Vm.value` and `Vm.optionalValue` read it, from the value the compiler folded.
+- **Exact results.** `CompiledModule.exactFunctionMismatch(String functionName, Class<?> functionalInterface)`, the
+  message of `functionMismatch`, or else what of the result would not reach the host whole.
+- **Changed behaviour.** `Diagnostic.location()` is `@Nullable`; the compiler's diagnostics always have a positioned
+  location. `declareEnum` takes a `Class<?>`. The method of a host interface that inherits it from a generic interface
+  takes and returns the types the interface gives it (`String` for `get` through `interface Naming extends
+  Supplier<String>`), for `Vm.function` and both checks, where it took their erasures.
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

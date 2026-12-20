@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -98,7 +99,8 @@ class ModuleRulesTest {
         assertRefusedImport(() -> vm.reload(List.of(ZONES)));
         assertThat(RESTRICTED.analyze(ZONES, definitions).diagnostics())
                 .extracting(
-                        Diagnostic::code, diagnostic -> diagnostic.location().line())
+                        Diagnostic::code,
+                        diagnostic -> requireNonNull(diagnostic.location()).line())
                 .containsExactly(tuple("E0319", 2));
     }
 
@@ -132,7 +134,8 @@ class ModuleRulesTest {
         var unknown = catchThrowableOfType(CompilationException.class, () -> vm.load(user));
 
         assertThat(refused.diagnostics()).extracting(Diagnostic::code).containsExactly("E0318");
-        assertThat(refused.diagnostics().getFirst().location().column()).isEqualTo(8);
+        assertThat(requireNonNull(refused.diagnostics().getFirst().location()).column())
+                .isEqualTo(8);
         assertThat(unknown.diagnostics()).extracting(Diagnostic::code).containsExactly("E0201");
         assertThatThrownBy(() -> vm.exports("waves")).isInstanceOf(IllegalArgumentException.class);
     }
@@ -157,7 +160,7 @@ class ModuleRulesTest {
                 .extracting(
                         Diagnostic::code,
                         Diagnostic::message,
-                        diagnostic -> diagnostic.location().column())
+                        diagnostic -> requireNonNull(diagnostic.location()).column())
                 .containsExactly(tuple(
                         "E0319",
                         "module 'generation.zones' may not import 'combat': this engine lets the modules of"

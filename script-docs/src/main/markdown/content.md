@@ -105,7 +105,10 @@ void read(Vm vm, Source source) {
 ```
 
 `CompiledModule.exports()` lists the same before the module is installed, for a game that checks a mod before it
-loads it.
+loads it. Its constants have their values there too: `module.value("SKELETON", MonsterDef.class)` reads one as
+`vm.value` does, in the same forms, from the value the compiler computed, so a game reads them without a VM, even from a
+module whose top-level code would trap; `module.optionalValue` reads an `Option` as `vm.optionalValue` does. A `let` or
+a `var` has a value only once a VM runs the module, and `module.value` refuses it.
 
 ## Reporting a bad value
 
@@ -119,6 +122,20 @@ error[MONSTER01]: 'ghoul' needs some health
 4 | export const GHOUL: MonsterDef = MonsterDef { name: "ghoul", health: 0, damage: 6 };
   |              ^^^^^
 ```
+
+Some problems have no line to show: a monster the game needs that no script declares, a folder of the content that is
+missing. `Diagnostic.error("monsters/", "MONSTER03", "no script declares the monster 'lich'")` is an error of a whole
+source, or of what the game names in its place, and `Diagnostic.error("MONSTER04", "the game has no monster")` one of
+the whole game, without a location. They print as `monsters/: error MONSTER03: no script declares the monster 'lich'`
+and `error MONSTER04: the game has no monster`, and render without a source line:
+
+```text
+error[MONSTER03]: no script declares the monster 'lich'
+ --> monsters/
+```
+
+`Diagnostic.sourceOrder()` sorts the game's errors as the compiler sorts its own: those of the whole game first, then
+source by source, the errors of a whole source before those at a line.
 
 A host function that a script calls with a bad argument reports it the same way, from the script's side. It throws a
 [`HostFunctionException`](api:be.imgn.script.HostFunctionException), whose message becomes the trap's whole message:
@@ -182,6 +199,13 @@ error[MONSTER02]: cannot call function 'dropRate' of module 'monsters.bats' thro
 1 | export fn dropRate(level: f32) -> i32 { return 1; }
   |           ^^^^^^^^
 ```
+
+These rules let a few results reach the game other than whole: a method that returns `void` drops the value of a
+function that returns one, a method that returns a `String` gets `null` from a function that returns a `string?`, or
+an `Option<string>` for `None`, and an `Optional<String>` is empty for the `Some(null)` of an `Option<string?>`. A game
+that never wants a `null` from a mod checks with `exactFunctionMismatch`, which reports those too, such as `the result
+of type 'string?' can be or hold null as java.lang.String`. A function that passes it is one `vm.function` takes, with
+its result whole.
 
 An export's type tells the rest: a function's is a `TypeInfo.FunctionOf`, whose parameters and result compare with
 the constants of `TypeInfo.Builtin`, such as `TypeInfo.Builtin.I32`.

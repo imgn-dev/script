@@ -1,5 +1,6 @@
 package be.imgn.script.internal.syntax;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -198,7 +199,7 @@ class LexerTest {
         var tokens = tokenize("print(\"abc);\nprint(1);");
 
         assertThat(codes()).containsExactly("E0002");
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(1);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(1);
         assertThat(tokens.get(2).kind()).isEqualTo(TokenKind.BAD_TOKEN);
         assertThat(tokens.get(3).text()).isEqualTo("print");
     }
@@ -219,7 +220,7 @@ class LexerTest {
         tokenize("1\n/* never closed");
 
         assertThat(codes()).containsExactly("E0003");
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(2);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(2);
     }
 
     @ParameterizedTest
@@ -316,7 +317,7 @@ class LexerTest {
         var tokens = tokenize("print(\"a ${ x + \nprint(\"}\");");
 
         assertThat(codes()).containsExactly("E0011");
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(1);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(1);
         assertThat(diagnostics.getFirst().location().column()).isEqualTo(10);
         assertThat(tokens)
                 .extracting(Token::kind)

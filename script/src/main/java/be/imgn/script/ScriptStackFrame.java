@@ -62,6 +62,6 @@ public record ScriptStackFrame(String moduleName, String functionName, SourceLoc
     /// @since 0.1.0
     @Override
     public String toString() {
-        return functionName + " (" + sourceName() + ":" + line() + ":" + column() + ")";
+        return functionName + " (" + location + ")";
     }
 }

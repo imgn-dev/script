@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -60,7 +61,8 @@ class BuiltInRandomTest {
         assertThat(failure.diagnostics())
                 .extracting(Diagnostic::code, Diagnostic::message)
                 .containsExactly(tuple("E0314", UNAVAILABLE));
-        assertThat(failure.diagnostics().getFirst().location().line()).isEqualTo(2);
+        assertThat(requireNonNull(failure.diagnostics().getFirst().location()).line())
+                .isEqualTo(2);
         assertThatThrownBy(() -> vm.exports("dice")).isInstanceOf(IllegalArgumentException.class);
     }
 

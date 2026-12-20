@@ -8,6 +8,7 @@ import be.imgn.script.HostValuesFixtures.Stats;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.IntBinaryOperator;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -37,6 +38,12 @@ class FunctionMismatchTest {
             }
             export fn loot() -> Loot { return Loot { gold: 1 }; }
             export coroutine fn patrol() { }
+            export fn score() -> i32 { return 3; }
+            export fn name() -> string { return "Iryna"; }
+            export fn title() -> string? { return null; }
+            export fn nick() -> Option<string> { return None; }
+            export fn known() -> Option<string> { return Some("Dmytro"); }
+            export fn alias() -> Option<string?> { return Some(null); }
             """);
 
     private final Engine engine = Engine.builder()
@@ -148,6 +155,100 @@ class FunctionMismatchTest {
                 .hasMessage("cannot use java.lang.String as a host interface: it is not an interface");
     }
 
+    @Test
+    void anExactResultRefusesADroppedValue() {
+        assertMatch("score", Runnable.class);
+        assertExactMismatch(
+                "score",
+                Runnable.class,
+                "cannot call function 'score' of module 'game' through java.lang.Runnable: its method run returns "
+                        + "void, and the function a value of type 'i32', which it would drop");
+    }
+
+    @Test
+    void anExactResultRefusesANullableOrOptionResultForAMethodReturningItsValue() {
+        assertMatch("title", Naming.class);
+        assertExactMismatch(
+                "title",
+                Naming.class,
+                "cannot call function 'title' of module 'game' through " + Naming.class.getName()
+                        + ": the result of type 'string?' can be or hold null as java.lang.String");
+        assertMatch("nick", Naming.class);
+        assertExactMismatch(
+                "nick",
+                Naming.class,
+                "cannot call function 'nick' of module 'game' through " + Naming.class.getName()
+                        + ": the result of type 'Option<string>' can be or hold null as java.lang.String");
+        assertExactMismatch(
+                "strongest",
+                StrongestOrNull.class,
+                "cannot call function 'strongest' of module 'game' through " + StrongestOrNull.class.getName()
+                        + ": the result of type 'Option<MonsterDef>' can be or hold null as "
+                        + MonsterDef.class.getName());
+    }
+
+    @Test
+    void anExactResultRefusesAnOptionOfANullableValueThroughAnOptional() {
+        assertMatch("alias", MaybeNaming.class);
+        assertExactMismatch(
+                "alias",
+                MaybeNaming.class,
+                "cannot call function 'alias' of module 'game' through " + MaybeNaming.class.getName()
+                        + ": the result of type 'Option<string?>' loses a null as "
+                        + "java.util.Optional<java.lang.String>: its Some(null) crosses as an empty Optional");
+        assertThat(vm.function("game", "alias", MaybeNaming.class).get()).isEmpty();
+    }
+
+    @Test
+    void anExactResultAcceptsAResultThatReachesTheHostWhole() {
+        for (var name : List.of("cost", "heal", "strongest", "name", "known", "tick")) {
+            var functionalInterface = switch (name) {
+                case "cost" -> IntUnaryOperator.class;
+                case "heal" -> Heal.class;
+                case "strongest" -> Strongest.class;
+                case "name" -> Naming.class;
+                case "known" -> MaybeNaming.class;
+                default -> Runnable.class;
+            };
+            assertThat(module.exactFunctionMismatch(name, functionalInterface)).isEmpty();
+        }
+        assertThat(module.exactFunctionMismatch("cost", IntSupplier.class))
+                .contains("cannot call function 'cost' of module 'game' through java.util.function.IntSupplier: "
+                        + "its method getAsInt takes 0 parameters, and the function 1");
+    }
+
+    /// A method inherited from a generic interface takes and returns the types the interface gives it, on both
+    /// paths, rather than their erasures: no `ClassCastException` reaches the host.
+    @Test
+    void aTypeVariableOfAHostMethodIsResolvedAgainstTheInterface() {
+        assertMatch("name", Naming.class);
+        assertThat(vm.function("game", "name", Naming.class).get()).isEqualTo("Iryna");
+        assertThat(vm.function("game", "known", Naming.class).get()).isEqualTo("Dmytro");
+        assertThat(vm.function("game", "nick", Naming.class).get()).isNull();
+        assertMismatch(
+                "cost",
+                IntNaming.class,
+                "cannot call function 'cost' of module 'game' through " + IntNaming.class.getName()
+                        + ": parameter 1 ('level') of type 'i32' must be int, not java.lang.Integer");
+        assertMismatch(
+                "known",
+                Counting.class,
+                "cannot call function 'known' of module 'game' through " + Counting.class.getName()
+                        + ": the result: a value of type 'Option<string>' cannot cross as java.lang.Integer: "
+                        + "'string' crosses as java.lang.String or Object");
+        var pack = List.of(
+                new MonsterDef("skeleton", 30, 1L, new Stats(4, 1.5f)),
+                new MonsterDef("ghoul", 50, 2L, new Stats(6, 0.5f)));
+        assertMatch("strongest", Picking.class);
+        assertThat(vm.function("game", "strongest", Picking.class).apply(pack)).contains(pack.get(1));
+    }
+
+    /// A raw generic interface reads each type variable as its bound, `Object`: the default forms.
+    @Test
+    void aRawGenericInterfaceTakesTheDefaultForms() {
+        assertThat(vm.function("game", "known", Supplier.class).get()).isEqualTo(Optional.of("Dmytro"));
+    }
+
     /// Asserts that the host can take `name` through `functionalInterface`, before and after installation.
     private void assertMatch(String name, Class<?> functionalInterface) {
         assertThat(module.functionMismatch(name, functionalInterface)).isEmpty();
@@ -162,6 +263,28 @@ class FunctionMismatchTest {
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);
     }
+
+    /// Asserts that the host can take `name` through `functionalInterface`, but not with its result whole: the
+    /// exact check reports `message`.
+    private void assertExactMismatch(String name, Class<?> functionalInterface, String message) {
+        assertThat(module.functionMismatch(name, functionalInterface)).isEmpty();
+        assertThat(module.exactFunctionMismatch(name, functionalInterface)).contains(message);
+    }
+
+    /// A name, through the method `get` of a generic interface.
+    public interface Naming extends Supplier<String> {}
+
+    /// A name that may be left out, through the method `get` of a generic interface.
+    public interface MaybeNaming extends Supplier<Optional<String>> {}
+
+    /// A count, through the method `get` of a generic interface.
+    public interface Counting extends Supplier<Integer> {}
+
+    /// A name from a number, through the method `apply` of a generic interface.
+    public interface IntNaming extends Function<Integer, String> {}
+
+    /// The interface of `strongest`, through the method `apply` of a generic interface.
+    public interface Picking extends Function<List<MonsterDef>, Optional<MonsterDef>> {}
 
     /// The interface of `heal`.
     public interface Heal {

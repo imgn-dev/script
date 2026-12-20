@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
@@ -231,7 +232,8 @@ class IntegerOverflowTest {
             var lines = all.subList(first, Math.min(first + CHUNK, all.size()));
             var offset = first;
             engine.analyze(Source.of("all.script", String.join("\n", lines)), definitions).diagnostics().stream()
-                    .map(diagnostic -> (offset + diagnostic.location().line()) + " " + diagnostic.code())
+                    .map(diagnostic ->
+                            (offset + requireNonNull(diagnostic.location()).line()) + " " + diagnostic.code())
                     .forEach(errors::add);
         }
 

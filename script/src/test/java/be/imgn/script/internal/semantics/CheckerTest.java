@@ -199,7 +199,7 @@ class CheckerTest {
         check("print(print(1) == print(2));");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("this expression produces no value");
-        assertThat(diagnostics.getFirst().location().column()).isEqualTo(7);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).column()).isEqualTo(7);
     }
 
     @Test
@@ -621,7 +621,7 @@ class CheckerTest {
 
         assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
             assertThat(diagnostic.message()).isEqualTo("'limit' is used before its declaration");
-            assertThat(diagnostic.location().line()).isEqualTo(2);
+            assertThat(requireNonNull(diagnostic.location()).line()).isEqualTo(2);
         });
     }
 
@@ -677,7 +677,7 @@ class CheckerTest {
                 """);
 
         assertThat(diagnostics)
-                .extracting(diagnostic -> diagnostic.location().line() + ": " + diagnostic.message())
+                .extracting(diagnostic -> requireNonNull(diagnostic.location()).line() + ": " + diagnostic.message())
                 .containsExactly(
                         "5: 'name' is used before its initialiser runs (through the call of 'outside')",
                         "5: 'level' is used before its initialiser runs (through the call of 'outside')",
@@ -1442,7 +1442,7 @@ class CheckerTest {
 
         assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
             assertThat(diagnostic.code()).isEqualTo(code);
-            assertThat(diagnostic.location().line()).isEqualTo(2);
+            assertThat(requireNonNull(diagnostic.location()).line()).isEqualTo(2);
             assertThat(diagnostic.location().column()).isEqualTo(8);
         });
     }
@@ -2101,7 +2101,7 @@ class CheckerTest {
                         "E0305",
                         "exported " + exported + " uses 'Hit', which is private to this module; export 'Hit' or keep '"
                                 + kept + "' private"));
-        assertThat(diagnostics.getFirst().location().line()).isEqualTo(2);
+        assertThat(requireNonNull(diagnostics.getFirst().location()).line()).isEqualTo(2);
     }
 
     @Test

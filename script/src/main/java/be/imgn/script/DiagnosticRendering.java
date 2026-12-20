@@ -11,7 +11,14 @@ final class DiagnosticRendering {
     private DiagnosticRendering() {}
 
     static String render(Diagnostic diagnostic) {
+        var header = diagnostic.severity().label() + "[" + diagnostic.code() + "]: " + diagnostic.message() + "\n";
         var location = diagnostic.location();
+        if (location == null) {
+            return header;
+        }
+        if (!location.hasPosition()) {
+            return header + " --> " + location + "\n";
+        }
         var line = diagnostic.sourceLine();
         var lineNumber = Integer.toString(location.line());
         var gutter = " ".repeat(lineNumber.length());
@@ -19,8 +26,8 @@ final class DiagnosticRendering {
         var start = Math.min(location.column() - 1, line.length());
         var end = Math.min(line.length(), start + location.endOffset() - location.startOffset());
         var window = Window.around(line, start);
-        return diagnostic.severity().label() + "[" + diagnostic.code() + "]: " + diagnostic.message() + "\n"
-                + gutter + "--> " + location.sourceName() + ":" + location.line() + ":" + location.column() + "\n"
+        return header
+                + gutter + "--> " + location + "\n"
                 + gutter + " |\n"
                 + lineNumber + " | " + window.text(line) + "\n"
                 + gutter + " | " + window.padding(line, start) + carets(line, start, Math.min(end, window.end()))

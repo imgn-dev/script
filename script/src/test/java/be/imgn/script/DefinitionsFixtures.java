@@ -109,6 +109,9 @@ public final class DefinitionsFixtures {
         ANGRY
     }
 
+    /// An enum without a constant, which a host may still find by reflection and declare.
+    public enum Omen {}
+
     /// The element of a spell, mapped to a script enum.
     public enum Element {
         /// Fire.

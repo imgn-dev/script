@@ -1,5 +1,7 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.Diagnostic;
 import be.imgn.script.ScriptFunction;
 import be.imgn.script.ScriptTrap;
@@ -72,7 +74,7 @@ final class OutcomeComparison {
             }
         }
         for (var diagnostic : unmatched) {
-            var location = diagnostic.location();
+            var location = requireNonNull(diagnostic.location());
             mismatches.add("unexpected " + diagnostic.severity().label() + " at " + location.line() + ":"
                     + location.column() + ": " + diagnostic.code() + " " + diagnostic.message());
         }

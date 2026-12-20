@@ -1,5 +1,6 @@
 package be.imgn.script.internal.compiler;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -271,7 +272,7 @@ class CompilerLimitsTest {
             assertThat(diagnostic.code()).isEqualTo("E0209");
             assertThat(diagnostic.message())
                     .isEqualTo("module is too large to compile: the snippet generates too much code");
-            assertThat(diagnostic.location().line()).isEqualTo(2);
+            assertThat(requireNonNull(diagnostic.location()).line()).isEqualTo(2);
             assertThat(diagnostic.location().column()).isEqualTo(3);
         });
     }
@@ -305,7 +306,7 @@ class CompilerLimitsTest {
         assertThat(result.diagnostics()).singleElement().satisfies(diagnostic -> {
             assertThat(diagnostic.message())
                     .isEqualTo("constant expressions are too large in total; the limit is 1048576 bytes");
-            assertThat(diagnostic.location().line()).isEqualTo(13 + 15);
+            assertThat(requireNonNull(diagnostic.location()).line()).isEqualTo(13 + 15);
         });
     }
 

@@ -1,5 +1,7 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.Diagnostic;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -25,7 +27,7 @@ sealed interface Expectation {
         static final int ANY_COLUMN = 0;
 
         boolean matches(Diagnostic diagnostic) {
-            var location = diagnostic.location();
+            var location = requireNonNull(diagnostic.location());
             return diagnostic.severity() == severity
                     && diagnostic.code().equals(code)
                     && diagnostic.message().equals(message)

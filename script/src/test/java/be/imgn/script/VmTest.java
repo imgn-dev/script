@@ -96,7 +96,7 @@ class VmTest {
         assertThat(module.sourceName()).isEqualTo("scripts/warnings.script");
         assertThat(module.warnings()).extracting(Diagnostic::code).containsExactly("W0001", "W0002");
         assertThat(module.warnings())
-                .extracting(diagnostic -> diagnostic.location().line())
+                .extracting(diagnostic -> requireNonNull(diagnostic.location()).line())
                 .containsExactly(2, 4);
         assertThatThrownBy(() -> module.warnings().clear()).isInstanceOf(UnsupportedOperationException.class);
         assertThat(printed).containsExactly("loaded");

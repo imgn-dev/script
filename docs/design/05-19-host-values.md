@@ -68,6 +68,16 @@ an array as `T[]` (`elementType.arrayType()`), through the sequence form a Java 
 elements as an unmodifiable `List<T>`; the refusal of a form that reads `null` covers the elements, and an element
 type that is primitive is refused as for `value`, its box giving the same values.
 
+**Constants without a VM.** `CompiledModule.value(name, Class<T>)` and `optionalValue(name, Class<T>)` read an exported
+constant from the compiled module's `ModuleInterface`, which holds the value the compiler folded (3.3) for importers to
+compile against: a VM holds no other, since every use of a constant is that value. `Exports.valueForm` (the form, and
+the refusal of one that reads `null`) and `Exports.constantValue` (the folded scalars read through it) serve both this
+and `VmRuntime.value`, so the forms, the refusals and their messages are the same, the reader the message points to
+apart. Every constant of a module that compiled has its value: a failed fold is a compile error. An empty collection
+(`[]`, folded to `EmptyCollection`) reads as an empty array or list, and a constant of a function type is refused as
+by `Vm.value`, its type not crossing. A module variable is refused with a message that names `let` or `var`, since it
+has a value only in a VM, once the module's top-level code ran; a function and a type say what they are.
+
 **Converted calls.** An exported function whose signature has a type that is neither primitive, string, Java class nor
 struct with a record is **scalarised**: `HostCalls.ExportedCall.Callable(function, callSite, true)`, whose call site
 targets the function's own method rather than a host bridge (8.3 of milestone 4). `vm.function` and `vm.call` then build
@@ -118,6 +128,26 @@ the type the call site gets from the module class's method or bridge. `Vm.functi
 returns, and builds its entry point only after it, so the converting path builds forms that cannot fail. The message
 names the function, the module and the interface, then the parameter (index and name) with its script type and both
 Java types, the counts, or the result.
+
+**Methods of generic interfaces.** A host interface may inherit its method from a generic one, as `interface Naming
+extends Supplier<String>` inherits `T get()`. The method's own types are then type variables, and their erasures,
+`Object`, gave the default forms: a function returning an `Option<string>` crossed as an `Optional`, which the host's
+`String` call site cast with a `ClassCastException`. `HostInterfaces.parameterTypes` and `returnType` substitute the
+type arguments the interface gives its supertypes, at any depth (`GenericOverrides.substituted`, which also finds the
+methods a bridge calls, 5.15), so `get` returns a `String` for `HostCalls.mismatch`, the forms of the converting path,
+and the typed path, which compares the substituted raw classes and adapts its entry to the erased method type. A
+variable the interface does not bind, as through the raw `Supplier`, stays and reads as its bound, the type the host's
+own code sees through that interface.
+
+**Exact results.** The rules let some results reach the host other than whole, by design: a `void` method drops a
+value, as a Java statement drops a call's result, and a `String` method takes a `string?` or an `Option<string>`, `null`
+for `None`. A host that never wants a `null` from a mod checks with `CompiledModule.exactFunctionMismatch`, the same
+`HostCalls.mismatch` with `exactResult`, which adds: a `void` method refuses a function with a value; and the result's
+form, built after every other rule passed, must neither read `null` (`HostForm.readsNull()`: a nullable type, an
+`Option` as its value's class, a collection of those) nor lose one (`HostForm.dropsNull()`: an `Option` as an
+`Optional` whose payload reads `null`, `Some(null)` reading as empty, or a collection or map of those). The exact rules
+narrow the others, so a function that passes them passes `Vm.function`, which has no exact mode of its own: a host
+checks once, when it loads the module.
 
 **Reporting at a declaration.** `Diagnostic.error(location, code, message, source)` builds an error at a location the
 host has, such as `Export.location()`, under a code of the host's choosing: its `render()` shows the source line and

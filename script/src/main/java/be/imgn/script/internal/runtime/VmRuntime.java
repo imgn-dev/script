@@ -13,7 +13,6 @@ import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.LinkageRequest;
-import be.imgn.script.internal.host.BoxedScalars;
 import be.imgn.script.internal.host.Exports;
 import be.imgn.script.internal.host.HostForm;
 import be.imgn.script.internal.host.HostForms;
@@ -46,7 +45,6 @@ import be.imgn.script.internal.save.IdentityTable;
 import be.imgn.script.internal.save.SaveDirectory;
 import be.imgn.script.internal.save.SaveWriter;
 import be.imgn.script.internal.save.SavedFunction;
-import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.vm.Cells;
@@ -70,7 +68,6 @@ import java.lang.invoke.MethodType;
 import java.lang.invoke.MutableCallSite;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1469,7 +1466,8 @@ public final class VmRuntime {
     ///     or the method does not match the function's signature
     <F> F function(String moduleName, String functionName, Class<F> functionalInterface, Method method) {
         var exported = exportedCall(moduleName, functionName);
-        var mismatch = HostCalls.mismatch(moduleName, exported.function(), functionalInterface, method, hostForms());
+        var mismatch =
+                HostCalls.mismatch(moduleName, exported.function(), functionalInterface, method, hostForms(), false);
         if (mismatch != null) {
             throw new IllegalArgumentException(mismatch);
         }
@@ -1510,13 +1508,8 @@ public final class VmRuntime {
         var moduleInterface = Objects.requireNonNull(module.compiled().moduleInterface(), "moduleInterface");
         var what = "'" + name + "' of module '" + moduleName + "'";
         return switch (moduleInterface.export(name)) {
-            case ModuleExport.ConstantExport(var _, var type, var value) -> {
-                var form = hostForm(type, javaType, nonNull, what);
-                var scalars = value instanceof BoundExpression.CompoundConstant compound
-                        ? compound.scalars()
-                        : Collections.singletonList(value);
-                yield form.read(BoxedScalars.of(scalars), consecutive(scalars.size()), 0);
-            }
+            case ModuleExport.ConstantExport(var _, var type, var value) ->
+                Exports.constantValue(hostForm(type, javaType, nonNull, what), value);
             case ModuleExport.VariableExport(var _, var type, var _) -> {
                 var form = hostForm(type, javaType, nonNull, what);
                 var variable = Objects.requireNonNull(module.schema().variableNamed(name), name);
@@ -1557,18 +1550,13 @@ public final class VmRuntime {
             java.lang.reflect.Type javaType,
             boolean nonNull,
             String what) {
-        HostForm form;
-        try {
-            form = hostForms().of(type, javaType, HostForms.Direction.TO_HOST);
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException("cannot read " + what + ": " + exception.getMessage(), exception);
-        }
-        if (nonNull && form.readsNull()) {
-            throw new IllegalArgumentException("cannot read " + what + " as " + javaType.getTypeName()
-                    + ": a value of type '" + type.displayName() + "' can be or hold null in that form; read it with "
-                    + "Vm.optionalValue(), or as nullable with Vm.value(module, name)");
-        }
-        return form;
+        return Exports.valueForm(
+                hostForms(),
+                type,
+                javaType,
+                nonNull,
+                what,
+                "Vm.optionalValue(), or as nullable with Vm.value(module, name)");
     }
 
     private static int[] consecutive(int count) {
