@@ -454,6 +454,23 @@ A host's checks without a VM (3.6, 5.19) add:
   takes and returns the types the interface gives it (`String` for `get` through `interface Naming extends
   Supplier<String>`), for `Vm.function` and both checks, where it took their erasures.
 
+Exact member descriptions, parameter names and plain trap messages (5.15, 5.6) add:
+
+- **Exact descriptions.** `ClassDeclaration.describe(Member member, String text)`, the description of one constructor,
+  method or field, which wins over that of its name for that member, a later call for it replacing it; it refuses a
+  member that is not a public member of the class as `expose(Member...)` does.
+- **Parameter names.** `MethodDefinition.parameterNames()` and `FunctionDefinition.parameterNames()`, a `List<String>`
+  as long as `parameterTypes()`, and `parameterNamesPresent()`, whether they are the parameters' names rather than
+  `arg0`, `arg1`... (true without parameters). `Engine.Builder.defineFunction(String, MethodHandle, String description,
+  List<String> parameterNames)` and the same on `Vm`, which refuse a count other than the handle's, a name given twice,
+  and one that is not an identifier or is a keyword (`IllegalArgumentException`).
+- **Plain trap messages.** `Engine.Builder.plainTrapMessages(Class<? extends RuntimeException>...)`, callable several
+  times, which refuses `ScriptTrap` and its supertypes (`IllegalArgumentException`), and `Engine.plainTrapMessages()`,
+  an unmodifiable `Set` in the order the types were first given.
+- **Changed behaviour.** `MethodDefinition.toString()` and `FunctionDefinition.toString()` show the parameter names
+  when they are present (`targetsInArc(range: f32, degrees: f32) -> i32`); a function without them keeps `name: type`.
+  A `HostFunctionException` with a blank message gives its trap the usual message, which names its class.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).

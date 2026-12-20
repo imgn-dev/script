@@ -136,7 +136,10 @@ crypt.script:3:5: no monster named 'skeletn'
     at wave (crypt.script:3:5)
 ```
 
-Any other Java exception traps with `java exception`, the message naming the exception. The
+Any other Java exception traps with `java exception`, the message naming the exception. A game whose code must not
+depend on the library names, on its engine builder, the exceptions that it throws for the script's author:
+`plainTrapMessages(IllegalArgumentException.class)` gives the traps of those, and of their subclasses, their message
+alone too, from a host function or from a method of a declared class. The
 [reading content](content.md#reporting-a-bad-value) page shows both sides.
 
 Failures that a script should handle are values instead: a lookup that may find nothing returns an `Option`

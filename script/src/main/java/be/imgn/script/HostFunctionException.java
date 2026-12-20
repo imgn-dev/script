@@ -21,7 +21,9 @@ import java.io.Serial;
 /// ```
 ///
 /// Any other exception of a host function traps too, with the message `java exception: ` followed by the
-/// exception's class and message.
+/// exception's class and message, unless the engine names its type for the message alone
+/// ([Engine.Builder#plainTrapMessages(Class...)]): a host whose code must not depend on this library reports a
+/// problem of the script with its own exceptions, or the JDK's, that way.
 ///
 /// @since 0.1.0
 public class HostFunctionException extends RuntimeException {

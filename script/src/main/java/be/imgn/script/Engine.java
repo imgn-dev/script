@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.DefinitionChecks.HostParameters;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.BatchCompiler;
 import be.imgn.script.internal.compiler.Compiler;
@@ -28,6 +29,7 @@ import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.HostDescription;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -36,10 +38,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.SequencedSet;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -78,6 +82,9 @@ public final class Engine {
     /// Whether every VM of the engine times its modules and entry points ([Builder#timing(boolean)]).
     private final boolean timing;
 
+    /// The exception types whose traps read their message alone ([Builder#plainTrapMessages(Class...)]).
+    private final Set<Class<? extends RuntimeException>> plainTrapMessages;
+
     /// Whether scripts see only the members of declared classes that their declarations expose
     /// ([Builder#exposedMembersOnly(boolean)]).
     private final boolean exposedMembersOnly;
@@ -88,6 +95,7 @@ public final class Engine {
     private Engine(Builder builder) {
         this.limits = builder.limitsOfNewVms();
         this.timing = builder.timing;
+        this.plainTrapMessages = Collections.unmodifiableSequencedSet(new LinkedHashSet<>(builder.plainTrapMessages));
         this.exposedMembersOnly = builder.exposedMembersOnly;
         this.descriptions = builder.descriptions.build();
         var declarations = builder.classes.declarations().stream()
@@ -398,6 +406,15 @@ public final class Engine {
         return exposedMembersOnly;
     }
 
+    /// Returns the exception types whose traps read their message alone ([Builder#plainTrapMessages(Class...)]),
+    /// in the order they were first given.
+    ///
+    /// @return the exception types; unmodifiable
+    /// @since 0.1.0
+    public Set<Class<? extends RuntimeException>> plainTrapMessages() {
+        return plainTrapMessages;
+    }
+
     /// Returns whether this engine was built with metering ([Builder#metering(boolean)]): whether its scripts are
     /// compiled with the checks that resource limits need.
     ///
@@ -519,6 +536,7 @@ public final class Engine {
 
         /// Whether the engines this builder builds show scripts only the members their declarations expose.
         private boolean exposedMembersOnly;
+        private final Set<Class<? extends RuntimeException>> plainTrapMessages = new LinkedHashSet<>();
 
         private final EngineDescriptions.Builder descriptions = new EngineDescriptions.Builder();
 
@@ -571,7 +589,7 @@ public final class Engine {
         public Builder defineConstant(String name, ScriptType type, Object value, String description) {
             requireNonNull(description, "description");
             defineConstant(name, type, value);
-            definitions.describe(name, description);
+            definitions.describe(name, new HostDescription(description, null));
             return this;
         }
 
@@ -599,7 +617,7 @@ public final class Engine {
         /// @since 0.1.0
         public Builder defineFunction(String name, MethodHandle implementation) {
             requireNonNull(implementation, "implementation");
-            return defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation));
+            return defineFunction(name, implementation, HostParameters.of(implementation), null);
         }
 
         /// Defines a host function implemented by an instance of a host functional interface that every
@@ -621,8 +639,7 @@ public final class Engine {
         public <F> Builder defineFunction(String name, Class<F> functionalInterface, F implementation) {
             var boundImplementation =
                     DefinitionChecks.boundImplementation(name, functionalInterface, implementation, lookups);
-            return defineFunction(
-                    name, boundImplementation, DefinitionChecks.parameterTypesOf(functionalInterface, lookups));
+            return defineFunction(name, boundImplementation, HostParameters.of(functionalInterface, lookups), null);
         }
 
         /// Defines a host function that every VM of the engine starts with, as
@@ -638,10 +655,35 @@ public final class Engine {
         /// @throws IllegalStateException as [#defineFunction(String, MethodHandle)] does
         /// @since 0.1.0
         public Builder defineFunction(String name, MethodHandle implementation, String description) {
+            requireNonNull(implementation, "implementation");
             requireNonNull(description, "description");
-            defineFunction(name, implementation);
-            definitions.describe(name, description);
-            return this;
+            return defineFunction(name, implementation, HostParameters.of(implementation), description);
+        }
+
+        /// Defines a host function that every VM of the engine starts with, as
+        /// [#defineFunction(String, MethodHandle, String)] does, with the names of its parameters, which
+        /// [VmDefinitions#functions()] lists with it ([VmDefinitions.FunctionDefinition#parameterNames()]): a
+        /// handle's parameters have no names otherwise. Names never change how scripts compile.
+        ///
+        /// @param name the function's path, such as `roll` or `dice.roll`
+        /// @param implementation the function's implementation
+        /// @param description the function's description
+        /// @param parameterNames the names of its parameters, in order
+        /// @return this builder
+        /// @throws NullPointerException if an argument or one of `parameterNames` is `null`
+        /// @throws IllegalArgumentException as [#defineFunction(String, MethodHandle)] does, or if
+        ///     `parameterNames` does not have one name per parameter of `implementation`, has a name twice,
+        ///     or has one that is not an identifier or is a keyword
+        /// @throws IllegalStateException as [#defineFunction(String, MethodHandle)] does
+        /// @since 0.1.0
+        public Builder defineFunction(
+                String name, MethodHandle implementation, String description, List<String> parameterNames) {
+            requireNonNull(name, "name");
+            requireNonNull(implementation, "implementation");
+            requireNonNull(description, "description");
+            requireNonNull(parameterNames, "parameterNames");
+            return defineFunction(
+                    name, implementation, HostParameters.of(name, implementation, parameterNames), description);
         }
 
         /// Defines a host function implemented by an instance of a host functional interface that every VM of the
@@ -661,13 +703,15 @@ public final class Engine {
         public <F> Builder defineFunction(
                 String name, Class<F> functionalInterface, F implementation, String description) {
             requireNonNull(description, "description");
-            defineFunction(name, functionalInterface, implementation);
-            definitions.describe(name, description);
-            return this;
+            var boundImplementation =
+                    DefinitionChecks.boundImplementation(name, functionalInterface, implementation, lookups);
+            return defineFunction(
+                    name, boundImplementation, HostParameters.of(functionalInterface, lookups), description);
         }
 
         private Builder defineFunction(
-                String name, MethodHandle implementation, List<java.lang.reflect.Type> parameters) {
+                String name, MethodHandle implementation, HostParameters hostParameters, @Nullable String description) {
+            var parameters = hostParameters.types();
             DefinitionChecks.checkFunction(name, implementation, parameters, classes, this::declaresStructRecord);
             var type = implementation.type();
             definitions.defineFunction(
@@ -675,6 +719,7 @@ public final class Engine {
                     javaClasses -> HostFunctions.signatureOf(name, type, parameters, javaClasses),
                     (javaClasses, signature) -> HostFunctions.prepare(HostFunctions.withCollectionParameters(
                             implementation, signature, parameters, javaClasses)));
+            definitions.describe(name, new HostDescription(description, hostParameters.names()));
             return this;
         }
 
@@ -727,7 +772,7 @@ public final class Engine {
         public Builder declareHostArray(String name, ScriptType elementType, String description) {
             requireNonNull(description, "description");
             declareHostArray(name, elementType);
-            definitions.describe(name, description);
+            definitions.describe(name, new HostDescription(description, null));
             return this;
         }
 
@@ -984,7 +1029,8 @@ public final class Engine {
             requireNoStructNamed(options.declaredClass().scriptName(), type);
             definitions.declareClass(options.declaredClass());
             classes.add(options);
-            descriptions.javaClass(type, options.description(), options.memberDescriptions());
+            descriptions.javaClass(
+                    type, options.description(), options.memberDescriptions(), options.exactDescriptions());
             return this;
         }
 
@@ -1453,6 +1499,44 @@ public final class Engine {
         /// @since 0.1.0
         public Builder exposedMembersOnly(boolean exposedMembersOnly) {
             this.exposedMembersOnly = exposedMembersOnly;
+            return this;
+        }
+
+        /// Names exception types whose traps read their message alone, as those of a [HostFunctionException]
+        /// do: a host whose code must not depend on this library throws its own exceptions, or the JDK's,
+        /// with a message for the script's author. When a host function, a method or constructor of a declared
+        /// class, or any other Java call of script code throws an exception of one of these types or of their
+        /// subclasses, the call traps, still a [TrapKind#JAVA_EXCEPTION] trap caused by the exception, whose
+        /// message is the exception's message alone: `skills/probe.script:5:32: bound must be positive: 0`
+        /// rather than `skills/probe.script:5:32: java exception: java.lang.IllegalArgumentException: bound
+        /// must be positive: 0`. An exception whose message is `null` or blank keeps the usual message, which
+        /// names its class. Several calls add up.
+        ///
+        /// ```java
+        /// builder.plainTrapMessages(IllegalArgumentException.class, IllegalStateException.class);
+        /// ```
+        ///
+        /// Neither [ScriptTrap] nor one of its supertypes can be named, since every exception would then read
+        /// as the host's message.
+        ///
+        /// @param types the exception types
+        /// @return this builder
+        /// @throws NullPointerException if `types` or one of its elements is `null`
+        /// @throws IllegalArgumentException if one of `types` is [ScriptTrap] or one of its supertypes, such as
+        ///     [RuntimeException]
+        /// @since 0.1.0
+        @SafeVarargs
+        public final Builder plainTrapMessages(Class<? extends RuntimeException>... types) {
+            requireNonNull(types, "types");
+            var named = new ArrayList<Class<? extends RuntimeException>>();
+            for (var type : types) {
+                if (requireNonNull(type, "types element").isAssignableFrom(ScriptTrap.class)) {
+                    throw new IllegalArgumentException("cannot give the traps of " + type.getName()
+                            + " their message alone: it is ScriptTrap or one of its supertypes");
+                }
+                named.add(type);
+            }
+            plainTrapMessages.addAll(named);
             return this;
         }
 

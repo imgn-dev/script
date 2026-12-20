@@ -282,9 +282,10 @@ public final class ClassDeclaration {
     }
 
     /// Sets the description of the members named `memberName` (`"new"` for the constructors), which
-    /// [VmDefinitions#classes()] lists with each of them, overloads and a field of that name alike; a later call
-    /// for the name replaces it. A member inherited from a declared supertype takes the description this
-    /// declaration gives it, else the one the supertype's gives. A description never changes what scripts see.
+    /// [VmDefinitions#classes()] lists with each of them, overloads and a field of that name alike, unless
+    /// [#describe(Member, String)] describes one exactly; a later call for the name replaces it. A member
+    /// inherited from a declared supertype takes the description this declaration gives it, else the one the
+    /// supertype's gives. A description never changes what scripts see.
     ///
     /// @param memberName the name of the members, such as `"volume"` or `"new"`
     /// @param text the description
@@ -298,6 +299,30 @@ public final class ClassDeclaration {
         requireNonNull(text, "text");
         requireOpen();
         options.describe(memberName, text);
+        return this;
+    }
+
+    /// Sets the description of the one constructor, method or field `member`, which [VmDefinitions#classes()] lists
+    /// with it instead of the description of its name ([#describe(String, String)]); a later call for the member
+    /// replaces it. A method also describes its overrides, as [#expose(Member...)] names them: describing
+    /// `Handler.handle(Object)` describes the `handle(Hero)` that a class implementing `Handler<Hero>` lists. A
+    /// member inherited from a declared supertype takes the description this declaration gives it, by member, else
+    /// by name, else the one the supertype's declaration gives, by member, else by name. A description never
+    /// changes what scripts see.
+    ///
+    /// @param member a public constructor of the class, or a public field or method that the class declares or
+    ///     inherits
+    /// @param text the description
+    /// @return this declaration
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `member` is not a public field, method or constructor of the class
+    /// @throws IllegalStateException if the configuration call has returned
+    /// @since 0.1.0
+    public ClassDeclaration describe(Member member, String text) {
+        requireNonNull(member, "member");
+        requireNonNull(text, "text");
+        requireOpen();
+        options.describe(member, text);
         return this;
     }
 

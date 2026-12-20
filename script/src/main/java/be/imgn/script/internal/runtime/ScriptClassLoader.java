@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.runtime.support.LinkageProvider;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// The class loader of one compiled script unit (`docs/design/05-03-class-loading.md` 5.3): it defines the unit's
@@ -16,6 +17,7 @@ public final class ScriptClassLoader extends ClassLoader implements LinkageProvi
     private final List<Object> linkageTable;
     private final Map<String, Class<?>> visibleClasses;
     private final @Nullable UnitPositions positions;
+    private final Set<Class<? extends RuntimeException>> plainTrapMessages;
 
     /// Creates the loader of the unit compiled from module `moduleName`, named `script:<moduleName>`, which
     /// resolves `visibleClasses` by binary name: an immutable map, which the loaders of an engine share rather than
@@ -25,10 +27,23 @@ public final class ScriptClassLoader extends ClassLoader implements LinkageProvi
             List<Object> linkageTable,
             Map<String, Class<?>> visibleClasses,
             @Nullable UnitPositions positions) {
+        this(moduleName, linkageTable, visibleClasses, positions, Set.of());
+    }
+
+    /// Creates the loader of the unit compiled from module `moduleName`, as
+    /// [#ScriptClassLoader(String, List, Map, UnitPositions)] does, of an engine whose host names the exception
+    /// types `plainTrapMessages`, whose traps read their message alone (`Engine.Builder.plainTrapMessages`).
+    public ScriptClassLoader(
+            String moduleName,
+            List<Object> linkageTable,
+            Map<String, Class<?>> visibleClasses,
+            @Nullable UnitPositions positions,
+            Set<Class<? extends RuntimeException>> plainTrapMessages) {
         super(ScriptStacks.LOADER_NAME_PREFIX + moduleName, null);
         this.linkageTable = List.copyOf(linkageTable);
         this.visibleClasses = visibleClasses;
         this.positions = positions;
+        this.plainTrapMessages = plainTrapMessages;
     }
 
     /// {@inheritDoc}
@@ -51,6 +66,13 @@ public final class ScriptClassLoader extends ClassLoader implements LinkageProvi
     /// for a unit the runtime generates, which has no script source.
     public @Nullable UnitPositions positions() {
         return positions;
+    }
+
+    /// Returns the exception types whose traps read their message alone, of the unit's engine: the trap of an
+    /// exception that a Java call of the unit's code threw reads its message alone if the exception is of one of
+    /// them (design 5.6).
+    public Set<Class<? extends RuntimeException>> plainTrapMessages() {
+        return plainTrapMessages;
     }
 
     /// Defines one of the unit's classes.

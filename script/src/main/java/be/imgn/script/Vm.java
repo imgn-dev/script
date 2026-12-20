@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.DefinitionChecks.HostParameters;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.runtime.HostCalls;
@@ -10,6 +11,7 @@ import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetInterfaces;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.vm.GlobalPaths;
+import be.imgn.script.internal.vm.HostDescription;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -92,7 +94,7 @@ public final class Vm {
 
     Vm(Engine engine, PrintSink printSink) {
         this.engine = engine;
-        this.runtime = new VmRuntime(engine.state(), printSink, engine.timing());
+        this.runtime = new VmRuntime(engine.state(), printSink, engine.timing(), engine.plainTrapMessages());
         runtime.setLimits(engine.limits());
         this.random = new VmRandom(runtime.random(), runtime);
         for (var binding : runtime.hostArrays().all()) {
@@ -349,7 +351,7 @@ public final class Vm {
     private void defineDescribedConstant(String name, ScriptType type, Object value, @Nullable String description) {
         DefinitionChecks.checkConstant(name, type, value);
         runtime.globals().defineConstant(name, HostTypes.toType(type), value);
-        runtime.globals().describe(name, description);
+        runtime.globals().describe(name, new HostDescription(description, null));
     }
 
     /// Defines a host function that scripts call by its path, or redefines one (see the class description).
@@ -375,7 +377,8 @@ public final class Vm {
     ///
     /// A [HostFunctionException] the function throws reports a problem of the script: it becomes a
     /// [TrapKind#JAVA_EXCEPTION] trap whose message is the exception's alone, which [ScriptTrap#render()] shows
-    /// at the script's line, as `monsters/skeleton.script:12: no monster named 'skeletn'`. Any other exception
+    /// at the script's line, as `monsters/skeleton.script:12: no monster named 'skeletn'`, and so does an
+    /// exception of a type the engine names ([Engine.Builder#plainTrapMessages(Class...)]). Any other exception
     /// the function throws becomes a [TrapKind#JAVA_EXCEPTION] trap at the script call, whose message names the
     /// exception and its message, and a `null` it returns for a `String`, a class or a record a
     /// [TrapKind#JAVA_RETURNED_NULL] trap, as does a `null` that a record returned from it holds in a non-null
@@ -399,7 +402,7 @@ public final class Vm {
     public void defineFunction(String name, MethodHandle implementation) {
         runtime.requireDefinitionsUnlocked();
         requireNonNull(implementation, "implementation");
-        defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation), null);
+        defineFunction(name, implementation, HostParameters.of(implementation), null);
     }
 
     /// Defines a host function that scripts call by its path, or redefines one, as
@@ -418,7 +421,33 @@ public final class Vm {
         runtime.requireDefinitionsUnlocked();
         requireNonNull(implementation, "implementation");
         requireNonNull(description, "description");
-        defineFunction(name, implementation, DefinitionChecks.parameterTypesOf(implementation), description);
+        defineFunction(name, implementation, HostParameters.of(implementation), description);
+    }
+
+    /// Defines a host function that scripts call by its path, or redefines one, as
+    /// [#defineFunction(String, MethodHandle, String)] does, with the names of its parameters, which
+    /// [VmDefinitions#functions()] lists with it ([VmDefinitions.FunctionDefinition#parameterNames()]): a handle's
+    /// parameters have no names otherwise. Names never change how scripts compile; a redefinition states them anew,
+    /// as it does the description.
+    ///
+    /// @param name the function's path, such as `roll` or `dice.roll`
+    /// @param implementation the function's implementation
+    /// @param description the function's description
+    /// @param parameterNames the names of its parameters, in order
+    /// @throws NullPointerException if an argument or one of `parameterNames` is `null`
+    /// @throws IllegalArgumentException as [#defineFunction(String, MethodHandle)] does, or if `parameterNames`
+    ///     does not have one name per parameter of `implementation`, has a name twice, or has one that is not an
+    ///     identifier or is a keyword
+    /// @throws IllegalStateException as [#defineFunction(String, MethodHandle)] does
+    /// @since 0.1.0
+    public void defineFunction(
+            String name, MethodHandle implementation, String description, List<String> parameterNames) {
+        runtime.requireDefinitionsUnlocked();
+        requireNonNull(name, "name");
+        requireNonNull(implementation, "implementation");
+        requireNonNull(description, "description");
+        requireNonNull(parameterNames, "parameterNames");
+        defineFunction(name, implementation, HostParameters.of(name, implementation, parameterNames), description);
     }
 
     /// Defines a host function implemented by an instance of a host functional interface, or redefines one: the
@@ -453,7 +482,7 @@ public final class Vm {
         defineFunction(
                 name,
                 DefinitionChecks.boundImplementation(name, functionalInterface, implementation, lookups()),
-                DefinitionChecks.parameterTypesOf(functionalInterface, lookups()),
+                HostParameters.of(functionalInterface, lookups()),
                 null);
     }
 
@@ -477,22 +506,20 @@ public final class Vm {
         defineFunction(
                 name,
                 DefinitionChecks.boundImplementation(name, functionalInterface, implementation, lookups()),
-                DefinitionChecks.parameterTypesOf(functionalInterface, lookups()),
+                HostParameters.of(functionalInterface, lookups()),
                 description);
     }
 
     private void defineFunction(
-            String name,
-            MethodHandle implementation,
-            List<java.lang.reflect.Type> parameters,
-            @Nullable String description) {
+            String name, MethodHandle implementation, HostParameters hostParameters, @Nullable String description) {
+        var parameters = hostParameters.types();
         var javaClasses = engine.state().javaClasses();
         var signature = DefinitionChecks.functionSignature(name, implementation, parameters, javaClasses);
         runtime.defineFunction(
                 name,
                 signature,
                 HostFunctions.withCollectionParameters(implementation, signature, parameters, javaClasses));
-        runtime.globals().describe(name, description);
+        runtime.globals().describe(name, new HostDescription(description, hostParameters.names()));
     }
 
     /// Permits the module `moduleName` to replace the function at `path`, which the host defined in this VM or a
@@ -2012,7 +2039,7 @@ public final class Vm {
         var signature = DefinitionChecks.checkVariable(
                 name, type, readOnly, initialValue, engine.state().javaClasses());
         var variable = new GlobalVariable(runtime.defineVariable(name, signature, initialValue), runtime);
-        runtime.globals().describe(name, description);
+        runtime.globals().describe(name, new HostDescription(description, null));
         runtime.afterHostWrite();
         return variable;
     }

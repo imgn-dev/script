@@ -9,6 +9,7 @@ import be.imgn.script.internal.runtime.HostInterfaces;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
@@ -93,19 +94,6 @@ final class DefinitionChecks {
         HostFunctions.requireScriptTypes(name, implementation.type(), parameters, classes, isStructRecord);
     }
 
-    /// Returns the Java types of the parameters of the method of `functionalInterface`, a host interface, opened by
-    /// one of `lookups` if it is not public: generic, so that a `List` parameter names its element type.
-    static List<java.lang.reflect.Type> parameterTypesOf(
-            Class<?> functionalInterface, List<MethodHandles.Lookup> lookups) {
-        return List.of(
-                HostInterfaces.functionalMethod(functionalInterface, lookups).getGenericParameterTypes());
-    }
-
-    /// Returns the Java types of the parameters of `implementation`: their classes.
-    static List<java.lang.reflect.Type> parameterTypesOf(MethodHandle implementation) {
-        return List.copyOf(implementation.type().parameterList());
-    }
-
     private static void checkNameAndImplementation(String name, MethodHandle implementation) {
         requireNonNull(name, "name");
         requireNonNull(implementation, "implementation");
@@ -127,6 +115,53 @@ final class DefinitionChecks {
     private static void requireNotVoid(String name, ScriptType type) {
         if (type.equals(ScriptType.VOID)) {
             throw new IllegalArgumentException("'" + name + "' cannot be of type 'void', which has no value");
+        }
+    }
+
+    /// The parameters of a host function's implementation: their Java types, generic for a host interface's method
+    /// so that a `List` parameter names its element type, and their names if they are known.
+    ///
+    /// @param types the Java types of the parameters
+    /// @param names the names of the parameters, `null` if they are not known
+    record HostParameters(
+            List<java.lang.reflect.Type> types, @Nullable List<String> names) {
+
+        /// Returns the parameters of the method of `functionalInterface`, a host interface, opened by one of
+        /// `lookups` if it is not public, with their names if it was compiled with `-parameters`.
+        static HostParameters of(Class<?> functionalInterface, List<MethodHandles.Lookup> lookups) {
+            var method = HostInterfaces.functionalMethod(functionalInterface, lookups);
+            return new HostParameters(
+                    List.of(method.getGenericParameterTypes()), DefinitionListing.parameterNamesOf(method));
+        }
+
+        /// Returns the parameters of `implementation`: their classes, without names.
+        static HostParameters of(MethodHandle implementation) {
+            return new HostParameters(List.copyOf(implementation.type().parameterList()), null);
+        }
+
+        /// Returns the parameters of `implementation`, the implementation of the host function `name`, named
+        /// `names`.
+        ///
+        /// @throws IllegalArgumentException if `names` does not name each parameter once, with an
+        ///     identifier that is not a keyword
+        static HostParameters of(String name, MethodHandle implementation, List<String> names) {
+            var count = implementation.type().parameterCount();
+            if (names.size() != count) {
+                throw new IllegalArgumentException("function '" + name + "' has " + count + " parameters, but "
+                        + names.size() + " parameter names are given");
+            }
+            for (var index = 0; index < count; index++) {
+                var parameterName = requireNonNull(names.get(index), "parameterNames element");
+                if (!Lexer.isIdentifier(parameterName) || Lexer.isKeyword(parameterName)) {
+                    throw new IllegalArgumentException("'" + parameterName + "' cannot name a parameter of function '"
+                            + name + "': it must be an identifier that is not a keyword");
+                }
+                if (names.subList(0, index).contains(parameterName)) {
+                    throw new IllegalArgumentException(
+                            "function '" + name + "' has two parameters named '" + parameterName + "'");
+                }
+            }
+            return new HostParameters(List.copyOf(implementation.type().parameterList()), names);
         }
     }
 }

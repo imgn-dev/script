@@ -236,6 +236,7 @@ class OverloadResolverTest {
                 JavaMethod.Kind.INSTANCE_METHOD,
                 List.of(parameters),
                 new JavaValueType.Primitive(void.class),
-                null);
+                null,
+                Object.class.getConstructors()[0]);
     }
 }

@@ -14,6 +14,7 @@ import be.imgn.script.internal.host.Exports;
 import be.imgn.script.internal.java.ClassModel;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.java.JavaMethod;
 import be.imgn.script.internal.java.StructRecord;
 import be.imgn.script.internal.semantics.JavaTypes;
@@ -21,15 +22,20 @@ import be.imgn.script.internal.semantics.PredeclaredNames;
 import be.imgn.script.internal.semantics.StructSymbol;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.Lexer;
+import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.lang.reflect.Executable;
+import java.lang.reflect.Parameter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /// Lists what a [VmDefinitions] offers scripts (design 5.15), from the definitions, the events and the Java classes
@@ -45,11 +51,13 @@ final class DefinitionListing {
         var functions = new ArrayList<FunctionDefinition>();
         for (var record : scope.definitions()) {
             if (record.signature() instanceof FunctionSignature(var parameters, var result, var _)) {
+                var description = scope.description(record.path());
                 functions.add(new FunctionDefinition(
                         record.path(),
                         typeInfos(parameters, classes),
+                        description == null ? null : description.parameterNames(),
                         Exports.typeInfo(result, classes),
-                        scope.description(record.path())));
+                        description == null ? null : description.text()));
             }
         }
         functions.sort(Comparator.comparing(FunctionDefinition::name));
@@ -62,10 +70,7 @@ final class DefinitionListing {
         for (var record : scope.definitions()) {
             if (record.signature() instanceof ConstantSignature(var type, var value)) {
                 constants.add(new ConstantDefinition(
-                        record.path(),
-                        Exports.typeInfo(type, scope.javaClasses()),
-                        value,
-                        scope.description(record.path())));
+                        record.path(), Exports.typeInfo(type, scope.javaClasses()), value, text(scope, record.path())));
             }
         }
         constants.sort(Comparator.comparing(ConstantDefinition::name));
@@ -81,7 +86,7 @@ final class DefinitionListing {
                         record.path(),
                         Exports.typeInfo(type, scope.javaClasses()),
                         readOnly,
-                        scope.description(record.path())));
+                        text(scope, record.path())));
             }
         }
         variables.sort(Comparator.comparing(VariableDefinition::name));
@@ -110,7 +115,7 @@ final class DefinitionListing {
                 hostArrays.add(new HostArrayDefinition(
                         record.path(),
                         Exports.typeInfo(hostArray.elementType(), scope.javaClasses()),
-                        scope.description(record.path())));
+                        text(scope, record.path())));
             }
         }
         hostArrays.sort(Comparator.comparing(HostArrayDefinition::name));
@@ -149,7 +154,7 @@ final class DefinitionListing {
                         field.isStatic(),
                         Exports.typeInfo(JavaTypes.resultType(field.type()), classes),
                         field.writable() ? Exports.typeInfo(JavaTypes.parameterType(field.type()), classes) : null,
-                        memberDescription(descriptions, through, field.declaringClass(), name)));
+                        memberDescription(descriptions, through, field, name)));
             }
         });
         var supertypes = model.declaredSupertypes().stream()
@@ -175,8 +180,9 @@ final class DefinitionListing {
                 name,
                 method.isStatic(),
                 parameters,
+                parameterNamesOf(method.member()),
                 Exports.typeInfo(JavaTypes.callType(method), classes),
-                memberDescription(descriptions, through, method.declaringClass(), name));
+                memberDescription(descriptions, through, method, name));
     }
 
     /// Returns whether a script can write `name`, the name of a member, after a dot: a Java name that is no script
@@ -186,12 +192,30 @@ final class DefinitionListing {
         return Lexer.isIdentifier(name) && !Lexer.isKeyword(name);
     }
 
-    /// Returns the description of the members named `name` of the class `through` that `declaring` declares: the
-    /// one the declaration of `through` gives, else the one the declaration of `declaring` gives.
+    /// Returns the description of `member`, named `name`, of the class `through`: the one the declaration of
+    /// `through` gives, else the one the declaration of the class that declares it gives, each giving the member
+    /// exactly, else its name.
     private static @Nullable String memberDescription(
-            EngineDescriptions descriptions, Class<?> through, DeclaredClass declaring, String name) {
-        var own = descriptions.member(through, name);
-        return own != null ? own : descriptions.member(declaring.javaClass(), name);
+            EngineDescriptions descriptions, Class<?> through, JavaMember member, String name) {
+        var own = descriptions.member(through, through, name, member.member());
+        return own != null
+                ? own
+                : descriptions.member(member.declaringClass().javaClass(), through, name, member.member());
+    }
+
+    /// Returns the names of the parameters of `executable` if its class was compiled with `-parameters`, else
+    /// `null`.
+    static @Nullable List<String> parameterNamesOf(Executable executable) {
+        var parameters = executable.getParameters();
+        return Arrays.stream(parameters).allMatch(Parameter::isNamePresent)
+                ? Arrays.stream(parameters).map(Parameter::getName).toList()
+                : null;
+    }
+
+    /// Returns the host's description text of the definition at `path` of `scope`, or `null`.
+    private static @Nullable String text(GlobalScope scope, String path) {
+        var description = scope.description(path);
+        return description == null ? null : description.text();
     }
 
     static List<StructDefinition> structs(VmDefinitions definitions) {
@@ -234,11 +258,30 @@ final class DefinitionListing {
         return PredeclaredNames.namespaces(definitions.scope().builtInRandom());
     }
 
-    /// Returns `types` as a parameter list, `(i32, string)`.
-    static String parameterText(List<TypeInfo> types) {
+    /// Returns `types` as a parameter list, `(i32, string)`, each named by `names` if it is not `null`:
+    /// `(range: f32, label: string)`.
+    static String parameterText(List<TypeInfo> types, @Nullable List<String> names) {
         var text = new StringJoiner(", ", "(", ")");
-        types.forEach(type -> text.add(type.name()));
+        for (var index = 0; index < types.size(); index++) {
+            text.add((names == null ? "" : names.get(index) + ": ")
+                    + types.get(index).name());
+        }
         return text.toString();
+    }
+
+    /// Returns the names of `count` parameters: `names` if it is not `null`, else `arg0`, `arg1`...
+    static List<String> parameterNames(@Nullable List<String> names, int count) {
+        return names != null
+                ? List.copyOf(names)
+                : IntStream.range(0, count).mapToObj(index -> "arg" + index).toList();
+    }
+
+    /// Returns the signature `name(range: f32) -> i32` of a function or method, its parameters named by `names` if
+    /// it is not `null`, without a result type for a result of type `()`, as a function type leaves it out
+    /// ([TypeInfo.FunctionOf#name()]).
+    static String signatureText(String name, List<TypeInfo> types, @Nullable List<String> names, TypeInfo resultType) {
+        var parameters = name + parameterText(types, names);
+        return resultType.equals(TypeInfo.Builtin.UNIT) ? parameters : parameters + " -> " + resultType.name();
     }
 
     private static List<TypeInfo> typeInfos(List<Type> types, JavaClasses classes) {

@@ -87,7 +87,7 @@ parameter may also be an array of those (`int[]`, `String[]`) or, in a host inte
 of the script's collection ([reading content](content.md)). An exception it throws becomes a `java exception` trap at
 the script's call, whose message names the exception; a
 [`HostFunctionException`](api:be.imgn.script.HostFunctionException) reports a problem of the script, with its message
-alone ([errors](errors.md#traps)). The host may define a path again: with the same type, handles and compiled code keep
+alone, as do the exception types the engine names with `plainTrapMessages` ([errors](errors.md#traps)). The host may define a path again: with the same type, handles and compiled code keep
 working; with another type, only if no installed module uses it.
 
 ## Loading modules

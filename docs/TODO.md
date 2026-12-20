@@ -7,9 +7,6 @@ the owner's request of 2026-12-17.
 
 Numbers are those of the list, which continue the first (K, done).
 
-17. `ClassDeclaration.describe(Member, String)`.
-18. Parameter names in the definitions listing.
-19. `Engine.Builder.plainTrapMessages(...)`: host exception types whose traps read their message alone.
 20. Cheap traps on the host's thread: a few microseconds and about 1 KB, whatever the Java stack depth.
 22. After `Vm.prepare()`, the first run of any instruction allocates nothing.
 23. `Vm.timing(boolean)`: timing turned on and off per VM.

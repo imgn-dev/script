@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import be.imgn.script.HostValuesFixtures.Die;
 import be.imgn.script.HostValuesFixtures.Element;
 import be.imgn.script.HostValuesFixtures.MonsterDef;
 import be.imgn.script.HostValuesFixtures.NameCheck;
@@ -11,6 +12,7 @@ import be.imgn.script.HostValuesFixtures.Stats;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -255,6 +257,70 @@ class HostContentTest {
                 .startsWith(
                         "monsters/skeleton.script:11:48: java exception: java.lang.IllegalStateException: a name is "
                                 + "needed\n");
+    }
+
+    @Test
+    void theNamedExceptionTypesAndTheirSubclassesGiveTrapsTheirMessageAlone() {
+        var engine = Engine.builder()
+                .declareClass(Die.class)
+                .defineFunction("check", NameCheck.class, name -> {
+                    throw new IllegalArgumentException("no monster named '" + name + "'");
+                })
+                .plainTrapMessages(IllegalArgumentException.class)
+                .build();
+        var vm = engine.newVm(printed::add);
+
+        var named = catchThrowableOfType(ScriptTrap.class, () -> vm.evaluate("new Die().roll(0)"));
+        var subclass = catchThrowableOfType(ScriptTrap.class, () -> vm.evaluate("new Die().roll(1)"));
+        var hostFunction = catchThrowableOfType(ScriptTrap.class, () -> vm.evaluate("check(\"skeletn\")"));
+        var notNamed = catchThrowableOfType(ScriptTrap.class, () -> vm.evaluate("new Die().roll(2)"));
+        var withoutMessage = catchThrowableOfType(ScriptTrap.class, () -> vm.evaluate("new Die().roll(-1)"));
+        vm.load(Source.of("dice.script", "export fn roll(sides: i32) -> i32 { return new Die().roll(sides); }"));
+        var throughFunction = catchThrowableOfType(
+                ScriptTrap.class,
+                () -> vm.function("dice", "roll", IntUnaryOperator.class).applyAsInt(0));
+
+        assertThat(engine.plainTrapMessages()).containsExactly(IllegalArgumentException.class);
+        assertThat(named)
+                .hasMessage("bound must be positive: 0")
+                .hasCauseExactlyInstanceOf(IllegalArgumentException.class);
+        assertThat(named.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
+        assertThat(named.render()).startsWith("<snippet>:1:11: bound must be positive: 0\n");
+        assertThat(subclass).hasMessage("one side makes no die").hasCauseExactlyInstanceOf(NumberFormatException.class);
+        assertThat(hostFunction).hasMessage("no monster named 'skeletn'");
+        assertThat(hostFunction.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
+        assertThat(notNamed).hasMessage("java exception: java.lang.IllegalStateException: a coin is no die");
+        assertThat(withoutMessage).hasMessage("java exception: java.lang.IllegalArgumentException");
+        assertThat(throughFunction.render()).startsWith("dice.script:1:54: bound must be positive: 0\n");
+        assertThat(Engine.create().plainTrapMessages()).isEmpty();
+    }
+
+    @SuppressWarnings({"NullAway", "unchecked", "rawtypes"})
+    @Test
+    void plainTrapMessagesRefusesScriptTrapAndItsSupertypes() {
+        var builder = Engine.builder();
+
+        for (var type : List.<Class>of(ScriptTrap.class, RuntimeException.class, Exception.class, Throwable.class)) {
+            assertThatThrownBy(() -> builder.plainTrapMessages((Class<? extends RuntimeException>) type))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(type.getName());
+        }
+        assertThatThrownBy(() -> builder.plainTrapMessages(IllegalStateException.class, null))
+                .isExactlyInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> builder.plainTrapMessages((Class<? extends RuntimeException>[]) null))
+                .isExactlyInstanceOf(NullPointerException.class);
+        assertThat(builder.plainTrapMessages(IllegalStateException.class, HostFunctionException.class)
+                        .plainTrapMessages(IllegalStateException.class)
+                        .build()
+                        .plainTrapMessages())
+                .containsExactly(IllegalStateException.class, HostFunctionException.class);
+    }
+
+    @Test
+    void aHostFunctionExceptionWithABlankMessageNamesItself() {
+        var trap = new ScriptTrap(TrapKind.JAVA_EXCEPTION, new HostFunctionException(" "));
+
+        assertThat(trap).hasMessage("java exception: be.imgn.script.HostFunctionException:  ");
     }
 
     @Test

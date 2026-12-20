@@ -84,8 +84,8 @@ value (`let f = dice.roll;` is a compile error; wrap it in a lambda, 6.11), and 
 expression. *(M6)* A parameter whose type is a declared functional interface takes a script function (10.11). A host
 function may call back into the VM, for example to call a script function; a trap in that nested call passes through the
 host function unchanged. An exception it throws traps with `java exception` at the line of the script call, the trap's
-message naming the exception, or, for a `HostFunctionException`, the host's way to report a problem of the script, being
-its message alone; and a `null` it returns for a `string` or a Java class traps with `java returned null` there, so no
+message naming the exception, or, for a `HostFunctionException`, the host's way to report a problem of the script, or an
+exception of a type the host names for that (15), being its message alone; and a `null` it returns for a `string` or a Java class traps with `java returned null` there, so no
 `null` reaches script code (section 15). *(M4)* A struct argument goes to the host function as a new record, and a
 record it returns is read into a struct, as for a Java method (10.9); a `null` record it returns traps with `java
 returned null`, and an exception thrown by a record's constructor or accessor traps with `java exception`, at the line

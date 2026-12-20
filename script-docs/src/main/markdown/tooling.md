@@ -204,13 +204,18 @@ For this engine, the class's part of the page reads:
 A lantern a hero carries.
 
 - `new() -> Lantern`
-- `burn(i32)`: Burns some oil; a lantern never holds less than none.
+- `burn(amount: i32)`: Burns some oil; a lantern never holds less than none.
 - `oil() -> i32`: The oil left.
 ```
 
 A description is documentation only: it changes neither what scripts see nor the classes they compile to, and saves do
 not hold it. The variants without a description stay, and a VM that defines a global again states its description
-again (`vm.defineVariable("party.gold", ScriptType.I32, 0, "The party's gold.")`). On an engine that
+again (`vm.defineVariable("party.gold", ScriptType.I32, 0, "The party's gold.")`). A description by name covers every
+overload of the name and a field of it; `describe(member, text)`, given a `Method`, `Constructor` or `Field`, describes
+one exactly and wins over the name's. A method or constructor names its parameters, as `burn(amount: i32)` does, when
+its class was compiled with `-parameters`: `parameterNames()` gives them, `arg0`, `arg1`... otherwise, and
+`parameterNamesPresent()` tells which. A host function has the names of its interface's method by the same rule, or
+those that `defineFunction(name, handle, description, parameterNames)` gives a method handle. On an engine that
 [shows only exposed members](java-classes.md#showing-only-what-you-expose), a class lists only those. A Java type that
 is no script type, such as a `double` result, is a `TypeInfo.Other`, and a class scripts hold without seeing its
 members a `TypeInfo.Opaque`.

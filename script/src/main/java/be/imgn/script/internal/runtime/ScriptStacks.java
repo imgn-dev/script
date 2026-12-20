@@ -9,6 +9,7 @@ import be.imgn.script.internal.semantics.OverloadableOperator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// Extracts the script frames from a Java stack trace (`docs/design/05-06-traps.md` 5.6).
@@ -140,8 +141,12 @@ public final class ScriptStacks {
         var frames =
                 List.copyOf(elements.stream().map(ScriptStacks::toScriptFrame).toList());
         return elements.isEmpty()
-                ? new ScriptTrace(frames, null, null)
-                : new ScriptTrace(frames, functionOf(frames.getFirst()), functionOf(frames.getLast()));
+                ? new ScriptTrace(frames, null, null, Set.of())
+                : new ScriptTrace(
+                        frames,
+                        functionOf(frames.getFirst()),
+                        functionOf(frames.getLast()),
+                        elements.getFirst().plainTrapMessages());
     }
 
     /// The frames of `stack` that are script frames, innermost first.
@@ -361,10 +366,14 @@ public final class ScriptStacks {
     /// @param frames the script frames
     /// @param innermost the function of the innermost frame
     /// @param outermost the function of the outermost frame
+    /// @param plainTrapMessages the exception types whose traps read their message alone, of the engine of the
+    ///     innermost frame's unit (`Engine.Builder.plainTrapMessages`); empty without a frame, or for the frames
+    ///     of a stack trace
     public record ScriptTrace(
             List<Frame> frames,
             @Nullable ScriptFunction innermost,
-            @Nullable ScriptFunction outermost) {}
+            @Nullable ScriptFunction outermost,
+            Set<Class<? extends RuntimeException>> plainTrapMessages) {}
 
     /// Finds the positions of a unit by its class loader's name, for the frames of a stack trace (design 5.6).
     @FunctionalInterface
@@ -425,7 +434,8 @@ public final class ScriptStacks {
             int line,
             @Nullable UnitPositions positions,
             @Nullable String descriptor,
-            int bci) {
+            int bci,
+            Set<Class<? extends RuntimeException>> plainTrapMessages) {
 
         static JavaFrame of(StackTraceElement element, @Nullable UnitPositions positions) {
             return new JavaFrame(
@@ -436,7 +446,8 @@ public final class ScriptStacks {
                     element.getLineNumber(),
                     positions,
                     null,
-                    UNKNOWN_BCI);
+                    UNKNOWN_BCI,
+                    Set.of());
         }
 
         static JavaFrame of(StackWalker.StackFrame frame) {
@@ -449,7 +460,8 @@ public final class ScriptStacks {
                     frame.getLineNumber(),
                     loader instanceof ScriptClassLoader unit ? unit.positions() : null,
                     frame.getDescriptor(),
-                    frame.getByteCodeIndex());
+                    frame.getByteCodeIndex(),
+                    loader instanceof ScriptClassLoader unit ? unit.plainTrapMessages() : Set.of());
         }
     }
 }

@@ -41,7 +41,8 @@ public enum TrapKind {
     /// field write, whose line is the innermost frame, whatever the exception's own stack trace (which can be
     /// empty). Its message is this kind's description followed by the exception's class and message (`java
     /// exception: java.io.IOException: disk full`), or the message alone of a [HostFunctionException], with which
-    /// a host function reports a problem of the script.
+    /// a host function reports a problem of the script, or of an exception of a type the engine names
+    /// ([Engine.Builder#plainTrapMessages(Class...)]).
     ///
     /// A [ScriptTrap] thrown by a host function or a Java method, such as one raised by script code it called, is
     /// not wrapped: it passes through unchanged. An [Error] is not caught: it reaches the host as it is, except a
@@ -199,7 +200,8 @@ public enum TrapKind {
 
     /// Returns the description of this kind of trap, with which the message of a [ScriptTrap] of this kind starts:
     /// the message is the description alone, or followed by the limit of a limit's trap or the exception of a
-    /// [#JAVA_EXCEPTION] trap, except for a [HostFunctionException]'s trap, whose message is the exception's.
+    /// [#JAVA_EXCEPTION] trap, except for the trap of a [HostFunctionException] or of an exception of a type the
+    /// engine names ([Engine.Builder#plainTrapMessages(Class...)]), whose message is the exception's.
     ///
     /// @return a short lower-case description, such as `integer division by zero`
     /// @since 0.1.0

@@ -112,8 +112,8 @@ print(world.monsters().size()); // expect error E0230: '<opaque java.util.List>'
 ## Exceptions
 
 A Java exception thrown into a script traps with `java exception`, its cause the exception and its message naming it
-(`java exception: java.lang.IllegalStateException: no mana`). A failure the script
-should handle is mapped to a result instead: with `mapException("element", UnknownSpellException.class)`, a call of
+(`java exception: java.lang.IllegalStateException: no mana`), unless the engine names its type for its message alone
+([errors](errors.md#traps)). A failure the script should handle is mapped to a result instead: with `mapException("element", UnknownSpellException.class)`, a call of
 `Spellbook.element` returns a `Result`, whose error is the exception's message:
 
 ```script fixture=Bestiary

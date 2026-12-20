@@ -68,5 +68,5 @@ public interface GlobalScope {
     /// Returns the host's description of the definition at `path`, of the engine or the host, or `null` if it has
     /// none: what `VmDefinitions` lists, never part of compilation.
     @Nullable
-    String description(String path);
+    HostDescription description(String path);
 }

@@ -43,9 +43,10 @@ final class DefinitionTable implements GlobalScope {
     /// the permissions were given.
     private Map<String, String> permissions;
 
-    /// The host's description of each definition of the engine or the host that has one, by path: listed by
-    /// `VmDefinitions`, never part of compilation. A reload never changes it, so [#save()] leaves it out.
-    private Map<String, String> descriptions;
+    /// The host's description of each definition of the engine or the host that has one, by path, with the names of
+    /// a host function's parameters: listed by `VmDefinitions`, never part of compilation. A reload never changes
+    /// it, so [#save()] leaves it out.
+    private Map<String, HostDescription> descriptions;
 
     /// Whether a snapshot shares the maps, which must then be copied before they change.
     private boolean shared;
@@ -146,7 +147,7 @@ final class DefinitionTable implements GlobalScope {
     }
 
     @Override
-    public @Nullable String description(String path) {
+    public @Nullable HostDescription description(String path) {
         return descriptions.get(path);
     }
 
@@ -165,9 +166,10 @@ final class DefinitionTable implements GlobalScope {
                 ticksPerSecond);
     }
 
-    /// Sets the description of the definition at `path` to `text`, or removes it if `text` is `null`: a
-    /// definition or a redefinition by the host states its description anew.
-    void describe(String path, @Nullable String text) {
+    /// Sets the description of the definition at `path` to `description`, or removes it if it is `null` or tells
+    /// nothing: a definition or a redefinition by the host states its description anew.
+    void describe(String path, @Nullable HostDescription description) {
+        var text = description == null || description.isEmpty() ? null : description;
         if (!Objects.equals(descriptions.get(path), text)) {
             prepareChange();
             if (text == null) {
@@ -316,7 +318,7 @@ final class DefinitionTable implements GlobalScope {
             Map<String, Integer> namespaceSizes,
             Map<String, ModuleInterface> moduleInterfacesByName,
             Map<String, String> permissionsByPath,
-            Map<String, String> descriptionsByPath,
+            Map<String, HostDescription> descriptionsByPath,
             JavaClasses javaClasses,
             EngineEvents events,
             boolean builtInRandom,
@@ -364,7 +366,7 @@ final class DefinitionTable implements GlobalScope {
         }
 
         @Override
-        public @Nullable String description(String path) {
+        public @Nullable HostDescription description(String path) {
             return descriptionsByPath.get(path);
         }
 

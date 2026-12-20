@@ -115,7 +115,7 @@ final class BatchOverlay implements GlobalScope {
     }
 
     @Override
-    public @Nullable String description(String path) {
+    public @Nullable HostDescription description(String path) {
         return definitions.description(path);
     }
 }

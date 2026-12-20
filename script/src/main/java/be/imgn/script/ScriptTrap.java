@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// A runtime fault in script code, such as an integer division by zero. A trap ends the current call from the host
@@ -101,7 +102,7 @@ public final class ScriptTrap extends RuntimeException {
     /// caught once the stack unwound: the trap takes the cause's stack trace, and its script frames come from it,
     /// their positions from the units `units` finds by their loaders' names (design 5.6).
     ScriptTrap(TrapKind kind, Throwable cause, ScriptStacks.Units units) {
-        super(messageOf(kind, cause), cause);
+        super(messageOf(kind, cause, Set.of()), cause);
         this.kind = kind;
         // The fault happened where the cause was raised, deeper than where the trap is created.
         setStackTrace(cause.getStackTrace());
@@ -119,10 +120,13 @@ public final class ScriptTrap extends RuntimeException {
     /// fault raised while the script frames that caused it are still on the stack, such as an exception of a host
     /// function, whose own trace may be empty or belong to another thread (milestone 2 design 9).
     ScriptTrap(TrapKind kind, @Nullable Throwable cause) {
-        super(messageOf(kind, cause), cause);
-        this.kind = kind;
         // The frames are taken while the trap is created, so that the fields can be final.
-        var trace = ScriptStacks.trace();
+        this(kind, cause, ScriptStacks.trace());
+    }
+
+    private ScriptTrap(TrapKind kind, @Nullable Throwable cause, ScriptStacks.ScriptTrace trace) {
+        super(messageOf(kind, cause, trace.plainTrapMessages()), cause);
+        this.kind = kind;
         var traceFrames = trace.frames();
         this.frames = traceFrames;
         this.function = trace.innermost();
@@ -149,15 +153,18 @@ public final class ScriptTrap extends RuntimeException {
     }
 
     /// Returns the message of a trap of kind `kind` caused by `cause`: the kind's description, followed for a
-    /// [TrapKind#JAVA_EXCEPTION] trap by the exception's class and message, or for a [HostFunctionException] only
-    /// its message, which the host wrote for the script's author.
-    private static String messageOf(TrapKind kind, @Nullable Throwable cause) {
+    /// [TrapKind#JAVA_EXCEPTION] trap by the exception's class and message; or the message alone, which the host
+    /// wrote for the script's author, for a [HostFunctionException] or an exception of one of `plainTypes`
+    /// ([Engine.Builder#plainTrapMessages(Class...)]), unless that message is `null` or blank.
+    private static String messageOf(
+            TrapKind kind, @Nullable Throwable cause, Set<Class<? extends RuntimeException>> plainTypes) {
         if (kind != TrapKind.JAVA_EXCEPTION || cause == null) {
             return kind.description();
         }
-        return cause instanceof HostFunctionException failure
-                ? failure.getMessage()
-                : kind.description() + ": " + cause;
+        var message = cause.getMessage();
+        var plain =
+                cause instanceof HostFunctionException || plainTypes.stream().anyMatch(type -> type.isInstance(cause));
+        return plain && message != null && !message.isBlank() ? message : kind.description() + ": " + cause;
     }
 
     private static String limitMessage(TrapKind kind, long limit) {

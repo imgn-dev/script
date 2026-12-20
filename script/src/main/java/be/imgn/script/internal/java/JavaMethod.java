@@ -2,6 +2,7 @@ package be.imgn.script.internal.java;
 
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.reflect.Executable;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -14,13 +15,16 @@ import org.jspecify.annotations.Nullable;
 /// @param result the type of its result, erased, with its nullness: [JavaValueType.Primitive] of `void` for a
 ///     method without a result, and the non-null declared class for a constructor
 /// @param exceptionMapping the exceptions mapped to results for this method (design 6.2), or `null` if none is
+/// @param member the declaration it stands for: the constructor, or, of the method and the declarations it
+///     overrides, the one whose types it has
 public record JavaMethod(
         DeclaredClass declaringClass,
         String name,
         Kind kind,
         List<JavaValueType> parameters,
         JavaValueType result,
-        @Nullable ExceptionMappingInfo exceptionMapping)
+        @Nullable ExceptionMappingInfo exceptionMapping,
+        Executable member)
         implements JavaMember {
 
     public JavaMethod {

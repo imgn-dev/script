@@ -171,8 +171,8 @@ public final class EngineDefinitions {
         }
 
         /// Sets the host's description of the definition at `path`, which this builder defines.
-        public void describe(String path, String text) {
-            table.describe(path, text);
+        public void describe(String path, HostDescription description) {
+            table.describe(path, description);
         }
 
         /// Reserves the path of the script name of an engine struct type (milestone 4 design 8.1), which

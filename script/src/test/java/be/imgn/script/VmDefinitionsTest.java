@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import be.imgn.script.DefinitionsFixtures.Arc;
 import be.imgn.script.DefinitionsFixtures.Creature;
+import be.imgn.script.DefinitionsFixtures.CreatureHandler;
 import be.imgn.script.DefinitionsFixtures.Element;
 import be.imgn.script.DefinitionsFixtures.Golem;
+import be.imgn.script.DefinitionsFixtures.Handler;
 import be.imgn.script.DefinitionsFixtures.Mood;
 import be.imgn.script.DefinitionsFixtures.Point;
 import be.imgn.script.DefinitionsFixtures.Stats;
@@ -23,6 +26,8 @@ import be.imgn.script.VmDefinitions.VariableDefinition;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Member;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -141,7 +146,7 @@ class VmDefinitionsTest {
                 .extracting(MethodDefinition::description)
                 .containsOnly(Optional.of("Hurts the creature."));
         assertThat(creature.methods().getFirst()).hasToString("static census() -> i32");
-        assertThat(creature.methods().get(3)).hasToString("hurt(i32)");
+        assertThat(creature.methods().get(3)).hasToString("hurt(damage: i32)");
         assertThat(creature.fields())
                 .extracting(
                         FieldDefinition::name,
@@ -350,6 +355,200 @@ class VmDefinitionsTest {
         assertThatThrownBy(() -> builder.defineConstant("x", ScriptType.I32, 1, null))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> builder.declareEvent("e", List.of(), null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void aMemberDescribedExactlyWinsOverTheDescriptionOfItsName() throws ReflectiveOperationException {
+        var hurt = Creature.class.getMethod("hurt", int.class);
+        var critical = Creature.class.getMethod("hurt", int.class, boolean.class);
+        var hp = Creature.class.getMethod("hp");
+        var constructor = Creature.class.getConstructor(String.class);
+        var maxHp = Creature.class.getField("MAX_HP");
+        var classes = Engine.builder()
+                .declareClass(
+                        Creature.class,
+                        creature -> creature.describe("hurt", "Hurts the creature.")
+                                .describe(critical, "Hurts the creature.")
+                                .describe(critical, "Hurts the creature, twice if critical.")
+                                .describe(hp, "The creature's hit points.")
+                                .describe(constructor, "Creates a creature of a kind.")
+                                .describe(maxHp, "The hit points of a new creature."))
+                .declareClass(
+                        Golem.class,
+                        golem -> golem.describe("hp", "The golem's hit points.").describe(hurt, "Cracks the golem."))
+                .build()
+                .definitions()
+                .classes();
+
+        var creature = classes.getFirst();
+        var golem = classes.getLast();
+
+        assertThat(creature.methods())
+                .filteredOn(
+                        method -> method.name().equals("hurt") || method.name().equals("hp"))
+                .extracting(MethodDefinition::toString, MethodDefinition::description)
+                .containsExactly(
+                        tuple("hp() -> i32", Optional.of("The creature's hit points.")),
+                        tuple("hurt(damage: i32)", Optional.of("Hurts the creature.")),
+                        tuple(
+                                "hurt(damage: i32, critical: bool)",
+                                Optional.of("Hurts the creature, twice if critical.")));
+        assertThat(creature.constructors().getFirst().description()).contains("Creates a creature of a kind.");
+        assertThat(creature.fields().getFirst().description()).contains("The hit points of a new creature.");
+        assertThat(golem.methods())
+                .filteredOn(
+                        method -> method.name().equals("hurt") || method.name().equals("hp"))
+                .extracting(MethodDefinition::description)
+                .containsExactly(
+                        Optional.of("The golem's hit points."),
+                        Optional.of("Cracks the golem."),
+                        Optional.of("Hurts the creature, twice if critical."));
+    }
+
+    /// A method of a generic supertype describes its overrides for the type arguments, as exposing it names them.
+    @Test
+    void aMethodOfAGenericSupertypeDescribesItsOverrides() throws ReflectiveOperationException {
+        var handle = Handler.class.getMethod("handle", Object.class);
+
+        var handler = Engine.builder()
+                .declareClass(Creature.class)
+                .declareClass(CreatureHandler.class, creatureHandler -> creatureHandler.describe(handle, "Handles."))
+                .build()
+                .definitions()
+                .classes()
+                .getLast();
+
+        assertThat(handler.methods())
+                .extracting(MethodDefinition::toString, MethodDefinition::description)
+                .containsExactly(tuple("handle(creature: Creature)", Optional.of("Handles.")));
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void describingAMemberRefusesOneThatIsNotAPublicMemberOfTheClass() throws ReflectiveOperationException {
+        var builder = Engine.builder();
+        var weight = Golem.class.getMethod("weight");
+        var privateField = Creature.class.getDeclaredField("hp");
+        var superConstructor = Creature.class.getConstructor(String.class);
+
+        assertThatThrownBy(() -> builder.declareClass(Creature.class, creature -> creature.describe(weight, "Weight.")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("is not a member of " + Creature.class.getName());
+        assertThatThrownBy(
+                        () -> builder.declareClass(Creature.class, creature -> creature.describe(privateField, "HP.")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("is not public");
+        assertThatThrownBy(() -> builder.declareClass(Golem.class, golem -> golem.describe(superConstructor, "New.")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("is not a member of " + Golem.class.getName());
+        assertThatThrownBy(
+                        () -> builder.declareClass(Creature.class, creature -> creature.describe((Member) null, "?")))
+                .isInstanceOf(NullPointerException.class);
+        assertThat(builder.build().definitions().classes()).isEmpty();
+    }
+
+    @Test
+    void methodsAndConstructorsListTheirParameterNamesWhenTheirClassKeepsThem() {
+        var creature = engine.definitions().classes().getFirst();
+        var operator = Engine.builder()
+                .declareClass(IntBinaryOperator.class)
+                .build()
+                .definitions()
+                .classes()
+                .getFirst()
+                .methods()
+                .getFirst();
+
+        assertThat(creature.methods().get(4).parameterNames()).containsExactly("damage", "critical");
+        assertThat(creature.methods().get(4).parameterNamesPresent()).isTrue();
+        assertThat(creature.constructors().getFirst()).hasToString("new(kind: string) -> Creature");
+        assertThat(creature.methods().getFirst().parameterNames()).isEmpty();
+        assertThat(creature.methods().getFirst().parameterNamesPresent()).isTrue();
+        // The JDK is compiled without -parameters.
+        assertThat(operator.parameterNames()).containsExactly("arg0", "arg1");
+        assertThat(operator.parameterNamesPresent()).isFalse();
+        assertThat(operator).hasToString("applyAsInt(i32, i32) -> i32");
+    }
+
+    @Test
+    void hostFunctionsListTheParameterNamesOfTheirInterfaceOrThoseGiven() throws ReflectiveOperationException {
+        var floorMod = MethodHandles.lookup()
+                .findStatic(Math.class, "floorMod", MethodType.methodType(int.class, int.class, int.class));
+        var count = MethodHandles.constant(int.class, 3);
+        var functions = Engine.builder()
+                .defineFunction("arc", Arc.class, (range, degrees) -> (int) (range * degrees))
+                .defineFunction("mod", floorMod, "The modulus.", List.of("dividend", "divisor"))
+                .defineFunction("modulus", floorMod)
+                .defineFunction("count", count)
+                .build()
+                .definitions()
+                .functions();
+
+        assertThat(functions)
+                .extracting(
+                        FunctionDefinition::name,
+                        FunctionDefinition::parameterNames,
+                        FunctionDefinition::parameterNamesPresent)
+                .containsExactly(
+                        tuple("arc", List.of("range", "degrees"), true),
+                        tuple("count", List.of(), true),
+                        tuple("mod", List.of("dividend", "divisor"), true),
+                        tuple("modulus", List.of("arg0", "arg1"), false));
+        assertThat(functions)
+                .extracting(FunctionDefinition::toString)
+                .containsExactly(
+                        "arc(range: f32, degrees: f32) -> i32",
+                        "count() -> i32",
+                        "mod(dividend: i32, divisor: i32) -> i32",
+                        "modulus: fn(i32, i32) -> i32");
+        assertThat(functions.get(2).description()).contains("The modulus.");
+        // The JDK is compiled without -parameters.
+        assertThat(engine.definitions().functions().getFirst().parameterNames()).containsExactly("arg0", "arg1");
+    }
+
+    @Test
+    void aRedefinitionStatesItsParameterNamesAnew() throws ReflectiveOperationException {
+        var floorMod = MethodHandles.lookup()
+                .findStatic(Math.class, "floorMod", MethodType.methodType(int.class, int.class, int.class));
+        var vm = Engine.create().newVm(_ -> {});
+
+        vm.defineFunction("mod", floorMod, "The modulus.", List.of("dividend", "divisor"));
+        var named = vm.definitions().functions().getFirst();
+        vm.defineFunction("mod", floorMod, "The modulus.");
+
+        assertThat(named.parameterNames()).containsExactly("dividend", "divisor");
+        assertThat(vm.definitions().functions().getFirst().parameterNamesPresent())
+                .isFalse();
+        assertThat(vm.definitions().functions().getFirst().description()).contains("The modulus.");
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void givenParameterNamesAreChecked() throws ReflectiveOperationException {
+        var floorMod = MethodHandles.lookup()
+                .findStatic(Math.class, "floorMod", MethodType.methodType(int.class, int.class, int.class));
+        var builder = Engine.builder();
+        var vm = Engine.create().newVm(_ -> {});
+
+        assertThatThrownBy(() -> builder.defineFunction("mod", floorMod, "Mod.", List.of("dividend")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'mod' has 2 parameters, but 1 parameter names are given");
+        for (var invalid : List.of(" ", "", "fn", "2x", "a.b")) {
+            assertThatThrownBy(() -> builder.defineFunction("mod", floorMod, "Mod.", List.of("dividend", invalid)))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("cannot name a parameter of function 'mod'");
+        }
+        assertThatThrownBy(() -> builder.defineFunction("mod", floorMod, "Mod.", List.of("x", "x")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'mod' has two parameters named 'x'");
+        assertThatThrownBy(() -> builder.defineFunction("mod", floorMod, "Mod.", Arrays.asList("x", null)))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> builder.defineFunction("mod", floorMod, "Mod.", null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> vm.defineFunction("mod", floorMod, "Mod.", List.of("x")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(builder.build().definitions().functions()).isEmpty();
+        assertThat(vm.definitions().functions()).isEmpty();
     }
 
     /// Returns an engine with the definitions of `engine`, described if `describe`, that gives its units to

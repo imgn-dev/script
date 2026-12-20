@@ -39,7 +39,8 @@ catches it, and ends the script call that called it too.
 The message of a `java exception` trap names the exception, its class and its message (`java exception:
 java.lang.IllegalStateException: no such monster`). A host function reports a problem of the script itself, such as a
 name no monster has, by throwing a `HostFunctionException`: the trap's message is then the exception's message alone,
-and it renders as a diagnostic at the script's line, followed by the script stack trace, innermost frame first:
+as it is for an exception of a type the host names for that (`Engine.Builder.plainTrapMessages`), from a host function
+or a Java method alike, unless that message is empty; and it renders as a diagnostic at the script's line, followed by the script stack trace, innermost frame first:
 
 ```text
 monsters/skeleton.script:12:12: no monster named 'skeletn'

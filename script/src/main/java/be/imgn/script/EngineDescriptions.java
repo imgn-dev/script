@@ -1,5 +1,7 @@
 package be.imgn.script;
 
+import be.imgn.script.internal.java.MemberSelection;
+import java.lang.reflect.Member;
 import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -16,6 +18,7 @@ final class EngineDescriptions {
     private final Map<String, String> events;
     private final Map<Class<?>, String> classes;
     private final Map<Class<?>, Map<String, String>> members;
+    private final Map<Class<?>, Map<Member, String>> exactMembers;
     private final Map<String, String> structs;
     private final Map<String, String> enums;
 
@@ -25,6 +28,9 @@ final class EngineDescriptions {
         var membersCopy = new HashMap<Class<?>, Map<String, String>>();
         builder.members.forEach((type, descriptions) -> membersCopy.put(type, Map.copyOf(descriptions)));
         this.members = Map.copyOf(membersCopy);
+        // Each class's descriptions are an unmodifiable map from its options, whose order decides between two
+        // members that name the same one.
+        this.exactMembers = Map.copyOf(builder.exactMembers);
         this.structs = Map.copyOf(builder.structDescriptions());
         this.enums = Map.copyOf(builder.enums);
     }
@@ -41,11 +47,13 @@ final class EngineDescriptions {
         return classes.get(type);
     }
 
-    /// Returns the description the declaration of `type` gives the members named `name`, or `null`.
+    /// Returns the description the declaration of `type` gives the member named `name` whose declaration is
+    /// `member`, seen through the class `through`: the one it gives that member exactly, else the one it gives the
+    /// name, or `null`.
     @Nullable
-    String member(Class<?> type, String name) {
-        var descriptions = members.get(type);
-        return descriptions == null ? null : descriptions.get(name);
+    String member(Class<?> type, Class<?> through, String name, Member member) {
+        var exact = MemberSelection.descriptionOf(exactMembers.getOrDefault(type, Map.of()), through, member);
+        return exact != null ? exact : members.getOrDefault(type, Map.of()).get(name);
     }
 
     /// Returns the description of the struct `name`, or `null`.
@@ -67,6 +75,7 @@ final class EngineDescriptions {
         private final Map<String, String> events = new HashMap<>();
         private final Map<Class<?>, String> classes = new HashMap<>();
         private final Map<Class<?>, Map<String, String>> members = new HashMap<>();
+        private final Map<Class<?>, Map<Member, String>> exactMembers = new HashMap<>();
         private final Map<String, String> structs = new HashMap<>();
         private final Map<String, String> declaredStructs = new HashMap<>();
         private final Map<String, String> enums = new HashMap<>();
@@ -75,12 +84,19 @@ final class EngineDescriptions {
             events.put(path, text);
         }
 
-        void javaClass(Class<?> type, @Nullable String text, Map<String, String> memberDescriptions) {
+        void javaClass(
+                Class<?> type,
+                @Nullable String text,
+                Map<String, String> memberDescriptions,
+                Map<Member, String> exactDescriptions) {
             if (text != null) {
                 classes.put(type, text);
             }
             if (!memberDescriptions.isEmpty()) {
                 members.put(type, memberDescriptions);
+            }
+            if (!exactDescriptions.isEmpty()) {
+                exactMembers.put(type, exactDescriptions);
             }
         }
 

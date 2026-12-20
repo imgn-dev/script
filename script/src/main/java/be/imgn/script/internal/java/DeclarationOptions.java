@@ -36,6 +36,8 @@ import org.jspecify.annotations.Nullable;
 ///     exposes none (`Engine.Builder.exposedMembersOnly`, design 5.15)
 /// @param description the host's description of the class, `null` if it gave none; never part of compilation
 /// @param memberDescriptions the host's description of each member, by name (`new` for the constructors)
+/// @param exactDescriptions the host's description of each member it named as a [Member], which wins over the one
+///     of its name
 public record DeclarationOptions(
         DeclaredClass declaredClass,
         Set<String> exposedNames,
@@ -50,7 +52,8 @@ public record DeclarationOptions(
         boolean allowErasedParameters,
         boolean exposedOnly,
         @Nullable String description,
-        Map<String, String> memberDescriptions) {
+        Map<String, String> memberDescriptions,
+        Map<Member, String> exactDescriptions) {
 
     public DeclarationOptions {
         exposedNames = orderedCopy(exposedNames);
@@ -62,6 +65,7 @@ public record DeclarationOptions(
         mappingsByName = orderedCopy(mappingsByName);
         mappingsByMember = orderedCopy(mappingsByMember);
         memberDescriptions = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(memberDescriptions));
+        exactDescriptions = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(exactDescriptions));
     }
 
     /// Returns whether the declaration narrows the class to the members it exposes: when it exposes some, or the
@@ -86,7 +90,8 @@ public record DeclarationOptions(
                 allowErasedParameters,
                 true,
                 description,
-                memberDescriptions);
+                memberDescriptions,
+                exactDescriptions);
     }
 
     private static <T> Set<T> orderedCopy(Set<T> elements) {
@@ -120,6 +125,7 @@ public record DeclarationOptions(
         private boolean allowErasedParameters;
         private @Nullable String description;
         private final Map<String, String> memberDescriptions = new LinkedHashMap<>();
+        private final Map<Member, String> exactDescriptions = new LinkedHashMap<>();
 
         /// Starts the options of `javaClass`, which [DeclarableClasses] accepted, named by its simple name.
         public Builder(Class<?> javaClass) {
@@ -243,6 +249,14 @@ public record DeclarationOptions(
             memberDescriptions.put(name, text);
         }
 
+        /// Sets the description of `member`, replacing an earlier one.
+        ///
+        /// @throws IllegalArgumentException if `member` is not a public member of the class
+        public void describe(Member member, String text) {
+            ClassMembers.requireMemberOf(javaClass, member);
+            exactDescriptions.put(member, text);
+        }
+
         /// Returns the options collected.
         ///
         /// @throws IllegalArgumentException if the script name, the class's simple name unless
@@ -263,7 +277,8 @@ public record DeclarationOptions(
                     allowErasedParameters,
                     false,
                     description,
-                    memberDescriptions);
+                    memberDescriptions,
+                    exactDescriptions);
         }
 
         private void validateScriptName(String name) {

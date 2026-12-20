@@ -84,7 +84,8 @@ final class ClassModelBuilder {
                         JavaMethod.Kind.CONSTRUCTOR,
                         parameters,
                         result,
-                        mapping));
+                        mapping,
+                        constructor));
                 visibleExecutableDeclarations.add(declarations);
             }
         }
@@ -136,7 +137,13 @@ final class ClassModelBuilder {
         overrides.forEach(override -> mappingOptions.add(override.declaring()));
         var mapping = exceptionMappings.of(javaClass, method.getName(), declarations, mappingOptions);
         return new JavaMethod(
-                declaring.declaredClass(), method.getName(), kind, parameters(method, declaring), result, mapping);
+                declaring.declaredClass(),
+                method.getName(),
+                kind,
+                parameters(method, declaring),
+                result,
+                mapping,
+                method);
     }
 
     /// Returns the declaration whose result type is assignable to every other's, the nearest one if several are,
@@ -185,7 +192,8 @@ final class ClassModelBuilder {
                 field.getName(),
                 DeclarationRules.isStatic(field),
                 type,
-                writabilityOf(field, declaring));
+                writabilityOf(field, declaring),
+                field);
     }
 
     private JavaField.Writability writabilityOf(Field field, DeclarationOptions declaring) {

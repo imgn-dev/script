@@ -230,7 +230,8 @@ the read: a `null` there traps with `java returned null` at that line, so it nev
 A `java.lang.Exception` thrown by a Java method or constructor **traps** with `java exception` at the line of the
 call (the line of the method's name, in a chain split over lines), whose cause is the exception, unless the host
 mapped it to a result. The trap's message names the exception, its class and its message: `java exception:
-java.io.IOException: disk full`. A trap raised by script code that the Java method called back passes through the Java call
+java.io.IOException: disk full`, unless the host named the exception's type, or a supertype of it, for its message alone
+(15). A trap raised by script code that the Java method called back passes through the Java call
 unchanged. JVM errors (`Error`) are not caught: they reach the host as they are, except a stack overflow, which
 becomes the `call depth exceeded` trap (15). Reading or writing a field cannot throw an exception.
 

@@ -132,4 +132,31 @@ public final class HostValuesFixtures {
         /// Returns a score for `name`.
         int check(String name);
     }
+
+    /// A die that refuses a bad number of sides with the JDK's exceptions, as a host that does not depend on the
+    /// library does.
+    public static final class Die {
+
+        /// Creates a die.
+        public Die() {}
+
+        /// Returns a roll of a die of `sides` sides: `sides` itself.
+        ///
+        /// @throws IllegalArgumentException for no side, without a message for fewer
+        /// @throws NumberFormatException for one side
+        /// @throws IllegalStateException for two sides
+        public int roll(int sides) {
+            return switch (sides) {
+                case 0 -> throw new IllegalArgumentException("bound must be positive: 0");
+                case 1 -> throw new NumberFormatException("one side makes no die");
+                case 2 -> throw new IllegalStateException("a coin is no die");
+                default -> {
+                    if (sides < 0) {
+                        throw new IllegalArgumentException();
+                    }
+                    yield sides;
+                }
+            };
+        }
+    }
 }

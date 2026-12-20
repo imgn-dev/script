@@ -128,7 +128,7 @@ class ToolingExamplesTest {
                 A lantern a hero carries.
 
                 - `new() -> Lantern`
-                - `burn(i32)`: Burns some oil; a lantern never holds less than none.
+                - `burn(amount: i32)`: Burns some oil; a lantern never holds less than none.
                 - `oil() -> i32`: The oil left.
                 """);
     }

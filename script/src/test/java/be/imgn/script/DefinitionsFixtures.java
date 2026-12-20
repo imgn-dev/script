@@ -119,4 +119,29 @@ public final class DefinitionsFixtures {
         /// Ice.
         ICE
     }
+
+    /// Counts the targets in an arc in front of the caster: a host interface whose method keeps its parameter names,
+    /// the test sources being compiled with `-parameters`.
+    public interface Arc {
+        /// Returns the number of targets within `range` and `degrees`.
+        int targetsInArc(float range, float degrees);
+    }
+
+    /// A generic interface that is not declared: javac adds a bridge `handle(Object)` to [CreatureHandler].
+    ///
+    /// @param <T> the type of the values handled
+    public interface Handler<T> {
+        /// Handles `value`.
+        void handle(T value);
+    }
+
+    /// A declared class implementing [Handler] for [Creature].
+    public static final class CreatureHandler implements Handler<Creature> {
+
+        /// Creates a handler.
+        public CreatureHandler() {}
+
+        @Override
+        public void handle(Creature creature) {}
+    }
 }

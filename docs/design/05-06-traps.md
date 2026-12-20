@@ -54,7 +54,14 @@ exceeded` takes its cause's trace, because it is created at the host entry after
 
 The message of a `java exception` trap names its cause: `java exception: ` followed by the exception's `toString()`, its
 class and message, so that a log line of the trap says what failed. A `HostFunctionException`, the host's way to report
-a problem of the script (5.19), gives its message alone. The trap's kind is `JAVA_EXCEPTION` in both cases.
+a problem of the script (5.19), gives its message alone, and so does an exception of a type the host named with
+`Engine.Builder.plainTrapMessages`, or of a subclass of one, unless its message is `null` or blank: a host whose code
+must not depend on the library reports with its own exceptions, or the JDK's. The trap's kind is `JAVA_EXCEPTION` in
+every case, and its cause the exception. One rule, in `ScriptTrap`, builds every such message: the trap is created
+where the exception is caught, while the script frame of the call is the innermost on the stack, and that frame's class
+loader, the loader of a unit of one VM, holds the types its engine named; so host functions, Java methods and
+constructors, record crossings and event raises follow it alike, whatever entry ran the script (a call, a function
+value through `Vm.function`, an event handler, a coroutine's resumption).
 
 **Positions (after M10).** Each script frame has a position, a `SourceLocation` as a diagnostic has: the span of what
 its code was running, in its unit's source. For the innermost frame it is the expression that trapped (the operator of

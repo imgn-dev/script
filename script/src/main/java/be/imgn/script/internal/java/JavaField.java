@@ -1,6 +1,7 @@
 package be.imgn.script.internal.java;
 
 import java.lang.constant.ClassDesc;
+import java.lang.reflect.Field;
 
 /// A visible field of a declared class (milestone 3 design 2.1).
 ///
@@ -10,8 +11,14 @@ import java.lang.constant.ClassDesc;
 /// @param type its type, erased, with its nullness: read with the result mapping, written with the parameter
 ///     mapping (design 2.4)
 /// @param writability whether scripts may assign it, and if not, why
+/// @param member the field
 public record JavaField(
-        DeclaredClass declaringClass, String name, boolean isStatic, JavaValueType type, Writability writability)
+        DeclaredClass declaringClass,
+        String name,
+        boolean isStatic,
+        JavaValueType type,
+        Writability writability,
+        Field member)
         implements JavaMember {
 
     /// Returns the erased descriptor, which a reference to the field names.

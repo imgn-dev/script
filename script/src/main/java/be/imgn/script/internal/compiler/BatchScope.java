@@ -4,6 +4,7 @@ import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.vm.DefinitionRecord;
 import be.imgn.script.internal.vm.EngineEvents;
 import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.HostDescription;
 import be.imgn.script.internal.vm.ModuleInterface;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -140,7 +141,7 @@ final class BatchScope implements GlobalScope {
     }
 
     @Override
-    public @Nullable String description(String path) {
+    public @Nullable HostDescription description(String path) {
         return snapshot.description(path);
     }
 }

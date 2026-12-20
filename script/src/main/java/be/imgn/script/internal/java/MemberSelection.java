@@ -6,6 +6,8 @@ import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /// What a declaration's `hide` and `expose` select (milestone 3 design 2.1 rule 4): a member is selected unless
 /// the declaration hides it, by name or as a [Member], and, if the declaration exposes members, only if it exposes
@@ -14,7 +16,7 @@ import java.util.List;
 /// A member may have several declarations, a method and the declarations it overrides: naming any of them as a
 /// [Member] names the member. A member is always seen through a declared class, whose type arguments decide
 /// which methods override those of its generic supertypes.
-final class MemberSelection {
+public final class MemberSelection {
 
     private MemberSelection() {}
 
@@ -40,6 +42,20 @@ final class MemberSelection {
             }
         }
         return false;
+    }
+
+    /// Returns the description that `descriptions`, by the [Member] a host named, give the member whose declaration
+    /// is `declaration`, seen through the class `through`: that of the last named member that names it, or `null`
+    /// if none does.
+    public static @Nullable String descriptionOf(
+            Map<Member, String> descriptions, Class<?> through, Member declaration) {
+        @Nullable String found = null;
+        for (var described : descriptions.entrySet()) {
+            if (names(through, described.getKey(), declaration)) {
+                found = described.getValue();
+            }
+        }
+        return found;
     }
 
     /// Returns whether the member a host named, `named`, is `declaration` seen through `through`: the same field

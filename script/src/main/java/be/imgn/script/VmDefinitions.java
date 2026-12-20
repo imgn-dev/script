@@ -139,13 +139,20 @@ public final class VmDefinitions {
 
         private final String name;
         private final List<TypeInfo> parameterTypes;
+        private final @Nullable List<String> parameterNames;
         private final TypeInfo resultType;
         private final @Nullable String description;
 
         FunctionDefinition(
-                String name, List<TypeInfo> parameterTypes, TypeInfo resultType, @Nullable String description) {
+                String name,
+                List<TypeInfo> parameterTypes,
+                @Nullable List<String> parameterNames,
+                TypeInfo resultType,
+                @Nullable String description) {
             this.name = name;
             this.parameterTypes = List.copyOf(parameterTypes);
+            // A function without parameters has all their names.
+            this.parameterNames = parameterNames == null && parameterTypes.isEmpty() ? List.of() : parameterNames;
             this.resultType = resultType;
             this.description = description;
         }
@@ -164,6 +171,26 @@ public final class VmDefinitions {
         /// @since 0.1.0
         public List<TypeInfo> parameterTypes() {
             return parameterTypes;
+        }
+
+        /// Returns the names of the parameters, in order, as long as [#parameterTypes()]: the names the host gave
+        /// ([Vm#defineFunction(String, java.lang.invoke.MethodHandle, String, List)]), or those of its host
+        /// interface's method when that was compiled with `-parameters`, else `arg0`, `arg1`...
+        /// ([#parameterNamesPresent()]).
+        ///
+        /// @return the parameter names
+        /// @since 0.1.0
+        public List<String> parameterNames() {
+            return DefinitionListing.parameterNames(parameterNames, parameterTypes.size());
+        }
+
+        /// Returns whether the names of [#parameterNames()] are those of the parameters, rather than `arg0`,
+        /// `arg1`...: `true` for no parameter.
+        ///
+        /// @return `true` if the parameter names are known
+        /// @since 0.1.0
+        public boolean parameterNamesPresent() {
+            return parameterNames != null;
         }
 
         /// Returns the function's result type, [TypeInfo.Builtin#UNIT] for a function without a value.
@@ -190,13 +217,16 @@ public final class VmDefinitions {
             return Optional.ofNullable(description);
         }
 
-        /// Returns the function as `name: type`, for debugging.
+        /// Returns the function as `name(range: f32, degrees: f32) -> i32` if its parameter names are known, else
+        /// as `name: type`, for debugging.
         ///
         /// @return the function's text
         /// @since 0.1.0
         @Override
         public String toString() {
-            return name + ": " + type().name();
+            return parameterNames != null
+                    ? DefinitionListing.signatureText(name, parameterTypes, parameterNames, resultType)
+                    : name + ": " + type().name();
         }
     }
 
@@ -363,7 +393,7 @@ public final class VmDefinitions {
         /// @since 0.1.0
         @Override
         public String toString() {
-            return name + DefinitionListing.parameterText(parameterTypes);
+            return name + DefinitionListing.parameterText(parameterTypes, null);
         }
     }
 
@@ -522,6 +552,7 @@ public final class VmDefinitions {
         private final String name;
         private final boolean isStatic;
         private final List<TypeInfo> parameterTypes;
+        private final @Nullable List<String> parameterNames;
         private final TypeInfo resultType;
         private final @Nullable String description;
 
@@ -529,11 +560,13 @@ public final class VmDefinitions {
                 String name,
                 boolean isStatic,
                 List<TypeInfo> parameterTypes,
+                @Nullable List<String> parameterNames,
                 TypeInfo resultType,
                 @Nullable String description) {
             this.name = name;
             this.isStatic = isStatic;
             this.parameterTypes = List.copyOf(parameterTypes);
+            this.parameterNames = parameterNames;
             this.resultType = resultType;
             this.description = description;
         }
@@ -563,6 +596,25 @@ public final class VmDefinitions {
             return parameterTypes;
         }
 
+        /// Returns the names of the parameters, in order, as long as [#parameterTypes()]: their Java names when
+        /// the class that declares the method or constructor was compiled with `-parameters`, else `arg0`,
+        /// `arg1`... ([#parameterNamesPresent()]).
+        ///
+        /// @return the parameter names
+        /// @since 0.1.0
+        public List<String> parameterNames() {
+            return DefinitionListing.parameterNames(parameterNames, parameterTypes.size());
+        }
+
+        /// Returns whether the names of [#parameterNames()] are those of the parameters, rather than `arg0`,
+        /// `arg1`...: `true` for no parameter.
+        ///
+        /// @return `true` if the parameter names are known
+        /// @since 0.1.0
+        public boolean parameterNamesPresent() {
+            return parameterNames != null;
+        }
+
         /// Returns the type of a call, with its nullness: the class for a constructor, `()` for a method without
         /// a result, and a [TypeInfo.ResultOf] when the declaration maps exceptions to results.
         ///
@@ -572,8 +624,9 @@ public final class VmDefinitions {
             return resultType;
         }
 
-        /// Returns the host's description of the members of this name ([ClassDeclaration#describe(String,
-        /// String)]), if it gave one.
+        /// Returns the host's description of this method or constructor
+        /// ([ClassDeclaration#describe(java.lang.reflect.Member, String)]), else of the members of its name
+        /// ([ClassDeclaration#describe(String, String)]), if it gave one.
         ///
         /// @return the description
         /// @since 0.1.0
@@ -581,15 +634,16 @@ public final class VmDefinitions {
             return Optional.ofNullable(description);
         }
 
-        /// Returns the method as `name(types) -> type`, `static` first if it is, without a result type for a
-        /// method without a value, as a function type leaves it out ([TypeInfo.FunctionOf#name()]).
+        /// Returns the method as `name(types) -> type`, `static` first if it is, each type after its parameter's
+        /// name if the names are known (`name(range: f32) -> i32`), without a result type for a method
+        /// without a value, as a function type leaves it out ([TypeInfo.FunctionOf#name()]).
         ///
         /// @return the method's text
         /// @since 0.1.0
         @Override
         public String toString() {
-            var signature = new TypeInfo.FunctionOf(parameterTypes, resultType).name();
-            return (isStatic ? "static " : "") + name + signature.substring("fn".length());
+            return (isStatic ? "static " : "")
+                    + DefinitionListing.signatureText(name, parameterTypes, parameterNames, resultType);
         }
     }
 
@@ -661,7 +715,9 @@ public final class VmDefinitions {
             return Optional.ofNullable(writeType);
         }
 
-        /// Returns the host's description of the members of this name, if it gave one.
+        /// Returns the host's description of this field ([ClassDeclaration#describe(java.lang.reflect.Member,
+        /// String)]), else of the
+        /// members of its name ([ClassDeclaration#describe(String, String)]), if it gave one.
         ///
         /// @return the description
         /// @since 0.1.0

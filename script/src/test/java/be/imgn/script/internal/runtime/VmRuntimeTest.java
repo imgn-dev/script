@@ -23,6 +23,7 @@ import be.imgn.script.testsuite.fixtures.Position;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
@@ -72,7 +73,7 @@ class VmRuntimeTest {
             if (overflowNext.getAndSet(false)) {
                 throw new StackOverflowError();
             }
-            return ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses());
+            return ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses(), Set.of());
         };
         var runtime = new VmRuntime(new EngineState(1), printed::add, unitDefiner, GlobalState::addDependant);
         var module = compile("overflow", "print(\"initialised\");");
@@ -97,7 +98,7 @@ class VmRuntimeTest {
                 new EngineState(1),
                 printed::add,
                 (compiled, linkageTable) ->
-                        ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses()),
+                        ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses(), Set.of()),
                 (globals, moduleName, dependencies) -> {
                     if (overflowNext.getAndSet(false)) {
                         globals.addDependant(moduleName, dependencies.subList(0, 1));
@@ -228,7 +229,7 @@ class VmRuntimeTest {
     private static VmRuntime runtimeRecordingLinkage(EngineState engineState, List<Object> table) {
         UnitDefiner unitDefiner = (compiled, linkageTable) -> {
             table.addAll(linkageTable);
-            return ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses());
+            return ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses(), Set.of());
         };
         return new VmRuntime(engineState, _ -> {}, unitDefiner, GlobalState::addDependant);
     }

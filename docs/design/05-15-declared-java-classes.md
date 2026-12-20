@@ -232,7 +232,12 @@ and mapped enums live in the engine (`EngineDescriptions`); those of global path
 host arrays) in the definition table, as a copy-on-write map beside the records, outside `Saved` and the fingerprint,
 carried by snapshots, overlays and batch scopes (`GlobalScope.description`). A redefinition on a VM states its
 description anew, so one without a description removes it; a constant or function the engine defines keeps its
-description in every VM. A member inherited from a declared supertype takes the description `C`'s declaration gives
-its name, else the one the declaring class's gives. A struct takes the description of its `declareStruct`, else that
+description in every VM. A host function's parameter names travel with its description (`HostDescription`): those the
+host gives a method handle, or those of its host interface's method when its class was compiled with `-parameters`
+(`Parameter.isNamePresent()`); a member's are those of its `Executable` by the same rule, `arg0`, `arg1`... when
+absent, which the listing tells apart. A description by member (`describe(Member, text)`) is matched as `expose(Member)`
+is (`MemberSelection`), overrides and bridges included, against the declaration the model chose for the member. A
+member of `C` takes the description `C`'s declaration gives it exactly, else its name, else the one the declaring
+class's gives it exactly, else its name. A struct takes the description of its `declareStruct`, else that
 of its first `mapRecord` that gives one. Descriptions are never saved and never reach the compiler, so they change
 neither diagnostics nor class bytes.
