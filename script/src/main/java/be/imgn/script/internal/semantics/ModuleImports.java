@@ -113,7 +113,8 @@ final class ModuleImports {
     }
 
     /// Returns the interface of the installed module `name`, written at `span`, recording it; or `null` after
-    /// reporting that it is this module (E0304) or not installed (E0301).
+    /// reporting that it is this module (E0304) or not installed (E0301), unless the engine's import rules
+    /// refused it (E0319).
     private @Nullable ModuleInterface interfaceOf(String name, SourceSpan span) {
         if (name.equals(moduleName)) {
             diagnostics.report(DiagnosticCode.IMPORT_CYCLE, span, "module '" + name + "' imports itself");
@@ -121,7 +122,10 @@ final class ModuleImports {
         }
         var imported = globals.moduleInterface(name);
         if (imported == null) {
-            diagnostics.report(DiagnosticCode.MODULE_NOT_INSTALLED, span, name);
+            // An import the engine's rules refused (E0319) needs no second diagnostic.
+            if (!diagnostics.reportedAt(DiagnosticCode.IMPORT_REFUSED, span)) {
+                diagnostics.report(DiagnosticCode.MODULE_NOT_INSTALLED, span, name);
+            }
             return null;
         }
         interfaces.putIfAbsent(name, imported);

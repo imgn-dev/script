@@ -57,7 +57,10 @@ the module's source alone, so on every path that compiles it ([design 2](../desi
 - `global` declarations, on an engine built with `globalDeclarations(false)`: every `export global` is E0318, at
   `global`, so modules share what they define through exports and imports only (11.1);
 - imports outside an import rule, on an engine built with `restrictImports` (11.3): E0319, at the imported module's
-  name.
+  name, and no other diagnostic for that import, even if no module of that name is installed.
+
+An engine may also limit a definition of its own to the modules under given prefixes, with `restrictDeclaration`
+(11.3): to any other module the definition does not exist.
 
 *(M2)* Installation is all or nothing. If the initialiser traps, the module is not installed: its variables are
 dropped, its functions were never callable, and the host can load it again, with fresh variables. What the

@@ -20,6 +20,7 @@ import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.EngineEvents;
 import be.imgn.script.internal.vm.EventSignature;
 import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.RestrictedScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import java.util.ArrayDeque;
@@ -141,8 +142,11 @@ final class BindingContext {
         // every name of the module or snippet hides.
         this.publishedNames = new PublishedNames(globals);
         var engineScope = Scope.over(publishedNames);
+        // A struct the engine's declaration rules hide from the module is not one of its types (design 5.8).
         for (var struct : globals.javaClasses().structRecords().engineStructs()) {
-            engineScope.declare(struct);
+            if (globals.lookup(struct.name()) != null) {
+                engineScope.declare(struct);
+            }
         }
         // The imported names are found after the module's own and before the global scope (milestone 6 design
         // 6.3); they hide the engine's struct types too.
@@ -316,10 +320,22 @@ final class BindingContext {
     }
 
     /// Returns the global definition of `path` without recording a dependency, or `null` if there is none: what a
-    /// publication of the module at that path would conflict with (milestone 6 design 7.2).
+    /// publication of the module at that path would conflict with (milestone 6 design 7.2), even one the engine's
+    /// declaration rules hide from the module (design 5.8).
     @Nullable
     DefinitionRecord globalDefinitionAt(String path) {
-        return globals.lookup(path);
+        return unrestricted().lookup(path);
+    }
+
+    /// Returns the global scope without the engine's declaration rules (design 5.8).
+    private GlobalScope unrestricted() {
+        return globals instanceof RestrictedScope restricted ? restricted.unrestricted() : globals;
+    }
+
+    /// Returns whether `path` is a namespace of the global scope, even one the engine's declaration rules hide from
+    /// the module: what a publication of the module at that path would conflict with.
+    boolean isNamespaceForPublication(String path) {
+        return unrestricted().isNamespace(path);
     }
 
     /// Returns the name of the module the host permits to replace the function at `path` (milestone 6 design 7.3),

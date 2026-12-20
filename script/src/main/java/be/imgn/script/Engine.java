@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.SequencedSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -96,6 +97,13 @@ public final class Engine {
                 .withEnumMappings(builder.enumMappings)
                 .withLookups(builder.lookups);
         var definitions = builder.definitions.build(javaClasses, builder.builtInRandom, builder.ticksPerSecond);
+        for (var path :
+                builder.compilerSettings.moduleRules().declarationRules().keySet()) {
+            if (definitions.scope().lookup(path) == null && !definitions.scope().isNamespace(path)) {
+                throw new IllegalArgumentException(
+                        "cannot restrict '" + path + "': the engine defines nothing at that path nor under it");
+            }
+        }
         var saveConfiguration = builder.saveConfiguration(definitions);
         this.state = new EngineState(
                 builder.snippetCacheCapacity,
@@ -443,12 +451,23 @@ public final class Engine {
     /// @return the import rules, by module prefix; unmodifiable
     /// @since 0.1.0
     public Map<String, List<String>> importRules() {
-        var rules = new LinkedHashMap<String, List<String>>();
-        state.compilerSettings()
-                .moduleRules()
-                .importRules()
-                .forEach((prefix, importable) -> rules.put(prefix, List.copyOf(importable)));
-        return Collections.unmodifiableMap(rules);
+        return rulesOf(state.compilerSettings().moduleRules().importRules());
+    }
+
+    /// Returns the declaration rules of this engine ([Builder#restrictDeclaration(String, String...)]): for each
+    /// path, the prefixes of the modules that see the definition at that path and those under it, in the order
+    /// they were first given, every prefix without a final `.`. Empty if every module sees every definition.
+    ///
+    /// @return the declaration rules, by path; unmodifiable
+    /// @since 0.1.0
+    public Map<String, List<String>> declarationRules() {
+        return rulesOf(state.compilerSettings().moduleRules().declarationRules());
+    }
+
+    private static Map<String, List<String>> rulesOf(Map<String, SequencedSet<String>> rules) {
+        var copy = new LinkedHashMap<String, List<String>>();
+        rules.forEach((key, prefixes) -> copy.put(key, List.copyOf(prefixes)));
+        return Collections.unmodifiableMap(copy);
     }
 
     /// Returns whether every VM of this engine times its modules and entry points ([Builder#timing(boolean)]).
@@ -1504,6 +1523,53 @@ public final class Engine {
             return this;
         }
 
+        /// Limits the global definition at `path`, and every definition under it, to the modules whose name
+        /// starts with one of `modulePrefixes`: to any other module, nothing is defined at the path, so a use
+        /// of it is the error of an unknown name (E0201) or type (E0229), whatever path compiles the module,
+        /// and an editor neither completes it nor resolves it there. The prefixes cover modules as those of
+        /// [#restrictImports(String, String...)] do.
+        ///
+        /// `path` is a definition this builder makes, or a namespace of them: a declared class or enum by its
+        /// script name, a struct, a host function, a constant or a host array. A namespace limits every
+        /// definition under it, a VM's own included, and a definition under two limited paths is seen by the
+        /// modules both allow. Two host classes are kept apart in one engine by limiting each to its modules:
+        ///
+        /// ```java
+        /// builder.declareClass(WorldRandom.class)
+        ///         .declareClass(GameplayRandom.class)
+        ///         .restrictDeclaration("WorldRandom", "generation")
+        ///         .restrictDeclaration("GameplayRandom", "skills", "monsters");
+        /// ```
+        ///
+        /// A limit hides a name, not a type: a value of a limited class or struct that reaches a module another
+        /// way, from a function it sees or another module's export, keeps its type and its members there, but
+        /// the module cannot name the type. A module may declare a name of its own that a limit hides from it,
+        /// but not publish it with `export global` (E0306). A snippet outside any module sees every definition;
+        /// one in a module's scope ([Vm#evaluateInModule(String, String)]) sees what the module sees. Events,
+        /// in their own namespace, are not limited.
+        ///
+        /// Calling this method again with the same `path` adds to the prefixes of the modules that see it; with
+        /// no prefix, no module sees it.
+        ///
+        /// @param path the path of a definition of this builder, or of a namespace of them
+        /// @param modulePrefixes the prefixes of the modules that see it
+        /// @return this builder
+        /// @throws NullPointerException if `path`, `modulePrefixes` or one of its elements is `null`
+        /// @throws IllegalArgumentException if `path` is not a valid path or a prefix, without its final `.`,
+        ///     is not a valid module name ([Source#moduleName()]); [#build()] throws it too if this builder
+        ///     defines nothing at `path` nor under it
+        /// @since 0.1.0
+        public Builder restrictDeclaration(String path, String... modulePrefixes) {
+            GlobalPaths.validate(requireNonNull(path, "path"));
+            var prefixes = new ArrayList<String>();
+            for (var prefix : requireNonNull(modulePrefixes, "modulePrefixes")) {
+                prefixes.add(modulePrefix(requireNonNull(prefix, "modulePrefixes element")));
+            }
+            compilerSettings = compilerSettings.withModuleRules(
+                    compilerSettings.moduleRules().withDeclarationRule(path, prefixes));
+            return this;
+        }
+
         /// Returns `prefix` without its final `.`.
         ///
         /// @throws IllegalArgumentException if that is not a valid module name
@@ -1552,8 +1618,9 @@ public final class Engine {
         /// @throws IllegalArgumentException if a record declared or mapped as a struct fails a check of
         ///     [#declareStruct(Class, String)] or [#mapRecord(Class, String)], naming the record and the
         ///     reason; if a record with a codec ([#declareCodec(String, Class, ValueCodec)]) is declared or
-        ///     mapped as a struct; or if a host array opted into saves ([#saveHostArray(String)]) is not
-        ///     declared
+        ///     mapped as a struct; if a host array opted into saves ([#saveHostArray(String)]) is not declared;
+        ///     or if this builder defines nothing at or under a path it limits
+        ///     ([#restrictDeclaration(String, String...)])
         /// @throws IllegalStateException if a declaration maps exceptions of a method or constructor that
         ///     scripts cannot see through its class (it is hidden, has a parameter of an unsafe generic type,
         ///     mentions a forbidden or inaccessible type, or is declared by a class that is not declared); or

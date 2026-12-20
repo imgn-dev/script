@@ -205,5 +205,34 @@ import combat; // expect error E0319: module 'generation.caves' may not import '
 var depth = 0; // expect error E0316: 'depth' is a module variable, which this engine forbids: keep the state in the host, or declare it with 'let' or 'const'
 ```
 
+## Definitions for some modules
+
+A definition of the engine can be limited to the modules under given prefixes, as imports are, so that one engine
+compiles every module once and still keeps a class or a function of the world generator out of gameplay code:
+
+```java
+static Engine generationEngine() {
+    return Engine.builder()
+            .defineConstant("world.seed", ScriptType.I32, 1234)
+            .restrictDeclaration("world", "generation")
+            .build();
+}
+```
+
+`restrictDeclaration(path, prefixes...)` takes the path of a declared class or enum, a struct, a host function, a
+constant or a host array, or a namespace of them, as `world` here. To a module outside the prefixes, nothing is
+defined there:
+
+```script invalid fixture=GenerationDefinitions
+// module: generation.caves
+export fn depth() -> i32 { return world.seed % 10; }
+
+// module: combat
+export fn hit() -> i32 { return world.seed; } // expect error E0201: unknown name 'world'
+```
+
+The rule hides the name, not the type: a value of a hidden class that reaches a module through another module's
+export keeps its members there. A snippet the game evaluates outside any module sees every definition.
+
 The reference has the full rules: [source files and modules](../../../../docs/language/02-source-files-and-modules.md)
 and [scopes, snippets and modules](../../../../docs/language/11-scopes-snippets-and-modules.md).

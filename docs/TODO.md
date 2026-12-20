@@ -7,7 +7,6 @@ the owner's request of 2026-12-17.
 
 Numbers are those of the list, which continue the first (K, done).
 
-3. A declaration limited to the modules under given module-name prefixes; a refused import reports E0319 alone.
 13. A diagnostic without a position: one that names only a source, or none.
 14. `CompiledModule.value(name, Class)`: an exported constant read without a VM.
 15. `declareEnum(Class<?>)`, for an enum found by reflection.
@@ -17,7 +16,6 @@ Numbers are those of the list, which continue the first (K, done).
 18. Parameter names in the definitions listing.
 19. `Engine.Builder.plainTrapMessages(...)`: host exception types whose traps read their message alone.
 20. Cheap traps on the host's thread: a few microseconds and about 1 KB, whatever the Java stack depth.
-21. Which engine compiled a module.
 22. After `Vm.prepare()`, the first run of any instruction allocates nothing.
 23. `Vm.timing(boolean)`: timing turned on and off per VM.
 

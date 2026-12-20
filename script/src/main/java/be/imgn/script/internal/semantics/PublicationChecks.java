@@ -62,7 +62,7 @@ final class PublicationChecks {
         if (existing != null) {
             return checkReplacement(declaration, existing);
         }
-        if (context.isGlobalNamespace(path)) {
+        if (context.isNamespaceForPublication(path)) {
             context.report(DiagnosticCode.GLOBAL_PATH_TAKEN, span, "'" + path + "' is a namespace in the global scope");
             return null;
         }

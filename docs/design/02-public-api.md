@@ -6,7 +6,7 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
 | `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread; analyses sources for editors (M9). Thread-safe. | M0 (minimal), M2, M3, M6, M7, M9 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9); `ticksPerSecond(int)`, the clock in ticks (M10); `moduleState(boolean)`, `globalDeclarations(boolean)` and `restrictImports(String, String...)`, what modules may declare and import (after M10) | M2, M3, M4, M5, M6, M7, M8, M9 |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); `metering(boolean)`, off by default, and the limits of new VMs, `limits(ResourceLimits)` (M8); `timing(boolean)`, off by default (M9); `ticksPerSecond(int)`, the clock in ticks (M10); `moduleState(boolean)`, `globalDeclarations(boolean)` and `restrictImports(String, String...)`, what modules may declare and import, and `restrictDeclaration(String, String...)`, which modules see a definition (after M10) | M2, M3, M4, M5, M6, M7, M8, M9 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
 | `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7), and saves of chosen modules (after M10); `limits()` and `setLimits`, from the next call, `size()`, the bytes of its live script data, `transaction(action)`, which commits the action's writes or rolls the VM's state back, and `faultCount`, `disableModule`, `enableModule` and `isModuleEnabled`, the fault isolation of modules (M8); `inspect()`, `watch`, `moduleTimings()`, `entryPointTimings()`, `resetTimings()`, `console` and `evaluateInModule` (M9); `advance(seconds)`, `advanceTick()`, `advanceTicks(count)` and `ticks()`, the clock of coroutines (M10); `allocatedBytes()`, the bytes a metered VM charged, and `prepare()`, the first calls of its host paths ahead of time (after M10, 5.20) | M0 (minimal), M2, M5, M6, M7, M8, M9, M10, after M10 |
 | `Source`             | A named piece of script text, its module named after its path or given (2, language 2) | M0        |
@@ -420,6 +420,20 @@ Types opened through a lookup (5.15) add:
 - **Changed behaviour.** A refusal of a type for its access adds that the builder has no lookup that could open it
   (naming `Engine.Builder.lookup`) or that none of its lookups can access it. `build()` refuses
   (`IllegalStateException`) a class opened through a lookup that extends a public declared class.
+
+Definitions limited to modules (5.8), and the engine of a compiled module, add:
+
+- **The setting.** `Engine.Builder.restrictDeclaration(String path, String... modulePrefixes)`, callable several
+  times, a later call with the same path adding prefixes; the path valid (`GlobalPaths`), each prefix a module name
+  optionally followed by `.`, stored without it (`IllegalArgumentException` otherwise, `NullPointerException` for
+  `null`); `build()` refuses (`IllegalArgumentException`) a path at which and under which the builder defines nothing.
+  Read back with `Engine.declarationRules()`, an unmodifiable `Map<String, List<String>>` in the order the paths were
+  first given.
+- **The errors.** To a module no prefix of a rule covers, the definitions at and under its path do not exist: E0201 or
+  E0229 as for any unknown name, E0306 still for a publication at such a path (language 11.3).
+- **The engine of a module.** `CompiledModule.engine()`, public, so a host handed compiled modules checks that they
+  belong to the engine it makes a VM of.
+- **Changed behaviour.** A refused import (E0319) of a module that is not installed no longer reports E0301 too.
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

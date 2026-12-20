@@ -74,10 +74,11 @@ public final class Compiler {
     /// ([ModuleCompilation#analysis()]).
     public static ModuleCompilation compile(
             Source source, ParsedModule parsed, String moduleName, GlobalScope globals, CompilerSettings settings) {
+        var visible = settings.moduleRules().scopeOf(moduleName, globals);
         // The types of other modules are named with their module in every diagnostic (milestone 6 design 6.2).
         var result = CompilingModule.compile(
-                moduleName, () -> compileParsed(source, parsed, moduleName, globals, settings, null));
-        return new ModuleCompilation(result, source, moduleName, parsed, globals, settings);
+                moduleName, () -> compileParsed(source, parsed, moduleName, visible, settings, null));
+        return new ModuleCompilation(result, source, moduleName, parsed, visible, settings);
     }
 
     /// Analyses `source` as the module `moduleName` for an editor (milestone 9 design 6): compiles it as
@@ -85,10 +86,11 @@ public final class Compiler {
     /// its comments, its syntax tree and the symbols its names resolve to. Nothing is installed, and no class is
     /// defined or run.
     public static Analysis analyze(Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
+        var visible = settings.moduleRules().scopeOf(moduleName, globals);
         return CompilingModule.compile(moduleName, () -> {
             var parsed = ParsedModule.parse(source);
-            var symbols = new SymbolRecorder(parsed.text(), parsed.tokens(), moduleName, globals);
-            var result = compileParsed(source, parsed, moduleName, globals, settings, symbols);
+            var symbols = new SymbolRecorder(parsed.text(), parsed.tokens(), moduleName, visible);
+            var result = compileParsed(source, parsed, moduleName, visible, settings, symbols);
             return new Analysis(parsed, result.diagnostics(), symbols);
         });
     }
@@ -179,10 +181,11 @@ public final class Compiler {
     /// schema is `installed` and whose source is `moduleSource` (milestone 9 design 5.2), with the settings
     /// `settings`, resolving global names against `globals`, a VM's live definitions on its thread. The module's
     /// source is checked again to rebuild its top-level scope, its own diagnostics left out, against the
-    /// definitions without its interface and its publications ([ReloadScope]), as it was compiled: the paths it
-    /// published are its own declarations, never another definer's. The snippet sees its private and exported
-    /// names, its imports, then the global scope, and calls its functions and uses its variables through the
-    /// module's installation, never through its class. The result's unit is a snippet's, as
+    /// definitions without its interface and its publications ([ReloadScope]), nor what the engine's declaration
+    /// rules hide from it, as it was compiled: the paths it published are its own declarations, never another
+    /// definer's. The snippet sees its private and exported names, its imports, then the global scope as the
+    /// module sees it, and calls its functions and uses its variables through the module's installation, never
+    /// through its class. The result's unit is a snippet's, as
     /// [#compileSnippet(Source, ExpectedResult, GlobalScope, CompilerSettings)] makes it.
     ///
     /// @throws IllegalStateException if the module's source no longer compiles against `globals`, or a function,
@@ -196,7 +199,7 @@ public final class Compiler {
             CompilerSettings settings) {
         var moduleName = installed.moduleName();
         return CompilingModule.compile(moduleName, () -> {
-            var ownScope = new ReloadScope(globals, Set.of(moduleName));
+            var ownScope = settings.moduleRules().scopeOf(moduleName, new ReloadScope(globals, Set.of(moduleName)));
             var scope = moduleScopeOf(moduleSource, moduleName, ownScope, settings);
             var sourceText = new SourceText(source.name(), source.text());
             var diagnostics = new DiagnosticBag(sourceText);

@@ -307,6 +307,18 @@ rule covers imports freely, and a rule does not let its own modules import each 
 import outside the rule is a compile error at the imported module's name, whatever its form (`module
 'generation.zones' may not import 'combat': this engine lets the modules of 'generation' import only the modules of
 'generation' and 'balance'`), on every path that compiles a module: a load, a batch, a reload, an editor's analysis.
+It is the only diagnostic of a refused import: one of a module that is not installed is not also reported as such.
+
+*(after M10)* **Declaration rules.** An engine may limit a global definition of its own, and every definition under it
+if it is a namespace, to the modules under given prefixes (`Engine.Builder.restrictDeclaration(path,
+modulePrefixes...)`), the prefixes covering modules as an import rule's do. To any other module, nothing is defined
+at the path: a use of it is an unknown name (`unknown name 'world'`) or type (`unknown type 'WorldRandom'`), on
+every path that compiles the module, and an editor neither completes nor resolves it there. The module may declare a
+name of its own that the rule hides from it, but not publish one with `export global` (E0306). A rule hides a name,
+not a type: a value of a hidden class or struct that reaches the module through a function it sees or another
+module's export keeps its type and its members, but the module cannot write the type's name. A snippet outside any
+module sees every definition; a snippet in a module's scope sees what that module sees. Events, in their own
+namespace (12), are not limited.
 
 **What importers can do** with each kind of export is in 5.3's table. Exported variables are read-only to importers:
 they read the value as it is at each read, and only the owning module assigns it or changes it in place (5.1).

@@ -89,6 +89,16 @@ public final class DiagnosticBag {
         }
     }
 
+    /// Returns whether a diagnostic of `code` was reported at `span` already.
+    public boolean reportedAt(DiagnosticCode code, SourceSpan span) {
+        var target = forwarded;
+        if (target != null) {
+            return target.reportedAt(code, span);
+        }
+        return reports.stream()
+                .anyMatch(report -> report.code() == code && report.span().equals(span));
+    }
+
     public boolean hasErrors() {
         var target = forwarded;
         if (target != null) {

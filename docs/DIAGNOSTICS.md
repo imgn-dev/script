@@ -264,8 +264,9 @@ fn setup() {
 
 ### E0201: unknown name
 
-`unknown name 'x'`: a name defined nowhere: not a local, a top-level name of the module, a global definition of
-the VM nor a predeclared name. For a path such as `characters.current.MOD`, the first name is reported.
+`unknown name 'x'`: a name defined nowhere: not a local, a top-level name of the module, a global definition of the VM
+nor a predeclared name. For a path such as `characters.current.MOD`, the first name is reported. A global definition
+that the engine limits to other modules (`Engine.Builder.restrictDeclaration`) is defined nowhere to this one.
 
 ### E0202: binary operator type mismatch
 
@@ -523,9 +524,10 @@ string, a struct or any other value has nothing to iterate.
 `unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `i64`, `f32`, `bool`,
 `string`, `vec2`, `vec3`, `vec4`, `quat`, `Option<T>`, `Result<T, E>`, the structs and sum types of the module, and the
 struct types and Java classes the engine declares, by their script names; a type of the module hides an engine type of
-the same name. `new` names a Java class: `new Monstr()` is this error, and so is `new Position(...)` for a record the
-engine maps to a struct, which is no class to scripts. Patterns name types too: a type pattern names a declared class or
-`string`, so `Point p` for a struct or `Position p` for a mapped record is this error, as are `Point { .. }` and
+the same name. A struct or class the engine limits to other modules (`Engine.Builder.restrictDeclaration`) is no type
+of this one. `new` names a Java class: `new Monstr()` is this error, and so is `new Position(...)` for a record the
+engine maps to a struct, which is no class to scripts. Patterns name types too: a type pattern names a declared class
+or `string`, so `Point p` for a struct or `Position p` for a mapped record is this error, as are `Point { .. }` and
 `Monstr.NORTH` when no such struct or type exists.
 
 ### E0230: member not found
@@ -1431,11 +1433,12 @@ export enum Direction { NORTH, EAST, SOUTH }
 
 ### E0301: module not installed
 
-`no module named 'combat' is installed`: an import names a module that is not installed in the definitions the module
-is compiled against (`Vm.definitions()`). Modules loaded one at a time are loaded in dependency order: load the
-imported module first. An import names a module's whole name: a folder of scripts is no module, so `from monsters
-import skeleton;` reports `no module named 'monsters' is installed` unless a `monsters.script` sits beside the
-folder; import `monsters.skeleton` instead. The names the import binds report nothing more.
+`no module named 'combat' is installed`: an import names a module that is not installed in the definitions the
+module is compiled against (`Vm.definitions()`). Modules loaded one at a time are loaded in dependency order: load
+the imported module first. An import names a module's whole name: a folder of scripts is no module, so `from monsters
+import skeleton;` reports `no module named 'monsters' is installed` unless a `monsters.script` sits beside the folder;
+import `monsters.skeleton` instead. The names the import binds report nothing more. An import an import rule refuses
+reports E0319 alone.
 
 ```
 import combat;
@@ -1514,17 +1517,18 @@ export fn all() -> Option<List<Hit>> { return None; }
 `'spawnWave' is already defined in the global scope by module 'waves'; a module cannot replace another's definition
 unless the host permits it`: `export global` publishes a declaration at the one-segment path of its name, and every
 global path has one owner. The path is already defined by another module (`by module 'waves'`), by the host (`by the
-host`, `vm.defineVariable` and its kinds) or by the engine (`by the engine`, an engine definition or a declared class or
-struct); or another source of the same batch publishes it too, and each names the other. `'character' is a namespace in
-the global scope`: the path is a prefix of defined paths, such as `character` when `character.level` is defined. The
-host may permit one module to replace a function it defined or another module published (`vm.permitReplacement("roll",
-"dice")`, before the module is compiled); the module's function must then have the same signature, and replacing a host
-function, it must take and return only host types, each struct with the record the host function takes as its primary
-record, since the host's callers pass that record: `'roll' can be replaced only by a function of type 'fn(i32) -> i32'`.
-Only a function replaces a function. Reported at the declaration's name. A reload (`Engine.compileReload`) reports it
-too for a new version that changes the signature of a function one module published and another replaced, whichever of
-the two it is, naming the other: one batch cannot hold both, since both publish the path, so a reload keeps the
-signature of a replaced function.
+host`, `vm.defineVariable` and its kinds) or by the engine (`by the engine`, an engine definition or a declared class
+or struct); or another source of the same batch publishes it too, and each names the other. `'character' is a namespace
+in the global scope`: the path is a prefix of defined paths, such as `character` when `character.level` is defined. A
+definition the engine limits to other modules (`Engine.Builder.restrictDeclaration`) takes its path too, though the
+module cannot use it. The host may permit one module to replace a function it defined or another module published
+(`vm.permitReplacement("roll", "dice")`, before the module is compiled); the module's function must then have the same
+signature, and replacing a host function, it must take and return only host types, each struct with the record the
+host function takes as its primary record, since the host's callers pass that record: `'roll' can be replaced only by a
+function of type 'fn(i32) -> i32'`.  Only a function replaces a function. Reported at the declaration's name. A reload
+(`Engine.compileReload`) reports it too for a new version that changes the signature of a function one module published
+and another replaced, whichever of the two it is, naming the other: one batch cannot hold both, since both publish the
+path, so a reload keeps the signature of a replaced function.
 
 ```
 export global fn spawnWave(size: i32) -> i32 { return size; }   // already published by module 'waves'
@@ -1695,11 +1699,12 @@ export global fn spawnWave(size: i32) -> i32 { return size; }
 
 `module 'generation.zones' may not import 'combat': this engine lets the modules of 'generation' import only the
 modules of 'generation' and 'balance'`: the engine has an import rule (`Engine.builder().restrictImports("generation",
-"generation", "balance")`) for the importing module, and the import names a module outside it. Reported at the
-imported module's name, whatever the import's form, on every path that compiles the module. A prefix covers whole
-segments: the module of that name and every module whose name continues it with `.`, so `generation` covers
-`generation` and `generation.zones.cave`, not `generations`. A module follows the rule of the longest prefix that
-covers it alone, and a module no rule covers imports freely. A rule that allows nothing reads `import no module`.
+"generation", "balance")`) for the importing module, and the import names a module outside it. Reported at the imported
+module's name, whatever the import's form, on every path that compiles the module. It is the only diagnostic of the
+import: not E0301 too when the module is not installed. A prefix covers whole segments: the module of that name and
+every module whose name continues it with `.`, so `generation` covers `generation` and `generation.zones.cave`, not
+`generations`. A module follows the rule of the longest prefix that covers it alone, and a module no rule covers
+imports freely. A rule that allows nothing reads `import no module`.
 
 ```
 // on an engine built with restrictImports("generation", "generation", "balance"), in generation/zones.script

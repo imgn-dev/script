@@ -38,16 +38,34 @@ stay `binding.member`. Every host method that names a module (`permitReplacement
 isolation, timings) takes the dotted name; a host function's or a global's path keeps its own rules (`GlobalPaths`).
 
 **Module rules** *(after M10)*. An engine may forbid its modules module state, `global` declarations and imports
-outside an import rule ([design 2](02-public-api.md), language 2). The settings are part of `CompilerSettings`, as a
-`ModuleRules` record, so they reach every compilation of the engine: `Compiler.compileParsed`, which `compile`,
+outside an import rule ([design 2](02-public-api.md), language 2). The settings are part of `CompilerSettings`, as
+a `ModuleRules` record, so they reach every compilation of the engine: `Compiler.compileParsed`, which `compile`,
 `compileAll`, `compileReload`, `analyze` and the VM's loads share, runs `ModuleRules.check` on the syntax tree before
-the checker, and a batch compiles each source once, so a module reports its refused imports once. The check needs
-the syntax alone: a top-level `VariableDeclaration` that is `var` (E0316), a `FunctionDeclaration` that is a coroutine
+the checker, and a batch compiles each source once, so a module reports its refused imports once. The check needs the
+syntax alone: a top-level `VariableDeclaration` that is `var` (E0316), a `FunctionDeclaration` that is a coroutine
 (E0317), any published declaration (E0318), each at its keyword, which it finds among the module's tokens after the
-declaration's first, `export` and `global` skipped; and each `ImportDeclaration` against the rule of the longest
-prefix that covers the module (E0319), a prefix covering the module of its name and the modules whose names continue
-it with `.`. The checker still binds a refused import, so its uses report nothing more. The console's rebuild of a
-module's scope (5.10) does not check them: the module compiled on the same engine.
+declaration's first, `export` and `global` skipped; and each `ImportDeclaration` against the rule of the longest prefix
+that covers the module (E0319), a prefix covering the module of its name and the modules whose names continue it with
+`.`. The checker still binds a refused import, so its uses report nothing more, and `ModuleImports` reports no E0301 at
+a span where E0319 stands (`DiagnosticBag.reportedAt`), so a refused import has one diagnostic. The console's rebuild
+of a module's scope (5.10) does not check them: the module compiled on the same engine.
+
+**Declaration rules** *(after M10)*. An engine may limit a definition of its own, and every definition under it if it
+is a namespace, to the modules under given prefixes (`Engine.Builder.restrictDeclaration`), stored in `ModuleRules`
+beside the import rules, by path. `ModuleRules.scopeOf(moduleName, globals)` gives the definitions a module sees: the
+scope itself without a rule, else a `RestrictedScope` over it whose `lookup` and `definitions` leave out every path
+that a rule of its own path or of a namespace above it limits to prefixes none of which covers the module, and whose
+`isNamespace` keeps only the namespaces of the paths left. `Compiler.compile`, `analyze` and `compileInModule`, which
+every path that compiles a module or a snippet in a module's scope goes through, wrap the scope they are given (a
+`BatchScope`, a `ReloadScope` or a snapshot), so the binder, the completions and the symbols of an editor see the
+same names, and `BindingContext` declares an engine struct only if the scope defines its name. A hidden path is to the
+module a path nothing defines, E0201 or E0229, except to a publication: `PublicationChecks` asks the scope without
+the rules, so an `export global` at a hidden path is still E0306 and never reaches installation. A rule hides names,
+not types: a value of a hidden class or struct that reaches the module through a function it sees or another
+module's export keeps its type, whose members and layout the module uses as any other, since a type in an interface
+or a signature is resolved by identity, never by name. A snippet outside any module is compiled against the whole
+scope: it is the host's code. Events, which have their own namespace, are not limited; nor are `mapRecord`,
+`mapEnum` and codecs, which name no definition.
 
 **Declaration locations** *(M9)*. An interface also keeps the name of its module's source and the `SourceLocation` of
 the name of each exported declaration: by export name, and by `Type.member` for the fields, variants, methods and

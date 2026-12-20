@@ -9,6 +9,8 @@ import be.imgn.script.internal.syntax.Statement.VariableDeclaration;
 import be.imgn.script.internal.syntax.Token;
 import be.imgn.script.internal.syntax.TopLevelItem;
 import be.imgn.script.internal.syntax.TypeDeclaration;
+import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.RestrictedScope;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,7 +20,8 @@ import org.jspecify.annotations.Nullable;
 
 /// What an engine forbids its modules to declare and import (design 5.8): module state (E0316, E0317), `global`
 /// declarations (E0318) and imports outside an import rule (E0319). Each is a check of the syntax tree alone, so it
-/// holds on every path that compiles a module, and reports nothing the checker would.
+/// holds on every path that compiles a module, and reports nothing the checker would. The declaration rules say
+/// which modules see a definition of the engine ([#scopeOf(String, GlobalScope)]).
 ///
 /// An import rule's prefix and its importable prefixes are module names, written without a final `.`: a prefix
 /// covers the module of that name and every module whose name continues it with `.` and more segments. A module
@@ -27,36 +30,76 @@ import org.jspecify.annotations.Nullable;
 /// @param moduleState whether a module may declare a top-level `var` or `coroutine fn`
 /// @param globalDeclarations whether a module may declare with `export global`
 /// @param importRules the module-name prefixes the modules covered by each prefix may import, by prefix
+/// @param declarationRules the module-name prefixes of the modules that see the global definition at each path and
+///     the definitions under it, by path
 public record ModuleRules(
-        boolean moduleState, boolean globalDeclarations, Map<String, SequencedSet<String>> importRules) {
+        boolean moduleState,
+        boolean globalDeclarations,
+        Map<String, SequencedSet<String>> importRules,
+        Map<String, SequencedSet<String>> declarationRules) {
 
     /// The rules of an engine that forbids nothing.
-    public static final ModuleRules NONE = new ModuleRules(true, true, Map.of());
+    public static final ModuleRules NONE = new ModuleRules(true, true, Map.of(), Map.of());
 
     public ModuleRules {
+        importRules = copyOf(importRules);
+        declarationRules = copyOf(declarationRules);
+    }
+
+    private static Map<String, SequencedSet<String>> copyOf(Map<String, SequencedSet<String>> rules) {
         var copy = new LinkedHashMap<String, SequencedSet<String>>();
-        importRules.forEach((prefix, importable) -> copy.put(prefix, new LinkedHashSet<>(importable)));
-        importRules = copy;
+        rules.forEach((key, prefixes) -> copy.put(key, new LinkedHashSet<>(prefixes)));
+        return copy;
     }
 
     /// Returns these rules with module state allowed or not as `allowed` says.
     public ModuleRules withModuleState(boolean allowed) {
-        return new ModuleRules(allowed, globalDeclarations, importRules);
+        return new ModuleRules(allowed, globalDeclarations, importRules, declarationRules);
     }
 
     /// Returns these rules with `global` declarations allowed or not as `allowed` says.
     public ModuleRules withGlobalDeclarations(boolean allowed) {
-        return new ModuleRules(moduleState, allowed, importRules);
+        return new ModuleRules(moduleState, allowed, importRules, declarationRules);
     }
 
     /// Returns these rules where the modules `prefix` covers may also import the modules `importable` cover.
     public ModuleRules withImportRule(String prefix, List<String> importable) {
-        var rules = new LinkedHashMap<>(importRules);
-        rules.computeIfAbsent(prefix, _ -> new LinkedHashSet<>()).addAll(importable);
-        return new ModuleRules(moduleState, globalDeclarations, rules);
+        return new ModuleRules(
+                moduleState, globalDeclarations, added(importRules, prefix, importable), declarationRules);
+    }
+
+    /// Returns these rules where the modules `prefixes` cover also see the definition at `path` and those under it.
+    public ModuleRules withDeclarationRule(String path, List<String> prefixes) {
+        return new ModuleRules(moduleState, globalDeclarations, importRules, added(declarationRules, path, prefixes));
+    }
+
+    private static Map<String, SequencedSet<String>> added(
+            Map<String, SequencedSet<String>> rules, String key, List<String> prefixes) {
+        var copy = new LinkedHashMap<>(rules);
+        copy.computeIfAbsent(key, _ -> new LinkedHashSet<>()).addAll(prefixes);
+        return copy;
+    }
+
+    /// Returns the definitions `globals` as the module `moduleName` sees them: without each definition that a
+    /// declaration rule of its path, or of a namespace above it, limits to prefixes none of which covers
+    /// `moduleName`. Returns `globals` itself if there is no declaration rule.
+    public GlobalScope scopeOf(String moduleName, GlobalScope globals) {
+        if (declarationRules.isEmpty()) {
+            return globals;
+        }
+        return new RestrictedScope(globals, path -> {
+            for (var rule : declarationRules.entrySet()) {
+                if (covers(rule.getKey(), path)
+                        && rule.getValue().stream().noneMatch(prefix -> covers(prefix, moduleName))) {
+                    return true;
+                }
+            }
+            return false;
+        });
     }
 
     /// Returns whether `prefix` covers the module `moduleName`: it is that name, or the name continues it with `.`.
+    /// The same holds of a global path and the paths under it.
     public static boolean covers(String prefix, String moduleName) {
         return moduleName.startsWith(prefix)
                 && (moduleName.length() == prefix.length() || moduleName.charAt(prefix.length()) == '.');

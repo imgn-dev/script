@@ -133,7 +133,13 @@ public final class CompiledModule {
         return compiledForReload;
     }
 
-    Engine engine() {
+    /// Returns the engine that compiled the module: only the VMs of that engine install it
+    /// ([Vm#install(CompiledModule)] refuses it in any other), so a host that is handed compiled modules and an
+    /// engine can check that they belong together before it makes a VM.
+    ///
+    /// @return the engine that compiled the module
+    /// @since 0.1.0
+    public Engine engine() {
         return engine;
     }
 

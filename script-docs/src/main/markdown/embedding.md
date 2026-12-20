@@ -31,6 +31,7 @@ of a script. The builder's other options each have their page:
 | `timing` | [tooling](tooling.md) |
 | `builtInRandom` | [the standard library](standard-library.md#a-games-own-generator) |
 | `moduleState`, `globalDeclarations`, `restrictImports` | [modules](modules.md#what-an-engine-forbids) |
+| `restrictDeclaration` | [modules](modules.md#definitions-for-some-modules) |
 | `snippetCacheCapacity` | [snippets](snippets.md) |
 
 A function the engine defines is shared by every VM of the engine, possibly on several threads at once, so it holds no

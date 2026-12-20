@@ -9,8 +9,8 @@ package be.imgn.script.internal.compiler;
 ///     borrow checker catch what E0289 rejects
 /// @param metered whether the generated code charges the VM's meter (milestone 8 design MS1): the engine's
 ///     `metering(true)`
-/// @param moduleRules what the engine forbids modules to declare and import: its `moduleState`,
-///     `globalDeclarations` and `restrictImports` settings
+/// @param moduleRules what the engine forbids modules to declare and import, and which definitions each module sees:
+///     its `moduleState`, `globalDeclarations`, `restrictImports` and `restrictDeclaration` settings
 public record CompilerSettings(
         boolean borrowChecks, boolean aliasWriteCheck, boolean metered, ModuleRules moduleRules) {
 
