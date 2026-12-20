@@ -13,7 +13,8 @@ import org.jspecify.annotations.Nullable;
 /// class, milestone 3 design 1.3, or a record declared or mapped as a struct, milestone 4 design 8.2) a
 /// [TrapKind#JAVA_RETURNED_NULL] trap, so that no Java exception and no `null` reaches script code; generated code
 /// then checks the non-null components of a record it reads. A [ScriptTrap] it throws, raised by script code it
-/// called back into, passes through unchanged; JVM errors are not caught.
+/// called back into, passes through, given the frames of the script code that called the function if it lacks them
+/// (design 5.6); JVM errors are not caught.
 ///
 /// The adaptation is built from method handle combinators, so that no Java code catches the exception: the handler
 /// runs while the script frames that called the function are still on the stack, and each trap takes its own stack
@@ -62,10 +63,12 @@ final class HostCallAdapter {
         return MethodHandles.filterReturnValue(trapping, checkedResult);
     }
 
-    /// Returns the trap for an exception a host function threw: the exception itself if it is a trap, otherwise a
-    /// new [TrapKind#JAVA_EXCEPTION] trap caused by it, with the stack trace of the script call.
+    /// Returns the trap for an exception a host function threw: the exception itself if it is a trap, a nested
+    /// call's, given the script frames of the call (design 5.6), otherwise a new [TrapKind#JAVA_EXCEPTION] trap
+    /// caused by it, with the stack trace of the script call.
     static ScriptTrap toTrap(Exception exception) {
         if (exception instanceof ScriptTrap trap) {
+            ApiAccess.factory().addOuterFrames(trap);
             return trap;
         }
         return ApiAccess.factory().newScriptTrapAtCaller(TrapKind.JAVA_EXCEPTION, exception);

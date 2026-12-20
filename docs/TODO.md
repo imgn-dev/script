@@ -7,7 +7,6 @@ the owner's request of 2026-12-17.
 
 Numbers are those of the list, which continue the first (K, done).
 
-20. Cheap traps on the host's thread: a few microseconds and about 1 KB, whatever the Java stack depth.
 22. After `Vm.prepare()`, the first run of any instruction allocates nothing.
 23. `Vm.timing(boolean)`: timing turned on and off per VM.
 

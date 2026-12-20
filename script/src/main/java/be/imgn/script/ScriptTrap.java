@@ -18,8 +18,9 @@ import org.jspecify.annotations.Nullable;
 /// [TrapKind#FUNCTION_UNAVAILABLE] trap the module of the function that is not available), and the script stack
 /// trace, each frame with its position: line, column and offsets, as a [Diagnostic] has. [#diagnostic(String)]
 /// gives the trap as a diagnostic at the innermost frame's position. Its Java stack trace also contains the script
-/// frames, with script source names and lines. The frames of a snippet name `<snippet>` as their module and
-/// function, and those of a module's top-level statements name the function `<module initialiser>`.
+/// frames, with script source names and lines, unless its engine makes light traps, which have none
+/// ([Engine.Builder#lightTraps(boolean)]). The frames of a snippet name `<snippet>` as their module and function,
+/// and those of a module's top-level statements name the function `<module initialiser>`.
 ///
 /// @since 0.1.0
 public final class ScriptTrap extends RuntimeException {
@@ -34,28 +35,29 @@ public final class ScriptTrap extends RuntimeException {
 
     /// The script frames, innermost first, as the stack gave them: their positions are resolved when they are first
     /// read (design 5.6). Transient, and `null` in a deserialized trap.
-    private final transient @Nullable List<ScriptStacks.Frame> frames;
+    private transient @Nullable List<ScriptStacks.Frame> frames;
 
-    /// The frames resolved, once they were read; `null` before.
+    /// Whether [#frames] are the whole stack's, from the stack trace of the cause.
+    private final transient boolean wholeStack;
+
+    /// Whether the trap left a host entry since its frames were last taken: the trap of a nested call into the VM,
+    /// which then passes back through the host's code to the script code that called it ([#addOuterFrames()]).
+    private transient boolean leftEntry;
+
+    /// The frames resolved, once they were read; `null` before, and after outer frames were added.
     private transient volatile @Nullable Resolved resolved;
-
-    /// The function of the innermost script frame, `null` without one or in a deserialized trap.
-    private final transient @Nullable ScriptFunction function;
-
-    /// The function of the outermost script frame, `null` without one or in a deserialized trap.
-    private final transient @Nullable ScriptFunction outermostFunction;
 
     /// The function the VM ran for the host, or for a dispatch or a tick, whose run the trap ended, once the
     /// innermost of them noted it; `null` before.
     private transient @Nullable ScriptFunction entryPoint;
 
-    private final String moduleName;
+    /// The module at fault, which the first frames a trap without one is given name ([#addOuterFrames()]).
+    private String moduleName;
 
     /// The configured value of the limit that raised the trap, or [#NO_LIMIT] for a trap no limit raised.
     private final long limit;
 
-    /// The module the budget of the call was granted to, when a budget trap was reported in another module's
-    /// code; `null` otherwise.
+    /// The module the budget of the call was granted to, `null` for none or for a limit other than a budget.
     private final @Nullable String budgetOwner;
 
     /// Whether the trap was counted as a fault of a module (milestone 8 design FI1), so that it is counted once,
@@ -87,69 +89,58 @@ public final class ScriptTrap extends RuntimeException {
     /// the module at fault: a call through a function value of a failed installation, whose innermost frame is the
     /// caller's (milestone 6 design 2.5, 8).
     ScriptTrap(TrapKind kind, String moduleName) {
-        super(kind.description());
-        this.kind = kind;
-        var trace = ScriptStacks.trace();
-        this.frames = trace.frames();
-        this.function = trace.innermost();
-        this.outermostFunction = trace.outermost();
-        this.moduleName = moduleName;
-        this.limit = NO_LIMIT;
-        this.budgetOwner = null;
+        this(kind, kind.description(), null, ScriptStacks.trace(), moduleName, NO_LIMIT, null);
     }
 
     /// Creates a trap caused by `cause`, a JVM error raised where the fault happened, such as a stack overflow, and
     /// caught once the stack unwound: the trap takes the cause's stack trace, and its script frames come from it,
     /// their positions from the units `units` finds by their loaders' names (design 5.6).
     ScriptTrap(TrapKind kind, Throwable cause, ScriptStacks.Units units) {
-        super(messageOf(kind, cause, Set.of()), cause);
-        this.kind = kind;
         // The fault happened where the cause was raised, deeper than where the trap is created.
-        setStackTrace(cause.getStackTrace());
-        var trace = ScriptStacks.trace(getStackTrace(), units);
-        var traceFrames = trace.frames();
-        this.frames = traceFrames;
-        this.function = trace.innermost();
-        this.outermostFunction = trace.outermost();
-        this.moduleName = traceFrames.isEmpty() ? "" : traceFrames.getFirst().moduleName();
-        this.limit = NO_LIMIT;
-        this.budgetOwner = null;
+        var stackTrace = cause.getStackTrace();
+        var trace = ScriptStacks.trace(stackTrace, units);
+        this(kind, messageOf(kind, cause, trace.settings().plainMessages()), cause, trace, null, NO_LIMIT, null);
+        setStackTrace(stackTrace);
     }
 
     /// Creates a trap caused by `cause`, if any, whose script frames come from the stack where it is created: for a
     /// fault raised while the script frames that caused it are still on the stack, such as an exception of a host
     /// function, whose own trace may be empty or belong to another thread (milestone 2 design 9).
     ScriptTrap(TrapKind kind, @Nullable Throwable cause) {
-        // The frames are taken while the trap is created, so that the fields can be final.
-        this(kind, cause, ScriptStacks.trace());
-    }
-
-    private ScriptTrap(TrapKind kind, @Nullable Throwable cause, ScriptStacks.ScriptTrace trace) {
-        super(messageOf(kind, cause, trace.plainTrapMessages()), cause);
-        this.kind = kind;
-        var traceFrames = trace.frames();
-        this.frames = traceFrames;
-        this.function = trace.innermost();
-        this.outermostFunction = trace.outermost();
-        this.moduleName = traceFrames.isEmpty() ? "" : traceFrames.getFirst().moduleName();
-        this.limit = NO_LIMIT;
-        this.budgetOwner = null;
+        var trace = ScriptStacks.trace();
+        this(kind, messageOf(kind, cause, trace.settings().plainMessages()), cause, trace, null, NO_LIMIT, null);
     }
 
     /// Creates the trap of a resource limit of the VM, `limit` being its configured value, whose message names it
     /// (milestone 8 design TR1), and whose script frames come from the stack where it is created. `owner` is the
     /// module the call's budget was granted to, `null` for none or for a limit other than a budget.
     ScriptTrap(TrapKind kind, long limit, @Nullable String owner) {
-        super(limitMessage(kind, limit));
+        this(kind, limitMessage(kind, limit), null, ScriptStacks.trace(), null, limit, owner);
+    }
+
+    /// Creates a trap of the script frames `trace`, which names `moduleName` as the module at fault, or if `null`
+    /// the module of the innermost frame. Its engine's light traps have no Java stack trace (design 5.6).
+    private ScriptTrap(
+            TrapKind kind,
+            String message,
+            @Nullable Throwable cause,
+            ScriptStacks.ScriptTrace trace,
+            @Nullable String moduleName,
+            long limit,
+            @Nullable String owner) {
+        super(message, cause, true, !trace.settings().light());
         this.kind = kind;
-        var trace = ScriptStacks.trace();
         var traceFrames = trace.frames();
         this.frames = traceFrames;
-        this.function = trace.innermost();
-        this.outermostFunction = trace.outermost();
-        this.moduleName = traceFrames.isEmpty() ? "" : traceFrames.getFirst().moduleName();
+        this.wholeStack = trace.wholeStack();
+        if (moduleName == null) {
+            this.moduleName =
+                    traceFrames.isEmpty() ? "" : traceFrames.getFirst().moduleName();
+        } else {
+            this.moduleName = moduleName;
+        }
         this.limit = limit;
-        this.budgetOwner = owner == null || owner.equals(moduleName) ? null : owner;
+        this.budgetOwner = owner;
     }
 
     /// Returns the message of a trap of kind `kind` caused by `cause`: the kind's description, followed for a
@@ -206,7 +197,34 @@ public final class ScriptTrap extends RuntimeException {
     ///     budget was granted to no module, or for any other trap
     /// @since 0.1.0
     public Optional<String> budgetOwner() {
-        return Optional.ofNullable(budgetOwner);
+        return budgetOwner == null || budgetOwner.equals(moduleName) ? Optional.empty() : Optional.of(budgetOwner);
+    }
+
+    /// Notes that the trap left a host entry (design 5.6).
+    void noteEntryLeft() {
+        leftEntry = true;
+    }
+
+    /// Adds the script frames of the stack where it is called to the trap's, as it passes back through the call of
+    /// a host function or of a Java method, if it left a host entry since: the trap of a nested call into the VM
+    /// from the host's code that the call ran, whose walk ended at that code, takes the frames of the script code
+    /// that made the call (design 5.6). A trap without a script frame of its own takes its module at fault from
+    /// them.
+    void addOuterFrames() {
+        var stack = frames;
+        if (stack == null || wholeStack || !leftEntry) {
+            return;
+        }
+        leftEntry = false;
+        var outerFrames = ScriptStacks.outerFrames();
+        if (stack.isEmpty() && moduleName.isEmpty() && !outerFrames.isEmpty()) {
+            moduleName = outerFrames.getFirst().moduleName();
+        }
+        var all = new ArrayList<ScriptStacks.Frame>(stack.size() + outerFrames.size());
+        all.addAll(stack);
+        all.addAll(outerFrames);
+        frames = all;
+        resolved = null;
     }
 
     /// Marks the trap counted as a fault (milestone 8 design FI1), and returns whether it was not counted before.
@@ -328,7 +346,10 @@ public final class ScriptTrap extends RuntimeException {
     /// @return the function at fault, or an empty value if the trap has no script frame
     /// @since 0.1.0
     public Optional<ScriptFunction> function() {
-        return Optional.ofNullable(function);
+        var stack = frames;
+        return stack == null || stack.isEmpty()
+                ? Optional.empty()
+                : Optional.of(stack.getFirst().function());
     }
 
     /// Returns the script function whose run the trap ended, the definition a host holds responsible: the exported
@@ -346,7 +367,13 @@ public final class ScriptTrap extends RuntimeException {
     ///     serialization
     /// @since 0.1.0
     public Optional<ScriptFunction> entryPoint() {
-        return Optional.ofNullable(entryPoint == null ? outermostFunction : entryPoint);
+        if (entryPoint != null) {
+            return Optional.of(entryPoint);
+        }
+        var stack = frames;
+        return stack == null || stack.isEmpty()
+                ? Optional.empty()
+                : Optional.of(stack.getLast().function());
     }
 
     /// Returns where the fault happened: the position of the innermost script frame, the span of the expression

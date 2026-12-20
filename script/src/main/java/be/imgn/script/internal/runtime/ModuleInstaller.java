@@ -5,7 +5,6 @@ import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.runtime.support.Linkage;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /// Defines a compiled unit in its own class loader (`docs/design/05-03-class-loading.md` 5.3).
 final class ModuleInstaller {
@@ -16,14 +15,13 @@ final class ModuleInstaller {
     private ModuleInstaller() {}
 
     /// Creates the unit's loader, which resolves `visibleClasses`, gives its unnamed module access to the runtime
-    /// library, and defines its classes; its Java calls trap with their exception's message alone for an exception
-    /// of one of `plainTrapMessages`.
+    /// library, and defines its classes; its code makes traps as `trapSettings` says.
     static ScriptClassLoader defineUnit(
             CompilationResult compiled,
             List<Object> linkageTable,
             Map<String, Class<?>> visibleClasses,
-            Set<Class<? extends RuntimeException>> plainTrapMessages) {
-        return defineUnit(compiled.moduleName(), compiled.classes(), linkageTable, visibleClasses, plainTrapMessages);
+            TrapSettings trapSettings) {
+        return defineUnit(compiled.moduleName(), compiled.classes(), linkageTable, visibleClasses, trapSettings);
     }
 
     /// Defines `classes` in a new loader named after `unitName`, whose linkage table is `linkageTable`: a module's
@@ -36,7 +34,7 @@ final class ModuleInstaller {
             List<GeneratedClass> classes,
             List<Object> linkageTable,
             Map<String, Class<?>> visibleClasses) {
-        return defineUnit(unitName, classes, linkageTable, visibleClasses, Set.of());
+        return defineUnit(unitName, classes, linkageTable, visibleClasses, TrapSettings.DEFAULT);
     }
 
     private static ScriptClassLoader defineUnit(
@@ -44,9 +42,9 @@ final class ModuleInstaller {
             List<GeneratedClass> classes,
             List<Object> linkageTable,
             Map<String, Class<?>> visibleClasses,
-            Set<Class<? extends RuntimeException>> plainTrapMessages) {
-        var loader = new ScriptClassLoader(
-                unitName, linkageTable, visibleClasses, UnitPositions.of(classes), plainTrapMessages);
+            TrapSettings trapSettings) {
+        var loader =
+                new ScriptClassLoader(unitName, linkageTable, visibleClasses, UnitPositions.of(classes), trapSettings);
         var unitModule = loader.getUnnamedModule();
         // The support package stays unexported; only this unit's code may use it. On the class path both calls are
         // no-ops, since everything is in unnamed modules.

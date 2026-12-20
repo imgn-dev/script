@@ -55,4 +55,27 @@ class ErrorsExamplesTest {
                   |                 ^
                 """);
     }
+
+    @Test
+    void aLightTrapHasNoJavaStackTraceButTheSameScriptStack() {
+        var engine = Engine.builder().lightTraps(true).build();
+        var vm = engine.newVm(_ -> {});
+        vm.load(Source.of("shop.script", """
+                fn share(gold: i32, heroes: List<string>) -> i32 {
+                    return gold / heroes.length;
+                }
+                export fn reward(gold: i32) -> i32 { return share(gold, []); }
+                """));
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.call("shop", "reward", 90));
+        faults.report(trap);
+
+        assertThat(trap.getStackTrace()).isEmpty();
+        assertThat(trap.render()).isEqualTo("""
+                shop.script:2:17: integer division by zero
+                    at share (shop.script:2:17)
+                    at reward (shop.script:4:45)
+                """);
+        assertThat(faults.log()).containsExactly("shop.reward failed in share: integer division by zero");
+    }
 }

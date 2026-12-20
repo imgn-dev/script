@@ -127,6 +127,18 @@ That source may be another module's than the one being loaded, when the trap lie
 `moduleName()` names the module whose code trapped, and the outer frames the mod's call. A trap without a script
 frame has no diagnostic, nor has a runaway recursion's whose source the VM cannot find, such as a snippet's.
 
+A trap costs the game's thread a few microseconds: the script's frames are read from the stack down to the game's call,
+not further. Its Java stack trace, which a `ScriptTrap` records as any exception does, costs more the deeper the game's
+own stack is. A game that reads only the script's stack, such as one that runs many mods each frame, builds its engine
+with light traps:
+
+```java
+var engine = Engine.builder().lightTraps(true).build();
+```
+
+Their `getStackTrace()` is empty, so a logger prints the message alone; the stack, the functions, the positions and the
+diagnostic are the same.
+
 A host function that rejects what a script passed it, such as a monster name the game does not know, throws a
 [`HostFunctionException`](api:be.imgn.script.HostFunctionException): the trap's message is then the game's own, shown
 at the script's call by `ScriptTrap.render()`:

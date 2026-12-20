@@ -47,6 +47,9 @@ final class HostEntryState {
     /// The refusal of every use of the VM while it is saved, restored or reloaded.
     private static final String EXCLUSIVE_REFUSAL = "the VM cannot be used while it is saved, restored or reloaded";
 
+    /// Finds the caller of an entry that a throwable leaves, past the hidden frames of its method handles.
+    private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
     private final ReturnRegisters registers;
     private final PinStack pinStack;
     private final Supplier<List<VmCounts.Root>> roots;
@@ -469,12 +472,18 @@ final class HostEntryState {
 
     /// Handles `throwable` leaving the innermost host entry, which found the pin stack at `depth`, as
     /// [#abandon(Throwable, int)] does, pops the records of the dispatches it left (milestone 8 design ED2), and
-    /// counts it as a fault if it is a trap that leaves script control here first (FI1). A trap names `function`,
-    /// the function the entry runs, as its entry point, unless it is `null` or the trap names one already.
+    /// counts it as a fault if it is a trap that leaves script control here first (FI1). A trap notes that it left
+    /// an entry (design 5.6), and names `function`, the function the entry runs, as its entry point, unless it is
+    /// `null` or the trap names one already.
     void abandonEntry(Throwable throwable, int depth, @Nullable ScriptFunction function) {
         abandon(throwable, depth);
-        if (function != null && throwable instanceof ScriptTrap trap) {
-            ApiAccess.factory().noteEntryPoint(trap, function);
+        if (throwable instanceof ScriptTrap trap) {
+            if (ScriptStacks.isHostCalling(CALLERS.getCallerClass())) {
+                ApiAccess.factory().noteEntryLeft(trap);
+            }
+            if (function != null) {
+                ApiAccess.factory().noteEntryPoint(trap, function);
+            }
         }
         if (faults != null && throwable instanceof ScriptTrap trap) {
             faults.count(trap);

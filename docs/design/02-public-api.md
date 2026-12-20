@@ -471,6 +471,12 @@ Exact member descriptions, parameter names and plain trap messages (5.15, 5.6) a
   when they are present (`targetsInArc(range: f32, degrees: f32) -> i32`); a function without them keeps `name: type`.
   A `HostFunctionException` with a blank message gives its trap the usual message, which names its class.
 
+Light traps (5.6) add:
+
+- **The setting.** `Engine.Builder.lightTraps(boolean)`, false by default, and `Engine.lightTraps()`: an engine with
+  light traps creates its traps without a Java stack trace, `getStackTrace()` empty, but for the trap of a stack
+  overflow, which keeps the overflow's; every other accessor of `ScriptTrap` gives what it gives in an ordinary engine.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).

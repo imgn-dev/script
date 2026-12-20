@@ -94,7 +94,7 @@ public final class Vm {
 
     Vm(Engine engine, PrintSink printSink) {
         this.engine = engine;
-        this.runtime = new VmRuntime(engine.state(), printSink, engine.timing(), engine.plainTrapMessages());
+        this.runtime = new VmRuntime(engine.state(), printSink, engine.timing(), engine.trapSettings());
         runtime.setLimits(engine.limits());
         this.random = new VmRandom(runtime.random(), runtime);
         for (var binding : runtime.hostArrays().all()) {

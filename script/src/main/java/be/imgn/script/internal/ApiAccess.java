@@ -98,6 +98,14 @@ public final class ApiAccess {
         /// Names `module` as the subscriber of the handler that threw `trap`, unless one is named already (TR5).
         void noteSubscriber(ScriptTrap trap, String module);
 
+        /// Adds the script frames of the stack where it is called to those of `trap`, a trap of a nested call into
+        /// the VM that passes back through the call of a host function or a Java method (design 5.6).
+        void addOuterFrames(ScriptTrap trap);
+
+        /// Notes that `trap` left a host entry, so that [#addOuterFrames(ScriptTrap)] adds the frames of the script
+        /// code that called the host's code it passes back through (design 5.6).
+        void noteEntryLeft(ScriptTrap trap);
+
         /// Notes `function` as the entry point of the run `trap` ended, unless one is noted already.
         void noteEntryPoint(ScriptTrap trap, ScriptFunction function);
 

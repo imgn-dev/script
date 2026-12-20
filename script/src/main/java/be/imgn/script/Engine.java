@@ -22,6 +22,7 @@ import be.imgn.script.internal.runtime.HostEvents;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetCompiler;
+import be.imgn.script.internal.runtime.TrapSettings;
 import be.imgn.script.internal.save.CodecTable;
 import be.imgn.script.internal.save.SaveConfiguration;
 import be.imgn.script.internal.semantics.ExpectedResult;
@@ -82,8 +83,9 @@ public final class Engine {
     /// Whether every VM of the engine times its modules and entry points ([Builder#timing(boolean)]).
     private final boolean timing;
 
-    /// The exception types whose traps read their message alone ([Builder#plainTrapMessages(Class...)]).
-    private final Set<Class<? extends RuntimeException>> plainTrapMessages;
+    /// How the engine's traps are made: the exception types whose traps read their message alone
+    /// ([Builder#plainTrapMessages(Class...)]), and whether they are light ([Builder#lightTraps(boolean)]).
+    private final TrapSettings trapSettings;
 
     /// Whether scripts see only the members of declared classes that their declarations expose
     /// ([Builder#exposedMembersOnly(boolean)]).
@@ -95,7 +97,9 @@ public final class Engine {
     private Engine(Builder builder) {
         this.limits = builder.limitsOfNewVms();
         this.timing = builder.timing;
-        this.plainTrapMessages = Collections.unmodifiableSequencedSet(new LinkedHashSet<>(builder.plainTrapMessages));
+        this.trapSettings = new TrapSettings(
+                Collections.unmodifiableSequencedSet(new LinkedHashSet<>(builder.plainTrapMessages)),
+                builder.lightTraps);
         this.exposedMembersOnly = builder.exposedMembersOnly;
         this.descriptions = builder.descriptions.build();
         var declarations = builder.classes.declarations().stream()
@@ -412,7 +416,20 @@ public final class Engine {
     /// @return the exception types; unmodifiable
     /// @since 0.1.0
     public Set<Class<? extends RuntimeException>> plainTrapMessages() {
-        return plainTrapMessages;
+        return trapSettings.plainMessages();
+    }
+
+    /// Returns whether this engine's traps are light ([Builder#lightTraps(boolean)]): whether a trap of script code
+    /// has no Java stack trace.
+    ///
+    /// @return `true` if the engine's traps are light
+    /// @since 0.1.0
+    public boolean lightTraps() {
+        return trapSettings.light();
+    }
+
+    TrapSettings trapSettings() {
+        return trapSettings;
     }
 
     /// Returns whether this engine was built with metering ([Builder#metering(boolean)]): whether its scripts are
@@ -537,6 +554,9 @@ public final class Engine {
         /// Whether the engines this builder builds show scripts only the members their declarations expose.
         private boolean exposedMembersOnly;
         private final Set<Class<? extends RuntimeException>> plainTrapMessages = new LinkedHashSet<>();
+
+        /// Whether the traps of the engines this builder builds have no Java stack trace.
+        private boolean lightTraps;
 
         private final EngineDescriptions.Builder descriptions = new EngineDescriptions.Builder();
 
@@ -1537,6 +1557,24 @@ public final class Engine {
                 named.add(type);
             }
             plainTrapMessages.addAll(named);
+            return this;
+        }
+
+        /// Builds engines whose traps are light, or not, the default. A light trap has no Java stack trace: its
+        /// [ScriptTrap#getStackTrace()] is empty, and a log of it shows its message, its suppressed traps and
+        /// its cause. Everything else is the same: its kind, message, script stack trace, location and
+        /// diagnostic. Filling in a Java stack trace costs time and memory for every Java frame of the thread,
+        /// the host's included, which a light trap does not spend: it costs the calling thread a few
+        /// microseconds and about two kilobytes, whatever the depth of its stack. A game whose scripts may trap
+        /// in every frame builds light traps; a host that reads where in the library a trap was raised keeps
+        /// the default. A `call depth exceeded` trap made from a stack overflow keeps the overflow's stack
+        /// trace, which the JVM made already.
+        ///
+        /// @param lightTraps whether the engine's traps have no Java stack trace
+        /// @return this builder
+        /// @since 0.1.0
+        public Builder lightTraps(boolean lightTraps) {
+            this.lightTraps = lightTraps;
             return this;
         }
 

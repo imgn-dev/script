@@ -55,6 +55,16 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
+    public void addOuterFrames(ScriptTrap trap) {
+        trap.addOuterFrames();
+    }
+
+    @Override
+    public void noteEntryLeft(ScriptTrap trap) {
+        trap.noteEntryLeft();
+    }
+
+    @Override
     public void noteEntryPoint(ScriptTrap trap, ScriptFunction function) {
         trap.noteEntryPoint(function);
     }

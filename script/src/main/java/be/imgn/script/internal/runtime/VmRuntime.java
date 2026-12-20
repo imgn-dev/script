@@ -186,19 +186,14 @@ public final class VmRuntime {
     private final Set<Subscription> pendingSubscriptions = new LinkedHashSet<>();
 
     /// Creates the runtime of a VM of the engine `engineState`, which times its modules and entry points if `timing`
-    /// (milestone 9 design 4), and whose Java calls trap with the message alone of an exception of one of
-    /// `plainTrapMessages` (design 5.6).
-    public VmRuntime(
-            EngineState engineState,
-            PrintSink printSink,
-            boolean timing,
-            Set<Class<? extends RuntimeException>> plainTrapMessages) {
+    /// (milestone 9 design 4), and whose code makes traps as `trapSettings` says (design 5.6).
+    public VmRuntime(EngineState engineState, PrintSink printSink, boolean timing, TrapSettings trapSettings) {
         this(
                 engineState,
                 printSink,
                 timing,
                 (compiled, linkageTable) -> ModuleInstaller.defineUnit(
-                        compiled, linkageTable, engineState.javaClasses().reachableClasses(), plainTrapMessages),
+                        compiled, linkageTable, engineState.javaClasses().reachableClasses(), trapSettings),
                 GlobalState::addDependant);
     }
 

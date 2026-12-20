@@ -113,8 +113,9 @@ sources the game ships.
 
 A [`ScriptTrap`](api:be.imgn.script.ScriptTrap): its kind, the module at fault, and the script's own stack, each frame
 with its source and line; in the Java stack trace, script frames show as classes `script.<module>` with the script's
-line numbers. Compile errors are [`Diagnostic`](api:be.imgn.script.Diagnostic)s with file, line, column and the source
-line ([tooling](tooling.md#diagnostics)); the [errors](errors.md) page shows what scripters see.
+line numbers, unless the engine makes [light traps](errors.md#traps), which have none. Compile errors are
+[`Diagnostic`](api:be.imgn.script.Diagnostic)s with file, line, column and the source line
+([tooling](tooling.md#diagnostics)); the [errors](errors.md) page shows what scripters see.
 
 ## Where are the rules?
 

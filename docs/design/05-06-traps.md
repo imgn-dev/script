@@ -44,8 +44,9 @@ engine's limit is on by default and leaves 128 KB of stack, and a quarter of mar
 **Host functions (M2).** A host function's call site target (5.5) is wrapped by `HostCallAdapter`: a
 `java.lang.Exception` it throws becomes a `java exception` trap whose cause is the exception, and a `null` it returns
 for a `String`, a declared class (M3) or a record (M4) a `java returned null` trap, raised right after the call, so no
-`null` reaches script code. A `ScriptTrap` it throws (a nested entry that trapped) passes through unchanged. JVM errors
-are not caught. These traps are created in the handler, while the script frames that called the host function are still
+`null` reaches script code. A `ScriptTrap` it throws (a nested entry that trapped) passes through, the same trap, given
+the frames of the script code that called the host function if it lacks them (*Resolution*, below). JVM errors are not
+caught. These traps are created in the handler, while the script frames that called the host function are still
 on the stack, and take **their own** stack trace, so the innermost script frame is the calling line and the module at
 fault the caller's. The exception's own stack trace is not used: it can be empty (HotSpot throws preallocated exceptions
 without a trace in hot code, `OmitStackTraceInFastThrow`, and exceptions can disable their trace) or belong elsewhere
@@ -90,12 +91,52 @@ module.
 
 *Resolution.* A trap created where its fault happened, every trap but the stack overflow fallback, takes its script
 frames by walking the stack with `StackWalker` rather than from its Java stack trace's elements, which carry no
-bytecode index: each frame gives its class, whose loader is the unit's, and its bytecode index. The walk reads at most
-1024 frames, the JVM's default depth of a stack trace, so a trap's frames are those its Java stack trace shows. Nothing
-is resolved while the trap is created: the frames are kept as the walk gave them, and resolved the first time the trap's
-stack is read; a method's entries are read from its class bytes then, once, and kept. A frame's position is the
-innermost entry that holds its index. So creating a trap costs a stack walk where it cost the stack trace's elements,
-and code that does not trap pays nothing.
+bytecode index: each frame gives its class, whose loader is the unit's, and its bytecode index. The walk ends at the
+first frame of code that is not the VM's: the VM's are the units' frames, those of the runtime support library that
+generated code calls (5.4), and those of the trap's creation (`ScriptStacks.isInVm`); the first other frame is the
+host's code that called into the VM, or the library's entry into it. So a walk reads the frames of the script code
+running and none of the host's, whatever the depth of the host's stack; it reads at most 1024 frames, the JVM's default
+depth of a stack trace, so a trap's frames are at most those its Java stack trace shows. Nothing is resolved while the
+trap is created: each frame keeps its unit's loader name, its class's and method's names, its line and bytecode index
+and its unit's positions, not its class, so a trap pins no unit; the function at fault and its module are read from the
+frames when asked, and the positions resolved the first time the trap's stack is read; a method's entries are read from
+its class bytes then, once, and kept. A frame's position is the innermost entry that holds its index. Code that does not
+trap pays nothing.
+
+*Nested entries.* A walk that ends at the host's code misses the script frames under it when a host function or a Java
+method called back into the VM, a nested host entry, and its call trapped. The trap passes back through that call's
+handler, `HostCallAdapter.toTrap` or `JavaBoundary.trap`, while the script frames that made the call are on the stack:
+there it walks again, from the handler down to the next host code, and appends those frames to its own, if it left a
+host entry since its frames were last taken. The handler that abandons a host entry (`HostEntryState.abandonEntry`)
+notes that, when the entry's caller is not the VM's code: `StackWalker.getCallerClass()`, which skips the hidden frames
+of the entry's method handles, gives it at the cost of a short walk. An entry that script code calls with no Java frame
+of its own in between, such as a host function that is another VM's function from `Vm.function`, is not noted, since
+the trap's walk passed it. A script's own raise of an event never leaves an entry, its handler's frames being on the
+same stack; a whole-stack trace, the fallback's, takes nothing. The frames are then those a walk of the whole stack
+would give, in every case the suite covers (`LightTrapsTest`): each part of the stack is walked once. The meter entry
+rule (a fault in the meter's entry check of a function is reported at the call, milestone 8 design TR4) applies to the
+trap's own walk; the frames a nested entry adds are always those of calls.
+
+*Light traps.* The Java stack trace that `Throwable.fillInStackTrace` records costs about 20 bytes and a little time
+per Java frame, the host's frames included, so a deep host stack pays for it on each trap. An engine built with
+`Engine.Builder.lightTraps(true)` creates its traps without one (`writableStackTrace` false): `getStackTrace()` is
+empty, and every other accessor gives what an ordinary trap gives, the script frames, the positions, the diagnostic and
+the rendering coming from the walk. The trap of a stack overflow keeps the overflow's stack trace, its script frames'
+source (above). The default keeps the Java stack trace, which `ScriptTrap` documents and a host's logs may rely on.
+
+*Cost on the host's thread.* A call through `Vm.function` that traps, on Java 25 after warm-up, from a host stack 80
+and 180 recursive calls deep (141 and 241 Java frames), measured with the thread's allocated bytes
+and `System.nanoTime` (`TrapCostTest` asserts the light bounds):
+
+| trap | before | after | after, light traps |
+|---|---|---|---|
+| integer division by zero | 162 µs, 100 KB / 234 µs, 156 KB | 6.3 µs, 5.4 KB / 8.5 µs, 7.5 KB | 2.1 µs, 2.0 KB / 2.4 µs, 2.0 KB |
+| execution budget of 10,000 | 152 µs, 101 KB / 234 µs, 157 KB | 9.6 µs, 5.8 KB / 12.2 µs, 7.8 KB | 6.0 µs, 2.3 KB / 6.4 µs, 2.3 KB |
+
+Each cell is the 80-deep call, then the 180-deep one; the budget's time includes running its 10,000 steps. Before, a
+walk read every frame of the stack, the host's included, and made each one's stack trace element, which cost most of the
+bytes; the Java stack trace cost the rest. A light trap's bytes are the walk's own (`StackWalker`'s buffers, about a
+kilobyte), the frames kept and the trap.
 
 The `call depth exceeded` trap of the fallback is created at the host entry after the stack unwound, from the error's
 stack trace elements: the host entry finds a frame's unit through its VM (the module installed or being installed of
@@ -115,7 +156,7 @@ names to tables. The lines stay, and the positions live in the attribute the JVM
 
 **The function at fault and the entry point (after M10).** A trap names two `ScriptFunction` records, each a kind
 (`FUNCTION`, `LAMBDA`, `HANDLER`, `COROUTINE`, `INITIALIZER`, `SNIPPET`), a module and the name a frame gives it.
-`function()` is the innermost script frame's, found with the frames when the trap is created: `ScriptStacks` reads the
+`function()` is the innermost script frame's, found from the frames when asked: `ScriptStacks` reads the
 kind from the method's name (the lambda infix, the initialiser's and the snippet's methods, the `on$` prefix of a
 handler, a coroutine's `$$resume`). `entryPoint()` is the definition the VM ran for the host, noted on the trap by the
 innermost boundary it leaves, the first note winning: the catch of an event dispatch names the handler's slot's
@@ -248,7 +289,8 @@ the event bridge, called directly on a registry.
 **Java boundary (M3).** Each call of a Java method or constructor is covered by its own exception-table entry emitted in
 the generated code, catching `java.lang.Exception` (3.5); the catch is never written in Java (1.3). The handler of an
 unmapped call is `JavaBoundary.trap(Exception)`, which returns the exception itself when it is a `ScriptTrap` (a nested
-entry that trapped passes through unchanged) and otherwise a new `java exception` trap whose cause is the exception,
+entry that trapped passes through, given the frames of the script code that made the call, *Nested entries* above) and
+otherwise a new `java exception` trap whose cause is the exception,
 which the handler throws. The trap is created in the handler, inside the script method, while the script frames are on
 the stack, so its script stack trace is taken there, like a host function's (above), and its innermost frame is the line
 of the call. The handler of a mapped call first asks the member's `ExceptionMapping` (a linkage constant, 5.2) whether
