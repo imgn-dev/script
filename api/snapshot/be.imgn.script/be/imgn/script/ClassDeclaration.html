@@ -69,6 +69,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#mapException(java.lang.reflect.Member,java.lang.Class)" tabindex="0">mapException(Member, Class)</a></li>
 <li><a href="#description(java.lang.String)" tabindex="0">description(String)</a></li>
 <li><a href="#describe(java.lang.String,java.lang.String)" tabindex="0">describe(String, String)</a></li>
+<li><a href="#describe(java.lang.reflect.Member,java.lang.String)" tabindex="0">describe(Member, String)</a></li>
 <li><a href="#allowErasedParameters()" tabindex="0">allowErasedParameters()</a></li>
 </ol>
 </li>
@@ -156,75 +157,83 @@ them with <a href="#hide(java.lang.String...)"><code>hide(String...)</code></a>.
 such as <code>add(E)</code> of a <code>List&lt;E&gt;</code>, and makes writable the fields of such types.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#describe(java.lang.String,java.lang.String)" class="member-name-link">describe</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;memberName,
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#describe(java.lang.reflect.Member,java.lang.String)" class="member-name-link">describe</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>&nbsp;member,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Sets the description of the members named <code>memberName</code> (<code>&quot;new&quot;</code> for the constructors), which
-<a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike; a later call
-for the name replaces it.</div>
+<div class="block">Sets the description of the one constructor, method or field <code>member</code>, which <a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists
+with it instead of the description of its name (<a href="#describe(java.lang.String,java.lang.String)"><code>describe(String, String)</code></a>); a later call for the member
+replaces it.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#description(java.lang.String)" class="member-name-link">description</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#describe(java.lang.String,java.lang.String)" class="member-name-link">describe</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;memberName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the description of the members named <code>memberName</code> (<code>&quot;new&quot;</code> for the constructors), which
+<a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike, unless
+<a href="#describe(java.lang.reflect.Member,java.lang.String)"><code>describe(Member, String)</code></a> describes one exactly; a later call for the name replaces it.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#description(java.lang.String)" class="member-name-link">description</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the description of the class, which <a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with it, for the host's reference
 documentation or tooling; a later call replaces it.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#expose(java.lang.reflect.Member...)" class="member-name-link">expose</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>...&nbsp;members)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#expose(java.lang.reflect.Member...)" class="member-name-link">expose</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>...&nbsp;members)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Narrows the class to <code>members</code>, as <a href="#expose(java.lang.String...)"><code>expose(String...)</code></a> does, naming each member exactly.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#expose(java.lang.String...)" class="member-name-link">expose</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#expose(java.lang.String...)" class="member-name-link">expose</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Narrows the class to the members named <code>memberNames</code>: once a declaration exposes members, scripts see only
 those.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hide(java.lang.reflect.Member...)" class="member-name-link">hide</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>...&nbsp;members)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hide(java.lang.reflect.Member...)" class="member-name-link">hide</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>...&nbsp;members)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Hides <code>members</code> from scripts, as <a href="#hide(java.lang.String...)"><code>hide(String...)</code></a> does, naming each member exactly.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hide(java.lang.String...)" class="member-name-link">hide</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hide(java.lang.String...)" class="member-name-link">hide</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Hides the members named <code>memberNames</code> from scripts, through this class's type (see the class description).</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapException(java.lang.reflect.Member,java.lang.Class)" class="member-name-link">mapException</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>&nbsp;method,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapException(java.lang.reflect.Member,java.lang.Class)" class="member-name-link">mapException</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>&nbsp;method,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Exception.html" title="class or interface in java.lang" class="external-link">Exception</a>&gt;&nbsp;exceptionType)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Maps <code>exceptionType</code> to a result for the one method or constructor <code>method</code>, as
 <a href="#mapException(java.lang.String,java.lang.Class)"><code>mapException(String, Class)</code></a> does for every overload of a name.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapException(java.lang.String,java.lang.Class)" class="member-name-link">mapException</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;methodName,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapException(java.lang.String,java.lang.Class)" class="member-name-link">mapException</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;methodName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Exception.html" title="class or interface in java.lang" class="external-link">Exception</a>&gt;&nbsp;exceptionType)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Maps <code>exceptionType</code>, and its subclasses, to a result for every method named <code>methodName</code>, or for every
 constructor if it is <code>&quot;new&quot;</code>: a script then sees a call of it as returning a <code>Result</code>, whose error is the
 exception, instead of trapping.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#name(java.lang.String)" class="member-name-link">name</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scriptName)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#name(java.lang.String)" class="member-name-link">name</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scriptName)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the name scripts use for the class; by default, its simple name (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html#getSimpleName()" title="class or interface in java.lang" class="external-link"><code>Class.getSimpleName()</code></a>).</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nonNull(java.lang.String...)" class="member-name-link">nonNull</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nonNull(java.lang.String...)" class="member-name-link">nonNull</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Makes the results of the methods and the types of the fields named <code>memberNames</code> non-null, whatever their
 annotations say.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nullable(java.lang.String...)" class="member-name-link">nullable</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nullable(java.lang.String...)" class="member-name-link">nullable</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;memberNames)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Makes the results of the methods and the types of the fields named <code>memberNames</code> nullable, whatever their
 annotations say.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nullMarked()" class="member-name-link">nullMarked</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nullMarked()" class="member-name-link">nullMarked</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Makes the reference types of the members the class itself declares (results, field types and parameters)
 non-null where no JSpecify annotation on the type and no <a href="#nullable(java.lang.String...)"><code>nullable(String...)</code></a> says otherwise, even in a
 <code>@NullUnmarked</code> scope.</div>
@@ -519,9 +528,10 @@ compile, nor what a save holds.</div>
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></span>&nbsp;<span class="element-name">describe</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;memberName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</span></div>
 <div class="block">Sets the description of the members named <code>memberName</code> (<code>&quot;new&quot;</code> for the constructors), which
-<a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike; a later call
-for the name replaces it. A member inherited from a declared supertype takes the description this
-declaration gives it, else the one the supertype's gives. A description never changes what scripts see.</div>
+<a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike, unless
+<a href="#describe(java.lang.reflect.Member,java.lang.String)"><code>describe(Member, String)</code></a> describes one exactly; a later call for the name replaces it. A member
+inherited from a declared supertype takes the description this declaration gives it, else the one the
+supertype's gives. A description never changes what scripts see.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>memberName</code> - the name of the members, such as <code>&quot;volume&quot;</code> or <code>&quot;new&quot;</code></dd>
@@ -531,6 +541,36 @@ declaration gives it, else the one the supertype's gives. A description never ch
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if the class has no public member named <code>memberName</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if the configuration call has returned</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="describe(java.lang.reflect.Member,java.lang.String)">
+<h3>describe</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></span>&nbsp;<span class="element-name">describe</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Member.html" title="class or interface in java.lang.reflect" class="external-link">Member</a>&nbsp;member,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;text)</span></div>
+<div class="block">Sets the description of the one constructor, method or field <code>member</code>, which <a href="VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists
+with it instead of the description of its name (<a href="#describe(java.lang.String,java.lang.String)"><code>describe(String, String)</code></a>); a later call for the member
+replaces it. A method also describes its overrides, as <a href="#expose(java.lang.reflect.Member...)"><code>expose(Member...)</code></a> names them: describing
+<code>Handler.handle(Object)</code> describes the <code>handle(Hero)</code> that a class implementing <code>Handler&lt;Hero&gt;</code> lists. A
+member inherited from a declared supertype takes the description this declaration gives it, by member, else
+by name, else the one the supertype's declaration gives, by member, else by name. A description never
+changes what scripts see.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>member</code> - a public constructor of the class, or a public field or method that the class declares or
+inherits</dd>
+<dd><code>text</code> - the description</dd>
+<dt>Returns:</dt>
+<dd>this declaration</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>member</code> is not a public field, method or constructor of the class</dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html" title="class or interface in java.lang" class="external-link">IllegalStateException</a></code> - if the configuration call has returned</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>

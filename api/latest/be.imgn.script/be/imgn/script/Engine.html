@@ -69,12 +69,15 @@ loadScripts(document, 'script');</script>
 <li><a href="#compileSnippet(java.lang.String,be.imgn.script.VmDefinitions)" tabindex="0">compileSnippet(String, VmDefinitions)</a></li>
 <li><a href="#definitions()" tabindex="0">definitions()</a></li>
 <li><a href="#exposedMembersOnly()" tabindex="0">exposedMembersOnly()</a></li>
+<li><a href="#plainTrapMessages()" tabindex="0">plainTrapMessages()</a></li>
+<li><a href="#lightTraps()" tabindex="0">lightTraps()</a></li>
 <li><a href="#metering()" tabindex="0">metering()</a></li>
 <li><a href="#builtInRandom()" tabindex="0">builtInRandom()</a></li>
 <li><a href="#ticksPerSecond()" tabindex="0">ticksPerSecond()</a></li>
 <li><a href="#moduleState()" tabindex="0">moduleState()</a></li>
 <li><a href="#globalDeclarations()" tabindex="0">globalDeclarations()</a></li>
 <li><a href="#importRules()" tabindex="0">importRules()</a></li>
+<li><a href="#declarationRules()" tabindex="0">declarationRules()</a></li>
 </ol>
 </li>
 </ol>
@@ -201,30 +204,43 @@ cache: its trailing expression, if it has a value, gives its result, whatever it
 <div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
 <div class="block">Creates an engine with the default configuration; the same as <code>builder().build()</code>.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#definitions()" class="member-name-link">definitions</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#declarationRules()" class="member-name-link">declarationRules</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the declaration rules of this engine (<a href="Engine.Builder.html#restrictDeclaration(java.lang.String,java.lang.String...)"><code>Engine.Builder.restrictDeclaration(String, String...)</code></a>): for each
+path, the prefixes of the modules that see the definition at that path and those under it, in the order
+they were first given, every prefix without a final <code>.</code>.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="VmDefinitions.html" title="class in be.imgn.script">VmDefinitions</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#definitions()" class="member-name-link">definitions</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns what every new VM of this engine starts with: the engine's own definitions, as <a href="VmDefinitions.html" title="class in be.imgn.script"><code>VmDefinitions</code></a>
 lists them, without the definitions any VM adds.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exposedMembersOnly()" class="member-name-link">exposedMembersOnly</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exposedMembersOnly()" class="member-name-link">exposedMembersOnly</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns whether scripts see only the members of declared classes that their declarations expose
 (<a href="Engine.Builder.html#exposedMembersOnly(boolean)"><code>Engine.Builder.exposedMembersOnly(boolean)</code></a>).</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#globalDeclarations()" class="member-name-link">globalDeclarations</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#globalDeclarations()" class="member-name-link">globalDeclarations</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns whether this engine lets modules publish declarations into the global scope with <code>export global</code>
 (<a href="Engine.Builder.html#globalDeclarations(boolean)"><code>Engine.Builder.globalDeclarations(boolean)</code></a>).</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#importRules()" class="member-name-link">importRules</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#importRules()" class="member-name-link">importRules</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the import rules of this engine (<a href="Engine.Builder.html#restrictImports(java.lang.String,java.lang.String...)"><code>Engine.Builder.restrictImports(String, String...)</code></a>): for each module
 prefix, the prefixes of the modules that the modules it covers may import, in the order they were first
 given, every prefix without a final <code>.</code>.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#lightTraps()" class="member-name-link">lightTraps</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns whether this engine's traps are light (<a href="Engine.Builder.html#lightTraps(boolean)"><code>Engine.Builder.lightTraps(boolean)</code></a>): whether a trap of script code
+has no Java stack trace.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#metering()" class="member-name-link">metering</a>()</code></div>
@@ -243,9 +259,15 @@ top-level variables and coroutine functions.</div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Creates a VM that runs scripts against this engine's configuration.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticksPerSecond()" class="member-name-link">ticksPerSecond</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/RuntimeException.html" title="class or interface in java.lang" class="external-link">RuntimeException</a>&gt;&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#plainTrapMessages()" class="member-name-link">plainTrapMessages</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the exception types whose traps read their message alone (<a href="Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>),
+in the order they were first given.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/OptionalInt.html" title="class or interface in java.util" class="external-link">OptionalInt</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#ticksPerSecond()" class="member-name-link">ticksPerSecond</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the number of ticks per second of this engine's clock (<a href="Engine.Builder.html#ticksPerSecond(int)"><code>Engine.Builder.ticksPerSecond(int)</code></a>), or nothing if
 its clock counts seconds, the default.</div>
 </div>
@@ -559,6 +581,38 @@ from it, or compiles against it as against <a href="Vm.html#definitions()"><code
 </section>
 </li>
 <li>
+<section class="detail" id="plainTrapMessages()">
+<h3>plainTrapMessages</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/RuntimeException.html" title="class or interface in java.lang" class="external-link">RuntimeException</a>&gt;&gt;</span>&nbsp;<span class="element-name">plainTrapMessages</span>()</div>
+<div class="block">Returns the exception types whose traps read their message alone (<a href="Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>),
+in the order they were first given.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the exception types; unmodifiable</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="lightTraps()">
+<h3>lightTraps</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">lightTraps</span>()</div>
+<div class="block">Returns whether this engine's traps are light (<a href="Engine.Builder.html#lightTraps(boolean)"><code>Engine.Builder.lightTraps(boolean)</code></a>): whether a trap of script code
+has no Java stack trace.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if the engine's traps are light</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="metering()">
 <h3>metering</h3>
 <div class="horizontal-scroll">
@@ -649,6 +703,23 @@ given, every prefix without a final <code>.</code>. Empty if modules import free
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the import rules, by module prefix; unmodifiable</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="declarationRules()">
+<h3>declarationRules</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&gt;</span>&nbsp;<span class="element-name">declarationRules</span>()</div>
+<div class="block">Returns the declaration rules of this engine (<a href="Engine.Builder.html#restrictDeclaration(java.lang.String,java.lang.String...)"><code>Engine.Builder.restrictDeclaration(String, String...)</code></a>): for each
+path, the prefixes of the modules that see the definition at that path and those under it, in the order
+they were first given, every prefix without a final <code>.</code>. Empty if every module sees every definition.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the declaration rules, by path; unmodifiable</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

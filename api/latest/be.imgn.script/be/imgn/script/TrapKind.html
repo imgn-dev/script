@@ -277,7 +277,8 @@ allow (<a href="ResourceLimits.html#maxSubscriptions()"><code>ResourceLimits.max
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the description of this kind of trap, with which the message of a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> of this kind starts:
 the message is the description alone, or followed by the limit of a limit's trap or the exception of a
-<a href="#JAVA_EXCEPTION"><code>JAVA_EXCEPTION</code></a> trap, except for a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>'s trap, whose message is the exception's.</div>
+<a href="#JAVA_EXCEPTION"><code>JAVA_EXCEPTION</code></a> trap, except for the trap of a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a> or of an exception of a type the
+engine names (<a href="Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>), whose message is the exception's.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#valueOf(java.lang.String)" class="member-name-link">valueOf</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
@@ -370,7 +371,8 @@ threw one while a struct passed to a Java method or constructor, or stored in a 
 it. The trap's cause is the exception; its script stack trace is that of the script call, field read or
 field write, whose line is the innermost frame, whatever the exception's own stack trace (which can be
 empty). Its message is this kind's description followed by the exception's class and message (<code>java exception: java.io.IOException: disk full</code>), or the message alone of a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>, with which
-a host function reports a problem of the script.</p>
+a host function reports a problem of the script, or of an exception of a type the engine names
+(<a href="Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>).</p>
 <p>A <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> thrown by a host function or a Java method, such as one raised by script code it called, is
 not wrapped: it passes through unchanged. An <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Error.html" title="class or interface in java.lang" class="external-link"><code>Error</code></a> is not caught: it reaches the host as it is, except a
 stack overflow (<a href="#CALL_DEPTH_EXCEEDED"><code>CALL_DEPTH_EXCEEDED</code></a>).</p>
@@ -698,7 +700,8 @@ not permitted.)</div>
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">description</span>()</div>
 <div class="block">Returns the description of this kind of trap, with which the message of a <a href="ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> of this kind starts:
 the message is the description alone, or followed by the limit of a limit's trap or the exception of a
-<a href="#JAVA_EXCEPTION"><code>JAVA_EXCEPTION</code></a> trap, except for a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>'s trap, whose message is the exception's.</div>
+<a href="#JAVA_EXCEPTION"><code>JAVA_EXCEPTION</code></a> trap, except for the trap of a <a href="HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a> or of an exception of a type the
+engine names (<a href="Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>), whose message is the exception's.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>a short lower-case description, such as <code>integer division by zero</code></dd>

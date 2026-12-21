@@ -545,6 +545,12 @@ receives the saved value as a scalar host value and returns the current one.</di
 </dl>
 <h2 class="title" id="I:D">D</h2>
 <dl class="index">
+<dt><a href="be.imgn.script/be/imgn/script/Engine.html#declarationRules()" class="member-name-link">declarationRules()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
+<dd>
+<div class="block">Returns the declaration rules of this engine (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#restrictDeclaration(java.lang.String,java.lang.String...)"><code>Engine.Builder.restrictDeclaration(String, String...)</code></a>): for each
+path, the prefixes of the modules that see the definition at that path and those under it, in the order
+they were first given, every prefix without a final <code>.</code>.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#declareClass(java.lang.Class)" class="member-name-link">declareClass(Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
 <dd>
 <div class="block">Declares the Java class <code>type</code> with its default configuration: scripts name it by its simple
@@ -686,6 +692,20 @@ lists with it.</div>
 <a href="be.imgn.script/be/imgn/script/Vm.html#defineFunction(java.lang.String,java.lang.invoke.MethodHandle)"><code>Vm.defineFunction(String, MethodHandle)</code></a> does, with a description that <a href="be.imgn.script/be/imgn/script/VmDefinitions.html#functions()"><code>VmDefinitions.functions()</code></a> lists
 with it.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#defineFunction(java.lang.String,java.lang.invoke.MethodHandle,java.lang.String,java.util.List)" class="member-name-link">defineFunction(String, MethodHandle, String, List)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Defines a host function that every VM of the engine starts with, as
+<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#defineFunction(java.lang.String,java.lang.invoke.MethodHandle,java.lang.String)"><code>Engine.Builder.defineFunction(String, MethodHandle, String)</code></a> does, with the names of its parameters, which
+<a href="be.imgn.script/be/imgn/script/VmDefinitions.html#functions()"><code>VmDefinitions.functions()</code></a> lists with it (<a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#parameterNames()"><code>VmDefinitions.FunctionDefinition.parameterNames()</code></a>): a
+handle's parameters have no names otherwise.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Vm.html#defineFunction(java.lang.String,java.lang.invoke.MethodHandle,java.lang.String,java.util.List)" class="member-name-link">defineFunction(String, MethodHandle, String, List)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
+<dd>
+<div class="block">Defines a host function that scripts call by its path, or redefines one, as
+<a href="be.imgn.script/be/imgn/script/Vm.html#defineFunction(java.lang.String,java.lang.invoke.MethodHandle,java.lang.String)"><code>Vm.defineFunction(String, MethodHandle, String)</code></a> does, with the names of its parameters, which
+<a href="be.imgn.script/be/imgn/script/VmDefinitions.html#functions()"><code>VmDefinitions.functions()</code></a> lists with it (<a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#parameterNames()"><code>VmDefinitions.FunctionDefinition.parameterNames()</code></a>): a handle's
+parameters have no names otherwise.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#defineReadOnlyVariable(java.lang.String,be.imgn.script.ScriptType,java.lang.Object)" class="member-name-link">defineReadOnlyVariable(String, ScriptType, Object)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Defines a global variable that scripts can read but not assign, or redefines one (see the class
@@ -747,11 +767,17 @@ against: a definition it depends on was removed or changed its signature since t
 module it imports is not installed, or a definition of another module it uses changed: its signature, its
 value for a constant, or the layout of a struct or enum it reaches.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.reflect.Member,java.lang.String)" class="member-name-link">describe(Member, String)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></dt>
+<dd>
+<div class="block">Sets the description of the one constructor, method or field <code>member</code>, which <a href="be.imgn.script/be/imgn/script/VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists
+with it instead of the description of its name (<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.String,java.lang.String)"><code>ClassDeclaration.describe(String, String)</code></a>); a later call for the member
+replaces it.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.String,java.lang.String)" class="member-name-link">describe(String, String)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></dt>
 <dd>
 <div class="block">Sets the description of the members named <code>memberName</code> (<code>&quot;new&quot;</code> for the constructors), which
-<a href="be.imgn.script/be/imgn/script/VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike; a later call
-for the name replaces it.</div>
+<a href="be.imgn.script/be/imgn/script/VmDefinitions.html#classes()"><code>VmDefinitions.classes()</code></a> lists with each of them, overloads and a field of that name alike, unless
+<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.reflect.Member,java.lang.String)"><code>ClassDeclaration.describe(Member, String)</code></a> describes one exactly; a later call for the name replaces it.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Mismatch.CodecMissing.html#description()" class="member-name-link">description()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Mismatch.CodecMissing.html" title="class in be.imgn.script">Mismatch.CodecMissing</a></dt>
 <dd>
@@ -833,7 +859,8 @@ for the name replaces it.</div>
 <dd>
 <div class="block">Returns the description of this kind of trap, with which the message of a <a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script"><code>ScriptTrap</code></a> of this kind starts:
 the message is the description alone, or followed by the limit of a limit's trap or the exception of a
-<a href="be.imgn.script/be/imgn/script/TrapKind.html#JAVA_EXCEPTION"><code>TrapKind.JAVA_EXCEPTION</code></a> trap, except for a <a href="be.imgn.script/be/imgn/script/HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>'s trap, whose message is the exception's.</div>
+<a href="be.imgn.script/be/imgn/script/TrapKind.html#JAVA_EXCEPTION"><code>TrapKind.JAVA_EXCEPTION</code></a> trap, except for the trap of a <a href="be.imgn.script/be/imgn/script/HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a> or of an exception of a type the
+engine names (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>), whose message is the exception's.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html#description()" class="member-name-link">description()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.ClassDefinition.html" title="class in be.imgn.script">VmDefinitions.ClassDefinition</a></dt>
 <dd>
@@ -853,7 +880,9 @@ the message is the description alone, or followed by the limit of a limit's trap
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.FieldDefinition.html#description()" class="member-name-link">description()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.FieldDefinition.html" title="class in be.imgn.script">VmDefinitions.FieldDefinition</a></dt>
 <dd>
-<div class="block">Returns the host's description of the members of this name, if it gave one.</div>
+<div class="block">Returns the host's description of this field (<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.reflect.Member,java.lang.String)">ClassDeclaration#describe(java.lang.reflect.Member,
+String)</a>), else of the
+members of its name (<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.String,java.lang.String)"><code>ClassDeclaration.describe(String, String)</code></a>), if it gave one.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#description()" class="member-name-link">description()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></dt>
 <dd>
@@ -865,8 +894,9 @@ the message is the description alone, or followed by the limit of a limit's trap
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html#description()" class="member-name-link">description()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></dt>
 <dd>
-<div class="block">Returns the host's description of the members of this name (<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.String,java.lang.String)">ClassDeclaration#describe(String,
-String)</a>), if it gave one.</div>
+<div class="block">Returns the host's description of this method or constructor
+(<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.reflect.Member,java.lang.String)"><code>ClassDeclaration.describe(java.lang.reflect.Member, String)</code></a>), else of the members of its name
+(<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#describe(java.lang.String,java.lang.String)"><code>ClassDeclaration.describe(String, String)</code></a>), if it gave one.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.html#description()" class="member-name-link">description()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.html" title="class in be.imgn.script">VmDefinitions.StructDefinition</a></dt>
 <dd>
@@ -978,6 +1008,12 @@ again.</div>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SourceLocation.html#param-endOffset"><code>endOffset</code></a> record component.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#engine()" class="member-name-link">engine()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
+<dd>
+<div class="block">Returns the engine that compiled the module: only the VMs of that engine install it
+(<a href="be.imgn.script/be/imgn/script/Vm.html#install(be.imgn.script.CompiledModule)"><code>Vm.install(CompiledModule)</code></a> refuses it in any other), so a host that is handed compiled modules and an
+engine can check that they belong together before it makes a VM.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Engine.html" class="type-name-link" title="class in be.imgn.script">Engine</a> - Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
 <div class="block">The immutable configuration VMs are created from: settings, the global constants, host functions and host arrays
@@ -1004,7 +1040,7 @@ a call of a function value from Java, that function.</div>
 <dd>
 <div class="block">Returns what each entry point consumed, in a VM of an engine built with timing
 (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#timing(boolean)"><code>Engine.Builder.timing(boolean)</code></a>): every entry point called since this VM's creation or the last
-<a href="be.imgn.script/be/imgn/script/Vm.html#resetTimings()"><code>Vm.resetTimings()</code></a>, in the order of their first call.</div>
+<a href="be.imgn.script/be/imgn/script/Vm.html#resetTimings()"><code>Vm.resetTimings()</code></a> while its timing was on (<a href="be.imgn.script/be/imgn/script/Vm.html#timing(boolean)"><code>Vm.timing(boolean)</code></a>), in the order of their first call.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Inspection.Kind.html#ENUM" class="member-name-link">ENUM</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Inspection.Kind.html" title="enum class in be.imgn.script">Inspection.Kind</a></dt>
 <dd>
@@ -1254,6 +1290,16 @@ the same nullability.</div>
 <div class="block">Returns an error the host reports in a script, at <code>location</code>, under a code of its own: for example a value
 a module declares that the host's validation rejects, at the declaration <a href="be.imgn.script/be/imgn/script/Export.html#location()"><code>Export.location()</code></a> gives.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/Diagnostic.html#error(java.lang.String,java.lang.String)" class="member-name-link">error(String, String)</a> - Static method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></dt>
+<dd>
+<div class="block">Returns an error the host reports in the whole program, in no source, under a code of its own: for example
+a definition the game needs that its content defines nowhere.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Diagnostic.html#error(java.lang.String,java.lang.String,java.lang.String)" class="member-name-link">error(String, String, String)</a> - Static method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></dt>
+<dd>
+<div class="block">Returns an error the host reports in the whole of a source, with no position in it, under a code of its
+own: for example a module the content lacks, or a folder of the content that defines nothing the game needs.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Diagnostic.Severity.html#ERROR" class="member-name-link">ERROR</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.Severity.html" title="enum class in be.imgn.script">Diagnostic.Severity</a></dt>
 <dd>
 <div class="block">A problem that prevents the script from being loaded.</div>
@@ -1308,6 +1354,12 @@ returns.</div>
 <dd>
 <div class="block">Receives the traps of event handlers, so that a trap in one handler does not stop the others unless the host
 asks (<a href="be.imgn.script/be/imgn/script/Vm.html#setEventTrapListener(be.imgn.script.EventTrapListener)"><code>Vm.setEventTrapListener(EventTrapListener)</code></a>).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#exactFunctionMismatch(java.lang.String,java.lang.Class)" class="member-name-link">exactFunctionMismatch(String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
+<dd>
+<div class="block">Returns why the host could not take the exported function <code>functionName</code> through <code>functionalInterface</code>
+with its result whole, known before any VM installs the module: the message of
+<a href="be.imgn.script/be/imgn/script/CompiledModule.html#functionMismatch(java.lang.String,java.lang.Class)"><code>CompiledModule.functionMismatch(String, Class)</code></a>, or else what would not reach the host as the function returns it.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TrapKind.html#EXECUTION_BUDGET_EXCEEDED" class="member-name-link">EXECUTION_BUDGET_EXCEEDED</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TrapKind.html" title="enum class in be.imgn.script">TrapKind</a></dt>
 <dd>
@@ -1851,6 +1903,11 @@ may by default.</div>
 <dd>
 <div class="block">Returns a hash code value for this object.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#hasPosition()" class="member-name-link">hasPosition()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
+<dd>
+<div class="block">Returns whether the location has a position in its source: a line and a column, which only a location of
+<a href="be.imgn.script/be/imgn/script/SourceLocation.html#of(java.lang.String)"><code>SourceLocation.of(String)</code></a> lacks.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#hide(java.lang.reflect.Member...)" class="member-name-link">hide(Member...)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ClassDeclaration.html" title="class in be.imgn.script">ClassDeclaration</a></dt>
 <dd>
 <div class="block">Hides <code>members</code> from scripts, as <a href="be.imgn.script/be/imgn/script/ClassDeclaration.html#hide(java.lang.String...)"><code>ClassDeclaration.hide(String...)</code></a> does, naming each member exactly.</div>
@@ -2231,6 +2288,15 @@ Java field held <code>null</code>, under a type declared non-null, or a record f
 <dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#LET_CONDITION" class="member-name-link">LET_CONDITION</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html" title="enum class in be.imgn.script">SyntaxNode.Kind</a></dt>
 <dd>
 <div class="block"><code>let pattern = scrutinee</code>, the condition of an <code>if let</code>: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PATTERN"><code>SyntaxNode.Role.PATTERN</code></a>, <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#SCRUTINEE"><code>SyntaxNode.Role.SCRUTINEE</code></a>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.html#lightTraps()" class="member-name-link">lightTraps()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
+<dd>
+<div class="block">Returns whether this engine's traps are light (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#lightTraps(boolean)"><code>Engine.Builder.lightTraps(boolean)</code></a>): whether a trap of script code
+has no Java stack trace.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#lightTraps(boolean)" class="member-name-link">lightTraps(boolean)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Builds engines whose traps are light, or not, the default.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/ScriptTrap.html#limit()" class="member-name-link">limit()</a> - Method in exception class be.imgn.script.<a href="be.imgn.script/be/imgn/script/ScriptTrap.html" title="class in be.imgn.script">ScriptTrap</a></dt>
 <dd>
@@ -2635,7 +2701,8 @@ top-level variables and coroutine functions.</div>
 <dd>
 <div class="block">Returns what each module consumed, in a VM of an engine built with timing (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#timing(boolean)"><code>Engine.Builder.timing(boolean)</code></a>):
 every module charged since this VM's creation or the last <a href="be.imgn.script/be/imgn/script/Vm.html#resetTimings()"><code>Vm.resetTimings()</code></a>, in installation order, a module
-reloaded, or removed and installed again, keeping its figures under its name.</div>
+reloaded, or removed and installed again, keeping its figures under its name, while its timing was on
+(<a href="be.imgn.script/be/imgn/script/Vm.html#timing(boolean)"><code>Vm.timing(boolean)</code></a>).</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html#MUTABLE" class="member-name-link">MUTABLE</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Flag.html" title="enum class in be.imgn.script">SyntaxNode.Flag</a></dt>
 <dd>
@@ -2891,6 +2958,12 @@ non-null where no JSpecify annotation on the type and no <a href="be.imgn.script
 <div class="block">Returns the type of the Java class <code>declaredClass</code>, whose values are its instances, never <code>null</code>; its
 <a href="be.imgn.script/be/imgn/script/ScriptType.html#nullable()"><code>ScriptType.nullable()</code></a> form also admits <code>null</code>.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#of(java.lang.String)" class="member-name-link">of(String)</a> - Static method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
+<dd>
+<div class="block">Returns a location that names the source <code>sourceName</code> and no position in it: where a host reports a problem
+of the whole source, or of something it names that is no source at all, such as a folder of its content
+(<code>skills/</code>).</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Source.html#of(java.lang.String,java.lang.String)" class="member-name-link">of(String, String)</a> - Static method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Source.html" title="class in be.imgn.script">Source</a></dt>
 <dd>
 <div class="block">Returns a source with the given name and text, whose module is named after its name.</div>
@@ -2934,6 +3007,12 @@ without a listener keeps its first trap and at most 63 later ones as suppressed 
 <div class="block"><code>operator +(self, other: T) -&gt; T { body }</code> in a struct or an enum: <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER"><code>SyntaxNode.Role.PARAMETER</code></a>s,
 <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#RESULT_TYPE"><code>SyntaxNode.Role.RESULT_TYPE</code></a> (may lack after a syntax error), <a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#BODY"><code>SyntaxNode.Role.BODY</code></a> a <a href="be.imgn.script/be/imgn/script/SyntaxNode.Kind.html#BLOCK"><code>SyntaxNode.Kind.BLOCK</code></a>.</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#optionalValue(java.lang.String,java.lang.Class)" class="member-name-link">optionalValue(String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
+<dd>
+<div class="block">Returns the value of an exported constant of the module, as <code>type</code>, or empty for the <code>None</code> of an <code>Option</code>
+or the <code>null</code> of a nullable type, known before any VM installs it: the value
+<a href="be.imgn.script/be/imgn/script/Vm.html#optionalValue(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.optionalValue(String, String, Class)</code></a> reads in a VM where the module is installed, whose forms apply.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#optionalValue(java.lang.String,java.lang.String,java.lang.Class)" class="member-name-link">optionalValue(String, String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
 <div class="block">Returns the value of an exported constant or module variable of an installed module, as <code>type</code>, or empty
@@ -2971,6 +3050,28 @@ out.</div>
 <dt><a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html#PARAMETER" class="member-name-link">PARAMETER</a> - Enum constant in enum class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SyntaxNode.Role.html" title="enum class in be.imgn.script">SyntaxNode.Role</a></dt>
 <dd>
 <div class="block">A parameter of a function, an operator, a lambda, a handler or a function type.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#parameterNames()" class="member-name-link">parameterNames()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></dt>
+<dd>
+<div class="block">Returns the names of the parameters, in order, as long as <a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#parameterTypes()"><code>VmDefinitions.FunctionDefinition.parameterTypes()</code></a>: the names the host gave
+(<a href="be.imgn.script/be/imgn/script/Vm.html#defineFunction(java.lang.String,java.lang.invoke.MethodHandle,java.lang.String,java.util.List)"><code>Vm.defineFunction(String, java.lang.invoke.MethodHandle, String, List)</code></a>), or those of its host
+interface's method when that was compiled with <code>-parameters</code>, else <code>arg0</code>, <code>arg1</code>...</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html#parameterNames()" class="member-name-link">parameterNames()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></dt>
+<dd>
+<div class="block">Returns the names of the parameters, in order, as long as <a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html#parameterTypes()"><code>VmDefinitions.MethodDefinition.parameterTypes()</code></a>: their Java names when
+the class that declares the method or constructor was compiled with <code>-parameters</code>, else <code>arg0</code>,
+<code>arg1</code>...</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#parameterNamesPresent()" class="member-name-link">parameterNamesPresent()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></dt>
+<dd>
+<div class="block">Returns whether the names of <a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#parameterNames()"><code>VmDefinitions.FunctionDefinition.parameterNames()</code></a> are those of the parameters, rather than <code>arg0</code>,
+<code>arg1</code>...: <code>true</code> for no parameter.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html#parameterNamesPresent()" class="member-name-link">parameterNamesPresent()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></dt>
+<dd>
+<div class="block">Returns whether the names of <a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html#parameterNames()"><code>VmDefinitions.MethodDefinition.parameterNames()</code></a> are those of the parameters, rather than <code>arg0</code>,
+<code>arg1</code>...: <code>true</code> for no parameter.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html#parameters()" class="member-name-link">parameters()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html" title="class in be.imgn.script">TypeInfo.FunctionOf</a></dt>
 <dd>
@@ -3044,6 +3145,17 @@ out.</div>
 <dd>
 <div class="block">Permits the module <code>moduleName</code> to replace the function at <code>path</code>, which the host defined in this VM or a
 module published, with a function it publishes there with <code>export global fn</code> (see the class description).</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.html#plainTrapMessages()" class="member-name-link">plainTrapMessages()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.html" title="class in be.imgn.script">Engine</a></dt>
+<dd>
+<div class="block">Returns the exception types whose traps read their message alone (<a href="be.imgn.script/be/imgn/script/Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>),
+in the order they were first given.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#plainTrapMessages(java.lang.Class...)" class="member-name-link">plainTrapMessages(Class...)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Names exception types whose traps read their message alone, as those of a <a href="be.imgn.script/be/imgn/script/HostFunctionException.html" title="class in be.imgn.script"><code>HostFunctionException</code></a>
+do: a host whose code must not depend on this library throws its own exceptions, or the JDK's,
+with a message for the script's author.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#prepare()" class="member-name-link">prepare()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>
@@ -3227,6 +3339,13 @@ can instead subtract two of their snapshots.</div>
 <div class="block">Restores <code>save</code> into this VM, a VM in which no module was ever installed, with <code>modules</code>, which the host
 compiled for it: binds the saved state to the modules, asking <code>migration</code> how to resolve each mismatch
 between them, and continues exactly where the saved VM stopped.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#restrictDeclaration(java.lang.String,java.lang.String...)" class="member-name-link">restrictDeclaration(String, String...)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
+<dd>
+<div class="block">Limits the global definition at <code>path</code>, and every definition under it, to the modules whose name
+starts with one of <code>modulePrefixes</code>: to any other module, nothing is defined at the path, so a use
+of it is the error of an unknown name (E0201) or type (E0229), whatever path compiles the module,
+and an editor neither completes it nor resolves it there.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Engine.Builder.html#restrictImports(java.lang.String,java.lang.String...)" class="member-name-link">restrictImports(String, String...)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Engine.Builder.html" title="class in be.imgn.script">Engine.Builder</a></dt>
 <dd>
@@ -3452,11 +3571,12 @@ its syntax tree, its diagnostics, and what each name refers to.</div>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html" class="type-name-link" title="class in be.imgn.script">SourceLocation</a> - Record Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
 <div class="block">A position in a script source: the source name, the 1-based line and column where a range starts, and the
-character offsets of the range.</div>
+character offsets of the range; or, for a problem of a whole source, the source name alone (<a href="be.imgn.script/be/imgn/script/SourceLocation.html#of(java.lang.String)"><code>SourceLocation.of(String)</code></a>).</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#%3Cinit%3E(java.lang.String,int,int,int,int)" class="member-name-link">SourceLocation(String, int, int, int, int)</a> - Constructor for record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
-<div class="block">Creates a source location.</div>
+<div class="block">Creates a source location: one with a position, or with a line, a column and offsets all 0, one without
+(<a href="be.imgn.script/be/imgn/script/SourceLocation.html#of(java.lang.String)"><code>SourceLocation.of(String)</code></a>).</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#sourceName()" class="member-name-link">sourceName()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
 <dd>
@@ -3473,6 +3593,12 @@ character offsets of the range.</div>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#sourceName()" class="member-name-link">sourceName()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./be.imgn.script/be/imgn/script/SourceLocation.html#param-sourceName"><code>sourceName</code></a> record component.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/Diagnostic.html#sourceOrder()" class="member-name-link">sourceOrder()</a> - Static method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></dt>
+<dd>
+<div class="block">Returns the order in which the API lists diagnostics, for a host that sorts its own with them: those of the
+whole program first, then source after source by name, and in each source, those of the whole source first,
+then by the start of their range.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceToken.html" class="type-name-link" title="class in be.imgn.script">SourceToken</a> - Record Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
@@ -3685,6 +3811,10 @@ moves it by any number of seconds (<a href="be.imgn.script/be/imgn/script/Vm.htm
 reports how much time, and in a metered engine how many steps and allocated bytes of its budgets,
 each module and each entry point consumed (<a href="be.imgn.script/be/imgn/script/Vm.html#moduleTimings()"><code>Vm.moduleTimings()</code></a>, <a href="be.imgn.script/be/imgn/script/Vm.html#entryPointTimings()"><code>Vm.entryPointTimings()</code></a>).</div>
 </dd>
+<dt><a href="be.imgn.script/be/imgn/script/Vm.html#timing(boolean)" class="member-name-link">timing(boolean)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
+<dd>
+<div class="block">Turns this VM's timing on, or off if <code>on</code> is <code>false</code>, between calls.</div>
+</dd>
 <dt><a href="be.imgn.script/be/imgn/script/Timing.html" class="type-name-link" title="class in be.imgn.script">Timing</a> - Record Class in <a href="be.imgn.script/be/imgn/script/package-summary.html">be.imgn.script</a></dt>
 <dd>
 <div class="block">What a module or an entry point of a VM consumed, from the VM's creation or its last <a href="be.imgn.script/be/imgn/script/Vm.html#resetTimings()"><code>Vm.resetTimings()</code></a>, in a VM
@@ -3729,7 +3859,8 @@ allow (<a href="be.imgn.script/be/imgn/script/ResourceLimits.html#maxSubscriptio
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Diagnostic.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Diagnostic.html" title="class in be.imgn.script">Diagnostic</a></dt>
 <dd>
-<div class="block">Returns the diagnostic in the form <code>name:line:column: error E0202: message</code>.</div>
+<div class="block">Returns the diagnostic in the form <code>name:line:column: error E0202: message</code>; <code>name: error E0202: message</code>
+without a position, and <code>error E0202: message</code> without a location.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Export.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Export.html" title="class in be.imgn.script">Export</a></dt>
 <dd>
@@ -3863,7 +3994,7 @@ diagnostic.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceLocation.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></dt>
 <dd>
-<div class="block">Returns a string representation of this record class.</div>
+<div class="block">Returns the location in the form a diagnostic shows: <code>name:line:column</code>, or <code>name</code> alone without a position.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/SourceToken.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/SourceToken.html" title="class in be.imgn.script">SourceToken</a></dt>
 <dd>
@@ -3956,7 +4087,8 @@ children: <code>NAME (NAME) at 3:5 &quot;hp&quot;</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html#toString()" class="member-name-link">toString()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.FunctionDefinition.html" title="class in be.imgn.script">VmDefinitions.FunctionDefinition</a></dt>
 <dd>
-<div class="block">Returns the function as <code>name: type</code>, for debugging.</div>
+<div class="block">Returns the function as <code>name(range: f32, degrees: f32) -&gt; i32</code> if its parameter names are known, else
+as <code>name: type</code>, for debugging.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.HostArrayDefinition.html#toString()" class="member-name-link">toString()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.HostArrayDefinition.html" title="class in be.imgn.script">VmDefinitions.HostArrayDefinition</a></dt>
 <dd>
@@ -3964,8 +4096,9 @@ children: <code>NAME (NAME) at 3:5 &quot;hp&quot;</code>.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html#toString()" class="member-name-link">toString()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.MethodDefinition.html" title="class in be.imgn.script">VmDefinitions.MethodDefinition</a></dt>
 <dd>
-<div class="block">Returns the method as <code>name(types) -&gt; type</code>, <code>static</code> first if it is, without a result type for a
-method without a value, as a function type leaves it out (<a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html#name()"><code>TypeInfo.FunctionOf.name()</code></a>).</div>
+<div class="block">Returns the method as <code>name(types) -&gt; type</code>, <code>static</code> first if it is, each type after its parameter's
+name if the names are known (<code>name(range: f32) -&gt; i32</code>), without a result type for a method
+without a value, as a function type leaves it out (<a href="be.imgn.script/be/imgn/script/TypeInfo.FunctionOf.html#name()"><code>TypeInfo.FunctionOf.name()</code></a>).</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.Field.html#toString()" class="member-name-link">toString()</a> - Method in record class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.StructDefinition.Field.html" title="class in be.imgn.script">VmDefinitions.StructDefinition.Field</a></dt>
 <dd>
@@ -4210,6 +4343,12 @@ newer library, or one older than the oldest it reads (<a href="be.imgn.script/be
 <dt><a href="be.imgn.script/be/imgn/script/VmDefinitions.ConstantDefinition.html#value()" class="member-name-link">value()</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/VmDefinitions.ConstantDefinition.html" title="class in be.imgn.script">VmDefinitions.ConstantDefinition</a></dt>
 <dd>
 <div class="block">Returns the constant's value, boxed: an <code>Integer</code>, <code>Long</code>, <code>Float</code>, <code>Boolean</code> or <code>String</code>.</div>
+</dd>
+<dt><a href="be.imgn.script/be/imgn/script/CompiledModule.html#value(java.lang.String,java.lang.Class)" class="member-name-link">value(String, Class)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/CompiledModule.html" title="class in be.imgn.script">CompiledModule</a></dt>
+<dd>
+<div class="block">Returns the value of an exported constant of the module, as <code>type</code>, known before any VM installs it: the
+value <a href="be.imgn.script/be/imgn/script/Vm.html#value(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.value(String, String, Class)</code></a> reads in a VM where the module is installed, since the compiler
+computes every <code>const</code>'s value and each VM's is that one.</div>
 </dd>
 <dt><a href="be.imgn.script/be/imgn/script/Vm.html#value(java.lang.String,java.lang.String)" class="member-name-link">value(String, String)</a> - Method in class be.imgn.script.<a href="be.imgn.script/be/imgn/script/Vm.html" title="class in be.imgn.script">Vm</a></dt>
 <dd>

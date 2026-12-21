@@ -136,8 +136,7 @@ loadScripts(document, 'script');</script>
 <li class="block-list">
 <h5>budgetOwner</h5>
 <pre>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a> budgetOwner</pre>
-<div class="block">The module the budget of the call was granted to, when a budget trap was reported in another module's
-code; <code>null</code> otherwise.</div>
+<div class="block">The module the budget of the call was granted to, <code>null</code> for none or for a limit other than a budget.</div>
 </li>
 <li class="block-list">
 <h5>kind</h5>
@@ -151,6 +150,7 @@ code; <code>null</code> otherwise.</div>
 <li class="block-list">
 <h5>moduleName</h5>
 <pre><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a> moduleName</pre>
+<div class="block">The module at fault, which the first frames a trap without one is given name (<code>ScriptTrap.addOuterFrames()</code>).</div>
 </li>
 <li class="block-list">
 <h5>omittedTraps</h5>

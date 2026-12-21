@@ -61,8 +61,12 @@ loadScripts(document, 'script');</script>
 <li><a href="#sourceName()" tabindex="0">sourceName()</a></li>
 <li><a href="#warnings()" tabindex="0">warnings()</a></li>
 <li><a href="#exports()" tabindex="0">exports()</a></li>
+<li><a href="#value(java.lang.String,java.lang.Class)" tabindex="0">value(String, Class)</a></li>
+<li><a href="#optionalValue(java.lang.String,java.lang.Class)" tabindex="0">optionalValue(String, Class)</a></li>
 <li><a href="#functionMismatch(java.lang.String,java.lang.Class)" tabindex="0">functionMismatch(String, Class)</a></li>
+<li><a href="#exactFunctionMismatch(java.lang.String,java.lang.Class)" tabindex="0">exactFunctionMismatch(String, Class)</a></li>
 <li><a href="#analysis()" tabindex="0">analysis()</a></li>
+<li><a href="#engine()" tabindex="0">engine()</a></li>
 </ol>
 </li>
 </ol>
@@ -113,6 +117,21 @@ unchanged; each VM defines its own classes from it. It is immutable and thread-s
 same source against the definitions it was compiled against: the same tokens, syntax tree, diagnostics (its
 warnings) and symbols, without parsing the source again.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="Engine.html" title="class in be.imgn.script">Engine</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#engine()" class="member-name-link">engine</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the engine that compiled the module: only the VMs of that engine install it
+(<a href="Vm.html#install(be.imgn.script.CompiledModule)"><code>Vm.install(CompiledModule)</code></a> refuses it in any other), so a host that is handed compiled modules and an
+engine can check that they belong together before it makes a VM.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exactFunctionMismatch(java.lang.String,java.lang.Class)" class="member-name-link">exactFunctionMismatch</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;?&gt;&nbsp;functionalInterface)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns why the host could not take the exported function <code>functionName</code> through <code>functionalInterface</code>
+with its result whole, known before any VM installs the module: the message of
+<a href="#functionMismatch(java.lang.String,java.lang.Class)"><code>functionMismatch(String, Class)</code></a>, or else what would not reach the host as the function returns it.</div>
+</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Export.html" title="class in be.imgn.script">Export</a>&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#exports()" class="member-name-link">exports</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
@@ -133,10 +152,26 @@ its rules, in a VM where the module is installed.</div>
 <div class="block">Returns the module's name, its source's <a href="Source.html#moduleName()"><code>Source.moduleName()</code></a>: given, or derived from its path
 (<code>monsters.skeleton</code> for <code>monsters/skeleton.script</code>).</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#sourceName()" class="member-name-link">sourceName</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#optionalValue(java.lang.String,java.lang.Class)" class="member-name-link">optionalValue</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of an exported constant of the module, as <code>type</code>, or empty for the <code>None</code> of an <code>Option</code>
+or the <code>null</code> of a nullable type, known before any VM installs it: the value
+<a href="Vm.html#optionalValue(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.optionalValue(String, String, Class)</code></a> reads in a VM where the module is installed, whose forms apply.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#sourceName()" class="member-name-link">sourceName</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the name of the source the module was compiled from.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;T</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#value(java.lang.String,java.lang.Class)" class="member-name-link">value</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of an exported constant of the module, as <code>type</code>, known before any VM installs it: the
+value <a href="Vm.html#value(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.value(String, String, Class)</code></a> reads in a VM where the module is installed, since the compiler
+computes every <code>const</code>'s value and each VM's is that one.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="Diagnostic.html" title="class in be.imgn.script">Diagnostic</a>&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#warnings()" class="member-name-link">warnings</a>()</code></div>
@@ -223,6 +258,79 @@ its rules, in a VM where the module is installed.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="value(java.lang.String,java.lang.Class)">
+<h3>value</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type">T</span>&nbsp;<span class="element-name">value</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</span></div>
+<div class="block"><p>Returns the value of an exported constant of the module, as <code>type</code>, known before any VM installs it: the
+value <a href="Vm.html#value(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.value(String, String, Class)</code></a> reads in a VM where the module is installed, since the compiler
+computes every <code>const</code>'s value and each VM's is that one. A host that only checks content, or reads balance
+values to generate data, needs no VM, and reads the constants of a module whose top-level code would trap.</p>
+<pre><code class="language-java">// balance/hero.script: export const HEALTH = 30; export const START: HeroDef = HeroDef { ... };
+int health = module.value(&quot;HEALTH&quot;, Integer.class);
+HeroDef start = module.value(&quot;START&quot;, HeroDef.class);
+</code></pre>
+<p><code>type</code> chooses the form as for <a href="Vm.html#value(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.value(String, String, Class)</code></a>, whose forms and rules apply: <code>Integer</code>
+for <code>i32</code>, <code>Long</code> for <code>i64</code>, <code>Float</code> for <code>f32</code>, <code>Boolean</code> for <code>bool</code>, <code>String</code> for <code>string</code>, any record
+declared or mapped to a struct, an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link"><code>Optional</code></a> for an <code>Option</code>, the Java enum mapped to an enum or <code>String</code>,
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link"><code>Object</code></a> for the default form; a form that could read <code>null</code> is refused, and
+<a href="#optionalValue(java.lang.String,java.lang.Class)"><code>optionalValue(String, Class)</code></a> reads it. The value is a new Java object on every call. Every constant of
+a compiled module has its value; one whose type cannot cross to the host, such as a function type, is
+refused as <a href="Vm.html#value(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.value(String, String, Class)</code></a> refuses it. A module variable (<code>let</code> or <code>var</code>) has a value only
+in a VM, once the module's top-level code has run, and is refused.</p>
+</div>
+<dl class="notes">
+<dt>Type Parameters:</dt>
+<dd><span id="value(java.lang.String,java.lang.Class)-type-param-T"><code>T</code> - the type of the value</span></dd>
+<dt>Parameters:</dt>
+<dd><code>name</code> - the name of the exported constant</dd>
+<dd><code>type</code> - the class to read the value as</dd>
+<dt>Returns:</dt>
+<dd>the value</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if the module exports no constant <code>name</code>, saying what it is if it exports
+a variable, a function or a type of that name; if <code>type</code> is a primitive class; or if the value's type
+cannot cross to the host as <code>type</code>, or only in a form that can read <code>null</code>; the message then shows both</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="optionalValue(java.lang.String,java.lang.Class)">
+<h3>optionalValue</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;T&gt;</span>&nbsp;<span class="element-name">optionalValue</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</span></div>
+<div class="block"><p>Returns the value of an exported constant of the module, as <code>type</code>, or empty for the <code>None</code> of an <code>Option</code>
+or the <code>null</code> of a nullable type, known before any VM installs it: the value
+<a href="Vm.html#optionalValue(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.optionalValue(String, String, Class)</code></a> reads in a VM where the module is installed, whose forms apply.
+The rules on constants are those of <a href="#value(java.lang.String,java.lang.Class)"><code>value(String, Class)</code></a>.</p>
+<pre><code class="language-java">// balance/hero.script: export const BOSS: Option&lt;HeroDef&gt; = None;
+Optional&lt;HeroDef&gt; boss = module.optionalValue(&quot;BOSS&quot;, HeroDef.class); // empty
+</code></pre>
+</div>
+<dl class="notes">
+<dt>Type Parameters:</dt>
+<dd><span id="optionalValue(java.lang.String,java.lang.Class)-type-param-T"><code>T</code> - the type of the value</span></dd>
+<dt>Parameters:</dt>
+<dd><code>name</code> - the name of the exported constant</dd>
+<dd><code>type</code> - the class to read the value, or the payload of an <code>Option</code>, as</dd>
+<dt>Returns:</dt>
+<dd>the value, or empty for <code>null</code> or <code>None</code></dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - as <a href="#value(java.lang.String,java.lang.Class)"><code>value(String, Class)</code></a> does, except for a form that can read <code>null</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="functionMismatch(java.lang.String,java.lang.Class)">
 <h3>functionMismatch</h3>
 <div class="horizontal-scroll">
@@ -241,7 +349,13 @@ module.functionMismatch(&quot;cost&quot;, IntSupplier.class);
 <p>The message says what differs: the number of parameters; a parameter, by its index and name, with its
 script type and the Java type the interface declares, or what it would have to be; or the result. A
 function the host cannot call at all, a coroutine function or one whose signature has a type that cannot
-cross to the host, has a message whatever the interface.</p>
+cross to the host, has a message whatever the interface. The method's types are those the interface gives
+them: through <code>interface Naming extends Supplier&lt;String&gt;</code>, <code>get</code> returns a <code>String</code>, as for
+<a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a>; a type variable the interface leaves unbound, as the raw <code>Supplier</code>
+does, stands for its bound.</p>
+<p>These rules let some results reach the host other than whole: a <code>void</code> method drops a function's value, a
+<code>String</code> method takes a <code>string?</code> or an <code>Option&lt;string&gt;</code> (<code>None</code> as <code>null</code>), and an <code>Optional&lt;String&gt;</code> an
+<code>Option&lt;string?&gt;</code>, whose <code>Some(null)</code> reads as empty. <a href="#exactFunctionMismatch(java.lang.String,java.lang.Class)"><code>exactFunctionMismatch(String, Class)</code></a> refuses them.</p>
 </div>
 <dl class="notes">
 <dt>Parameters:</dt>
@@ -249,6 +363,48 @@ cross to the host, has a message whatever the interface.</p>
 <dd><code>functionalInterface</code> - the host functional interface, as <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a> takes it</dd>
 <dt>Returns:</dt>
 <dd>the message of what differs, or empty if the host can take the function through the interface</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>functionalInterface</code> is not a host functional interface, or the module
+exports no function <code>functionName</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="exactFunctionMismatch(java.lang.String,java.lang.Class)">
+<h3>exactFunctionMismatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">exactFunctionMismatch</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;?&gt;&nbsp;functionalInterface)</span></div>
+<div class="block"><p>Returns why the host could not take the exported function <code>functionName</code> through <code>functionalInterface</code>
+with its result whole, known before any VM installs the module: the message of
+<a href="#functionMismatch(java.lang.String,java.lang.Class)"><code>functionMismatch(String, Class)</code></a>, or else what would not reach the host as the function returns it. A host
+that never wants a <code>null</code> from a mod's function, nor a value dropped, checks the function with it.</p>
+<pre><code class="language-java">// names.script: export fn title() -&gt; string? { ... }
+module.functionMismatch(&quot;title&quot;, Naming.class); // empty: a null title crosses as null
+module.exactFunctionMismatch(&quot;title&quot;, Naming.class);
+// &quot;cannot call function 'title' of module 'names' through Naming: the result of type 'string?' can be
+// or hold null as java.lang.String&quot;
+</code></pre>
+<p>On top of the rules of <a href="#functionMismatch(java.lang.String,java.lang.Class)"><code>functionMismatch(String, Class)</code></a>, it reports a function that returns a value
+through a method that returns <code>void</code>, which would drop it; a result whose form can be or hold <code>null</code>: a
+nullable type, such as <code>string?</code>, or an <code>Option</code> through a method that returns its value's class rather
+than an <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link"><code>Optional</code></a>, <code>None</code> crossing as <code>null</code>, or a collection of those as a Java array or list; and an
+<code>Option</code> whose value is nullable through an <code>Optional</code>, such as <code>Option&lt;string?&gt;</code> through
+<code>Optional&lt;String&gt;</code>, whose <code>Some(null)</code> would cross as an empty <code>Optional</code>. A function that passes it passes
+<a href="#functionMismatch(java.lang.String,java.lang.Class)"><code>functionMismatch(String, Class)</code></a> too, so <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a> then takes it, with its
+result whole.</p>
+</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>functionName</code> - the name of the exported function</dd>
+<dd><code>functionalInterface</code> - the host functional interface, as <a href="Vm.html#function(java.lang.String,java.lang.String,java.lang.Class)"><code>Vm.function(String, String, Class)</code></a> takes it</dd>
+<dt>Returns:</dt>
+<dd>the message of what differs, or empty if the host can take the function through the interface with
+its result whole</dd>
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if an argument is <code>null</code></dd>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>functionalInterface</code> is not a host functional interface, or the module
@@ -279,6 +435,23 @@ on every call.</p>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the analysis of the source</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="engine()">
+<h3>engine</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="Engine.html" title="class in be.imgn.script">Engine</a></span>&nbsp;<span class="element-name">engine</span>()</div>
+<div class="block">Returns the engine that compiled the module: only the VMs of that engine install it
+(<a href="Vm.html#install(be.imgn.script.CompiledModule)"><code>Vm.install(CompiledModule)</code></a> refuses it in any other), so a host that is handed compiled modules and an
+engine can check that they belong together before it makes a VM.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the engine that compiled the module</dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>

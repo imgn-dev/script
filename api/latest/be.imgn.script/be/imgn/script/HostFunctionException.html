@@ -106,7 +106,9 @@ trap's message is this exception's message alone, without the exception's class,
 //     at summon (monsters/skeleton.script:12)
 </code></pre>
 <p>Any other exception of a host function traps too, with the message <code>java exception: </code> followed by the
-exception's class and message.</p>
+exception's class and message, unless the engine names its type for the message alone
+(<a href="Engine.Builder.html#plainTrapMessages(java.lang.Class...)"><code>Engine.Builder.plainTrapMessages(Class...)</code></a>): a host whose code must not depend on this library reports a
+problem of the script with its own exceptions, or the JDK's, that way.</p>
 </div>
 <dl class="notes">
 <dt>Since:</dt>

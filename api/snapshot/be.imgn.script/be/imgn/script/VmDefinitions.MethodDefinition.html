@@ -61,6 +61,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#name()" tabindex="0">name()</a></li>
 <li><a href="#isStatic()" tabindex="0">isStatic()</a></li>
 <li><a href="#parameterTypes()" tabindex="0">parameterTypes()</a></li>
+<li><a href="#parameterNames()" tabindex="0">parameterNames()</a></li>
+<li><a href="#parameterNamesPresent()" tabindex="0">parameterNamesPresent()</a></li>
 <li><a href="#resultType()" tabindex="0">resultType()</a></li>
 <li><a href="#description()" tabindex="0">description()</a></li>
 <li><a href="#toString()" tabindex="0">toString()</a></li>
@@ -108,8 +110,9 @@ loadScripts(document, 'script');</script>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#description()" class="member-name-link">description</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the host's description of the members of this name (<a href="ClassDeclaration.html#describe(java.lang.String,java.lang.String)">ClassDeclaration#describe(String,
-String)</a>), if it gave one.</div>
+<div class="block">Returns the host's description of this method or constructor
+(<a href="ClassDeclaration.html#describe(java.lang.reflect.Member,java.lang.String)"><code>ClassDeclaration.describe(java.lang.reflect.Member, String)</code></a>), else of the members of its name
+(<a href="ClassDeclaration.html#describe(java.lang.String,java.lang.String)"><code>ClassDeclaration.describe(String, String)</code></a>), if it gave one.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isStatic()" class="member-name-link">isStatic</a>()</code></div>
@@ -121,6 +124,19 @@ is neither.</div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#name()" class="member-name-link">name</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the method's name, <code>new</code> for a constructor.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#parameterNames()" class="member-name-link">parameterNames</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the names of the parameters, in order, as long as <a href="#parameterTypes()"><code>parameterTypes()</code></a>: their Java names when
+the class that declares the method or constructor was compiled with <code>-parameters</code>, else <code>arg0</code>,
+<code>arg1</code>...</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#parameterNamesPresent()" class="member-name-link">parameterNamesPresent</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns whether the names of <a href="#parameterNames()"><code>parameterNames()</code></a> are those of the parameters, rather than <code>arg0</code>,
+<code>arg1</code>...: <code>true</code> for no parameter.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="TypeInfo.html" title="interface in be.imgn.script">TypeInfo</a>&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#parameterTypes()" class="member-name-link">parameterTypes</a>()</code></div>
@@ -136,8 +152,9 @@ a result, and a <a href="TypeInfo.ResultOf.html" title="class in be.imgn.script"
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns the method as <code>name(types) -&gt; type</code>, <code>static</code> first if it is, without a result type for a
-method without a value, as a function type leaves it out (<a href="TypeInfo.FunctionOf.html#name()"><code>TypeInfo.FunctionOf.name()</code></a>).</div>
+<div class="block">Returns the method as <code>name(types) -&gt; type</code>, <code>static</code> first if it is, each type after its parameter's
+name if the names are known (<code>name(range: f32) -&gt; i32</code>), without a result type for a method
+without a value, as a function type leaves it out (<a href="TypeInfo.FunctionOf.html#name()"><code>TypeInfo.FunctionOf.name()</code></a>).</div>
 </div>
 </div>
 </div>
@@ -203,6 +220,39 @@ is neither.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="parameterNames()">
+<h3>parameterNames</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">parameterNames</span>()</div>
+<div class="block">Returns the names of the parameters, in order, as long as <a href="#parameterTypes()"><code>parameterTypes()</code></a>: their Java names when
+the class that declares the method or constructor was compiled with <code>-parameters</code>, else <code>arg0</code>,
+<code>arg1</code>... (<a href="#parameterNamesPresent()"><code>parameterNamesPresent()</code></a>).</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the parameter names</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="parameterNamesPresent()">
+<h3>parameterNamesPresent</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">parameterNamesPresent</span>()</div>
+<div class="block">Returns whether the names of <a href="#parameterNames()"><code>parameterNames()</code></a> are those of the parameters, rather than <code>arg0</code>,
+<code>arg1</code>...: <code>true</code> for no parameter.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if the parameter names are known</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="resultType()">
 <h3>resultType</h3>
 <div class="horizontal-scroll">
@@ -223,8 +273,9 @@ a result, and a <a href="TypeInfo.ResultOf.html" title="class in be.imgn.script"
 <h3>description</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">description</span>()</div>
-<div class="block">Returns the host's description of the members of this name (<a href="ClassDeclaration.html#describe(java.lang.String,java.lang.String)">ClassDeclaration#describe(String,
-String)</a>), if it gave one.</div>
+<div class="block">Returns the host's description of this method or constructor
+(<a href="ClassDeclaration.html#describe(java.lang.reflect.Member,java.lang.String)"><code>ClassDeclaration.describe(java.lang.reflect.Member, String)</code></a>), else of the members of its name
+(<a href="ClassDeclaration.html#describe(java.lang.String,java.lang.String)"><code>ClassDeclaration.describe(String, String)</code></a>), if it gave one.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the description</dd>
@@ -239,8 +290,9 @@ String)</a>), if it gave one.</div>
 <h3>toString</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">toString</span>()</div>
-<div class="block">Returns the method as <code>name(types) -&gt; type</code>, <code>static</code> first if it is, without a result type for a
-method without a value, as a function type leaves it out (<a href="TypeInfo.FunctionOf.html#name()"><code>TypeInfo.FunctionOf.name()</code></a>).</div>
+<div class="block">Returns the method as <code>name(types) -&gt; type</code>, <code>static</code> first if it is, each type after its parameter's
+name if the names are known (<code>name(range: f32) -&gt; i32</code>), without a result type for a method
+without a value, as a function type leaves it out (<a href="TypeInfo.FunctionOf.html#name()"><code>TypeInfo.FunctionOf.name()</code></a>).</div>
 <dl class="notes">
 <dt>Overrides:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#toString()" title="class or interface in java.lang" class="external-link">toString</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></dd>

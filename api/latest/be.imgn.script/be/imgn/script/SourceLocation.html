@@ -63,6 +63,8 @@ loadScripts(document, 'script');</script>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
+<li><a href="#of(java.lang.String)" tabindex="0">of(String)</a></li>
+<li><a href="#hasPosition()" tabindex="0">hasPosition()</a></li>
 <li><a href="#toString()" tabindex="0">toString()</a></li>
 <li><a href="#hashCode()" tabindex="0">hashCode()</a></li>
 <li><a href="#equals(java.lang.Object)" tabindex="0">equals(Object)</a></li>
@@ -89,8 +91,8 @@ loadScripts(document, 'script');</script>
 <dl class="notes">
 <dt>Record Components:</dt>
 <dd><code><span id="param-sourceName">sourceName</span></code> - the name of the source, as given to <a href="Source.html#of(java.lang.String,java.lang.String)"><code>Source.of(String, String)</code></a></dd>
-<dd><code><span id="param-line">line</span></code> - the 1-based line of the start of the range</dd>
-<dd><code><span id="param-column">column</span></code> - the 1-based column of the start of the range</dd>
+<dd><code><span id="param-line">line</span></code> - the 1-based line of the start of the range; 0 for a location without a position</dd>
+<dd><code><span id="param-column">column</span></code> - the 1-based column of the start of the range; 0 for a location without a position</dd>
 <dd><code><span id="param-startOffset">startOffset</span></code> - the offset of the first character of the range</dd>
 <dd><code><span id="param-endOffset">endOffset</span></code> - the offset just after the last character of the range; equal to <code>startOffset</code> for an empty range</dd>
 </dl>
@@ -99,7 +101,7 @@ loadScripts(document, 'script');</script>
 <div class="type-signature"><span class="modifiers">public record </span><span class="element-name type-name-label">SourceLocation</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;sourceName, int&nbsp;line, int&nbsp;column, int&nbsp;startOffset, int&nbsp;endOffset)
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></span></div>
 <div class="block"><p>A position in a script source: the source name, the 1-based line and column where a range starts, and the
-character offsets of the range.</p>
+character offsets of the range; or, for a problem of a whole source, the source name alone (<a href="#of(java.lang.String)"><code>of(String)</code></a>).</p>
 <p>Columns and offsets count UTF-16 code units, as Java strings do.</p>
 </div>
 <dl class="notes">
@@ -124,7 +126,8 @@ character offsets of the range.</p>
  int&nbsp;startOffset,
  int&nbsp;endOffset)</code></div>
 <div class="col-last even-row-color">
-<div class="block">Creates a source location.</div>
+<div class="block">Creates a source location: one with a position, or with a line, a column and offsets all 0, one without
+(<a href="#of(java.lang.String)"><code>of(String)</code></a>).</div>
 </div>
 </div>
 </section>
@@ -134,7 +137,7 @@ character offsets of the range.</p>
 <section class="method-summary" id="method-summary">
 <h2>Method Summary</h2>
 <div id="method-summary-table">
-<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab4" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab4', 3)" class="table-tab">Concrete Methods</button></div>
+<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab1" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab1', 3)" class="table-tab">Static Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab4" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab4', 3)" class="table-tab">Concrete Methods</button></div>
 <div id="method-summary-table.tabpanel" role="tabpanel" aria-labelledby="method-summary-table-tab0">
 <div class="summary-table three-column-summary">
 <div class="table-header col-first">Modifier and Type</div>
@@ -160,10 +163,23 @@ character offsets of the range.</p>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a hash code value for this object.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#line()" class="member-name-link">line</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#hasPosition()" class="member-name-link">hasPosition</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns whether the location has a position in its source: a line and a column, which only a location of
+<a href="#of(java.lang.String)"><code>of(String)</code></a> lacks.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#line()" class="member-name-link">line</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-line"><code>line</code></a> record component.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#of(java.lang.String)" class="member-name-link">of</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;sourceName)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">Returns a location that names the source <code>sourceName</code> and no position in it: where a host reports a problem
+of the whole source, or of something it names that is no source at all, such as a folder of its content
+(<code>skills/</code>).</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#sourceName()" class="member-name-link">sourceName</a>()</code></div>
@@ -175,10 +191,10 @@ character offsets of the range.</p>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-startOffset"><code>startOffset</code></a> record component.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Returns a string representation of this record class.</div>
+<div class="block">Returns the location in the form a diagnostic shows: <code>name:line:column</code>, or <code>name</code> alone without a position.</div>
 </div>
 </div>
 </div>
@@ -206,12 +222,13 @@ character offsets of the range.</p>
  int&nbsp;column,
  int&nbsp;startOffset,
  int&nbsp;endOffset)</span></div>
-<div class="block">Creates a source location.</div>
+<div class="block">Creates a source location: one with a position, or with a line, a column and offsets all 0, one without
+(<a href="#of(java.lang.String)"><code>of(String)</code></a>).</div>
 <dl class="notes">
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>sourceName</code> is <code>null</code></dd>
-<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>line</code> or <code>column</code> is less than 1, if <code>startOffset</code> is
-negative, or if <code>endOffset</code> is less than <code>startOffset</code></dd>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>line</code> or <code>column</code> is less than 1 and they are not both 0 with both
+offsets 0, if <code>startOffset</code> is negative, or if <code>endOffset</code> is less than <code>startOffset</code></dd>
 <dt>Since:</dt>
 <dd>0.1.0</dd>
 </dl>
@@ -227,16 +244,56 @@ negative, or if <code>endOffset</code> is less than <code>startOffset</code></dd
 <h2>Method Details</h2>
 <ul class="member-list">
 <li>
+<section class="detail" id="of(java.lang.String)">
+<h3>of</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="SourceLocation.html" title="class in be.imgn.script">SourceLocation</a></span>&nbsp;<span class="element-name">of</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;sourceName)</span></div>
+<div class="block">Returns a location that names the source <code>sourceName</code> and no position in it: where a host reports a problem
+of the whole source, or of something it names that is no source at all, such as a folder of its content
+(<code>skills/</code>). Its line, column and offsets are 0. The compiler never makes one: its diagnostics, an export's
+location and a trap's frames always have a position.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>sourceName</code> - the name of the source</dd>
+<dt>Returns:</dt>
+<dd>the location, without a position</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NullPointerException.html" title="class or interface in java.lang" class="external-link">NullPointerException</a></code> - if <code>sourceName</code> is <code>null</code></dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="hasPosition()">
+<h3>hasPosition</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">hasPosition</span>()</div>
+<div class="block">Returns whether the location has a position in its source: a line and a column, which only a location of
+<a href="#of(java.lang.String)"><code>of(String)</code></a> lacks.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd><code>true</code> if the location has a line and a column</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="toString()">
 <h3>toString</h3>
 <div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">toString</span>()</div>
-<div class="block">Returns a string representation of this record class. The representation contains the name of the class, followed by the name and value of each of the record components.</div>
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">toString</span>()</div>
+<div class="block">Returns the location in the form a diagnostic shows: <code>name:line:column</code>, or <code>name</code> alone without a position.</div>
 <dl class="notes">
 <dt>Specified by:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html#toString()" title="class or interface in java.lang" class="external-link">toString</a></code>&nbsp;in class&nbsp;<code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a></code></dd>
 <dt>Returns:</dt>
-<dd>a string representation of this object</dd>
+<dd>the location as text</dd>
+<dt>Since:</dt>
+<dd>0.1.0</dd>
 </dl>
 </div>
 </section>

@@ -102,8 +102,9 @@ into the VM; scripts cannot catch it. The VM stays usable afterwards.</p>
 <a href="TrapKind.html#FUNCTION_UNAVAILABLE"><code>TrapKind.FUNCTION_UNAVAILABLE</code></a> trap the module of the function that is not available), and the script stack
 trace, each frame with its position: line, column and offsets, as a <a href="Diagnostic.html" title="class in be.imgn.script"><code>Diagnostic</code></a> has. <a href="#diagnostic(java.lang.String)"><code>diagnostic(String)</code></a>
 gives the trap as a diagnostic at the innermost frame's position. Its Java stack trace also contains the script
-frames, with script source names and lines. The frames of a snippet name <code>&lt;snippet&gt;</code> as their module and
-function, and those of a module's top-level statements name the function <code>&lt;module initialiser&gt;</code>.</p>
+frames, with script source names and lines, unless its engine makes light traps, which have none
+(<a href="Engine.Builder.html#lightTraps(boolean)"><code>Engine.Builder.lightTraps(boolean)</code></a>). The frames of a snippet name <code>&lt;snippet&gt;</code> as their module and function,
+and those of a module's top-level statements name the function <code>&lt;module initialiser&gt;</code>.</p>
 </div>
 <dl class="notes">
 <dt>Since:</dt>
