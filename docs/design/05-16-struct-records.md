@@ -80,7 +80,7 @@ the record classes: it is the call site's type and the `invokedynamic` descripto
 `vec3` records, and a redefinition with another record class is another signature (5.9). Generated code builds the
 argument records before the `invokedynamic` and takes the result record apart after it, as for a Java method;
 `HostCallAdapter`'s `null` check covers record results. No VM state is involved, so an engine host function's single
-`ConstantCallSite` serves every VM, and `HostCallShapes` pre-links the shape erased with records as `Object`. On an
+`ConstantCallSite` serves every VM (each unit calls it through a call site of its own, 5.20.4), and `HostCallShapes` pre-links the shape erased with records as `Object`. On an
 engine builder, a host function may use the records declared or mapped before it; its signature is computed at
 `build()` against the engine's `JavaClasses` (the builder keeps a placeholder for its path until then), since each
 build makes new struct symbols. Host functions keep non-null types, so their records are plain structs.

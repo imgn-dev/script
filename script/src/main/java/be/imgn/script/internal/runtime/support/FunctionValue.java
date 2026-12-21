@@ -577,15 +577,17 @@ public final class FunctionValue extends Counted {
         return new AssertionError(message, poppedAt);
     }
 
-    /// Returns ` on line N`, the line of the innermost script frame of `poppedAt`, or an empty text if it has
-    /// none.
+    /// Returns ` on line N`, the line of the innermost script frame of `poppedAt`, a call site's method left out
+    /// (design 5.20.4), or an empty text if it has none.
     private static String poppedLine(@Nullable Throwable poppedAt) {
         if (poppedAt == null) {
             return "";
         }
         for (var element : poppedAt.getStackTrace()) {
             var loaderName = element.getClassLoaderName();
-            if (loaderName != null && loaderName.startsWith(ScriptStacks.LOADER_NAME_PREFIX)) {
+            if (loaderName != null
+                    && loaderName.startsWith(ScriptStacks.LOADER_NAME_PREFIX)
+                    && !element.getMethodName().startsWith(ScriptStacks.SITE_METHOD_PREFIX)) {
                 return " on line ".concat(Integer.toString(element.getLineNumber()));
             }
         }

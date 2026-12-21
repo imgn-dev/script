@@ -71,6 +71,13 @@ public final class ScriptStacks {
     /// The suffix of the name of an exported function's host bridge (milestone 4 design 8.3): `f$host` for `f`.
     public static final String HOST_BRIDGE_SUFFIX = "$host";
 
+    /// The prefix of the name of a call site's method in a generated class (design 5.20.4), its number following it:
+    /// a trap inside it shows at the line of the code that called it.
+    public static final String SITE_METHOD_PREFIX = "$site$";
+
+    /// The name of the public static method of a generated class that links its instructions (design 5.20.4).
+    public static final String LINK_METHOD_NAME = "$link";
+
     /// The prefix of the name of a map type's lookup helper (milestone 5 design 5.3), its number following it.
     public static final String FIND_HELPER_PREFIX = "$find$";
 
@@ -274,11 +281,12 @@ public final class ScriptStacks {
         return methodName.substring(0, methodName.length() - HOST_BRIDGE_SUFFIX.length());
     }
 
-    /// Returns whether `methodName` names a collection helper (milestone 5 design 5.3), or the start method of a
-    /// coroutine function (milestone 10 design 4.1): a trap inside it shows at the line of the code that called
-    /// it, the `start`.
+    /// Returns whether `methodName` names a collection helper (milestone 5 design 5.3), a call site's method
+    /// (design 5.20.4), or the start method of a coroutine function (milestone 10 design 4.1): a trap inside it
+    /// shows at the line of the code that called it, the `start` for a start method.
     private static boolean isHelperMethod(String methodName) {
         return methodName.endsWith(FunctionSymbol.START_METHOD_SUFFIX)
+                || methodName.startsWith(SITE_METHOD_PREFIX)
                 || methodName.startsWith(FIND_HELPER_PREFIX)
                 || methodName.startsWith(SLOT_HELPER_PREFIX)
                 || methodName.startsWith(EQUALS_HELPER_PREFIX)

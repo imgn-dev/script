@@ -15,7 +15,11 @@ snippet's class is `script.$snippet` in a loader named `script:<snippet>`, and t
 shape (5.5) `script.$linker` in `script:<linker>`; neither name is an identifier, so no module can have it.
 A snippet's class is initialised when it is installed, not at its first call, which a host function may make deep in
 a recursion (5.6). *(after M10)* So is a module's class, which has no static initialiser, before the handles on its
-methods are made, so that none carries an initialisation barrier its first call would replace (5.20.4). *(M4)* Each
+methods are made, so that none carries an initialisation barrier its first call would replace (5.20.4). The loader
+then links its unit's instructions once (`ScriptClassLoader.link()`): `Vm.prepare()` links the modules, a snippet's
+handle links its unit, and an engine's shared units and global bridges are linked when they are defined. It points
+every call site the unit links to at an empty handle, resolves the classes and strings the classes name, runs each
+class's `$link`, and restores the targets (5.20.4). *(M4)* Each
 struct global variable's bridge unit (5.16) is a class `script.$global` followed by a counter, in a loader of its
 own named `script:<global path>` (`script:<global world.spawn>`), whose linkage table holds the variable's cells.
 *(M6)* An engine's **adapter unit** for a host functional interface (5.12) is a class `script.$adapter` in a loader

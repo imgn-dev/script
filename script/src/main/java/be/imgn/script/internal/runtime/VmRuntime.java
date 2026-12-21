@@ -324,8 +324,9 @@ public final class VmRuntime {
     }
 
     /// Does ahead of time the one-time work of the VM's host paths (design 5.20): the process's host warm-up, the
-    /// first calls of the ticks' entry and of the scheduler's resumer, and the relinking of the snippet handles a
-    /// redefinition left stale.
+    /// first calls of the ticks' entry and of the scheduler's resumer, the linking of every instruction of the
+    /// installed modules ([ScriptClassLoader#link()]), and the relinking of the snippet handles a redefinition left
+    /// stale.
     ///
     /// @throws IllegalStateException if the VM is unusable
     public void prepare() {
@@ -333,6 +334,9 @@ public final class VmRuntime {
         HostWarmUp.ensureDone();
         preparableAdvanceEntry().prepare();
         resumer.prepare();
+        for (var module : modulesByName.values()) {
+            module.loader().link();
+        }
         snippets.prepare();
     }
 
@@ -1336,7 +1340,7 @@ public final class VmRuntime {
     /// Runs `action` as the transaction that began; in a timed VM, as the entry point `transaction`, whose code
     /// belongs to no module until its action enters one (milestone 9 design 4.1, 4.2).
     private void runTransaction(Runnable action) {
-        var timer = entryState.timer();
+        var timer = entryState.activeTimer();
         if (timer == null) {
             Transaction.run(entryState, roots(), action);
             return;
@@ -1368,6 +1372,21 @@ public final class VmRuntime {
     /// @throws IllegalStateException if the engine is not timed
     public void resetTimings() {
         requireTimer().reset();
+    }
+
+    /// Turns this VM's timing on, or off if `on` is `false`, between calls; turning it off in a VM of an untimed
+    /// engine does nothing.
+    ///
+    /// @throws IllegalStateException if it is turned on in a VM of an untimed engine, or during a call
+    public void timing(boolean on) {
+        entryState.requireBetweenCalls("a VM's timing can be turned on or off only between calls into it");
+        if (entryState.timer() == null) {
+            if (on) {
+                throw new IllegalStateException("timing needs an engine built with timing(true)");
+            }
+            return;
+        }
+        entryState.setTiming(on);
     }
 
     private Timer requireTimer() {

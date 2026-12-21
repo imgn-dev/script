@@ -78,6 +78,8 @@ public final class EventBridgeCompiler {
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("the event bridge unit defines no raiser", exception);
         }
+        // Shared by the engine's VMs: linked before any of them can run its code (design 5.20.4).
+        loader.link();
         return raisers;
     }
 

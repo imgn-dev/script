@@ -47,8 +47,10 @@ import java.util.TreeSet;
 /// - a method of the class's own that a cycle of its direct calls reaches, or that is reachable other than by a
 ///   direct call (public, or taken as a method handle), is metered. The helpers of collection types
 ///   (`$equals$n`, `$text$n`, `$find$n`, `$slot$n`) are exempt: their loops charge per element, and those of
-///   equality and text form charge their own depth; so is the module initialiser `$initialize` that only calls its
-///   parts.
+///   equality and text form charge their own depth; so are a call site's method (`$site$n`), which stands for
+///   its `invokedynamic` and is no more counted than that instruction's own frames were, `$link`
+///   and its parts, which run only to link the class's instructions (design 5.20.4), and the module initialiser
+///   `$initialize` that only calls its parts.
 public final class MeteringAudit {
 
     private static final ClassDesc METER = Meter.class.describeConstable().orElseThrow();
@@ -63,7 +65,8 @@ public final class MeteringAudit {
 
     private static final int SLOT_BYTES = 8;
 
-    private static final List<String> HELPER_PREFIXES = List.of("$equals$", "$text$", "$find$", "$slot$");
+    private static final List<String> HELPER_PREFIXES =
+            List.of("$equals$", "$text$", "$find$", "$slot$", "$site$", "$link");
 
     private static final String INITIALIZER = "$initialize";
 

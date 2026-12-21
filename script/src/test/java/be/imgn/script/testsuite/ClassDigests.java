@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
 /// writer keeps every line the file has, adds the keys it lacks, and fails on a key the run met with another
 /// digest, so no key ever carries two. It is never regenerated: a changed class fails until a step removes its
 /// lines on purpose: the step that gave every method a `CharacterRangeTable` (design 5.6) removed the lines of the
-/// suite files' classes and wrote them again.
+/// suite files' classes and wrote them again, and the step that gave every class its call sites' methods and its
+/// `$link` (design 5.20.4) removed every line and wrote them all again.
 final class ClassDigests {
 
     /// The system property naming the file to write.

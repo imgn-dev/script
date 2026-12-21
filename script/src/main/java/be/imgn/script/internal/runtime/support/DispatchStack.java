@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime.support;
 
 import be.imgn.script.internal.runtime.Timer;
 import java.util.Arrays;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// The records of a VM's running event dispatches that need one, innermost last (milestone 8 design ED2). A
@@ -55,7 +56,10 @@ public final class DispatchStack {
     private final @Nullable Meter meter;
 
     /// The VM's timer, `null` in a VM of an untimed engine (milestone 9 design 4.3).
-    private final @Nullable Timer timer;
+    private final @Nullable Timer vmTimer;
+
+    /// The VM's timer while its timing is on, `null` while it is off or in a VM of an untimed engine.
+    private @Nullable Timer timer;
 
     private int[] depths = new int[INITIAL_RECORDS];
 
@@ -135,12 +139,25 @@ public final class DispatchStack {
     /// `null` if its engine is untimed.
     public DispatchStack(@Nullable Meter meter, @Nullable Timer timer) {
         this.meter = meter;
+        this.vmTimer = timer;
         this.timer = timer;
     }
 
-    /// Returns the VM's timer, `null` if its engine is untimed.
+    /// Returns the VM's timer, `null` if its engine is untimed, whether its timing is on or off.
+    public @Nullable Timer vmTimer() {
+        return vmTimer;
+    }
+
+    /// Returns the VM's timer while its timing is on, `null` while it is off or if its engine is untimed.
     public @Nullable Timer timer() {
         return timer;
+    }
+
+    /// Turns the VM's timing on, or off if `on` is `false`, between calls; the VM's engine is timed.
+    public void setTiming(boolean on) {
+        var running = Objects.requireNonNull(vmTimer);
+        running.setRunning(on);
+        timer = on ? running : null;
     }
 
     /// Adds `registry`, a registry of the VM, whose attention field the disabled modules count in.
@@ -501,8 +518,8 @@ public final class DispatchStack {
             moduleNames = Arrays.copyOf(moduleNames, Math.max(moduleIndex + 1, moduleNames.length * 2));
         }
         moduleNames[moduleIndex] = name;
-        if (timer != null) {
-            timer.nameModule(moduleIndex, name);
+        if (vmTimer != null) {
+            vmTimer.nameModule(moduleIndex, name);
         }
     }
 

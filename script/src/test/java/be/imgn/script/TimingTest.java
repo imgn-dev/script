@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.internal.runtime.support.Meter;
@@ -230,6 +231,63 @@ class TimingTest {
         assertThat(reset).isEmpty();
         assertThat(vm.moduleTimings()).containsExactly(new Timing("combat", 1, 4, 0, 0));
         assertThat(vm.entryPointTimings()).containsExactly(new Timing("function combat.update", 1, 4, 0, 0));
+    }
+
+    /// A VM's timing starts on and can be turned off and on between calls: only the calls made while it is on are
+    /// counted and timed, those of a handle made while it was off included, and a raise and a transaction while it
+    /// is off charge nothing either.
+    @Test
+    void onlyTheCallsMadeWhileTimingIsOnAreCounted() {
+        var vm = timedVm(Engine.builder().declareEvent(EVENT, ScriptType.I32));
+        vm.load(Source.of("combat.script", """
+                export fn update(n: i32) { host.tick(n); }
+                on entity.hit(n) { host.tick(n); }
+                """));
+        vm.resetTimings();
+        var update = vm.function("combat", "update", IntConsumer.class);
+        update.accept(1);
+
+        vm.timing(false);
+        vm.timing(false);
+        update.accept(2);
+        vm.call("combat", "update", 4);
+        var offHandle = vm.function("combat", "update", IntConsumer.class);
+        offHandle.accept(8);
+        vm.raise(EVENT, 16);
+        vm.transaction(() -> update.accept(32));
+        var whileOff = vm.entryPointTimings();
+        vm.timing(true);
+        offHandle.accept(64);
+        vm.raise(EVENT, 128);
+
+        assertThat(whileOff).containsExactly(new Timing("function combat.update", 1, 1, 0, 0));
+        assertThat(vm.entryPointTimings())
+                .containsExactly(
+                        new Timing("function combat.update", 2, 65, 0, 0),
+                        new Timing("event entity.hit", 1, 128, 0, 0));
+        assertThat(vm.moduleTimings()).containsExactly(new Timing("combat", 3, 193, 0, 0));
+    }
+
+    /// A VM of an untimed engine accepts its timing turned off, which it is, but not on; no VM's timing changes
+    /// during a call.
+    @Test
+    void timingIsTurnedOnOnlyInATimedEngineAndOnlyBetweenCalls() {
+        var untimed = Engine.create().newVm(_ -> {});
+        untimed.timing(false);
+        assertThatThrownBy(() -> untimed.timing(true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("timing needs an engine built with timing(true)");
+
+        var vm = timedVm(Engine.builder());
+        vm.defineFunction("host.off", Runnable.class, () -> vm.timing(false));
+        vm.load(Source.of("combat.script", "export fn run() { host.off(); }"));
+        vm.resetTimings();
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.call("combat", "run"));
+
+        assertThat(trap.getCause())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("a VM's timing can be turned on or off only between calls into it");
+        assertThat(vm.entryPointTimings()).containsExactly(new Timing("function combat.run", 1, 0, 0, 0));
     }
 
     @Test

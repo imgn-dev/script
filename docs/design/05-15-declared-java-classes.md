@@ -134,20 +134,22 @@ descriptor (a field's type for a field), and as type the handle's with each clas
 bootstrap finds the owner through the calling class's loader (which resolves only the engine's classes), then the
 member's handle through the owner's lookup, else that of a type its signature names, else the public lookup; refuses a
 member that is neither public nor a record's canonical constructor; adapts it to the carriers; and returns a
-`ConstantCallSite`, so the JIT compiles the call as a direct one. Routed this way are every member of such a class, a
+`MutableCallSite` of the unit's own, never retargeted but by `Vm.prepare()` while it links the unit (5.20.4), so the JIT
+compiles the call as a direct one. Routed this way are every member of such a class, a
 member of a public class whose signature names a declared class or struct record that needs a lookup
 (`HostLookups.isHostMember`), the canonical constructor and accessors of a record that needs one or has a component
 that does (`isHostRecord`), and the type tests and enum constants of patterns. A public type keeps its direct
 instructions, its code and speed unchanged. When the builder has lookups, `build()` finds every routed handle once, so
-an engine whose lookups cannot reach one fails to build, and keeps it per member for the bootstraps; the first run of
-each instruction still runs its bootstrap and links its call site, at the depth it runs. Since the verifier would not
+an engine whose lookups cannot reach one fails to build, and keeps it per member for the bootstraps; each instruction
+runs its bootstrap and links its call site when `Vm.prepare()` links the module (5.20.4), or at its first run before
+that, at the depth it runs. Since the verifier would not
 pass an `Object` where a class is expected, `build()` refuses (`IllegalStateException`) a class opened through a lookup
 that extends a declared class generated code names directly; one that implements a declared interface is fine, the
 verifier treating interfaces as `Object`.
 
 At the host's side, values of such types cross typed by their Java classes (5.5, 5.16, 5.19): a call site typed by them
-that generated code calls through `Linkage.callSite` is called through a constant call site over its dynamic invoker
-adapted to the carriers, the host call sites of exported functions (`HostCalls.exportedCalls`) and the raisers of
+that generated code calls through `Linkage.callSite` is called through a call site of the unit's own over its dynamic
+invoker adapted to the carriers, the host call sites of exported functions (`HostCalls.exportedCalls`) and the raisers of
 events (`EventBridgeCompiler`) are adapted to the Java classes, and adapters and global bridges are found with their
 carrier types. A host interface that is not public is accepted when a lookup opens it, its method found through that
 lookup (`HostInterfaces`), and its instances are made by `InterfaceProxies`: a proxy of `MethodHandleProxies` for a

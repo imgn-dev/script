@@ -220,6 +220,8 @@ public final class AdapterUnits {
                 List.of(new GeneratedClass(CLASS_NAME, classBytes)),
                 List.of(),
                 javaClasses.reachableClasses());
+        // Shared by the engine's VMs: linked before any of them can run its code (design 5.20.4).
+        loader.link();
         try {
             // Initialised here, so that the first conversion deep in a script initialises no class (design 4).
             var adapterClass = Class.forName(CLASS_NAME, true, loader);

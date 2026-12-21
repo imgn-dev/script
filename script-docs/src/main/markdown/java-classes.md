@@ -248,7 +248,7 @@ print("${lair.name()} holds ${loot.gold} gold and a ${loot.item}"); // expect: c
 `lookup` may be called several times, once per package, and the lookup must be the full one `MethodHandles.lookup()`
 returns. A class must come after a lookup that reaches it; a record is checked when the engine is built. Host functions
 and the interfaces of `vm.function`, `vm.event` and `vm.snippet` accept the opened types too. Scripts reach these types
-through method handles the engine finds when it is built, in constant call sites the JIT compiles as direct calls;
+through method handles the engine finds when it is built, in call sites the JIT compiles as direct calls;
 public classes keep their plain JVM instructions. Without a lookup that reaches it, a class that is not public is
 refused, and the message says so.
 

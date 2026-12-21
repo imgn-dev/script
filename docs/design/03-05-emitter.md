@@ -57,7 +57,10 @@ restore or a reload runs the initialisers of new variables alone (5.13); an init
 emitted inline instead, since no store could follow it. Script stack traces show the `$initialize` and `$init$`
 methods as `<module initialiser>`. A read of a module or global variable is an `ldc` of the cell's dynamic constant
 and an `invokevirtual` of its `get`, a write the same with `set` (5.2); a call of a host function is an
-`invokedynamic` (5.5); a call of `random` loads the generator's constant and calls its method. Dynamic constants and
+`invokedynamic` (5.5); a call of `random` loads the generator's constant and calls its method. *(after M10)* Every
+`invokedynamic` stands in a private static method `$site$n` of its own, which the code calls with `invokestatic`, and
+every class has a public static method `$link` that loads its dynamic constants and calls each `$site$n` with default
+arguments, so that `Vm.prepare()` links every instruction without running script code (`LinkSites`, 5.20.4). Dynamic constants and
 call sites are named after the script name with `.` replaced by `$` (`character$current$MOD`), which class-file
 names allow and script identifiers never contain. A snippet compiles to a class `script.$snippet` with one public
 static method `$snippet` returning its result (5.10). *(M4)* A compound module variable is one cell per scalar, each its

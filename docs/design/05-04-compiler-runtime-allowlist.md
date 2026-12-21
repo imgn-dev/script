@@ -60,6 +60,7 @@ descriptor:
 | `DeterministicRandom.nextI32(I)I`, `nextF32()F`, `rangeI32(II)I`, `rangeF32(FF)F` | `random` ([language 14.5](../language/14-standard-library.md)) | M2 |
 | `Linkage.callSite(Lookup, String, MethodType, int)CallSite` (bootstrap only) | host function calls (5.5) | M2 |
 | `Linkage.hostMember(Lookup, String, MethodType, int, String, String, String)CallSite` (bootstrap only) | the members of the types opened through a lookup, and the members whose signatures name them (5.15) | after M10 |
+| `Linkage.emptyHandle(Lookup, String, Class, String)MethodHandle` (bootstrap only) | the empty handle `$link` calls for each type of `invokeExact` a class makes, named by its descriptor as a string, since a class may load no `MethodType` (5.20.4) | after M10 |
 | `Strings.equalsNullable(String, String)Z`       | `==` on `string?` ([language 6.3](../language/06-expressions.md))                          | M3        |
 | `ReferenceCell.get()Object`, `set(Object)V`     | module and global variables of Java class, nullable and opaque types (5.2) | M3 |
 | `JavaBoundary.trap(Exception)Exception`         | the handler of every Java call (5.6)                         | M3        |

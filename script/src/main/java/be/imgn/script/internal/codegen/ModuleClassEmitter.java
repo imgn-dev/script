@@ -102,7 +102,7 @@ public final class ModuleClassEmitter {
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
     static byte[] build(String className, String unit, JavaClasses javaClasses, Consumer<ClassBuilder> classBody) {
         try {
-            return classFileApi(javaClasses).build(ClassDesc.of(className), classBody);
+            return LinkSites.build(classFileApi(javaClasses), ClassDesc.of(className), classBody);
         } catch (IllegalArgumentException exception) {
             // The Class-File API reports dead code and JVM limits with the same exception type; only its message
             // tells them apart. Dead code is a compiler bug, which must not pass for a module that is too large.

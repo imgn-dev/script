@@ -208,8 +208,8 @@ what the script wrote before it stays, and the VM stays usable. The [errors](err
 
 A handle is prepared as it is made: the JDK's one-time work for its first calls is done then, which takes a fraction
 of a millisecond, so a game takes its handles while it loads. Once its modules are loaded and its handles taken, it
-calls `vm.prepare()`, which prepares `vm.advance`, snippet handles a reload made stale, and the game's conversions
-and saves, so that the first frames run what the later ones run ([performance](performance.md#preparing)). A call
+calls `vm.prepare()`, which links every instruction of the loaded modules and prepares `vm.advance`, snippet handles a
+reload made stale, and the game's conversions and saves, so that the first frames run what the later ones run ([performance](performance.md#preparing)). A call
 through a handle of numbers, strings and records allocates nothing on the JVM's heap; a struct it returns is a new
 record ([performance](performance.md#no-allocation-per-step)).
 

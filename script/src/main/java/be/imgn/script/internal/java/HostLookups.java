@@ -1,8 +1,6 @@
 package be.imgn.script.internal.java;
 
 import be.imgn.script.internal.runtime.support.Linkage;
-import java.lang.invoke.CallSite;
-import java.lang.invoke.ConstantCallSite;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.MethodHandles;
@@ -24,10 +22,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Such a type **needs a lookup** ([#needsLookup(Class)]). Generated code holds its values as [Object], its
 /// **carrier** ([#carrierOf(Class)]), in descriptors, locals and stack map frames, and reaches it only through
-/// `invokedynamic` instructions whose bootstrap is `Linkage.hostMember` ([#callSite]): a member of the type, or of
+/// `invokedynamic` instructions whose bootstrap is `Linkage.hostMember` ([#target]): a member of the type, or of
 /// another class whose descriptor names it, a record's canonical constructor or accessor, an enum constant or a type
-/// test. The bootstrap gives a [ConstantCallSite] whose target is the member's handle, found through the lookup
-/// that opened the type and adapted to the carriers, so the JIT inlines it as it would a direct call. Every other
+/// test. The bootstrap gives a call site whose target is the member's handle, found through the lookup that opened
+/// the type and adapted to the carriers, so the JIT inlines it as it would a direct call. Every other
 /// type keeps the direct instructions.
 ///
 /// A type is opened by the first lookup of an engine builder that can access it ([#find]), which this class then
@@ -295,14 +293,14 @@ public final class HostLookups {
         return owner.getName() + "." + name + memberType.toMethodDescriptorString();
     }
 
-    /// Returns the call site of the `invokedynamic` of a host member in the class of `lookup`, whose type is `type`
-    /// ([#handleOf(int, Class, String, MethodType)]): the owner is found by its binary name through that class's
-    /// loader, which resolves only the classes of the class's engine, and the member's own type from the
-    /// descriptor `descriptor`, a field's type for a field, through the owner's loader.
+    /// Returns the target of the call site of the `invokedynamic` of a host member in the class of `lookup`, whose
+    /// type is `type` ([#handleOf(int, Class, String, MethodType)]): the owner is found by its binary name through
+    /// that class's loader, which resolves only the classes of the class's engine, and the member's own type from
+    /// the descriptor `descriptor`, a field's type for a field, through the owner's loader.
     ///
     /// @throws ClassNotFoundException if the class's loader cannot see the owner
     /// @throws IllegalStateException if the member cannot be reached, or its handle's type is not `type`
-    public static CallSite callSite(
+    public static MethodHandle target(
             MethodHandles.Lookup lookup, MethodType type, int kind, String owner, String name, String descriptor)
             throws ClassNotFoundException {
         var ownerClass = Class.forName(owner, false, lookup.lookupClass().getClassLoader());
@@ -314,7 +312,7 @@ public final class HostLookups {
             throw new IllegalStateException("the host member " + describe(ownerClass, name, memberType)
                     + " has the type " + handle.type() + ", not " + type);
         }
-        return new ConstantCallSite(handle);
+        return handle;
     }
 
     /// What this class keeps for a type: the lookup that opened it, if any, and the handles of its host members.

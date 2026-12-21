@@ -104,15 +104,13 @@ how much each row allocates; each "nothing" is checked by the project's tests.
 The first calls through a handle do one-time work inside the JDK: linking the call, and at the 128th call compiling
 code of its own for the handle, which generates classes. Handles from `vm.function`, `vm.event` and `vm.snippet` do it
 as they are made, without running anything, so take them once, while the game loads. `vm.prepare()` does the rest: it
-prepares `vm.advance` and the resumes of coroutines, relinks snippet handles that a redefinition or a reload made
-stale, and runs once per process the game's conversions, saves and restores. Call it after loading, and again after a
-reload.
+links every instruction of the loaded modules, whatever branch it lies in, without running any script code or calling
+the game; prepares `vm.advance` and the resumes of coroutines; relinks snippet handles that a redefinition or a reload
+made stale; and runs once per process the game's conversions, saves and restores. Call it after loading, and again
+after a reload or after loading more modules.
 
-Three things stay with the frames, and none allocates more than once:
+After it, the first run of a script function allocates no more than the next ones. Two things stay with the frames:
 
-- **The first run of each instruction** of script code that calls the game, another module or a snippet's constants
-  links it: a few hundred bytes, once, and no class. Run a frame while loading to have the first played frame like the
-  others.
 - **The 128th call** of each script function called from the game, of each event handler, of each coroutine and of
   each lambda Java calls makes the JDK compile code for it: a class or two, once per function.
 - **The JIT** compiles the game's code and the scripts' as it sees fit.

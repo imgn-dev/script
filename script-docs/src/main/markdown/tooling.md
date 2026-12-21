@@ -293,7 +293,10 @@ A module is charged for everything its code calls, other modules' functions and 
 figures answer "which mod slows the frame". `vm.entryPointTimings()` answers "which call from the game": each
 exported function, event and initialiser called from Java. Timing reads the clock twice per call from the game, and
 once per event handler: about 45 ns more per call, and 380 ns more for a raise to ten handlers on the milestone 9
-benchmarks. That is cheap enough for a development build; a release build leaves it off and pays nothing.
+benchmarks. That is cheap enough for a development build; a release build leaves it off and pays nothing. A VM of a
+timed engine starts timed; `vm.timing(false)` turns its timing off between calls, and `vm.timing(true)` back on, so a
+game can time only the frames it profiles: a VM whose timing is off pays nothing either, and the figures count only
+the calls made while it was on.
 
 ## A Java debugger
 

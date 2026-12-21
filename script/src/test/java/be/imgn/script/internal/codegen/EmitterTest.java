@@ -41,7 +41,7 @@ import org.junit.jupiter.api.Test;
 class EmitterTest {
 
     @Test
-    void theModuleClassIsAPublicFinalJava25ClassWithOnlyItsInitializer() {
+    void theModuleClassIsAPublicFinalJava25ClassWithOnlyItsInitializerAndLink() {
         var model = compile("print(1);");
 
         assertThat(model.thisClass().asInternalName()).isEqualTo("script/test");
@@ -51,7 +51,7 @@ class EmitterTest {
         assertThat(model.fields()).isEmpty();
         assertThat(model.methods())
                 .extracting(method -> method.methodName().stringValue())
-                .containsExactly("$initialize");
+                .containsExactly("$initialize", "$link");
     }
 
     @Test
@@ -391,7 +391,8 @@ class EmitterTest {
 
     /// A host function call is an `invokedynamic` named after the function's path with each `.` replaced by `$`
     /// (plan amendment 1), whose type is the function's JVM type and whose bootstrap method is `Linkage.callSite`
-    /// with the index of the function's linkage entry (design 4.1).
+    /// with the index of the function's linkage entry (design 4.1). It stands in the call site's method `$site$1`,
+    /// which each call of the function calls and `$link` calls with default arguments (design 5.20.4).
     @Test
     void aDottedHostFunctionCallIsAnInvokedynamicNamedWithDollars() {
         var globals = new GlobalState();
@@ -411,14 +412,16 @@ class EmitterTest {
         assertThat(result.linkage())
                 .containsExactly(
                         new LinkageRequest.GlobalFunction("dice.roll", signature), new LinkageRequest.Services());
-        var callSites = method(model, "twice")
+        assertThat(calledMethods(model, "twice")).containsExactly("$site$1", "$site$1");
+        assertThat(calledMethods(model, "$link")).containsExactly("$site$1");
+        var callSites = method(model, "$site$1")
                 .code()
                 .orElseThrow()
                 .elementStream()
                 .filter(InvokeDynamicInstruction.class::isInstance)
                 .map(element -> ((InvokeDynamicInstruction) element).invokedynamic())
                 .toList();
-        assertThat(callSites).hasSize(2);
+        assertThat(callSites).hasSize(1);
         for (var callSite : callSites) {
             assertThat(callSite.name().stringValue()).isEqualTo("dice$roll");
             assertThat(callSite.typeSymbol().descriptorString()).isEqualTo("(ILjava/lang/String;)I");
@@ -511,6 +514,19 @@ class EmitterTest {
                 .filter(method -> method.methodName().equalsString(name))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    /// Returns the names of the methods of its own class that the method `name` of `model` calls, in order.
+    private static List<String> calledMethods(ClassModel model, String name) {
+        return method(model, name)
+                .code()
+                .orElseThrow()
+                .elementStream()
+                .filter(InvokeInstruction.class::isInstance)
+                .map(InvokeInstruction.class::cast)
+                .filter(invoke -> invoke.owner().equals(model.thisClass()))
+                .map(invoke -> invoke.name().stringValue())
+                .toList();
     }
 
     private static List<Opcode> opcodes(MethodModel method) {

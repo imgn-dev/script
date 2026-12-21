@@ -177,6 +177,7 @@ stores, and comparing at the end of the operation handles transaction rollbacks 
 
 ```java
 var engine = Engine.builder().timing(true).build();   // off by default
+vm.timing(false);         // a VM's timing starts on; off and on again between calls
 vm.moduleTimings();       // every module charged, in installation order
 vm.entryPointTimings();   // every entry point called, in first-use order
 vm.resetTimings();
@@ -185,7 +186,12 @@ vm.resetTimings();
 
 Timing is an **engine setting**: its code is chosen when a VM's handles and registries are built, so a VM of an
 untimed engine runs exactly the paths it runs without the feature. The three methods throw `IllegalStateException` in
-an untimed engine. Figures accumulate from the VM's creation or the last `resetTimings()`; a host wanting figures per
+an untimed engine. *(after M10)* Within a timed engine, each VM can turn its timing off and on between calls
+(`Vm.timing(boolean)`): it starts on, as `timing(true)` has always promised, and a host turns it off where it wants
+no figures and no cost, for a VM of a test or a tool, say. Off, its calls are neither timed nor counted and the
+figures keep what the calls made while it was on. `Vm.timing(true)` throws `IllegalStateException` in an untimed
+engine, as the three methods do, while `timing(false)` there does nothing, the VM's timing being off already; a call
+during a call into the VM throws, so that no entry begins timed and ends untimed. Figures accumulate from the VM's creation or the last `resetTimings()`; a host wanting figures per
 frame subtracts two snapshots. A module is timed by name: a reload, or a removal and a new installation, keep its
 figures. A save carries no figures: a restored VM reports what it consumed since its creation, a restore's
 initialisers of variables the save lacks under `initializer combat`. Steps and bytes are those of the meter's budgets,
@@ -213,7 +219,8 @@ a handler. Exclusive time per module would need a wrapper on every cross-module 
 which 5.5 keeps unwrapped; it is not offered.
 
 **Mechanism.** `internal.runtime.Timer`, one per VM of a timed engine, held by the VM's `DispatchStack` (`null`
-otherwise, and `HostEntryState.timer()` reads it there): accounts by module id (a dense id per module name, mapped from
+otherwise, and `HostEntryState.timer()` reads it there; `activeTimer()` reads the same timer while the VM's timing is
+on, `null` while it is off, for the run-time checks of dispatches and transactions): accounts by module id (a dense id per module name, mapped from
 each module index as `ModuleFaults` gives it, through `DispatchStack.nameModule`) and by entry-point id, a stack of the
 modules to return to, a `LongSupplier` clock (`System::nanoTime`; `RuntimeHooks.clock` lets a test give its own), and
 the meter, if any. At each change of module it **charges** the module it leaves with the time since the last charge
@@ -228,9 +235,12 @@ and with the steps and bytes left in the meter's running share that decreased si
   `Timer.enterEntry` (or `enterCallback`) returns the depth of the timer's stack it found, pushes the current module
   and switches to the owner's, if any; `exitEntry` charges and restores that depth however the entry ends, which also
   ends the timer's part of any dispatch a throwable left inside it. The outermost entry (depth 0) then charges its entry
-  point with everything charged since it began. A transaction is not a host entry: `VmRuntime.transaction` enters and
+  point with everything charged since it began. The layer stands behind `MethodHandles.guardWithTest` on the timer's
+  switch, a `MutableCallSite` whose target is a constant `true` or `false` (`Timer.onTest`, `setRunning`): the JIT
+  folds the test, so a VM whose timing is off runs the entry without its layer, and turning it on or off recompiles
+  the entries once. A transaction is not a host entry: `VmRuntime.transaction` enters and
   exits the timer around it, after the transaction's share was granted.
-- **Dispatches.** `EventRegistry` has a final flag `recording`, set when the VM is metered or timed: `snapshot()` pushes
+- **Dispatches.** `EventRegistry` has a final flag `recording`, set when the VM is metered or its engine timed: `snapshot()` pushes
   the dispatch's record when it is set (the meter's depth only with a meter), and `isFast()` is false, so every handler
   takes the attended path; an unmetered, untimed dispatch tests the one final field. `DispatchStack.push` begins the
   dispatch on the timer and records the timer's depth; before each handler, `DispatchStack.attend` charges, lets a
@@ -250,7 +260,9 @@ and with the steps and bytes left in the meter's running share that decreased si
 **Cost.** Untimed: none. Handles, registries and the dispatch stack are chosen when built; the dispatch's test of the
 final `recording` field takes the place of a test of the meter. Timed: two clock reads per outermost host entry, one per
 nested entry and per handler, and the attended dispatch path; measured in milestone 9's step 5
-(`CallOverhead.scriptTimed`, `Event.scriptDispatchTimed`). `System.nanoTime` is read on the host side only: no script
+(`CallOverhead.scriptTimed`, `Event.scriptDispatchTimed`). *(after M10)* A VM of a timed engine whose timing is off costs
+what an untimed one does: `CallOverheadBenchmark.scriptTimingOff` 3.9 ns, `script` 3.8 ns (within the error), against
+50.7 ns timed; its dispatches still take the attended path, the registries' flag being final. `System.nanoTime` is read on the host side only: no script
 reads it, so determinism (5.14) is untouched. The timer runs no host or script code between a call and its register
 reads (4.1): it acts at host entries and before handlers only.
 
@@ -258,7 +270,8 @@ reads (4.1): it acts at host entries and before handlers only.
 entry-point kind, a host raise to handlers of three modules, a script raise, callbacks outside and inside a call,
 calls of another module's function, nested entries, the reset, a trapping call, a dispatch a trap ends, a reload; and,
 in a metered engine, steps and bytes equal to the least budget under which the same call does not trap, for a call, a
-granting host raise and a script raise. `TimingSwitchTest`: an untimed, unmetered VM has no timer and its dispatches
+granting host raise and a script raise; a VM's timing turned off and on, counting only the calls made while it is on,
+and its refusals in an untimed engine and during a call. `TimingSwitchTest`: an untimed, unmetered VM has no timer and its dispatches
 keep no record; a timed VM's dispatches all keep one.
 
 #### 5.18.4 Console

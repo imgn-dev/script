@@ -17,7 +17,7 @@ import org.openjdk.jmh.annotations.Warmup;
 
 /// The cost of calling a tiny script function from Java: through an entry point of `Vm.function`, against a direct
 /// call of a Java static method and a call of that method through the same kind of method-handle proxy; and through
-/// the same entry point in a VM of a timed engine.
+/// the same entry point in a VM of a timed engine, with its timing on and off.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -64,6 +64,13 @@ public class CallOverheadBenchmark {
         return timed.function().add(left, right);
     }
 
+    /// The script function, in a VM of a timed engine whose timing is off (`Vm.timing(false)`): it must cost what
+    /// [#script()] costs.
+    @Benchmark
+    public int scriptTimingOff(TimingOffScript timingOff) {
+        return timingOff.function().add(left, right);
+    }
+
     /// The Java method, called directly.
     @Benchmark
     public int javaDirect() {
@@ -87,6 +94,24 @@ public class CallOverheadBenchmark {
         private final Addition function = Scripts.loaded(
                         Scripts.builder().timing(true).build(), "calls", SCRIPT)
                 .function("calls", "add", Addition.class);
+
+        Addition function() {
+            return function;
+        }
+    }
+
+    /// The script function loaded in a VM of a timed engine, whose timing is turned off.
+    @State(Scope.Benchmark)
+    public static class TimingOffScript {
+
+        private final Addition function;
+
+        /// Loads the script and turns the VM's timing off.
+        public TimingOffScript() {
+            var vm = Scripts.loaded(Scripts.builder().timing(true).build(), "calls", SCRIPT);
+            vm.timing(false);
+            function = vm.function("calls", "add", Addition.class);
+        }
 
         Addition function() {
             return function;

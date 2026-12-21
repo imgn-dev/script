@@ -126,7 +126,7 @@ public final class VmEvents {
         }
         // A timed VM charges what the dispatch consumed before the share changes, and reads the new share after
         // (milestone 9 design 4.3); the listener's own consumption goes to the handler's module, which trapped.
-        var timer = entryState.timer();
+        var timer = entryState.activeTimer();
         if (timer != null) {
             timer.charge();
         }

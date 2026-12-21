@@ -160,6 +160,14 @@ public final class CompilerRuntime {
                     CD_String),
             MemberKind.BOOTSTRAP_METHOD);
 
+    /// The bootstrap of the dynamic constants of the empty handles through which a class's `$link` method links its
+    /// `invokeExact` calls (design 5.20.4); only valid as a bootstrap method.
+    public static final RuntimeMember LINKAGE_EMPTY_HANDLE = new RuntimeMember(
+            LINKAGE,
+            "emptyHandle",
+            MethodTypeDesc.of(CD_MethodHandle, CD_MethodHandles_Lookup, CD_String, CD_Class, CD_String),
+            MemberKind.BOOTSTRAP_METHOD);
+
     public static final RuntimeMember VM_SERVICES_PRINT =
             new RuntimeMember(VM_SERVICES, "print", MethodTypeDesc.of(CD_void, CD_String), MemberKind.INSTANCE_METHOD);
 
@@ -1162,6 +1170,7 @@ public final class CompilerRuntime {
                             LINKAGE_ENTRY,
                             LINKAGE_CALL_SITE,
                             LINKAGE_HOST_MEMBER,
+                            LINKAGE_EMPTY_HANDLE,
                             VM_SERVICES_PRINT,
                             TEXT_FORM_OF_I32,
                             TEXT_FORM_OF_I64,

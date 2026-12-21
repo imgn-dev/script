@@ -1436,7 +1436,9 @@ public final class Engine {
         /// reports how much time, and in a metered engine how many steps and allocated bytes of its budgets,
         /// each module and each entry point consumed ([Vm#moduleTimings()], [Vm#entryPointTimings()]). Timing
         /// reads the clock twice per call from the host and once per event handler: it is cheap enough to
-        /// leave on in development builds; an engine without it pays nothing for it.
+        /// leave on in development builds; an engine without it pays nothing for it. Each VM starts with its
+        /// timing on, and the host can turn it off and on again between calls ([Vm#timing(boolean)]): a VM
+        /// whose timing is off pays nothing for it either.
         ///
         /// @param timing whether the engine's VMs time their modules and entry points
         /// @return this builder

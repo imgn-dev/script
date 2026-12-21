@@ -170,10 +170,22 @@ final class HostEntryState {
         return meter;
     }
 
-    /// Returns the VM's timer, `null` in a VM of an untimed engine (milestone 9 design 4.3): its dispatches' timer.
+    /// Returns the VM's timer, `null` in a VM of an untimed engine (milestone 9 design 4.3): its dispatches' timer,
+    /// whether the VM's timing is on or off.
     @Nullable
     Timer timer() {
+        return dispatches.vmTimer();
+    }
+
+    /// Returns the VM's timer while its timing is on, `null` while it is off or in a VM of an untimed engine.
+    @Nullable
+    Timer activeTimer() {
         return dispatches.timer();
+    }
+
+    /// Turns the VM's timing on, or off if `on` is `false`, between calls: the timer's guard and its dispatches.
+    void setTiming(boolean on) {
+        dispatches.setTiming(on);
     }
 
     /// Returns whether the counts may be too high, until the next outermost host entry recounts them.

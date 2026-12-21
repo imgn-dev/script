@@ -155,7 +155,8 @@ final class HostEntry {
 
     /// Returns `target`, `(A...)R`, inside the timing layer of `timer` (milestone 9 design 4.3), of the same type:
     /// it enters through `enter`, which takes no argument or the first of `target`'s and returns the depth of the
-    /// timer's stack, and exits the timer however `target` ends, restoring that depth.
+    /// timer's stack, and exits the timer however `target` ends, restoring that depth. The layer stands behind the
+    /// timer's guard: while the VM's timing is off, the handle calls `target` alone.
     private static MethodHandle timed(MethodHandle target, MethodHandle enter, Timer timer) {
         var returnType = target.type().returnType();
         // (int, A...)R: the target, after the timer's depth on entry.
@@ -173,7 +174,8 @@ final class HostEntry {
             cleanup = MethodHandles.foldArguments(passResult, 2, exit);
         }
         // (A...)R: enters, passing the depth the timer's entry returns to the rest.
-        return MethodHandles.foldArguments(MethodHandles.tryFinally(withDepth, cleanup), enter);
+        var layer = MethodHandles.foldArguments(MethodHandles.tryFinally(withDepth, cleanup), enter);
+        return MethodHandles.guardWithTest(timer.onTest(), layer, target);
     }
 
     /// Returns `target` wrapped as [#wrap(MethodHandle, HostEntryState)] does, entering through `enter`, `()I`,

@@ -215,8 +215,9 @@ public final class VmSnippets {
     }
 
     /// Relinks each handle whose snippet a redefinition retired since it was linked (design 5.20), so that its
-    /// next call compiles nothing: the snippet found in a cache or compiled now. A handle whose snippet no longer
-    /// compiles is left as it is, to throw at its next call as it would have.
+    /// next call compiles nothing: the snippet found in a cache or compiled now, whose unit is then linked
+    /// ([ScriptClassLoader#link()]). A handle whose snippet no longer compiles is left as it is, to throw at its
+    /// next call as it would have.
     void prepare() {
         for (var reference : slots) {
             var slot = reference.get();
@@ -226,11 +227,13 @@ public final class VmSnippets {
                 } catch (CompilationException _) {
                     // The handle's next call throws it again, where the host expects it.
                 }
+                slot.installed().loader().link();
             }
         }
     }
 
     private <F> F handleOn(SnippetKey key, InstalledSnippet installed, Class<F> functionalInterface) {
+        installed.loader().link();
         var slot = newSlot(key, installed);
         slots.removeIf(reference -> reference.refersTo(null));
         slots.add(new WeakReference<>(slot));

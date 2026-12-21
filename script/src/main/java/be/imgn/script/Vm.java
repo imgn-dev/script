@@ -630,6 +630,10 @@ public final class Vm {
     /// the 128th, compiles a form of its own for the handle into a new class, are made then, without running
     /// anything of the VM. This method prepares the rest:
     ///
+    /// - every instruction of the installed modules, whatever branch it lies in: each call of a host function, of
+    ///   another module's function or of a Java member, each module variable and constant, each class and string
+    ///   it names, is linked now, through calls that reach no host function and no script code, so that its first
+    ///   run allocates no more than the next ones;
     /// - the ticks of [#advance(float)] and [#advanceTick()], and the resumes of coroutines, the same way;
     /// - the snippet handles a redefinition or a reload made stale, which would compile at their next call: each is
     ///   relinked now, to the snippet found in a cache or compiled again; one that no longer compiles is left to
@@ -639,14 +643,13 @@ public final class Vm {
     ///   collections, strings, traps, events and coroutines, are initialised once per process before the first VM
     ///   is created.
     ///
-    /// It does not run script code, and so leaves out what only running it does: the first call of a function
-    /// links each call of a host function and of another module's function it makes, and each module variable it
-    /// reads, as it first runs it (a few hundred bytes for each, never a class); the JDK compiles a form of its own
-    /// for each script function the VM calls through a call site, the function behind an entry point, a snippet,
-    /// an event handler, a coroutine's resume or a Java callback, at its 128th call (one to three classes, once
-    /// per function); and the JIT compiles code as the JVM sees fit, the first calls running interpreted. A module
-    /// loaded or reloaded later, a handle taken later and a snippet compiled later are not prepared by an earlier
-    /// call. The guide's performance page lists what allocates and when.
+    /// It runs no script code and calls no host function, and so leaves out what only running them does: the JDK
+    /// compiles a form of its own for each script function the VM calls through a call site, the function behind an
+    /// entry point, a snippet, an event handler, a coroutine's resume or a Java callback, at its 128th call (one to
+    /// three classes, once per function); and the JIT compiles code as the JVM sees fit, the first calls running
+    /// interpreted. A module loaded or reloaded later, a handle taken later and a snippet compiled later are not
+    /// prepared by an earlier call: call this method again. The guide's performance page lists what allocates and
+    /// when.
     ///
     /// @throws IllegalStateException if the VM is unusable after a failed restore
     /// @since 0.1.0
@@ -1953,10 +1956,24 @@ public final class Vm {
         return new Watch(runtime.watch(null, globalPath, listener));
     }
 
+    /// Turns this VM's timing on, or off if `on` is `false`, between calls. A VM of an engine built with timing
+    /// ([Engine.Builder#timing(boolean)]) starts with its timing on; while it is off, its calls are neither timed
+    /// nor counted, and cost what they cost in an engine without timing, and [#moduleTimings()] and
+    /// [#entryPointTimings()] keep the figures of the calls made while it was on. Turning it off in a VM of an
+    /// engine without timing does nothing.
+    ///
+    /// @param on whether this VM times its modules and entry points
+    /// @throws IllegalStateException if `on` is `true` and this VM's engine is not timed, if it is called during a
+    ///     call into this VM, or if the VM is unusable
+    /// @since 0.1.0
+    public void timing(boolean on) {
+        runtime.timing(on);
+    }
+
     /// Returns what each module consumed, in a VM of an engine built with timing ([Engine.Builder#timing(boolean)]):
     /// every module charged since this VM's creation or the last [#resetTimings()], in installation order, a module
-    /// reloaded, or removed and installed again, keeping its figures under its name. A save carries no figures: a
-    /// VM restored from one reports what it consumed itself.
+    /// reloaded, or removed and installed again, keeping its figures under its name, while its timing was on
+    /// ([#timing(boolean)]). A save carries no figures: a VM restored from one reports what it consumed itself.
     ///
     /// **The module whose code was entered last is charged**, inclusive of what that code calls: other modules'
     /// functions, function values, host functions and Java code. Code is entered by a call from the host of an
@@ -1981,15 +1998,16 @@ public final class Vm {
 
     /// Returns what each entry point consumed, in a VM of an engine built with timing
     /// ([Engine.Builder#timing(boolean)]): every entry point called since this VM's creation or the last
-    /// [#resetTimings()], in the order of their first call. An entry point is a call from the host that is not
-    /// nested in another call into this VM: `function combat.update` for [#function(String, String, Class)] and
-    /// [#call(String, String, Object...)], `initializer combat` for a module's installation, `event entity.hit` for
-    /// a raise, `callback combat.onHit` for a Java callback of a function value, named by its function as
-    /// [Inspection] names it, `snippet` for every global-scope snippet and evaluation together, `console` for every
-    /// line of [#console(String)] together, `console combat` for the lines of [#console(String, String)] and the
-    /// evaluations of [#evaluateInModule(String, String)] in the module `combat`, `tick` for every tick of
-    /// [#advance(float)], [#advanceTick()] and [#advanceTicks(long)], and `transaction`. Each counts everything its
-    /// calls consumed, the calls nested in them included; see [#moduleTimings()] for steps and bytes.
+    /// [#resetTimings()] while its timing was on ([#timing(boolean)]), in the order of their first call. An entry
+    /// point is a call from the host that is not nested in another call into this VM: `function combat.update` for
+    /// [#function(String, String, Class)] and [#call(String, String, Object...)], `initializer combat` for a
+    /// module's installation, `event entity.hit` for a raise, `callback combat.onHit` for a Java callback of a
+    /// function value, named by its function as [Inspection] names it, `snippet` for every global-scope snippet and
+    /// evaluation together, `console` for every line of [#console(String)] together, `console combat` for the lines
+    /// of [#console(String, String)] and the evaluations of [#evaluateInModule(String, String)] in the module
+    /// `combat`, `tick` for every tick of [#advance(float)], [#advanceTick()] and [#advanceTicks(long)], and
+    /// `transaction`. Each counts everything its calls consumed, the calls nested in them included; see
+    /// [#moduleTimings()] for steps and bytes.
     ///
     /// @return the figures of each entry point called
     /// @throws IllegalStateException if this VM's engine is not timed

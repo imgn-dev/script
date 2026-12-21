@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.internal.codegen.LinkSites;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.java.JavaClasses;
@@ -17,7 +18,6 @@ import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
-import java.lang.invoke.ConstantCallSite;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
@@ -38,10 +38,10 @@ import java.util.concurrent.ConcurrentHashMap;
 /// `invokedynamic` instructions of that shape, through the same bootstrap and the same adapters as a script call of a
 /// host function. The JDK caches the `LambdaForm`s by shape, so script code that later links the shape spins nothing.
 ///
-/// HotSpot links a [MutableCallSite] (a VM's host function) and a [ConstantCallSite] (an engine's) with different
-/// `LambdaForm`s, and the adapters' exception path with others again, so the linker has one method per call-site
-/// kind, each with two instructions: one whose target returns normally, and one whose target throws, which ends the
-/// method with a trap.
+/// Script code links the call of every host function, a VM's or an engine's, to a [MutableCallSite]
+/// (`docs/design/05-20-allocation-and-preparation.md` 5.20.4), and the adapters' exception path uses other
+/// `LambdaForm`s, so the linker's method has two instructions: one whose target returns normally, and one whose
+/// target throws, which ends the method with a trap.
 ///
 /// A shape whose types include declared classes or records (milestone 4 design 8.2) is linked by its erased form,
 /// with `Object` in their place, so the linker unit needs no class of the engine and one link serves every engine:
@@ -53,11 +53,8 @@ final class HostCallShapes {
     /// The binary name of the linker unit's class; its loader is named `script:<linker>`.
     static final String LINKER_CLASS_NAME = ModuleClassEmitter.SCRIPT_PACKAGE + ".$linker";
 
-    /// The method that links the shape against mutable call sites: linkage entries 0 and 1.
+    /// The method that links the shape: linkage entries 0 and 1.
     static final String MUTABLE_METHOD_NAME = "$linkMutable";
-
-    /// The method that links the shape against constant call sites: linkage entries 2 and 3.
-    static final String CONSTANT_METHOD_NAME = "$linkConstant";
 
     /// The method that links a call through a function value: linkage entry 0 is the function value.
     static final String VALUE_CALL_METHOD_NAME = "$linkValueCall";
@@ -75,8 +72,6 @@ final class HostCallShapes {
 
     private static final int MUTABLE_NORMAL_ENTRY = 0;
     private static final int MUTABLE_THROWING_ENTRY = 1;
-    private static final int CONSTANT_NORMAL_ENTRY = 2;
-    private static final int CONSTANT_THROWING_ENTRY = 3;
     private static final int VALUE_CALL_ENTRY = 0;
     private static final int SCRIPT_CALL_SITE_ENTRY = 0;
     private static final int SCRIPT_CALL_VALUE_ENTRY = 1;
@@ -220,7 +215,7 @@ final class HostCallShapes {
     private static void emitDefaultReturn(CodeBuilder code, MethodTypeDesc callType) {
         var kind = TypeKind.from(callType.returnType());
         if (kind != TypeKind.VOID) {
-            pushDefaultValue(code, kind);
+            LinkSites.pushDefault(code, kind);
         }
         code.return_(kind);
     }
@@ -266,16 +261,11 @@ final class HostCallShapes {
     private static void link(MethodType shape) {
         var normalTarget = HostCallAdapter.adapt(normalTarget(shape));
         var throwingTarget = HostCallAdapter.adapt(throwingTarget(shape));
-        var linkageTable = List.<Object>of(
-                new MutableCallSite(normalTarget),
-                new MutableCallSite(throwingTarget),
-                new ConstantCallSite(normalTarget),
-                new ConstantCallSite(throwingTarget));
+        var linkageTable = List.<Object>of(new MutableCallSite(normalTarget), new MutableCallSite(throwingTarget));
         var linkerClass = new GeneratedClass(LINKER_CLASS_NAME, linkerClassBytes(shape));
         var loader = ModuleInstaller.defineUnit(
                 LINKER_UNIT_NAME, List.of(linkerClass), linkageTable, CompilerRuntime.loadableClasses());
         runToTrap(loader, MUTABLE_METHOD_NAME);
-        runToTrap(loader, CONSTANT_METHOD_NAME);
     }
 
     /// Runs the linker method `methodName`, whose second call traps by design.
@@ -314,14 +304,11 @@ final class HostCallShapes {
                                         MUTABLE_METHOD_NAME,
                                         MethodTypeDesc.of(ConstantDescs.CD_void),
                                         ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
-                                        code -> emitLinkerBody(
-                                                code, callType, MUTABLE_NORMAL_ENTRY, MUTABLE_THROWING_ENTRY))
-                                .withMethodBody(
-                                        CONSTANT_METHOD_NAME,
-                                        MethodTypeDesc.of(ConstantDescs.CD_void),
-                                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
-                                        code -> emitLinkerBody(
-                                                code, callType, CONSTANT_NORMAL_ENTRY, CONSTANT_THROWING_ENTRY)));
+                                        code -> {
+                                            emitCall(code, callType, MUTABLE_NORMAL_ENTRY);
+                                            emitCall(code, callType, MUTABLE_THROWING_ENTRY);
+                                            code.return_();
+                                        }));
     }
 
     /// Returns the class of the value-call linker of `shape`, an erased value-call shape, for tests that verify
@@ -358,48 +345,17 @@ final class HostCallShapes {
         // Stack: function value, method handle.
         code.swap();
         // Stack: method handle, function value.
-        for (var index = 1; index < callType.parameterCount(); index++) {
-            pushDefaultValue(code, TypeKind.from(callType.parameterType(index)));
-        }
+        LinkSites.pushDefaults(code, callType, 1);
         code.invokevirtual(ConstantDescs.CD_MethodHandle, CompilerRuntime.INVOKE_EXACT, callType);
-        popResult(code, callType);
-    }
-
-    /// Emits a call through the call site of linkage entry `normalEntry`, then one through `throwingEntry`.
-    private static void emitLinkerBody(CodeBuilder code, MethodTypeDesc callType, int normalEntry, int throwingEntry) {
-        emitCall(code, callType, normalEntry);
-        emitCall(code, callType, throwingEntry);
-        code.return_();
+        LinkSites.pop(code, callType.returnType());
     }
 
     /// Emits one call of type `callType` through the call site of linkage entry `entry`, with each argument the
     /// default value of its type, and discards the result.
     private static void emitCall(CodeBuilder code, MethodTypeDesc callType, int entry) {
-        for (var parameterType : callType.parameterList()) {
-            pushDefaultValue(code, TypeKind.from(parameterType));
-        }
+        LinkSites.pushDefaults(code, callType, 0);
         code.invokedynamic(DynamicCallSiteDesc.of(CALL_SITE_BOOTSTRAP, CALL_NAME, callType, entry));
-        popResult(code, callType);
-    }
-
-    /// Discards the result of a call of type `callType`, if it has one.
-    private static void popResult(CodeBuilder code, MethodTypeDesc callType) {
-        var resultKind = TypeKind.from(callType.returnType());
-        if (resultKind.slotSize() == 1) {
-            code.pop();
-        } else if (resultKind.slotSize() == 2) {
-            code.pop2();
-        }
-    }
-
-    private static void pushDefaultValue(CodeBuilder code, TypeKind kind) {
-        switch (kind) {
-            case FLOAT -> code.fconst_0();
-            case LONG -> code.lconst_0();
-            case DOUBLE -> code.dconst_0();
-            case REFERENCE -> code.aconst_null();
-            default -> code.iconst_0();
-        }
+        LinkSites.pop(code, callType.returnType());
     }
 
     /// Returns a handle of the erased type `shape` that returns at once: the default value of its return type, or

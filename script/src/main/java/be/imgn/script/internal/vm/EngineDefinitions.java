@@ -25,7 +25,8 @@ import java.util.function.Function;
 /// of the engine starts with and cannot redefine. Immutable and thread-safe.
 ///
 /// Each host function has one [ConstantCallSite], shared by every VM of the engine: its implementation never changes,
-/// so the JIT inlines through it as through a direct call.
+/// so the JIT inlines through it as through a direct call. Each unit calls it through a mutable call site of its own
+/// over its target (`Linkage.callSite`), which the JIT inlines alike.
 public final class EngineDefinitions {
 
     /// An engine without definitions.

@@ -72,6 +72,7 @@ final class GlobalBridgeCompiler implements StructBridgeCompiler {
                 List.of(new GeneratedClass(className, classBytes)),
                 cells,
                 javaClasses.reachableClasses());
+        loader.link();
         var bridgeClass = loadBridgeClass(loader, className);
         var getter = findBridge(
                 bridgeClass,

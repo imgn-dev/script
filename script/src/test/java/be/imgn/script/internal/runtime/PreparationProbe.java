@@ -32,8 +32,10 @@ import java.util.function.LongUnaryOperator;
 /// what each handle calls at its 128th call, and the classes loaded during [#LATER_CALLS] more. The kinds are
 /// [#KINDS]: an entry point of `i32`s, one taking and returning a struct as its record, one converting a
 /// `List<i32>` from a Java array, a raise of an event of an `i32` to two handlers and one of a struct's record, a
-/// typed snippet handle, a tick resuming a coroutine, and a function whose code calls a host function and another
-/// module's function and writes a module variable. The line [#CONTROL] measures a proxy of a new interface over a
+/// typed snippet handle, a tick resuming a coroutine, a function whose code calls a host function and another
+/// module's function and writes a module variable, and two functions whose first call takes a branch their earlier
+/// calls did not: one calling a method of a type opened through a lookup, reached through another, and one calling
+/// `math.mulDivRound`. The line [#CONTROL] measures a proxy of a new interface over a
 /// handle called for the first time without preparation, which must load classes: the check that the counter sees
 /// the classes the JDK generates.
 public final class PreparationProbe {
@@ -46,16 +48,27 @@ public final class PreparationProbe {
     static final String SNIPPET = "snippet";
     static final String TICK = "tick";
     static final String LINKING_FUNCTION = "linkingFunction";
+    static final String LOOKUP_FUNCTION = "lookupFunction";
+    static final String MATH_FUNCTION = "mathFunction";
     static final String CONTROL = "control";
 
-    /// The kinds whose first call runs only the host's paths and script code that links nothing.
-    static final List<String> UNLINKED_KINDS = List.of(FUNCTION, TICK);
+    /// The kinds whose first call allocates no more than their second: those whose code links nothing, and those
+    /// whose generated code `Vm.prepare()` or the handle linked ahead (a struct's constants, the calls of a
+    /// dispatch, a snippet's constants, calls into the host, other modules and types opened through a lookup, a
+    /// runtime class first named).
+    static final List<String> LINKED_KINDS = List.of(
+            FUNCTION,
+            RECORD_FUNCTION,
+            EVENT,
+            RECORD_EVENT,
+            SNIPPET,
+            TICK,
+            LINKING_FUNCTION,
+            LOOKUP_FUNCTION,
+            MATH_FUNCTION);
 
-    /// The kinds whose first call runs generated code that links as it first runs (a struct's constants, the calls
-    /// of a dispatch, a snippet's constants, calls into the host and other modules), or fills the VM's cache of the
-    /// shapes of converted collections.
-    static final List<String> LINKING_KINDS =
-            List.of(RECORD_FUNCTION, CONVERTING_FUNCTION, EVENT, RECORD_EVENT, SNIPPET, LINKING_FUNCTION);
+    /// The kinds whose first call fills the VM's cache of the shapes of converted collections.
+    static final List<String> CACHING_KINDS = List.of(CONVERTING_FUNCTION);
 
     /// The names of the lines, in order.
     static final List<String> KINDS = List.of(
@@ -67,6 +80,8 @@ public final class PreparationProbe {
             SNIPPET,
             TICK,
             LINKING_FUNCTION,
+            LOOKUP_FUNCTION,
+            MATH_FUNCTION,
             CONTROL);
 
     /// The calls of each kind after its first two, in which the JDK customizes what the handles call; then as many.
@@ -85,7 +100,9 @@ public final class PreparationProbe {
     /// Code whose first runs link nothing: arithmetic on parameters and locals, a struct built and returned, the
     /// length of a converted list, handlers whose only use of the VM is on a branch they never take, and a
     /// coroutine that waits for the next tick in a loop; `step`, which links a host function, another module's
-    /// function and a module variable at its first call.
+    /// function and a module variable at its first call; and `lucky` and `scaled`, which the initialiser calls on
+    /// a branch that returns at once, whose other branch calls a method of a type opened through a lookup reached
+    /// through another, and `math.mulDivRound`, the first use of its class.
     private static final String MODULE = """
             import lib;
             var total = 0;
@@ -107,6 +124,15 @@ public final class PreparationProbe {
                 }
             }
             export fn launch() { start pulse(); }
+            export fn lucky(n: i64) -> i64 {
+                if n < 0i64 { return 0i64; }
+                return probe.cast().random().nextLong(10i64) + n;
+            }
+            export fn scaled(n: i64) -> i64 {
+                if n < 0i64 { return 0i64; }
+                return math.mulDivRound(n, 3i64, 2i64);
+            }
+            print(lucky(-1i64) + scaled(-1i64));
             """;
 
     private PreparationProbe() {}
@@ -119,6 +145,10 @@ public final class PreparationProbe {
             var _ = allocated.applyAsLong(thread) + classes.getAsLong();
         }
         var vm = Engine.builder()
+                .lookup(MethodHandles.lookup())
+                .declareClass(Cast.class)
+                .declareClass(Dice.class)
+                .defineFunction("probe.cast", Casting.class, () -> new Cast(3))
                 .declareStruct(ProbeSpot.class)
                 .declareEvent("probe.ticked", ScriptType.I32)
                 .declareEvent("probe.placed", ScriptType.of(ProbeSpot.class))
@@ -180,6 +210,8 @@ public final class PreparationProbe {
         var placed = vm.event("probe.placed", Placed.class);
         var snippet = vm.snippet("6 * 7", IntSupplier.class);
         var step = vm.function("game", "step", Step.class);
+        var lucky = vm.function("game", "lucky", LongUnaryOperator.class);
+        var scaled = vm.function("game", "scaled", LongUnaryOperator.class);
         var spot = new ProbeSpot(1, 2);
         var values = new int[] {1, 2, 3};
         var kinds = new LinkedHashMap<String, Runnable>();
@@ -191,6 +223,8 @@ public final class PreparationProbe {
         kinds.put(SNIPPET, () -> sink(snippet.getAsInt()));
         kinds.put(TICK, () -> vm.advance(1));
         kinds.put(LINKING_FUNCTION, () -> sink(step.step(3)));
+        kinds.put(LOOKUP_FUNCTION, () -> sink((int) lucky.applyAsLong(4)));
+        kinds.put(MATH_FUNCTION, () -> sink((int) scaled.applyAsLong(4)));
         return kinds;
     }
 
@@ -261,6 +295,33 @@ public final class PreparationProbe {
     /// The host interface of `step`.
     public interface Step {
         int step(int n);
+    }
+
+    /// The host interface of `probe.cast`, which scripts reach through the lookup.
+    interface Casting {
+        Cast cast();
+    }
+
+    /// A type scripts reach through the lookup, whose method returns another.
+    ///
+    /// @param seed what its dice draw from
+    record Cast(int seed) {
+
+        /// Returns the dice of this cast.
+        public Dice random() {
+            return new Dice(seed);
+        }
+    }
+
+    /// A type scripts reach through the lookup, through [Cast].
+    ///
+    /// @param seed what it draws from
+    record Dice(int seed) {
+
+        /// Returns a number from 0 to `bound`, excluded.
+        public long nextLong(long bound) {
+            return seed % bound;
+        }
     }
 
     /// The interface of the control.

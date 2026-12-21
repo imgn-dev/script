@@ -17,7 +17,7 @@ import java.lang.reflect.RecordComponent;
 /// or of a class whose descriptor names one, a record's canonical constructor or accessor, an enum constant or a
 /// type test. Its bootstrap, `Linkage.hostMember`, takes the member's reference kind, its owner's binary name, its
 /// name and its descriptor; its type is the handle's, each class replaced by its carrier, so that no instruction
-/// names a class generated code cannot access.
+/// names a class generated code cannot access. It stands in the call site's method ([LinkSites#invoke]).
 final class HostMemberEmitter {
 
     private static final DirectMethodHandleDesc BOOTSTRAP = MethodHandleDesc.ofMethod(
@@ -89,6 +89,7 @@ final class HostMemberEmitter {
                 .describeConstable()
                 .orElseThrow();
         var callName = kind == MethodHandleInfo.REF_newInvokeSpecial ? "new" : name;
-        code.invokedynamic(DynamicCallSiteDesc.of(BOOTSTRAP, callName, type, kind, owner.getName(), name, descriptor));
+        LinkSites.invoke(
+                code, DynamicCallSiteDesc.of(BOOTSTRAP, callName, type, kind, owner.getName(), name, descriptor));
     }
 }

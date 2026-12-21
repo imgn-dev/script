@@ -92,19 +92,26 @@ public final class ModuleSizeCheck {
     /// integer of its index. Its type and bootstrap method are shared by every constant of the same kind.
     private static final int ENTRIES_PER_LINKAGE_CONSTANT = 4;
 
+    /// Pool entries of the method of a call site (design 5.20.4), which the call instructions of the call site call:
+    /// its method reference, its name-and-type and its name; it shares its descriptor with its `invokedynamic`.
+    private static final int ENTRIES_PER_SITE_METHOD = 3;
+
     /// Pool entries of the calls of one host function (design 3.3): the `invokedynamic` entry, its name-and-type, its
-    /// name, its descriptor and the integer of its linkage index. Every host function shares its bootstrap method.
-    private static final int ENTRIES_PER_HOST_FUNCTION = 5;
+    /// name, its descriptor and the integer of its linkage index, and its call site's method. Every host function
+    /// shares its bootstrap method.
+    private static final int ENTRIES_PER_HOST_FUNCTION = 5 + ENTRIES_PER_SITE_METHOD;
 
     /// Pool entries of the calls of one function of another module through its script call site (milestone 6
     /// design 6.6), as for a host function: the `invokedynamic` entry, its name-and-type, its name, its descriptor
-    /// and the integer of its linkage index.
-    private static final int ENTRIES_PER_SCRIPT_CALL_SITE = 5;
+    /// and the integer of its linkage index, and its call site's method.
+    private static final int ENTRIES_PER_SCRIPT_CALL_SITE = 5 + ENTRIES_PER_SITE_METHOD;
 
     /// Pool entries of the calls through values of one function type (milestone 6 design 2.3): the method
-    /// reference of `invokeExact` with the type's descriptor, its name-and-type, its descriptor and one more.
-    /// The name `invokeExact`, the class `MethodHandle` and `FunctionValue.target()` are shared by every type.
-    private static final int ENTRIES_PER_VALUE_CALL_TYPE = 4;
+    /// reference of `invokeExact` with the type's descriptor, its name-and-type, its descriptor and one more, and
+    /// the dynamic constant of the empty handle `$link` calls with it (design 5.20.4), its name-and-type and the
+    /// string of its descriptor. The name `invokeExact`, the class `MethodHandle`, `FunctionValue.target()` and
+    /// the empty handles' bootstrap and name are shared by every type.
+    private static final int ENTRIES_PER_VALUE_CALL_TYPE = 7;
 
     /// Pool entries of a named local or parameter: its name and its descriptor in the `LocalVariableTable`, which a
     /// parameter's `MethodParameters` entry shares.
@@ -124,8 +131,9 @@ public final class ModuleSizeCheck {
             ENTRIES_PER_LINKAGE_CONSTANT + ENTRIES_PER_CLASS + REGISTER_ACCESSORS * ENTRIES_PER_FUNCTION;
 
     /// Pool entries of a Java member referenced (milestone 3 design 7.7): the member reference, its name-and-type, its
-    /// name and its descriptor, and one more. Its owner class is counted as a referenced class.
-    private static final int ENTRIES_PER_JAVA_MEMBER = 5;
+    /// name and its descriptor, and one more, and the call site's method of a member reached through a lookup
+    /// (design 5.15). Its owner class is counted as a referenced class.
+    private static final int ENTRIES_PER_JAVA_MEMBER = 5 + ENTRIES_PER_SITE_METHOD;
 
     /// Pool entries of a member of the compiler runtime that a test of a decision tree calls: the method reference,
     /// its name-and-type, its name, its descriptor, and its owner class and that class's name.

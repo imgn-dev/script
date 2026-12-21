@@ -23,9 +23,12 @@
 **Host functions (M2).** Each host function has a call site whose type is its script signature in JVM types: a
 `MutableCallSite` owned by the VM for a function the VM defines, a `ConstantCallSite` owned by the engine and shared by
 its VMs for one the engine defines. A script call compiles to an `invokedynamic` of that type, named after the
-function's path, whose bootstrap `Linkage.callSite` returns the linkage entry, the call site itself; several call
-instructions of a unit share it. The JIT inlines through a `MutableCallSite` as through a constant until it is
-retargeted, and through a `ConstantCallSite` always. A redefinition with the same signature retargets the VM's call site
+function's path, whose bootstrap `Linkage.callSite` returns the linkage entry, the call site itself, when it is a
+`MutableCallSite` of the instruction's type, and otherwise a `MutableCallSite` of the unit's own over the entry's target,
+so that `Vm.prepare()` can point every call site a unit links to at an empty handle while it links the unit's
+instructions ahead (5.20.4); several call instructions of a unit share it, through the call site's method `$site$n`
+that holds the `invokedynamic`. The JIT inlines through a `MutableCallSite` as through a constant until it is
+retargeted, and an engine's `ConstantCallSite`, never retargeted, keeps the unit's call site constant in effect. A redefinition with the same signature retargets the VM's call site
 (`setTarget`), so running and future calls of every unit use the new implementation from their next call. The call
 site's target is the implementation adapted to the script semantics by `HostCallAdapter`: an exception becomes a trap
 (5.6) through `MethodHandles.catchException`, and a `null` returned for a `String`, a declared class (M3) or a record
@@ -34,17 +37,16 @@ no downcast, so its forms depend only on the erased shape). Arguments and result
 a `MethodHandle`, or an instance of a host functional interface (section 2) whose method's handle, from
 `MethodHandles.publicLookup().findVirtual` on the interface, or the lookup that opened an interface that is not public
 (5.15), is bound to the instance. A call site whose type names a class opened through a lookup keeps the Java classes;
-generated code, which holds them as `Object`, calls it through a constant call site over its dynamic invoker adapted
-with `asType`, which `Linkage.callSite` returns when the instruction's type is the call site's with carriers (5.15).
+generated code, which holds them as `Object`, calls it through a call site of the unit's own over its dynamic invoker
+adapted with `asType`, which `Linkage.callSite` returns when the instruction's type is the call site's with carriers (5.15).
 
 **Shape pre-linking.** The first execution of an `invokedynamic` whose call site has a method type of a new erased
 **shape** (`(ILjava/lang/Object;)I`, say) makes the JDK spin and initialise hidden `LambdaForm` classes at the depth
 where it runs, which a script may reach deep in a recursion (5.6). So when a host function is defined, on a VM or an
 engine builder, at the host's depth, `HostCallShapes` links its shape once per process: it generates a tiny **linker
-unit**, `script.$linker`, whose two methods execute `invokedynamic` instructions of that shape through the same
-bootstrap and the same adapters as a script call, one method against `MutableCallSite`s and one against
-`ConstantCallSite`s (HotSpot links the two kinds with different forms), each with one target that returns normally and
-one that throws. The JDK caches the forms by shape, so script code that links the shape later spins nothing. A
+unit**, `script.$linker`, whose method executes `invokedynamic` instructions of that shape through the same bootstrap
+and the same adapters as a script call, against `MutableCallSite`s, as script code always links a host function (5.20.4):
+one whose target returns normally and one whose target throws. The JDK caches the forms by shape, so script code that links the shape later spins nothing. A
 process-wide set records the shapes linked; there are as many as distinct erased host-function signatures, a small
 number. The linker is verified and audited like any unit in tests. A shape whose types include declared classes (M3) is
 linked by its erased form, with `Object` in their place, so the linker never names a host class and needs no engine

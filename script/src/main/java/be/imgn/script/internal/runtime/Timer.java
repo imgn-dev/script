@@ -5,6 +5,9 @@ import be.imgn.script.internal.inspect.InspectionText;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.Meter;
 import be.imgn.script.internal.runtime.support.ModuleIndex;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MutableCallSite;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -34,11 +37,19 @@ import org.jspecify.annotations.Nullable;
 /// A host entry records the depth of the stack it found and restores it however it ends, which also ends the
 /// dispatches a throwable left inside it; a dispatch's end does nothing once its host entry restored the stack.
 ///
+/// **On and off.** The host turns a VM's timing off and on between calls (`Vm.timing(boolean)`): the timing layer of
+/// each host entry stands behind a guard on [#onTest()], a constant the JIT folds, so a VM whose timing is off runs
+/// its entries as an untimed engine's; the VM's dispatches and transactions skip the timer while it is off.
+///
 /// Used on the VM's thread only.
 public final class Timer {
 
     /// What a host entry without an owner passes for its module: the current module stays.
     static final int KEEP_MODULE = -1;
+
+    private static final MethodHandle ON = MethodHandles.constant(boolean.class, true);
+
+    private static final MethodHandle OFF = MethodHandles.constant(boolean.class, false);
 
     /// The module id of no module, under which the time of code of no module is charged: a global-scope snippet's,
     /// a transaction's or a raise's until a handler or an entry with an owner runs.
@@ -48,6 +59,9 @@ public final class Timer {
     private static final int INITIAL_DEPTH = 8;
 
     private final LongSupplier clock;
+
+    /// Whether the timer runs: the target of the guard of every timing layer ([#onTest()]).
+    private final MutableCallSite on = new MutableCallSite(ON);
 
     /// The VM's meter, `null` in an unmetered VM, whose steps and bytes are 0.
     private final @Nullable Meter meter;
@@ -101,6 +115,16 @@ public final class Timer {
         this.meter = meter;
         this.clock = clock;
         modules.add(new Account(""));
+    }
+
+    /// Returns the test `()boolean` of whether this timer runs, which guards the timing layer of each host entry.
+    MethodHandle onTest() {
+        return on.dynamicInvoker();
+    }
+
+    /// Makes this timer run, or stop if `running` is `false`; called between calls only.
+    public void setRunning(boolean running) {
+        on.setTarget(running ? ON : OFF);
     }
 
     /// Names `name` the module of index `moduleIndex`, which a new installation of it gets.

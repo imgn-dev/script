@@ -15,17 +15,18 @@ import org.junit.jupiter.api.io.TempDir;
 
 /// After `Vm.prepare()`, the first call of each kind of host path generates no class (design 5.20): an entry point
 /// of primitives, of a struct's record and one converting a collection, raises of events with and without a
-/// record, a snippet handle, a tick, and a function whose code links calls and a module variable. The first call
-/// of code that links nothing allocates no more than the second; the first run of generated code that links (a
-/// struct's constants, a dispatch's calls, a snippet's constants, calls into the host and other modules), or a
-/// first conversion of a collection's shape, allocates at most [#LINKING_ALLOWANCE] bytes more, once. The JDK
+/// record, a snippet handle, a tick, a function whose code links calls and a module variable, and functions whose
+/// first call runs a branch that reaches a type through a lookup or a runtime class first. The first call of each
+/// allocates no more than the second, every instruction of generated code having been linked ahead (design
+/// 5.20.4), but a first conversion of a collection's shape, which allocates at most [#CACHING_ALLOWANCE] bytes
+/// more, once. The JDK
 /// compiles a form of its own for what each handle calls at its 128th call, a few classes once, and none after.
 /// Measured by [PreparationProbe] in a JVM of its own, whose control shows that the count sees the classes the JDK
 /// generates at an unprepared first call.
 class PreparationTest {
 
-    /// What the first call of a [PreparationProbe#LINKING_KINDS] kind may allocate beyond its second.
-    private static final long LINKING_ALLOWANCE = 1024;
+    /// What the first call of a [PreparationProbe#CACHING_KINDS] kind may allocate beyond its second.
+    private static final long CACHING_ALLOWANCE = 1024;
 
     /// The classes the JDK may generate for what one handle calls when it customizes it, at its 128th call.
     private static final long CUSTOMIZED_CLASSES = 4;
@@ -62,15 +63,15 @@ class PreparationTest {
                     .as("classes of the steady calls of %s", kind)
                     .isZero();
         }
-        for (var kind : PreparationProbe.UNLINKED_KINDS) {
+        for (var kind : PreparationProbe.LINKED_KINDS) {
             assertThat(figure(measured, kind, FIRST))
                     .as("first call of %s", kind)
                     .isLessThanOrEqualTo(figure(measured, kind, SECOND));
         }
-        for (var kind : PreparationProbe.LINKING_KINDS) {
+        for (var kind : PreparationProbe.CACHING_KINDS) {
             assertThat(figure(measured, kind, FIRST))
                     .as("first call of %s", kind)
-                    .isLessThanOrEqualTo(figure(measured, kind, SECOND) + LINKING_ALLOWANCE);
+                    .isLessThanOrEqualTo(figure(measured, kind, SECOND) + CACHING_ALLOWANCE);
         }
     }
 

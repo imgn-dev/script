@@ -93,7 +93,7 @@ public final class EventRegistry {
         this.pinStack = pinStack;
         this.dispatches = dispatches;
         this.meter = meter;
-        this.recording = meter != null || dispatches.timer() != null;
+        this.recording = meter != null || dispatches.vmTimer() != null;
         this.events = events;
         this.entries = new Subscription[0];
     }

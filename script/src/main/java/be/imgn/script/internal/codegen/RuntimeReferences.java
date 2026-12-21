@@ -129,12 +129,13 @@ final class RuntimeReferences {
 
     /// Calls the host function, or raises the event, `request` names with the arguments on the stack, through
     /// an `invokedynamic` named `callName`, which must be a valid name in a class file, whose call site is the
-    /// function's linkage entry (design 3.3). The bootstrap runs once per instruction; afterwards the call goes
+    /// function's linkage entry (design 3.3), in the call site's method ([LinkSites#invoke]). The bootstrap runs
+    /// once per call site, when `Vm.prepare()` links the unit or at the call's first run; afterwards the call goes
     /// straight to the call site's target.
     static void invokeHostFunction(
             EmissionContext context, LinkageRequest request, String callName, MethodTypeDesc type) {
         var index = context.linkage().indexOf(request);
-        context.code().invokedynamic(DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
+        LinkSites.invoke(context.code(), DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
     }
 
     /// Returns how the name of a call or a linkage constant writes the module `moduleName`: its segments joined by
@@ -150,9 +151,9 @@ final class RuntimeReferences {
     static void invokeScriptFunction(EmissionContext context, LinkageRequest.ImportedFunction request) {
         var index = context.linkage().indexOf(request);
         var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + memberNameOf(request.module()) + "$" + request.methodName();
-        context.code()
-                .invokedynamic(
-                        DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
+        LinkSites.invoke(
+                context.code(),
+                DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
     }
 
     /// Calls the function of the module a console snippet is compiled in that `request` names, private or exported,
@@ -162,9 +163,9 @@ final class RuntimeReferences {
     static void invokeModuleMethod(EmissionContext context, LinkageRequest.ModuleMethod request) {
         var index = context.linkage().indexOf(request);
         var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + memberNameOf(request.module()) + "$" + request.methodName();
-        context.code()
-                .invokedynamic(
-                        DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
+        LinkSites.invoke(
+                context.code(),
+                DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
     }
 
     /// Calls the function another module published at the path of `request` (milestone 6 design 7.2), with the
@@ -176,7 +177,7 @@ final class RuntimeReferences {
             EmissionContext context, LinkageRequest.GlobalFunction request, MethodTypeDesc type) {
         var index = context.linkage().indexOf(request);
         var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + FunctionIdentity.GLOBAL_MODULE + "$" + request.path();
-        context.code().invokedynamic(DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
+        LinkSites.invoke(context.code(), DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
     }
 
     /// Pushes the VM's immortal value of the path of a function another module published, `request` (milestone 6

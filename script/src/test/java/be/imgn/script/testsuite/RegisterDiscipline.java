@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
 /// 2. every read accessor is reached only that way, or after a call whose callee is not known statically: a call
 ///    through a function value (milestone 6 design 2.3), `invokeExact` with a `FunctionValue` first, a call of
 ///    another module's function through its script call site (6.6), an `invokedynamic` named
-///    [CompilerRuntime#SCRIPT_CALL_PREFIX], or the take of a joined child's result (milestone 10 design 4.6),
+///    [CompilerRuntime#SCRIPT_CALL_PREFIX] or the call of the call site's method that holds it (design 5.20.4),
+///    or the take of a joined child's result (milestone 10 design 4.6),
 ///    which writes the registers as a call returning it would; it is followed by the store of its result, then
 ///    by the reads of the registers its type's layout needs, which rule 1's instructions may separate;
 /// 3. after a register write, only local loads, constants and write accessors come before the next return, or
@@ -78,10 +79,16 @@ final class RegisterDiscipline {
         var classModel = ClassFile.of().parse(classBytes);
         var owner = classModel.thisClass().asSymbol();
         var callees = new HashMap<>(SUPPORT_CALLEES);
+        var scriptCallSites = new HashSet<String>();
         var methods = new ArrayList<MethodCode>();
         for (var method : classModel.methods()) {
             var code = new MethodCode(method.methodName().stringValue(), instructionsOf(method));
             methods.add(code);
+            if (code.instructions().stream()
+                    .anyMatch(instruction -> instruction instanceof InvokeDynamicInstruction call
+                            && CompilerRuntime.isScriptCall(call.name().stringValue()))) {
+                scriptCallSites.add(code.name());
+            }
             var writes = registersWritten(code.instructions());
             if (!writes.isEmpty()) {
                 var descriptor = method.methodTypeSymbol().descriptorString();
@@ -90,7 +97,7 @@ final class RegisterDiscipline {
         }
         var violations = new ArrayList<String>();
         for (var method : methods) {
-            for (var problem : new MethodCheck(method.instructions(), callees).problems()) {
+            for (var problem : new MethodCheck(method.instructions(), callees, owner, scriptCallSites).problems()) {
                 violations.add("method " + method.name() + ": " + problem);
             }
         }
@@ -190,14 +197,25 @@ final class RegisterDiscipline {
 
         private final List<Instruction> instructions;
         private final Map<Callee, Set<Register>> callees;
+        private final ClassDesc owner;
+
+        /// The methods of the class that hold a script call's `invokedynamic`: its call site's methods.
+        private final Set<String> scriptCallSites;
+
         private final List<String> problems = new ArrayList<>();
 
         /// The positions of the read accessors that follow a call, as rule 1 requires.
         private final Set<Integer> expectedReads = new HashSet<>();
 
-        MethodCheck(List<Instruction> instructions, Map<Callee, Set<Register>> callees) {
+        MethodCheck(
+                List<Instruction> instructions,
+                Map<Callee, Set<Register>> callees,
+                ClassDesc owner,
+                Set<String> scriptCallSites) {
             this.instructions = instructions;
             this.callees = callees;
+            this.owner = owner;
+            this.scriptCallSites = scriptCallSites;
         }
 
         List<String> problems() {
@@ -207,6 +225,9 @@ final class RegisterDiscipline {
                     var writes = callees.get(Callee.of(invoke));
                     if (writes != null) {
                         checkReadsAfterCall(index, invoke.name().stringValue(), writes);
+                    } else if (invoke.owner().asSymbol().equals(owner)
+                            && scriptCallSites.contains(invoke.name().stringValue())) {
+                        markReadsAfterValueCall(index);
                     }
                 } else if (instructions.get(index) instanceof InvokeInstruction invoke
                         && CompilerRuntime.isFunctionValueCall(

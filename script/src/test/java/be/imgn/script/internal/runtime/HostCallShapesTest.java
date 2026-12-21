@@ -45,18 +45,17 @@ class HostCallShapesTest {
         }
     }
 
-    /// Each method links two call sites of its kind, one whose target returns and one whose target throws.
+    /// The linker method links two call sites, one whose target returns and one whose target throws.
     @Test
-    void eachLinkerMethodHasTwoCallSitesOnTwoLinkageEntries() {
+    void theLinkerMethodHasTwoCallSitesOnTwoLinkageEntries() {
         var model = ClassFile.of().parse(HostCallShapes.linkerClassBytes(SHAPES.get(1)));
 
         assertThat(model.thisClass().asInternalName()).isEqualTo("script/$linker");
         assertThat(linkageIndices(model, HostCallShapes.MUTABLE_METHOD_NAME)).containsExactly(0, 1);
-        assertThat(linkageIndices(model, HostCallShapes.CONSTANT_METHOD_NAME)).containsExactly(2, 3);
     }
 
-    /// Linking a shape runs both methods to their trap; linking it again, or a type of the same erased shape, is a
-    /// no-op.
+    /// Linking a shape runs the linker method to its trap; linking it again, or a type of the same erased shape,
+    /// is a no-op.
     @Test
     void aShapeCanBeLinkedRepeatedly() {
         for (var shape : SHAPES) {

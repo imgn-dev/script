@@ -14,7 +14,7 @@ source gives the same bytes. The kinds (`internal.compiler.LinkageRequest`):
 | module variable `name: type`            | a new cell, created for this installation of the module; one per scalar of a compound variable (M4) | reads and writes |
 | global variable `path: signature`       | the VM's cell for that global                            | reads and writes     |
 | global scalar `path: signature, index` (M4) | the VM's cell of one scalar of a struct global (5.16) | reads and writes     |
-| host function `path: signature`         | the function's call site: the VM's `MutableCallSite`, or the engine's `ConstantCallSite` (5.5); *(M6)* for a path a module published, the VM's call site whose target is that module's script call site, so that a replacement retargets it (5.8) | calls |
+| host function `path: signature`         | the function's call site: the VM's `MutableCallSite`, or the engine's `ConstantCallSite`, which a unit calls through a `MutableCallSite` of its own (5.5); *(M6)* for a path a module published, the VM's call site whose target is that module's script call site, so that a replacement retargets it (5.8) | calls |
 | exception mapping `class, member, descriptor` (M3) | the engine's `ExceptionMapping` for that member, shared by its VMs (immutable) | calls with mapped exceptions (3.5) |
 | pin stack (M5)                          | the VM's `PinStack` (4.3)                                 | loops and protections |
 | collection shape `descriptor` (M5)      | a `ColumnShape` built for this installation (4.2)        | literals and `filled` |
@@ -55,7 +55,8 @@ String, Class, int)` in the runtime support library, returns entry *n* of the li
 loader, typed as the cell's class. The JIT treats a resolved dynamic constant as a true constant, so reading a module
 variable compiles to a field load from a constant object: no indirection through the VM, no boxing. Host function calls
 are `invokedynamic` instructions whose bootstrap, `Linkage.callSite(Lookup, String, MethodType, int)`, returns the entry
-itself, a call site of the call's exact type. This is the same mechanism as `MethodHandles.classDataAt` for hidden
+itself, a `MutableCallSite` of the call's exact type, or a `MutableCallSite` of the unit's own over the entry's target
+(5.5, 5.20.4). This is the same mechanism as `MethodHandles.classDataAt` for hidden
 classes, applied to ordinary classes (see 5.3 for why they are not hidden). Because entries are resolved at install, the
 class bytes themselves contain no VM-specific index, so one compiled unit can be installed into several VMs (5.1).
 *(M7)* The JVM resolves a class's constant once, at its first use; during phase 3 of a restore or a reload, the loader

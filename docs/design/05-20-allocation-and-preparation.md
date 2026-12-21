@@ -72,11 +72,12 @@ allocating instruction (`NoAllocationTest`). A "yes" gives the size or what it i
 | **Host features** | | | | |
 | a watched value that did not change | no | | every call | `watchedInt`, `watchedList` |
 | a timed engine's call | no | | every call | `timed` |
+| a timed engine's call in a VM whose timing is off | no, as in an untimed engine | | every call | `scriptTimingOff` |
 | a metered engine's call | no | | every call | `metered` |
 | a save, a restore, a reload, an inspection | yes | linear in the state | each | |
 | **First runs** | | | | |
-| a dynamic constant of generated code (a struct's, a snippet's) | yes, no class | about 16 B each | once per instruction | `PreparationTest` |
-| a call instruction to a host function, another module's function or a published path; a dispatch's call | yes, no class | about 150 to 550 B each | once per instruction | `PreparationTest` |
+| a dynamic constant, a call instruction or a class constant of generated code, before `Vm.prepare()` | yes, no class | about 16 B for a constant, 100 to 1,600 B for a call; up to 250 KB for the first call of a type opened through a lookup | once per instruction | `PreparationTest` |
+| the same, after `Vm.prepare()` (or for a snippet, its handle) linked them | no | | | `PreparationTest` |
 
 The rows that allocate at every run follow from what is allocated: a string, a collection's storage, a function value
 that outlives its call, a record that crosses to Java, a coroutine's frame, a trap. A frame that keeps to the "no"
@@ -136,6 +137,7 @@ of an uninitialised class carries, which its first call would replace by allocat
 - the ticks' entry (`advance`, `advanceTick`) and the scheduler's resumer, prepared as handles are;
 - the snippet handles a redefinition or a reload made stale: each relinks now, from a cache or compiling again; one that
   no longer compiles is left to throw at its next call (`VmSnippets` keeps its slots weakly);
+- every instruction of every installed module's classes, linked without running it (below);
 - once per process, `HostWarmUp`: the host's paths no script reaches, which `RuntimeWarmUp` leaves out: conversions of
   lists of each scalar kind, nested lists, `Option`s, enums and maps both ways, through `vm.call` and `vm.value`; a
   save, its parsing and a restore; and the guard of a snippet handle (`SwitchPoint.guardWithTest`) of each erased
@@ -144,16 +146,46 @@ of an uninitialised class carries, which its first call would replace by allocat
 
 `PreparationTest` checks, in a JVM of its own, that after `Vm.prepare()` the first call of each kind (an entry point of
 primitives, of a record and a converting one, raises with and without a record, a snippet handle, a tick, a function
-that links calls and a module variable) loads no class; that a call of code that links nothing allocates no more at its
-first run than at its second, and code that links at most 1 KiB more; that the next 1,000 calls load at most a few
-classes and the 1,000 after them none; and, as a control, that an unprepared proxy's first call does load classes.
+that links calls and a module variable, and functions whose first call takes a branch no earlier call took, to a
+method of a type opened through a lookup and to `math.mulDivRound`) loads no class and allocates no more than its
+second call, but the first conversion of a collection's shape, which fills a cache of at most 1 KiB; that the next
+1,000 calls load at most a few classes and the 1,000 after them none; and, as a control, that an unprepared proxy's
+first call does load classes. `PrepareLinkingTest` checks that `prepare()` runs no script code and no host function,
+and that the calls after it return and trap as before, with the same script frames.
+
+**Every instruction is linked ahead.** The JVM links each `invokedynamic` instruction, each dynamic constant, each
+`invokeExact` call site and each class and string constant of a class at its first execution, allocating in the heap
+(a call site's linkage, the loader's lookup of a class name, an interned string); none of it can be triggered from
+outside the class. So the emitter makes every instruction of a generated class reachable without running script code
+(`LinkSites`):
+
+- each `invokedynamic` stands alone in a private static method of its own, `$site$n`, shared by the instructions of
+  the same call site (bootstrap, name, type and static arguments), which the code calls with `invokestatic` (the JIT
+  inlines it); a frame of such a method is no script frame (`ScriptStacks`);
+- a public static method `$link` (split in parts `$link$1`… past 60,000 bytes) loads every dynamic constant of the
+  class's pool, calls an empty handle of the type of each `invokeExact` the class makes (a dynamic constant of
+  `Linkage.emptyHandle`), and calls each `$site$n` with default arguments.
+
+`ScriptClassLoader.link()` runs each class's `$link` once per unit, while every call site the unit links to, a
+linkage entry's mutable call site or one of the unit's own, targets an empty handle of its type: the dry calls reach
+no host function, no script function and no meter, and the targets are restored however `$link` ends. A host
+function, a Java member reached through a lookup, and any call whose linkage entry is not a mutable call site of the
+right type link to a mutable call site of the unit's own (`LinkageProvider.ownCallSite`) for that reason; the JIT
+binds a mutable call site's target as it binds a constant one's. The loader also resolves each class constant through
+`Class.forName` with the unit's loader, and interns each string constant, parsing the class's pool. `Vm.prepare()`
+links every installed module; a snippet's unit is linked when a handle is made for it and when `prepare()` relinks it;
+the engine's shared units (the event bridge, the adapters) and a global variable's bridge are linked when they are
+defined, before any VM can run their code. `$link` and `$site$n` are exempt from metering (`MeteringAudit`): they
+charge what the instructions they stand for charged, nothing. The extra methods cost a module class about three pool
+entries per call site and `$link`'s code; a call from the host and a host function call cost what they cost before
+(`HostFunctionBenchmark` 933 ns both ways, `CallOverheadBenchmark.script` 3.8 ns).
+
+An `invokeExact` on a constant handle would avoid the call sites but not the cost: the JDK customizes a handle invoked
+through an exact invoker at its 128th interpreted call, spinning a class per host function during the frames; a call
+site's `invokedynamic` is never customized.
 
 **What preparation does not cover.**
 
-- **Script code's first run.** Preparation runs no script code, so each `invokedynamic` and dynamic constant links at
-  its first execution: about 16 B for a constant, 150 to 550 B for a call of a host function, of another module's
-  function or of a published path, or a dispatch's call, once per instruction, never a class (5.5's shapes are linked
-  by the warm-up). A game that wants its first frame identical to the others runs a frame during loading.
 - **Customization of what the handles call.** The function behind an entry point, each event handler, a snippet's
   method, a coroutine's resume method and a Java callback's target are invoked through call sites of their own, so the
   JDK customizes each at its own 128th call: one to three classes, once per function, during the frames. No dry call
@@ -162,6 +194,7 @@ classes and the 1,000 after them none; and, as a control, that an unprepared pro
   slower (3.8 ns to 36 ns), so the engine does not recommend it.
 - **The JIT.** Code runs interpreted until the JIT compiles it, as the JVM sees fit; preparation compiles nothing.
 - **Later changes.** A module loaded or reloaded after `prepare()`, a handle taken after it, a snippet compiled after
-  it: each needs its own preparation (handles prepare themselves; call `prepare()` again for the rest).
+  it: each needs its own preparation (handles prepare themselves; call `prepare()` again for the rest, which links
+  the modules installed since).
 - **`vm.call`, `vm.value`, `vm.evaluate` of a new text, the console.** They build what they call at each call or
   compile on first use; they are for loading and tools.
