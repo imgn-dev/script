@@ -457,7 +457,7 @@ class RuntimeChargeAuditTest {
         if (codes.isEmpty() && own == null && superclass != null && isSupport(superclass)) {
             return codesOf(new Method(superclass, method.name(), method.descriptor()));
         }
-        return codes;
+        return List.copyOf(codes);
     }
 
     /// Returns the code of the implementation of `method` that `type` declares or inherits from a class below the

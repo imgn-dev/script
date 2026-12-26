@@ -407,7 +407,7 @@ final class BindingContext {
         // definition it was compiled against, the layouts its signature reaches included, in any VM.
         var all = new ArrayList<>(resolved);
         all.addAll(publishedNames.dependencies(this::resolvesTo));
-        return all;
+        return List.copyOf(all);
     }
 
     /// Returns whether `constant` is a constant of `enumClass`, a declared Java enum, that scripts can see: an enum

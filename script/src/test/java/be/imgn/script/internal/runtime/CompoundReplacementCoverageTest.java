@@ -311,7 +311,7 @@ class CompoundReplacementCoverageTest {
                 + code;
     }
 
-    /// A value written in a program, and the text `show` gives of it.
+    /// A value written in a program, and the text the function show gives of it.
     record Value(String text, String shown) {}
 
     /// A type of value holding collections: the value a place starts with, which holds the shared collections,

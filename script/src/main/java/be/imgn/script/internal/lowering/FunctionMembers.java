@@ -441,7 +441,7 @@ final class FunctionMembers {
     }
 
     /// Lowers `body`, an inlined lambda's, as other code: the pins of the enclosing `for var` loops hidden, so that
-    /// no loop in it is live; its `return`s lowered for `returns`, unless `null`.
+    /// no loop in it is live; its return statements lowered for `returns`, unless `null`.
     private BoundBlock lowerInlined(BoundBlock body, @Nullable InlinedBody returns) {
         var loops = collections.loops();
         var pinned = loops.suspendPins();

@@ -387,14 +387,19 @@ class MeterTest {
 
         void back(List<String> exits) {
             exits.add(exit.name());
-            if (exit == Exit.TRAP) {
-                var _ = down.applyAsInt(CALL_DEPTH * 2);
-            } else if (exit == Exit.ERROR) {
-                throw new HostError();
-            } else if (exit == Exit.NESTED) {
-                // The nested entry shares the depth of the call below it, about half the call depth already.
-                var trap = catchThrowableOfType(ScriptTrap.class, () -> down.applyAsInt(CALL_DEPTH));
-                exits.set(exits.size() - 1, exit.name() + (trap != null ? " trapped" : " ran"));
+            switch (exit) {
+                case TRAP -> {
+                    var _ = down.applyAsInt(CALL_DEPTH * 2);
+                }
+                case ERROR -> throw new HostError();
+                case NESTED -> {
+                    // The nested entry shares the depth of the call below it, about half the call depth already.
+                    var trap = catchThrowableOfType(ScriptTrap.class, () -> down.applyAsInt(CALL_DEPTH));
+                    exits.set(exits.size() - 1, exit.name() + (trap != null ? " trapped" : " ran"));
+                }
+                default -> {
+                    // A return ends normally.
+                }
             }
         }
     }

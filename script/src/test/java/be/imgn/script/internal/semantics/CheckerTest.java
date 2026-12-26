@@ -2265,7 +2265,7 @@ class CheckerTest {
     }
 
     /// Each conflict of a published path (E0306, design 7.2, 7.3), checked against a VM where `waves` published
-    /// `spawn`, `count`, `MAX` and `Wave`, the host defined `roll` and `character.level`, and permitted `test` to
+    /// `spawn`, `count`, `MAX` and `Wave`, the host defined `roll` and `character.level`, and permitted "test" to
     /// replace `roll` and `spawn`.
     @ParameterizedTest
     @CsvSource(

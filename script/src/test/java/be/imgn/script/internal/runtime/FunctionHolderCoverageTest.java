@@ -283,7 +283,7 @@ class FunctionHolderCoverageTest {
                 + "}\n";
     }
 
-    /// A value written in a program, and the text `show` gives of it.
+    /// A value written in a program, and the text the function show gives of it.
     record Value(String text, String shown) {}
 
     /// A type of position holding a function: its declarations, how `show` prints it, the value holding `g`

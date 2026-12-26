@@ -89,7 +89,7 @@ final class ClassModelBuilder {
                 visibleExecutableDeclarations.add(declarations);
             }
         }
-        return constructors;
+        return List.copyOf(constructors);
     }
 
     private SequencedMap<String, List<JavaMethod>> methods() {

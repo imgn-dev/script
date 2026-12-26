@@ -190,6 +190,6 @@ final class InstalledSnippet {
             }
             cells.add(cell);
         }
-        return cells;
+        return List.copyOf(cells);
     }
 }

@@ -11,6 +11,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,7 +81,7 @@ public final class EventBridgeCompiler {
         }
         // Shared by the engine's VMs: linked before any of them can run its code (design 5.20.4).
         loader.link();
-        return raisers;
+        return Collections.unmodifiableMap(raisers);
     }
 
     private static MethodType methodTypeOf(MethodTypeDesc type, ClassLoader loader) {

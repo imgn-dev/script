@@ -110,7 +110,7 @@ class FunctionIdentityTest {
         assertThat(identitiesOf(SOURCE).getFirst().fingerprint()).isEqualTo(GOLDEN_FINGERPRINT);
     }
 
-    /// Returns the identities of the lambdas of `text`, compiled as the module `test`, in source order: those of
+    /// Returns the identities of the lambdas of `text`, compiled as the module "test", in source order: those of
     /// `update` first, here.
     private static List<FunctionIdentity> identitiesOf(String text) {
         return moduleOf(text).lambdas().stream()
@@ -122,7 +122,7 @@ class FunctionIdentityTest {
         return CanonicalSyntax.identityOf("test", module.lambdas().getFirst());
     }
 
-    /// Returns `text` bound as the module `test`, without errors.
+    /// Returns `text` bound as the module "test", without errors.
     private static BoundModule moduleOf(String text) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);

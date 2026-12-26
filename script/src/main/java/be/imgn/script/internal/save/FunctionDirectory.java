@@ -5,6 +5,7 @@ import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -60,7 +61,7 @@ final class FunctionDirectory {
         for (@Nullable FunctionIdentity part = identity; part != null; part = part.enclosing()) {
             chain.add(defined(part));
         }
-        return chain;
+        return Collections.unmodifiableList(chain);
     }
 
     private SavedFunction defined(FunctionIdentity identity) {

@@ -519,7 +519,7 @@ public final class ModuleSizeCheck {
         return bytes;
     }
 
-    /// Adds the literals and the bounds of the `string` tests of `tree` to `strings`.
+    /// Adds the literals and the bounds of the string tests of `tree` to `strings`.
     private static void collectPatternStrings(DecisionTree tree, Set<String> strings) {
         Deque<DecisionTree> pending = new ArrayDeque<>();
         pending.push(tree);

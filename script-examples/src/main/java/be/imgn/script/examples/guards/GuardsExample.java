@@ -150,7 +150,7 @@ public final class GuardsExample {
     }
 
     /// Returns the script `name` of the resources, its module named after the file alone: the example's folder
-    /// (`mods/` in `mods/game.script`) only keeps the examples apart, so the module is `game`, not `mods.game`.
+    /// (`mods/` in `mods/game.script`) only keeps the examples apart, so the module is "game", not "mods.game".
     private static Source resource(String name) {
         try (var input = GuardsExample.class.getClassLoader().getResourceAsStream(name)) {
             if (input == null) {

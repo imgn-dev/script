@@ -75,15 +75,26 @@ final class ValueEncoder implements SequenceSink {
     }
 
     private void writeScalars(Type type, ScalarSource source, int slot, int[] entries) {
-        for (var entry : entries) {
-            if (type == BuiltinType.I32) {
-                output.writeInt(source.intAt(slot, entry));
-            } else if (type == BuiltinType.I64) {
-                output.writeLong(source.longAt(slot, entry));
-            } else if (type == BuiltinType.F32) {
-                output.writeFloat(source.floatAt(slot, entry));
-            } else {
-                output.writeBoolean(source.boolAt(slot, entry));
+        switch (type) {
+            case BuiltinType.I32 -> {
+                for (var entry : entries) {
+                    output.writeInt(source.intAt(slot, entry));
+                }
+            }
+            case BuiltinType.I64 -> {
+                for (var entry : entries) {
+                    output.writeLong(source.longAt(slot, entry));
+                }
+            }
+            case BuiltinType.F32 -> {
+                for (var entry : entries) {
+                    output.writeFloat(source.floatAt(slot, entry));
+                }
+            }
+            default -> {
+                for (var entry : entries) {
+                    output.writeBoolean(source.boolAt(slot, entry));
+                }
             }
         }
     }

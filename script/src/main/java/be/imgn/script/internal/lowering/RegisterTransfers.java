@@ -8,6 +8,7 @@ import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 
@@ -43,7 +44,7 @@ final class RegisterTransfers {
             statements.add(new BoundStatement.RegisterWrite(kind, registers.get(index), scalars.get(index), span));
         }
         statements.add(new BoundStatement.Return(scalars.getFirst(), span));
-        return statements;
+        return Collections.unmodifiableList(statements);
     }
 
     /// Returns the value of `call`, a lowered call of a function, or of a support method that returns a compound

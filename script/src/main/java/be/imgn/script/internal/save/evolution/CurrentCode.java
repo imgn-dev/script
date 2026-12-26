@@ -235,7 +235,7 @@ final class CurrentCode {
             }
         }
         handlers.sort(Comparator.comparingInt(handler -> handler.identity().ordinal()));
-        return handlers;
+        return List.copyOf(handlers);
     }
 
     /// Returns the type of the function at the global path `path` once the modules are installed: one a restoring

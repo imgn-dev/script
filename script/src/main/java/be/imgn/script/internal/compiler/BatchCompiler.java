@@ -161,7 +161,7 @@ public final class BatchCompiler {
                     path.addFirst(step);
                 }
                 path.addFirst(replacement);
-                return path;
+                return List.copyOf(path);
             }
             for (var target : importedNames(current, installed)) {
                 if (!target.equals(replacement) && !previous.containsKey(target)) {

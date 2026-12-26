@@ -37,15 +37,14 @@ record HelperUnit(
 
     /// Emits the body of `helper` of `type` into `code`.
     void emit(CodeBuilder code, CollectionHelper helper, CollectionType type) {
-        if (helper == CollectionHelper.FIND) {
-            MapLookupEmitter.emitFind(code, lookupKeyOf((MapType) type), this);
-        } else if (helper == CollectionHelper.SLOT) {
-            var findName = helpers.nameOf(CollectionHelper.FIND, type);
-            MapLookupEmitter.emitSlot(code, lookupKeyOf((MapType) type), moduleClass, findName);
-        } else if (helper == CollectionHelper.EQUALS) {
-            new EqualityHelperEmitter(this, code, type).emit();
-        } else {
-            new TextHelperEmitter(this, code, type).emit();
+        switch (helper) {
+            case FIND -> MapLookupEmitter.emitFind(code, lookupKeyOf((MapType) type), this);
+            case SLOT -> {
+                var findName = helpers.nameOf(CollectionHelper.FIND, type);
+                MapLookupEmitter.emitSlot(code, lookupKeyOf((MapType) type), moduleClass, findName);
+            }
+            case EQUALS -> new EqualityHelperEmitter(this, code, type).emit();
+            default -> new TextHelperEmitter(this, code, type).emit();
         }
     }
 

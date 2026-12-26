@@ -13,6 +13,7 @@ import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -211,7 +212,7 @@ final class Spiller {
                     suspend.checksPins(),
                     suspend.span()));
         }
-        return statements;
+        return Collections.unmodifiableList(statements);
     }
 
     /// A materialised call is a statement, so the call itself runs on an empty stack; what its operands spill comes

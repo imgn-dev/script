@@ -302,26 +302,28 @@ final class AssignmentBinder {
 
     /// Reports why the field `access` names of the value `root` reads cannot be assigned.
     private void reportNotAFieldPlace(BoundExpression root, Expression.MemberAccess access) {
-        if (root instanceof BoundExpression.GlobalVariableRead global
-                && global.signature().readOnly()) {
-            context.reportReadOnly(access.span(), ExpressionBinder.pathText(access));
-        } else if (root instanceof BoundExpression.ModuleVariableRead imported
-                && imported.variable().importedFrom() != null) {
-            var owner = requireNonNull(imported.variable().importedFrom());
-            context.reportOtherModules(access.span(), ExpressionBinder.pathText(access), owner);
-        } else if (root instanceof BoundExpression.JavaFieldRead) {
-            // A struct read from Java is a copy of a record: writing a field of it would change nothing in Java.
-            context.report(
-                    DiagnosticCode.FIELD_OF_JAVA_STRUCT_ASSIGNED,
-                    access.span(),
-                    root.type().displayName());
-        } else {
-            context.report(
-                    DiagnosticCode.NOT_ASSIGNABLE,
-                    access.span(),
-                    "assign to",
-                    ExpressionBinder.pathText(access),
-                    whyNotAPlaceRoot(root));
+        switch (root) {
+            case BoundExpression.GlobalVariableRead global
+            when global.signature().readOnly() ->
+                context.reportReadOnly(access.span(), ExpressionBinder.pathText(access));
+            case BoundExpression.ModuleVariableRead imported
+            when imported.variable().importedFrom() != null -> {
+                var owner = requireNonNull(imported.variable().importedFrom());
+                context.reportOtherModules(access.span(), ExpressionBinder.pathText(access), owner);
+            }
+            case BoundExpression.JavaFieldRead _ ->
+                // A struct read from Java is a copy of a record: writing a field of it would change nothing in Java.
+                context.report(
+                        DiagnosticCode.FIELD_OF_JAVA_STRUCT_ASSIGNED,
+                        access.span(),
+                        root.type().displayName());
+            default ->
+                context.report(
+                        DiagnosticCode.NOT_ASSIGNABLE,
+                        access.span(),
+                        "assign to",
+                        ExpressionBinder.pathText(access),
+                        whyNotAPlaceRoot(root));
         }
     }
 

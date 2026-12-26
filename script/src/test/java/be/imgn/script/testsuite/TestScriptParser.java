@@ -664,7 +664,7 @@ final class TestScriptParser {
                     : lines.length;
             regions.add(new Region(start, start.line() + 1, lastLine));
         }
-        return regions;
+        return List.copyOf(regions);
     }
 
     /// Returns the index of the region whose section `step` is performed before: the section of its own region if

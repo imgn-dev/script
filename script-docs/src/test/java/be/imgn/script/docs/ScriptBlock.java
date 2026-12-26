@@ -16,8 +16,8 @@ import org.jspecify.annotations.Nullable;
 ///   (`monsters.skeleton`) is a script in a folder (`monsters/skeleton.script`). Code before
 ///   the first is the module `main`.
 ///
-/// As in the suite, the first `//` of a line starts its comment, and a comment that starts with `expect` or
-/// `module` followed by a space or a colon is a directive, which must parse.
+/// As in the suite, the first `//` of a line starts its comment, and a comment that starts with "expect" or
+/// "module" followed by a space or a colon is a directive, which must parse.
 ///
 /// @param modules the modules, in the order they load
 /// @param output the lines the block prints

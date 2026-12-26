@@ -209,18 +209,19 @@ final class MapLookupEmitter {
             code.bipush(HASH_MULTIPLIER);
             code.imul();
             loadScalar(code, key, position);
-            // An int scalar, a tag or a bool is its own hash.
-            var kind = columns.get(position).kind();
-            if (kind == ColumnKind.FLOAT) {
-                RuntimeReferences.invokeStatic(code, CompilerRuntime.FLOATS_KEY_BITS);
-            } else if (kind == ColumnKind.LONG) {
-                code.dup2();
-                code.loadConstant(LONG_HALF_BITS);
-                code.lushr();
-                code.lxor();
-                code.l2i();
-            } else if (kind == ColumnKind.REFERENCE) {
-                RuntimeReferences.invokeStatic(code, CompilerRuntime.STRINGS_HASH_NULLABLE);
+            switch (columns.get(position).kind()) {
+                case FLOAT -> RuntimeReferences.invokeStatic(code, CompilerRuntime.FLOATS_KEY_BITS);
+                case LONG -> {
+                    code.dup2();
+                    code.loadConstant(LONG_HALF_BITS);
+                    code.lushr();
+                    code.lxor();
+                    code.l2i();
+                }
+                case REFERENCE -> RuntimeReferences.invokeStatic(code, CompilerRuntime.STRINGS_HASH_NULLABLE);
+                default -> {
+                    // An int scalar, a tag or a bool is its own hash.
+                }
             }
             // Stack: 31 * h, s.
             code.iadd();

@@ -86,7 +86,7 @@ final class StateSchemas {
         for (var scalar : layouts.layoutOf(variable.type()).scalars()) {
             names.add(variable.name() + PATH_SEPARATOR + scalar.path());
         }
-        return names;
+        return List.copyOf(names);
     }
 
     /// Returns the names of the module variables that have an initialiser method in `lowered`: a scalar one
